@@ -310,14 +310,15 @@ export function Chat({
     const uiMessages = useMemo(() => currentThread?.messages?.map(m => m.message), [currentThread?.messages]);
     const { todos, updateTodos, clearRealtimeTodos, clearTodos } = useThreadTodos(uiMessages, threadId);
 
-    // Quick reply suggestions from the last assistant message
+    // Quick reply suggestions - only show if the LAST assistant message has suggestions
     const quickReplySuggestions = useMemo(() => {
         if (!visibleMessages.length || localIsLoading) return [];
         // Find the last assistant message
         for (let i = visibleMessages.length - 1; i >= 0; i--) {
             const msg = visibleMessages[i];
-            if (msg.message.role === 'assistant' && msg.metadata?.suggestions?.length) {
-                return msg.metadata.suggestions;
+            if (msg.message.role === 'assistant') {
+                // Return suggestions only if this last assistant message has them
+                return msg.metadata?.suggestions?.length ? msg.metadata.suggestions : [];
             }
         }
         return [];

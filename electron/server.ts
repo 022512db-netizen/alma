@@ -90,7 +90,7 @@ import { parseModelString, extractModelId } from './model-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
-import { extractSuggestionsFromResponse } from './suggestion-generator';
+import { generateSuggestionsWithToolModel } from './suggestion-generator';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -10637,21 +10637,25 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             console.error('Background memory summarization failed:', err);
                         });
 
-                    // === QUICK REPLY SUGGESTIONS: Extract choices from AI response ===
-                    // Analyzes the AI response to detect if it's asking the user to make a choice,
-                    // and extracts the options as clickable suggestions (no AI call needed)
+                    // === QUICK REPLY SUGGESTIONS: Analyze AI response using tool model ===
+                    // Uses the tool model (fast LLM) to intelligently detect choices and generate suggestions
                     const assistantMessage = databaseService.getMessageById(messageStorageId);
                     if (assistantMessage) {
-                        const suggestions = extractSuggestionsFromResponse(assistantMessage.message);
-                        if (suggestions.length > 0) {
-                            // Update message metadata with suggestions
-                            const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, { suggestions });
-                            if (updatedMsg) {
-                                const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
-                                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
-                                console.log(`[Suggestions] Extracted ${suggestions.length} choices from message ${messageStorageId}`);
-                            }
-                        }
+                        generateSuggestionsWithToolModel(assistantMessage.message)
+                            .then(suggestions => {
+                                if (suggestions.length > 0) {
+                                    // Update message metadata with suggestions
+                                    const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, { suggestions });
+                                    if (updatedMsg) {
+                                        const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
+                                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
+                                        console.log(`[Suggestions] Generated ${suggestions.length} suggestions for message ${messageStorageId}`);
+                                    }
+                                }
+                            })
+                            .catch(err => {
+                                console.error('[Suggestions] Failed to generate suggestions:', err);
+                            });
                     }
 
                     // Check if an error was captured during streaming but not thrown

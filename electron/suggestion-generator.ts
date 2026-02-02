@@ -4,16 +4,140 @@
  * Analyzes AI responses to detect when the AI is asking the user to make a choice,
  * and extracts the options as clickable suggestions.
  *
- * This does NOT call any AI API - it purely analyzes the text using patterns.
+ * Uses the tool model (fast LLM) to intelligently analyze responses for better accuracy.
  */
 
-import { UIMessage } from 'ai';
+import { UIMessage, generateText } from 'ai';
+import { getEffectiveToolModel } from './tool-model';
+import { parseModelString } from './model-utils';
+import { getAIModelByProviderId } from './ai-model';
 
 // Maximum number of suggestions to extract
 const MAX_SUGGESTIONS = 5;
 
 // Maximum length for each suggestion (characters)
 const MAX_SUGGESTION_LENGTH = 80;
+
+/**
+ * Generate suggestions using the tool model (AI-based analysis)
+ * This provides more accurate suggestions than pattern matching
+ */
+export async function generateSuggestionsWithToolModel(assistantMessage: UIMessage): Promise<string[]> {
+    if (assistantMessage.role !== 'assistant') {
+        return [];
+    }
+
+    const parts = assistantMessage.parts || [];
+
+    // Get text content
+    const textContent = parts
+        .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+        .map(part => part.text)
+        .join('\n');
+
+    if (textContent.length < 20) {
+        return [];
+    }
+
+    // Get tool model
+    const toolModelResult = await getEffectiveToolModel();
+    const toolModelString = toolModelResult.model;
+
+    if (!toolModelString) {
+        console.log('[Suggestions] No tool model configured, falling back to pattern matching');
+        return extractSuggestionsFromResponse(assistantMessage);
+    }
+
+    const parsedModel = parseModelString(toolModelString);
+    if (!parsedModel) {
+        console.log('[Suggestions] Invalid tool model format, falling back to pattern matching');
+        return extractSuggestionsFromResponse(assistantMessage);
+    }
+
+    const { providerId, modelId } = parsedModel;
+
+    // Get AI model
+    const aiModel = await getAIModelByProviderId(providerId, modelId);
+    if (!aiModel) {
+        console.log('[Suggestions] Tool model provider not available, falling back to pattern matching');
+        return extractSuggestionsFromResponse(assistantMessage);
+    }
+
+    try {
+        // Only analyze the last portion of the message for efficiency
+        const lastPart = textContent.slice(-2000);
+
+        const systemPrompt = `You are a quick reply suggestion analyzer. Analyze AI assistant responses and determine if they require a user response with specific choices.
+
+CRITICAL: Only generate suggestions when the AI is WAITING for user input to proceed. Return empty array in all other cases.
+
+Generate suggestions ONLY when:
+- AI explicitly asks user to choose between specific options (e.g., "Would you prefer A or B?")
+- AI asks a yes/no confirmation question (e.g., "Should I proceed?", "Do you want me to continue?")
+- AI presents numbered/lettered options and asks user to select one
+
+DO NOT generate suggestions when:
+- AI is just explaining or providing information (even with numbered lists)
+- AI completed a task and is summarizing what was done
+- AI is asking an open-ended question (e.g., "What would you like to do next?", "Any questions?")
+- AI is offering help without requiring immediate choice
+- The response is informational, not interactive
+
+Rules for suggestions:
+- Max 80 characters per suggestion
+- 2-5 suggestions maximum
+- Use the exact choice text from the AI response
+
+Return JSON: {"suggestions": [...]} or {"suggestions": []}
+
+Examples:
+- "I can: 1. Add tests 2. Fix bug. Which would you prefer?" → {"suggestions": ["Add tests", "Fix bug"]}
+- "Should I commit these changes? (yes/no)" → {"suggestions": ["Yes", "No"]}
+- "Here's what I found: 1. File A 2. File B 3. File C" → {"suggestions": []} (informational list, no question)
+- "I've completed the task. Let me know if you need anything else." → {"suggestions": []} (task done, no choice needed)
+- "What feature would you like to build?" → {"suggestions": []} (open-ended)`;
+
+        const prompt = `Analyze this AI assistant response and extract quick reply suggestions:
+
+"""
+${lastPart}
+"""
+
+Return JSON with suggestions array:`;
+
+        const result = await generateText({
+            model: aiModel,
+            system: systemPrompt,
+            prompt,
+        });
+
+        // Parse the response
+        const responseText = result.text.trim();
+        let parsed: { suggestions?: string[] };
+
+        try {
+            const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+            if (jsonMatch) {
+                parsed = JSON.parse(jsonMatch[0]);
+            } else {
+                parsed = JSON.parse(responseText);
+            }
+        } catch {
+            console.warn('[Suggestions] Failed to parse AI response:', responseText);
+            return extractSuggestionsFromResponse(assistantMessage);
+        }
+
+        const suggestions = (parsed.suggestions || [])
+            .filter((s): s is string => typeof s === 'string' && s.length > 0 && s.length <= MAX_SUGGESTION_LENGTH)
+            .slice(0, MAX_SUGGESTIONS);
+
+        console.log(`[Suggestions] AI-generated ${suggestions.length} suggestions`);
+        return suggestions;
+    } catch (error) {
+        console.error('[Suggestions] AI analysis failed:', error);
+        return extractSuggestionsFromResponse(assistantMessage);
+    }
+}
 
 /**
  * Extract quick reply suggestions from an AI response.
