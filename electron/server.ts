@@ -8684,7 +8684,7 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEast
                 // Add Infographic visualization guidance (if enabled)
                 if (infographicEnabled) {
                     const infographicGuidance = `
-INFOGRAPHIC VISUALIZATION - When presenting structured data, comparisons, processes, timelines, or hierarchies, use the infographic code block:
+INFOGRAPHIC VISUALIZATION - Do NOT use infographic unless necessary. Only use infographic when the user explicitly requests it or when visualizing data is clearly the best way to communicate the information. When presenting structured data, comparisons, processes, timelines, or hierarchies, use the infographic code block:
 
 IMPORTANT SYNTAX RULES:
 1. Template name must be EXACTLY one of the valid full names (see examples below)
