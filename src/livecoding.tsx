@@ -74,12 +74,12 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 );
 
 // Use contextBridge
-window.ipcRenderer.on('main-process-message', (_event, message) => {
+window.ipcRenderer?.on('main-process-message', (_event, message) => {
     console.log(message);
 });
 
 // Handle code received from main window
-window.ipcRenderer.on('livecoding-code', (_event, code: string) => {
+window.ipcRenderer?.on('livecoding-code', (_event, code: string) => {
     // Dispatch custom event for the LiveCodingWindow to handle
     window.dispatchEvent(new CustomEvent('livecoding-code-received', { detail: code }));
 });
