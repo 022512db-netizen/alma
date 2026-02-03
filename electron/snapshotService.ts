@@ -124,6 +124,9 @@ export class SnapshotService {
         await fs.mkdir(this.objectsDir, { recursive: true });
         await fs.mkdir(this.snapshotsDir, { recursive: true });
 
+        // Ensure .alma-snapshots is in .gitignore
+        await this.ensureGitignore();
+
         // Load or create current index
         try {
             const indexData = await fs.readFile(this.currentIndexPath, 'utf8');
@@ -151,6 +154,37 @@ export class SnapshotService {
         }
 
         this.initialized = true;
+    }
+
+    /**
+     * Ensure .alma-snapshots is in .gitignore
+     */
+    private async ensureGitignore(): Promise<void> {
+        const gitignorePath = path.join(this.workspaceRoot, '.gitignore');
+        const entry = '.alma-snapshots';
+
+        try {
+            // Check if .gitignore exists
+            let content = '';
+            try {
+                content = await fs.readFile(gitignorePath, 'utf8');
+            } catch {
+                // .gitignore doesn't exist, will create it
+            }
+
+            // Check if .alma-snapshots is already in .gitignore
+            const lines = content.split('\n');
+            const hasEntry = lines.some(line => line.trim() === entry || line.trim() === `${entry}/`);
+
+            if (!hasEntry) {
+                // Add .alma-snapshots to .gitignore
+                const newContent = content ? (content.endsWith('\n') ? `${content}${entry}\n` : `${content}\n${entry}\n`) : `${entry}\n`;
+                await fs.writeFile(gitignorePath, newContent, 'utf8');
+            }
+        } catch (error) {
+            // Silently fail - not critical if we can't update .gitignore
+            console.warn('Failed to update .gitignore:', error);
+        }
     }
 
     // ========================================================================

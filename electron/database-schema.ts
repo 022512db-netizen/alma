@@ -222,6 +222,11 @@ export const workspaces = sqliteTable('workspaces', {
     parentWorkspaceId: text('parent_workspace_id'), // Reference to parent workspace if this is a worktree (self-referential, can't use .references() here)
     worktreeBranch: text('worktree_branch'), // Branch name for worktree workspaces
     autoWorktree: integer('auto_worktree', { mode: 'boolean' }).default(false).notNull(), // Auto-create worktrees for new threads
+    // PR tracking (for worktree workspaces)
+    prNumber: integer('pr_number'), // GitHub PR number
+    prUrl: text('pr_url'), // GitHub PR URL
+    prState: text('pr_state'), // 'OPEN' | 'MERGED' | 'CLOSED'
+    prBaseBranch: text('pr_base_branch'), // Base branch for the PR (e.g., 'main')
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });

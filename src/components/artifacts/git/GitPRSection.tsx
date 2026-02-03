@@ -1,0 +1,387 @@
+import { memo, useState, useCallback, useEffect, useRef } from 'react';
+import useSWR from 'swr';
+import { GitPullRequest, RefreshCw, GitMerge, Loader2, ExternalLink, AlertTriangle, Check, GitCommitHorizontal, Wrench } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { PostMergeDialog } from './PostMergeDialog';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { cn } from '@/lib/utils';
+import type { PRInfo, GitHubStatus, WorktreeCleanupAction } from '@/types/github';
+
+interface GitPRSectionProps {
+    workspaceId: string;
+    branchName: string;
+    githubStatus: GitHubStatus;
+    hasChanges: boolean;
+    ahead: number;
+    onRefresh: () => void;
+}
+
+export const GitPRSection = memo(function GitPRSection({ workspaceId, branchName, githubStatus, hasChanges, ahead, onRefresh }: GitPRSectionProps) {
+    const { sendMessage, isGenerating } = useArtifactWorkspaceContext();
+    const [isCreatingPR, setIsCreatingPR] = useState(false);
+    const [isFixingCI, setIsFixingCI] = useState(false);
+    const [isCommittingAndPushing, setIsCommittingAndPushing] = useState(false);
+    const [isPostMergeDialogOpen, setIsPostMergeDialogOpen] = useState(false);
+    const [isMerging, setIsMerging] = useState(false);
+    const [isUpdating, setIsUpdating] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    // Fetch PR info with auto-refresh when checks haven't succeeded yet
+    const {
+        data: prInfo,
+        isLoading,
+        mutate: refreshPR,
+    } = useSWR<PRInfo | null>(
+        workspaceId && githubStatus.isAuthenticated ? ['workspace-pr', workspaceId] : null,
+        () => workspaceApiClient.getWorkspacePR(workspaceId),
+        {
+            // Poll every 15 seconds when PR is open and checks haven't succeeded
+            refreshInterval: (data) => {
+                if (data?.state === 'OPEN' && data?.checksStatus !== 'SUCCESS') {
+                    return 15000; // 15 seconds
+                }
+                return 0; // No polling
+            },
+        }
+    );
+
+    const handleCreatePR = useCallback(() => {
+        if (sendMessage) {
+            setIsCreatingPR(true);
+            sendMessage(
+                'Please help me create commits and submit a PR using git and gh CLI. Follow conventional commit format (e.g., feat:, fix:, refactor:). Create multiple commits if the changes are logically separate. Use `gh pr create` to create the pull request.'
+            );
+        }
+    }, [sendMessage]);
+
+    const handleFixCI = useCallback(async () => {
+        if (sendMessage && prInfo) {
+            setIsFixingCI(true);
+            setError(null);
+
+            try {
+                // Fetch CI logs and save to file
+                const result = await workspaceApiClient.getCILogs(workspaceId);
+
+                if (result.error) {
+                    setError(result.error);
+                    setIsFixingCI(false);
+                    return;
+                }
+
+                // Send message with the file path attached
+                sendMessage(
+                    `The CI checks are failing for PR #${prInfo.number}. I've downloaded the failure logs to: ${result.filePath}
+
+Please read this file to understand the CI failures, then make the necessary code changes to fix them. After fixing, commit and push the changes using git.`
+                );
+            } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to get CI logs');
+                setIsFixingCI(false);
+            }
+        }
+    }, [sendMessage, prInfo, workspaceId]);
+
+    const handleCommitAndPush = useCallback(() => {
+        if (sendMessage) {
+            setIsCommittingAndPushing(true);
+            sendMessage(
+                'Please help me commit the current changes and push to the remote branch using git. Follow conventional commit format (e.g., feat:, fix:, refactor:). Create multiple commits if the changes are logically separate.'
+            );
+        }
+    }, [sendMessage]);
+
+    // Track previous isGenerating state to detect when generation completes
+    const wasGeneratingRef = useRef(false);
+
+    // Reset loading states and refresh PR info when generation completes
+    const isCreatePRLoading = isCreatingPR && isGenerating;
+    const isCommitAndPushLoading = isCommittingAndPushing && isGenerating;
+    useEffect(() => {
+        // When generation completes after clicking Create PR, Fix CI, or Commit & Push, refresh
+        if ((isCreatingPR || isFixingCI || isCommittingAndPushing) && wasGeneratingRef.current && !isGenerating) {
+            setIsCreatingPR(false);
+            setIsFixingCI(false);
+            setIsCommittingAndPushing(false);
+            // Refresh PR info and git status to show the updated status
+            refreshPR();
+            onRefresh();
+        }
+        wasGeneratingRef.current = isGenerating;
+    }, [isGenerating, isCreatingPR, isFixingCI, isCommittingAndPushing, refreshPR, onRefresh]);
+
+    const handleMerge = useCallback(async () => {
+        if (!prInfo) return;
+        setIsMerging(true);
+        setError(null);
+
+        try {
+            const result = await workspaceApiClient.mergeWorkspacePR(workspaceId, { method: 'squash' });
+            if (result.success) {
+                // Show post-merge dialog
+                setIsPostMergeDialogOpen(true);
+                await refreshPR();
+            } else {
+                setError(result.error || 'Failed to merge PR');
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Failed to merge PR');
+        } finally {
+            setIsMerging(false);
+        }
+    }, [workspaceId, prInfo, refreshPR]);
+
+    const handleUpdateFromMain = useCallback(async () => {
+        setIsUpdating(true);
+        setError(null);
+
+        try {
+            const result = await workspaceApiClient.startRebase(workspaceId);
+            if (result.hasConflicts) {
+                // Will show conflict resolution panel through parent
+                onRefresh();
+            } else {
+                await refreshPR();
+                onRefresh();
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Failed to update from main');
+        } finally {
+            setIsUpdating(false);
+        }
+    }, [workspaceId, refreshPR, onRefresh]);
+
+    const handlePostMergeComplete = useCallback(
+        (action: WorktreeCleanupAction) => {
+            if (action === 'delete' || action === 'archive') {
+                // Workspace was deleted, trigger refresh at app level
+                onRefresh();
+            }
+        },
+        [onRefresh]
+    );
+
+    const openPRInBrowser = useCallback(() => {
+        if (prInfo?.url) {
+            window.systemFile?.openExternal(prInfo.url);
+        }
+    }, [prInfo?.url]);
+
+    // Not authenticated
+    if (!githubStatus.isAuthenticated) {
+        return null;
+    }
+
+    if (isLoading) {
+        return (
+            <div className="border border-border rounded-lg p-3.5">
+                <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" />
+                    Loading PR status...
+                </div>
+            </div>
+        );
+    }
+
+    // No PR yet
+    if (!prInfo) {
+        return (
+            <div className="border border-border rounded-lg p-3.5">
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                        <GitPullRequest className="size-4 text-muted-foreground/70" />
+                        <span className="text-sm text-muted-foreground">No pull request</span>
+                    </div>
+                    <Button size="sm" className="h-8 text-xs font-medium" onClick={handleCreatePR} disabled={!sendMessage || isCreatePRLoading}>
+                        {isCreatePRLoading && <Loader2 className="size-3.5 mr-1.5 animate-spin" />}
+                        Create PR
+                    </Button>
+                </div>
+            </div>
+        );
+    }
+
+    // PR exists
+    const stateColor =
+        prInfo.state === 'OPEN'
+            ? 'bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 border-emerald-500/20'
+            : prInfo.state === 'MERGED'
+              ? 'bg-violet-500/10 text-violet-500 dark:text-violet-400 border-violet-500/20'
+              : 'bg-rose-500/10 text-rose-500 dark:text-rose-400 border-rose-500/20';
+
+    const mergeableStatus = prInfo.mergeable === 'MERGEABLE' ? 'Can be merged' : prInfo.mergeable === 'CONFLICTING' ? 'Has conflicts' : 'Unknown';
+
+    const mergeableColor =
+        prInfo.mergeable === 'MERGEABLE'
+            ? 'text-emerald-600 dark:text-emerald-400'
+            : prInfo.mergeable === 'CONFLICTING'
+              ? 'text-amber-600 dark:text-amber-400'
+              : 'text-muted-foreground';
+
+    return (
+        <>
+            <div className="border border-border rounded-lg overflow-hidden">
+                {/* PR Header */}
+                <div className="px-3.5 py-2.5 border-b border-border/50 bg-muted/20">
+                    <div className="flex items-center gap-2">
+                        <GitPullRequest className="size-4 shrink-0 text-muted-foreground" />
+                        <span className="text-sm font-semibold text-foreground/90 shrink-0">#{prInfo.number}</span>
+                        <span className="text-sm text-foreground/80 truncate">{prInfo.title}</span>
+                        <Badge variant="outline" className={cn('text-[10px] font-medium px-1.5 py-0 shrink-0', stateColor)}>
+                            {prInfo.state}
+                        </Badge>
+                        {prInfo.isDraft && (
+                            <Badge variant="outline" className="text-[10px] font-medium px-1.5 py-0 text-muted-foreground border-muted-foreground/30 shrink-0">
+                                Draft
+                            </Badge>
+                        )}
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+                            onClick={openPRInBrowser}
+                            title="Open in browser"
+                        >
+                            <ExternalLink className="size-3.5" />
+                        </Button>
+                    </div>
+                </div>
+
+                {/* PR Stats */}
+                <div className="px-3.5 py-2.5 text-xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground/80">Changes</span>
+                        <span className="font-medium">
+                            <span className="text-emerald-600 dark:text-emerald-400">+{prInfo.additions}</span>
+                            <span className="mx-1 text-muted-foreground/50">/</span>
+                            <span className="text-rose-600 dark:text-rose-400">-{prInfo.deletions}</span>
+                            <span className="text-muted-foreground/70 ml-1.5">({prInfo.changedFiles} files)</span>
+                        </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground/80">Status</span>
+                        <span className={cn('font-medium', mergeableColor)}>
+                            {prInfo.mergeable === 'CONFLICTING' && <AlertTriangle className="size-3 inline mr-1" />}
+                            {prInfo.mergeable === 'MERGEABLE' && <Check className="size-3 inline mr-1" />}
+                            {mergeableStatus}
+                        </span>
+                    </div>
+                    {prInfo.checksStatus && (
+                        <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground/80">Checks</span>
+                            <div className="flex items-center gap-2">
+                                <span
+                                    className={cn(
+                                        'font-medium',
+                                        prInfo.checksStatus === 'SUCCESS'
+                                            ? 'text-emerald-600 dark:text-emerald-400'
+                                            : prInfo.checksStatus === 'FAILURE'
+                                              ? 'text-rose-600 dark:text-rose-400'
+                                              : 'text-amber-600 dark:text-amber-400'
+                                    )}
+                                >
+                                    {prInfo.checksStatus}
+                                </span>
+                                {prInfo.checksStatus === 'FAILURE' && prInfo.state === 'OPEN' && (
+                                    <button
+                                        className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300 transition-colors disabled:opacity-50"
+                                        onClick={handleFixCI}
+                                        disabled={!sendMessage || isFixingCI}
+                                    >
+                                        {isFixingCI ? (
+                                            <Loader2 className="size-3 animate-spin" />
+                                        ) : (
+                                            <Wrench className="size-3" />
+                                        )}
+                                        <span className="text-[10px] font-medium">Fix</span>
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    )}
+                    {prInfo.reviewDecision && (
+                        <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground/80">Review</span>
+                            <span
+                                className={cn(
+                                    'font-medium',
+                                    prInfo.reviewDecision === 'APPROVED'
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : prInfo.reviewDecision === 'CHANGES_REQUESTED'
+                                          ? 'text-rose-600 dark:text-rose-400'
+                                          : 'text-amber-600 dark:text-amber-400'
+                                )}
+                            >
+                                {prInfo.reviewDecision.replace('_', ' ')}
+                            </span>
+                        </div>
+                    )}
+                </div>
+
+                {/* Error message */}
+                {error && (
+                    <div className="px-3.5 pb-2">
+                        <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
+                    </div>
+                )}
+
+                {/* PR Actions */}
+                {prInfo.state === 'OPEN' && (
+                    <div className="px-3.5 py-2.5 border-t border-border/50 flex items-center gap-2">
+                        {hasChanges || ahead > 0 ? (
+                            <Button
+                                size="sm"
+                                className="h-8 flex-1 text-xs font-medium"
+                                onClick={handleCommitAndPush}
+                                disabled={!sendMessage || isCommitAndPushLoading}
+                            >
+                                {isCommitAndPushLoading ? (
+                                    <Loader2 className="size-3.5 mr-1.5 animate-spin" />
+                                ) : (
+                                    <GitCommitHorizontal className="size-3.5 mr-1.5" />
+                                )}
+                                Commit & Push
+                            </Button>
+                        ) : (
+                            <>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 flex-1 text-xs font-medium"
+                                    onClick={handleUpdateFromMain}
+                                    disabled={isUpdating || isMerging}
+                                >
+                                    {isUpdating ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="size-3.5 mr-1.5" />}
+                                    Update
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    className="h-8 flex-1 text-xs font-medium"
+                                    onClick={handleMerge}
+                                    disabled={prInfo.mergeable !== 'MERGEABLE' || isMerging || isUpdating}
+                                >
+                                    {isMerging ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <GitMerge className="size-3.5 mr-1.5" />}
+                                    Merge
+                                </Button>
+                            </>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {/* Post-merge dialog */}
+            {prInfo && (
+                <PostMergeDialog
+                    open={isPostMergeDialogOpen}
+                    onOpenChange={setIsPostMergeDialogOpen}
+                    workspaceId={workspaceId}
+                    branchName={branchName}
+                    prNumber={prInfo.number}
+                    onComplete={handlePostMergeComplete}
+                />
+            )}
+        </>
+    );
+});

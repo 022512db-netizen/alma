@@ -89,6 +89,15 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     // WebSocket ref for preview server status
     const previewWsRef = useRef<WebSocket | null>(null);
 
+    // Send message callback (provided by Chat component)
+    const [sendMessage, setSendMessageState] = useState<((message: string) => void) | null>(null);
+    const setSendMessage = useCallback((fn: ((message: string) => void) | null) => {
+        setSendMessageState(() => fn);
+    }, []);
+
+    // Generation state (provided by Chat component)
+    const [isGenerating, setIsGenerating] = useState(false);
+
     // Sync width from settings (but not while resizing or shortly after local changes)
     useEffect(() => {
         const settingsWidth = settings?.ui?.artifactPanelWidth;
@@ -663,6 +672,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 setActiveTerminal,
                 initWorkspace,
                 cleanup,
+                sendMessage,
+                setSendMessage,
+                isGenerating,
+                setIsGenerating,
             }}
         >
             {children}

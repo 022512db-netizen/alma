@@ -831,11 +831,13 @@ export async function getWorktrees(workspacePath: string): Promise<GitWorktree[]
 }
 
 // Create a new worktree
+// startPoint: optional ref to base the new branch on (e.g., "origin/main")
 export async function createWorktree(
     workspacePath: string,
     branch: string,
     targetPath?: string,
-    createBranch: boolean = true
+    createBranch: boolean = true,
+    startPoint?: string
 ): Promise<{ path: string; branch: string }> {
     // Default target path is sibling directory named after the branch
     const finalPath = targetPath || path.join(path.dirname(workspacePath), branch.replace(/\//g, '-'));
@@ -844,7 +846,11 @@ export async function createWorktree(
 
     if (createBranch) {
         // Create new branch with -b flag
+        // git worktree add -b <branch> <path> [<start-point>]
         args.push('-b', branch, finalPath);
+        if (startPoint) {
+            args.push(startPoint);
+        }
     } else {
         // Checkout existing branch
         args.push(finalPath, branch);
@@ -928,4 +934,264 @@ export async function lockWorktree(workspacePath: string, worktreePath: string, 
 // Unlock a worktree
 export async function unlockWorktree(workspacePath: string, worktreePath: string): Promise<void> {
     await runGit(workspacePath, ['worktree', 'unlock', worktreePath]);
+}
+
+// Get the default remote (usually "origin", or the first available remote)
+export async function getDefaultRemote(workspacePath: string): Promise<string | null> {
+    try {
+        const remotes = await getRemotes(workspacePath);
+        if (remotes.length === 0) {
+            return null;
+        }
+        // Prefer "origin" if it exists
+        const origin = remotes.find(r => r.name === 'origin');
+        return origin ? origin.name : remotes[0].name;
+    } catch {
+        return null;
+    }
+}
+
+// Get the default branch for a remote (main, master, etc.)
+export async function getRemoteDefaultBranch(workspacePath: string, remote: string): Promise<string | null> {
+    try {
+        // Try to get the default branch from remote HEAD
+        const output = await runGit(workspacePath, ['symbolic-ref', `refs/remotes/${remote}/HEAD`]);
+        // Output is like: refs/remotes/origin/main
+        const ref = output.trim();
+        const match = ref.match(/refs\/remotes\/[^/]+\/(.+)$/);
+        if (match) {
+            return match[1];
+        }
+    } catch {
+        // symbolic-ref might fail if remote HEAD is not set
+    }
+
+    try {
+        // Fallback: check if main or master exists
+        const branches = await getBranches(workspacePath);
+        const remoteBranches = branches.filter(b => b.remote && b.name.startsWith(`${remote}/`));
+
+        // Check for common default branch names
+        for (const defaultName of ['main', 'master', 'develop', 'dev']) {
+            const found = remoteBranches.find(b => b.name === `${remote}/${defaultName}`);
+            if (found) {
+                return defaultName;
+            }
+        }
+
+        // Return the first remote branch if any
+        if (remoteBranches.length > 0) {
+            return remoteBranches[0].name.substring(`${remote}/`.length);
+        }
+    } catch {
+        // Ignore errors
+    }
+
+    return null;
+}
+
+// Fetch and get the latest ref for creating a worktree
+// Returns the ref to use as the starting point (e.g., "origin/main")
+export async function fetchAndGetLatestRef(workspacePath: string): Promise<string | null> {
+    try {
+        const remote = await getDefaultRemote(workspacePath);
+        if (!remote) {
+            console.log('[Git] No remote found, will create worktree from current HEAD');
+            return null;
+        }
+
+        // Fetch latest from remote
+        console.log(`[Git] Fetching latest from remote: ${remote}`);
+        await fetch(workspacePath, remote);
+
+        const defaultBranch = await getRemoteDefaultBranch(workspacePath, remote);
+        if (!defaultBranch) {
+            console.log('[Git] Could not determine default branch, will create worktree from current HEAD');
+            return null;
+        }
+
+        const ref = `${remote}/${defaultBranch}`;
+        console.log(`[Git] Will create worktree based on: ${ref}`);
+        return ref;
+    } catch (error) {
+        console.error('[Git] Error fetching latest ref:', error);
+        return null;
+    }
+}
+
+// ============================================================================
+// Rebase and Conflict Resolution Operations
+// ============================================================================
+
+export interface ConflictedFile {
+    path: string;
+    oursContent: string;
+    theirsContent: string;
+    baseContent?: string;
+    conflictMarkers: string;
+}
+
+// Start a rebase operation
+export async function rebase(workspacePath: string, onto: string): Promise<{ success: boolean; hasConflicts: boolean; error?: string }> {
+    try {
+        await runGit(workspacePath, ['rebase', onto]);
+        return { success: true, hasConflicts: false };
+    } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : '';
+        // Check if error is due to conflicts
+        if (errorMsg.includes('CONFLICT') || errorMsg.includes('could not apply')) {
+            return { success: false, hasConflicts: true };
+        }
+        return { success: false, hasConflicts: false, error: errorMsg };
+    }
+}
+
+// Check if a rebase is in progress
+export async function isRebaseInProgress(workspacePath: string): Promise<boolean> {
+    try {
+        // Check for rebase directory
+        const rebaseMergeExists = fs.existsSync(path.join(workspacePath, '.git', 'rebase-merge'));
+        const rebaseApplyExists = fs.existsSync(path.join(workspacePath, '.git', 'rebase-apply'));
+        return rebaseMergeExists || rebaseApplyExists;
+    } catch {
+        return false;
+    }
+}
+
+// Get list of conflicted files
+export async function getConflictedFiles(workspacePath: string): Promise<ConflictedFile[]> {
+    try {
+        // Get list of unmerged files
+        const output = await runGit(workspacePath, ['diff', '--name-only', '--diff-filter=U']);
+        const filePaths = output
+            .trim()
+            .split('\n')
+            .filter(p => p.length > 0);
+
+        const conflictedFiles: ConflictedFile[] = [];
+
+        for (const filePath of filePaths) {
+            const fullPath = path.join(workspacePath, filePath);
+
+            // Read the file with conflict markers
+            let conflictMarkers = '';
+            try {
+                conflictMarkers = fs.readFileSync(fullPath, 'utf-8');
+            } catch {
+                continue;
+            }
+
+            // Get ours version (HEAD)
+            let oursContent = '';
+            try {
+                oursContent = await runGit(workspacePath, ['show', `:2:${filePath}`]);
+            } catch {
+                // File might not exist in ours
+            }
+
+            // Get theirs version (the branch being rebased onto)
+            let theirsContent = '';
+            try {
+                theirsContent = await runGit(workspacePath, ['show', `:3:${filePath}`]);
+            } catch {
+                // File might not exist in theirs
+            }
+
+            // Get base version (common ancestor)
+            let baseContent: string | undefined;
+            try {
+                baseContent = await runGit(workspacePath, ['show', `:1:${filePath}`]);
+            } catch {
+                // Base might not exist
+            }
+
+            conflictedFiles.push({
+                path: filePath,
+                oursContent,
+                theirsContent,
+                baseContent,
+                conflictMarkers,
+            });
+        }
+
+        return conflictedFiles;
+    } catch (error) {
+        console.error('[Git] Error getting conflicted files:', error);
+        return [];
+    }
+}
+
+// Resolve a conflict by writing the resolved content
+export async function resolveConflict(workspacePath: string, filePath: string, resolvedContent: string): Promise<void> {
+    const fullPath = path.join(workspacePath, filePath);
+
+    // Write the resolved content
+    fs.writeFileSync(fullPath, resolvedContent, 'utf-8');
+
+    // Stage the resolved file
+    await runGit(workspacePath, ['add', filePath]);
+}
+
+// Continue the rebase after resolving conflicts
+export async function continueRebase(workspacePath: string): Promise<{ success: boolean; hasMoreConflicts: boolean; error?: string }> {
+    try {
+        await runGit(workspacePath, ['rebase', '--continue']);
+        return { success: true, hasMoreConflicts: false };
+    } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : '';
+        if (errorMsg.includes('CONFLICT') || errorMsg.includes('could not apply')) {
+            return { success: false, hasMoreConflicts: true };
+        }
+        return { success: false, hasMoreConflicts: false, error: errorMsg };
+    }
+}
+
+// Abort the current rebase
+export async function abortRebase(workspacePath: string): Promise<void> {
+    await runGit(workspacePath, ['rebase', '--abort']);
+}
+
+// Skip the current commit in rebase
+export async function skipRebaseCommit(workspacePath: string): Promise<void> {
+    await runGit(workspacePath, ['rebase', '--skip']);
+}
+
+// Get the current rebase progress
+export async function getRebaseProgress(workspacePath: string): Promise<{ current: number; total: number } | null> {
+    try {
+        const rebaseMergePath = path.join(workspacePath, '.git', 'rebase-merge');
+        const rebaseApplyPath = path.join(workspacePath, '.git', 'rebase-apply');
+
+        let basePath = '';
+        if (fs.existsSync(rebaseMergePath)) {
+            basePath = rebaseMergePath;
+        } else if (fs.existsSync(rebaseApplyPath)) {
+            basePath = rebaseApplyPath;
+        } else {
+            return null;
+        }
+
+        const msgNumPath = path.join(basePath, 'msgnum');
+        const endPath = path.join(basePath, 'end');
+
+        if (fs.existsSync(msgNumPath) && fs.existsSync(endPath)) {
+            const current = parseInt(fs.readFileSync(msgNumPath, 'utf-8').trim(), 10);
+            const total = parseInt(fs.readFileSync(endPath, 'utf-8').trim(), 10);
+            return { current, total };
+        }
+
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+// Check if there are uncommitted changes
+export async function hasUncommittedChanges(workspacePath: string): Promise<boolean> {
+    try {
+        const output = await runGit(workspacePath, ['status', '--porcelain']);
+        return output.trim().length > 0;
+    } catch {
+        return false;
+    }
 }

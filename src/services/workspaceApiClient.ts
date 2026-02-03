@@ -1,6 +1,17 @@
 import type { APIServerInfo } from '@/types';
 import type { GitStatus, GitCommit, GitCommitDetail, GitBranch, GitStash, GitRemote } from '@/types/git';
 import type { GitWorktree, CreateWorktreeInput, CreateWorktreeResponse, WorktrunkStatus } from '@/types/worktree';
+import type {
+    GitHubStatus,
+    PRInfo,
+    CreatePRInput,
+    MergePRInput,
+    ConflictedFile,
+    ConflictResolutionResult,
+    RebaseStatus,
+    RebaseResult,
+    WorktreeCleanupAction,
+} from '@/types/github';
 
 export interface Workspace {
     id: string;
@@ -418,6 +429,97 @@ class WorkspaceAPIClient {
         return this.request('/api/worktrunk/install', {
             method: 'POST',
             body: JSON.stringify(options || {}),
+        });
+    }
+
+    // GitHub workflow operations
+    async getGitHubStatus(): Promise<GitHubStatus> {
+        return this.request('/api/github/status');
+    }
+
+    async getWorkspacePR(workspaceId: string): Promise<PRInfo | null> {
+        return this.request(`/api/workspaces/${workspaceId}/github/pr`);
+    }
+
+    async createWorkspacePR(workspaceId: string, input: CreatePRInput): Promise<PRInfo> {
+        return this.request(`/api/workspaces/${workspaceId}/github/pr`, {
+            method: 'POST',
+            body: JSON.stringify(input),
+        });
+    }
+
+    async mergeWorkspacePR(workspaceId: string, input?: MergePRInput): Promise<{ success: boolean; error?: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/github/pr/merge`, {
+            method: 'POST',
+            body: JSON.stringify(input || {}),
+        });
+    }
+
+    async closeWorkspacePR(workspaceId: string): Promise<{ success: boolean; error?: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/github/pr/close`, {
+            method: 'POST',
+        });
+    }
+
+    async getCILogs(workspaceId: string): Promise<{ logs: string; runId?: number; filePath: string; error?: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/github/ci-logs`);
+    }
+
+    // Rebase operations
+    async getRebaseStatus(workspaceId: string): Promise<RebaseStatus> {
+        return this.request(`/api/workspaces/${workspaceId}/git/rebase`);
+    }
+
+    async startRebase(workspaceId: string, onto?: string): Promise<RebaseResult> {
+        return this.request(`/api/workspaces/${workspaceId}/git/rebase`, {
+            method: 'POST',
+            body: JSON.stringify({ onto }),
+        });
+    }
+
+    async continueRebase(workspaceId: string): Promise<RebaseResult> {
+        return this.request(`/api/workspaces/${workspaceId}/git/rebase/continue`, {
+            method: 'POST',
+        });
+    }
+
+    async abortRebase(workspaceId: string): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/rebase/abort`, {
+            method: 'POST',
+        });
+    }
+
+    // Conflict resolution
+    async getConflictedFiles(workspaceId: string): Promise<{ files: ConflictedFile[] }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/conflicts`);
+    }
+
+    async resolveConflictWithAI(
+        workspaceId: string,
+        filePath: string,
+        context?: { prTitle?: string; prDescription?: string }
+    ): Promise<ConflictResolutionResult> {
+        return this.request(`/api/workspaces/${workspaceId}/git/conflicts/resolve-ai`, {
+            method: 'POST',
+            body: JSON.stringify({ filePath, context }),
+        });
+    }
+
+    async resolveAllConflictsWithAI(
+        workspaceId: string,
+        context?: { prTitle?: string; prDescription?: string }
+    ): Promise<{ results: ConflictResolutionResult[]; allResolved: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/conflicts/resolve-all-ai`, {
+            method: 'POST',
+            body: JSON.stringify({ context }),
+        });
+    }
+
+    // Worktree cleanup after merge
+    async cleanupWorktreeAfterMerge(workspaceId: string, action: WorktreeCleanupAction): Promise<{ success: boolean; action: WorktreeCleanupAction }> {
+        return this.request(`/api/workspaces/${workspaceId}/worktree/cleanup`, {
+            method: 'POST',
+            body: JSON.stringify({ action }),
         });
     }
 }

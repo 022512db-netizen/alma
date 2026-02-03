@@ -700,6 +700,19 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN auto_worktree INTEGER NOT NULL DEFAULT 0');
         } catch {}
+        // Migration: Add PR tracking columns to workspaces for GitHub workflow integration
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN pr_number INTEGER');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN pr_url TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN pr_state TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN pr_base_branch TEXT');
+        } catch {}
         // Migration: Add api_version column to providers for Azure OpenAI
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN api_version TEXT');

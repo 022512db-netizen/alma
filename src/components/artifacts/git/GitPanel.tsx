@@ -1,8 +1,9 @@
 import { memo, useCallback, useState, useRef, useEffect } from 'react';
 import useSWR from 'swr';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
-import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { workspaceApiClient, Workspace } from '@/services/workspaceApiClient';
 import { GitStatus } from '@/types/git';
+import { GitHubStatus, RebaseStatus } from '@/types/github';
 import { GitBranchSection } from './GitBranchSection';
 import { GitCommitSection } from './GitCommitSection';
 import { GitChangesSection } from './GitChangesSection';
@@ -10,6 +11,9 @@ import { GitHistorySection } from './GitHistorySection';
 import { GitStashSection } from './GitStashSection';
 import { GitCommitDetail } from './GitCommitDetail';
 import { GitFileDiff } from './GitFileDiff';
+import { GitPRSection } from './GitPRSection';
+import { GitHubStatusWarning } from './GitHubStatusWarning';
+import { ConflictResolutionPanel } from './ConflictResolutionPanel';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { GitBranch, RefreshCw, Loader2 } from 'lucide-react';
@@ -20,6 +24,23 @@ export const GitPanel = memo(function GitPanel() {
     const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(null);
     const [selectedFile, setSelectedFile] = useState<{ path: string; staged: boolean } | null>(null);
     const lastBranchRef = useRef<string | null>(null);
+
+    // Fetch workspace info
+    const { data: workspace } = useSWR<Workspace>(workspaceId ? ['workspace', workspaceId] : null, () => workspaceApiClient.getWorkspace(workspaceId!), {
+        revalidateOnFocus: false,
+    });
+
+    // Fetch GitHub CLI status (only if workspace is a worktree)
+    const { data: githubStatus } = useSWR<GitHubStatus>(workspace?.isWorktree ? ['github-status'] : null, () => workspaceApiClient.getGitHubStatus(), {
+        revalidateOnFocus: false,
+    });
+
+    // Fetch rebase status (only if workspace is a worktree)
+    const { data: rebaseStatus, mutate: refreshRebaseStatus } = useSWR<RebaseStatus>(
+        workspace?.isWorktree && workspaceId ? ['rebase-status', workspaceId] : null,
+        () => workspaceApiClient.getRebaseStatus(workspaceId!),
+        { revalidateOnFocus: false }
+    );
 
     // Fetch git status with auto-refresh
     const {
@@ -53,6 +74,17 @@ export const GitPanel = memo(function GitPanel() {
         // Trigger history refresh
         setHistoryRefreshTrigger(prev => prev + 1);
     }, [refreshStatus]);
+
+    const handleRebaseResolved = useCallback(async () => {
+        await refreshRebaseStatus();
+        await refreshStatus();
+        setHistoryRefreshTrigger(prev => prev + 1);
+    }, [refreshRebaseStatus, refreshStatus]);
+
+    const handleRebaseAborted = useCallback(async () => {
+        await refreshRebaseStatus();
+        await refreshStatus();
+    }, [refreshRebaseStatus, refreshStatus]);
 
     const handleSelectCommit = useCallback((hash: string) => {
         setSelectedCommitHash(hash);
@@ -129,6 +161,11 @@ export const GitPanel = memo(function GitPanel() {
         return <GitCommitDetail workspaceId={workspaceId} hash={selectedCommitHash} onClose={handleCloseCommitDetail} />;
     }
 
+    // Show conflict resolution panel if rebase is in progress with conflicts
+    if (rebaseStatus?.inProgress && workspaceId) {
+        return <ConflictResolutionPanel workspaceId={workspaceId} onResolved={handleRebaseResolved} onAbort={handleRebaseAborted} />;
+    }
+
     return (
         <div className="h-full flex flex-col min-w-0 overflow-hidden">
             {/* Branch and remote controls header */}
@@ -141,9 +178,24 @@ export const GitPanel = memo(function GitPanel() {
                 onRefresh={handleRefresh}
             />
 
+            {/* GitHub CLI warning for worktree workspaces */}
+            {workspace?.isWorktree && githubStatus && <GitHubStatusWarning status={githubStatus} />}
+
             {/* Scrollable content area - override Radix's internal table display to allow text truncation */}
             <ScrollArea className="flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
                 <div className="p-3 space-y-4">
+                    {/* PR section for worktree workspaces */}
+                    {workspace?.isWorktree && workspace.worktreeBranch && githubStatus?.isAuthenticated && (
+                        <GitPRSection
+                            workspaceId={workspaceId}
+                            branchName={workspace.worktreeBranch}
+                            githubStatus={githubStatus}
+                            hasChanges={(gitStatus?.staged.length ?? 0) > 0 || (gitStatus?.unstaged.length ?? 0) > 0}
+                            ahead={gitStatus?.ahead ?? 0}
+                            onRefresh={handleRefresh}
+                        />
+                    )}
+
                     {/* Commit section */}
                     <GitCommitSection workspaceId={workspaceId} hasStaged={(gitStatus?.staged.length ?? 0) > 0} onCommit={handleCommitSuccess} />
 

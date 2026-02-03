@@ -72,6 +72,14 @@ export interface ArtifactWorkspaceContextValue {
     // Initialize/cleanup
     initWorkspace: (workspaceId: string, workspacePath: string, enableArtifacts: boolean, initialShowHiddenFiles?: boolean, threadId?: string) => Promise<void>;
     cleanup: () => void;
+
+    // Message sending (for child components to send messages to chat)
+    sendMessage: ((message: string) => void) | null;
+    setSendMessage: (fn: ((message: string) => void) | null) => void;
+
+    // Generation state (for showing loading states in child components)
+    isGenerating: boolean;
+    setIsGenerating: (isGenerating: boolean) => void;
 }
 
 export const ArtifactWorkspaceContext = createContext<ArtifactWorkspaceContextValue | null>(null);

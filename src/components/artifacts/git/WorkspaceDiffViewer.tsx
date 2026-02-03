@@ -111,7 +111,7 @@ const FileWriteItem = memo(function FileWriteItem({ fileChange, isExpanded, onTo
                 )}
                 <FileCode className="size-4 text-emerald-600/70 dark:text-emerald-400/70 shrink-0" />
                 <span className="flex-1 truncate text-left text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium">write</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium min-w-[38px] text-center">write</span>
                 <span className="text-xs text-muted-foreground/70 shrink-0">{formatBytes(fileChange.bytesWritten)}</span>
                 <span className="text-xs text-muted-foreground/70 shrink-0 hidden sm:inline">{lineCount} lines</span>
             </button>
@@ -145,14 +145,18 @@ interface FileEditItemProps {
 function DiffLine({ line, type }: { line: string; type: 'added' | 'removed' | 'unchanged' }) {
     const prefix = type === 'added' ? '+' : type === 'removed' ? '-' : ' ';
     const bgClass =
-        type === 'added' ? 'bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08]' : type === 'removed' ? 'bg-rose-500/[0.06] dark:bg-rose-500/[0.08]' : '';
+        type === 'added' ? 'bg-emerald-500/[0.04] dark:bg-emerald-500/[0.06]' : type === 'removed' ? 'bg-rose-500/[0.04] dark:bg-rose-500/[0.06]' : '';
     const textClass =
-        type === 'added' ? 'text-emerald-700 dark:text-emerald-300' : type === 'removed' ? 'text-rose-700 dark:text-rose-300' : 'text-foreground/70';
+        type === 'added'
+            ? 'text-emerald-700/80 dark:text-emerald-400/70'
+            : type === 'removed'
+              ? 'text-rose-700/80 dark:text-rose-400/70'
+              : 'text-foreground/70';
     const prefixClass =
         type === 'added'
-            ? 'text-emerald-600/80 dark:text-emerald-400/80'
+            ? 'text-emerald-600/60 dark:text-emerald-500/60'
             : type === 'removed'
-              ? 'text-rose-600/80 dark:text-rose-400/80'
+              ? 'text-rose-600/60 dark:text-rose-500/60'
               : 'text-muted-foreground/50';
 
     return (
@@ -211,7 +215,7 @@ const FileEditItem = memo(function FileEditItem({ fileChange, isExpanded, onTogg
                 )}
                 <FilePen className="size-4 text-sky-600/70 dark:text-sky-400/70 shrink-0" />
                 <span className="flex-1 truncate text-left text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium">edit</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium min-w-[38px] text-center">edit</span>
                 {fileChange.replaceAll && <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground/70 shrink-0">all</span>}
                 <span className="text-xs text-muted-foreground/70 shrink-0">
                     <span className="text-rose-600/70 dark:text-rose-400/70">-{diffResult.removedLines}</span>

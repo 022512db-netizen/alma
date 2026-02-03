@@ -204,6 +204,8 @@ export function Chat({
         isOpen: isArtifactSidebarOpen,
         workspaceId,
         fileTree,
+        setSendMessage,
+        setIsGenerating,
     } = useArtifactWorkspaceContext();
 
     // Show floating artifact bar offset when workspace exists and sidebar is closed
@@ -2189,6 +2191,25 @@ export function Chat({
 
     // Keep sendMessageRef up to date with the latest sendMessage function
     sendMessageRef.current = sendMessage;
+
+    // Provide sendMessage to context for child components (e.g., GitPRSection)
+    useEffect(() => {
+        const contextSendMessage = (message: string) => {
+            pendingPromptContentRef.current = message;
+            setTimeout(() => {
+                sendMessageRef.current();
+            }, 0);
+        };
+        setSendMessage(contextSendMessage);
+        return () => {
+            setSendMessage(null);
+        };
+    }, [setSendMessage]);
+
+    // Sync localIsLoading with context's isGenerating
+    useEffect(() => {
+        setIsGenerating(localIsLoading);
+    }, [localIsLoading, setIsGenerating]);
 
     // Handle quick reply suggestion click
     const handleSuggestionClick = useCallback((suggestion: string) => {

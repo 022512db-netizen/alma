@@ -108,6 +108,8 @@ import { previewServerManager } from './previewServerManager';
 import { bunRuntime } from './bunRuntime';
 import * as gitService from './gitService';
 import * as worktrunkService from './worktrunkService';
+import * as githubService from './githubService';
+import * as conflictResolver from './conflictResolver';
 import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import { shouldCompact, estimateTotalContextTokens, isOverflow, type TokenUsage, OUTPUT_TOKEN_MAX } from './token-counter';
@@ -1636,6 +1638,28 @@ export class APIServer {
         this.app.get('/api/workspaces/:id/git/worktrees', this.getGitWorktrees.bind(this));
         this.app.post('/api/workspaces/:id/git/worktrees', this.createGitWorktree.bind(this));
         this.app.delete('/api/workspaces/:id/git/worktrees', this.deleteGitWorktree.bind(this));
+
+        // GitHub workflow routes
+        this.app.get('/api/github/status', this.getGitHubStatus.bind(this));
+        this.app.get('/api/workspaces/:id/github/pr', this.getWorkspacePR.bind(this));
+        this.app.post('/api/workspaces/:id/github/pr', this.createWorkspacePR.bind(this));
+        this.app.post('/api/workspaces/:id/github/pr/merge', this.mergeWorkspacePR.bind(this));
+        this.app.post('/api/workspaces/:id/github/pr/close', this.closeWorkspacePR.bind(this));
+        this.app.get('/api/workspaces/:id/github/pr/refresh', this.refreshWorkspacePRStatus.bind(this));
+        this.app.get('/api/workspaces/:id/github/ci-logs', this.getCILogs.bind(this));
+
+        // Git rebase and conflict resolution routes
+        this.app.get('/api/workspaces/:id/git/rebase/status', this.getRebaseStatus.bind(this));
+        this.app.post('/api/workspaces/:id/git/rebase', this.startRebase.bind(this));
+        this.app.post('/api/workspaces/:id/git/rebase/continue', this.continueRebase.bind(this));
+        this.app.post('/api/workspaces/:id/git/rebase/abort', this.abortRebase.bind(this));
+        this.app.get('/api/workspaces/:id/git/conflicts', this.getConflicts.bind(this));
+        this.app.post('/api/workspaces/:id/git/conflicts/resolve', this.resolveConflict.bind(this));
+        this.app.post('/api/workspaces/:id/git/conflicts/resolve-ai', this.resolveConflictWithAI.bind(this));
+        this.app.post('/api/workspaces/:id/git/conflicts/resolve-all-ai', this.resolveAllConflictsWithAI.bind(this));
+
+        // Worktree cleanup after merge
+        this.app.post('/api/workspaces/:id/worktree/cleanup', this.cleanupWorktreeAfterMerge.bind(this));
 
         // Worktrunk status and install routes
         this.app.get('/api/worktrunk/status', this.getWorktrunkStatus.bind(this));
@@ -8201,10 +8225,13 @@ ${memoryList}`;
                         // Ensure parent directory exists
                         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 
-                        console.log(`[AutoWorktree] Creating worktree at: ${targetPath}`);
+                        // Fetch latest from remote and get the ref to base the new branch on
+                        const startPoint = await gitService.fetchAndGetLatestRef(workspace.path);
 
-                        // Create worktree using native git with custom path
-                        const worktreeResult = await gitService.createWorktree(workspace.path, worktreeName, targetPath, true);
+                        console.log(`[AutoWorktree] Creating worktree at: ${targetPath}${startPoint ? ` (based on ${startPoint})` : ''}`);
+
+                        // Create worktree using native git with custom path, based on latest upstream
+                        const worktreeResult = await gitService.createWorktree(workspace.path, worktreeName, targetPath, true, startPoint || undefined);
 
                         // Run dependency setup in background (copies node_modules, .env, etc.)
                         worktrunkService.runDependencySetup(worktreeResult.path).catch(err => {
@@ -9313,14 +9340,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // This handles dedicated image generation models like xAI grok-imagine-image that require
                 // /v1/images/generations endpoint instead of /v1/chat/completions
                 if (modelSupportsImageOutput && provider?.type === 'custom' && provider.baseURL) {
-                    return await this.handleImageGenerationRequest(
-                        threadId,
-                        modelId,
-                        provider,
-                        messagesWithMemory,
-                        savedUserMessageId,
-                        opts
-                    );
+                    return await this.handleImageGenerationRequest(threadId, modelId, provider, messagesWithMemory, savedUserMessageId, opts);
                 }
 
                 // Determine effective reasoning effort based on model capability and user preference
@@ -13926,6 +13946,526 @@ Rules:
         } catch (error: any) {
             console.error('Error deleting git worktree:', error);
             res.status(500).json({ error: error.message || 'Failed to delete git worktree' });
+        }
+    }
+
+    // GitHub workflow operations
+    private async getGitHubStatus(_req: express.Request, res: express.Response) {
+        try {
+            // Use a temp directory for checking gh status
+            const cwd = process.cwd();
+            const status = await githubService.checkGitHubStatus(cwd);
+            res.json(status);
+        } catch (error: any) {
+            console.error('Error getting GitHub status:', error);
+            res.status(500).json({ error: error.message || 'Failed to get GitHub status' });
+        }
+    }
+
+    private async getWorkspacePR(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            // If we have a stored PR number, get its current status
+            if (workspace.prNumber) {
+                try {
+                    const prInfo = await githubService.getPRStatus(workspace.path, workspace.prNumber);
+                    // Update stored state if changed
+                    if (prInfo.state !== workspace.prState) {
+                        databaseService.updateWorkspace(id, { prState: prInfo.state });
+                    }
+                    res.json(prInfo);
+                } catch {
+                    // PR might have been deleted, clear stored info
+                    databaseService.updateWorkspace(id, {
+                        prNumber: null,
+                        prUrl: null,
+                        prState: null,
+                        prBaseBranch: null,
+                    });
+                    res.json(null);
+                }
+            } else if (workspace.worktreeBranch) {
+                // Try to find PR by branch
+                const prInfo = await githubService.getPRForBranch(workspace.path, workspace.worktreeBranch);
+                if (prInfo) {
+                    // Store the PR info
+                    databaseService.updateWorkspace(id, {
+                        prNumber: prInfo.number,
+                        prUrl: prInfo.url,
+                        prState: prInfo.state,
+                        prBaseBranch: prInfo.baseRefName,
+                    });
+                }
+                res.json(prInfo);
+            } else {
+                res.json(null);
+            }
+        } catch (error: any) {
+            console.error('Error getting workspace PR:', error);
+            res.status(500).json({ error: error.message || 'Failed to get workspace PR' });
+        }
+    }
+
+    private async createWorkspacePR(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { title, body, baseBranch, draft } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (!workspace.worktreeBranch) {
+                return res.status(400).json({ error: 'Workspace is not a worktree' });
+            }
+
+            // Check if there are unpushed commits
+            const hasUnpushed = await githubService.hasUnpushedCommits(workspace.path, workspace.worktreeBranch);
+            if (hasUnpushed) {
+                // Push the branch first
+                const pushResult = await githubService.pushBranch(workspace.path, workspace.worktreeBranch);
+                if (!pushResult.success) {
+                    return res.status(400).json({ error: `Failed to push branch: ${pushResult.error}` });
+                }
+            }
+
+            // Create the PR
+            const prInfo = await githubService.createPR(workspace.path, {
+                title: title || `[${workspace.worktreeBranch}] Changes from Alma`,
+                body,
+                baseBranch,
+                draft,
+            });
+
+            // Store PR info in workspace
+            databaseService.updateWorkspace(id, {
+                prNumber: prInfo.number,
+                prUrl: prInfo.url,
+                prState: prInfo.state,
+                prBaseBranch: prInfo.baseRefName,
+            });
+
+            res.json(prInfo);
+        } catch (error: any) {
+            console.error('Error creating workspace PR:', error);
+            res.status(500).json({ error: error.message || 'Failed to create PR' });
+        }
+    }
+
+    private async mergeWorkspacePR(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { method = 'squash' } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (!workspace.prNumber) {
+                return res.status(400).json({ error: 'No PR associated with this workspace' });
+            }
+
+            const result = await githubService.mergePR(workspace.path, workspace.prNumber, method);
+
+            if (result.success) {
+                // Update PR state
+                databaseService.updateWorkspace(id, { prState: 'MERGED' });
+            }
+
+            res.json(result);
+        } catch (error: any) {
+            console.error('Error merging workspace PR:', error);
+            res.status(500).json({ error: error.message || 'Failed to merge PR' });
+        }
+    }
+
+    private async closeWorkspacePR(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (!workspace.prNumber) {
+                return res.status(400).json({ error: 'No PR associated with this workspace' });
+            }
+
+            const result = await githubService.closePR(workspace.path, workspace.prNumber);
+
+            if (result.success) {
+                // Update PR state
+                databaseService.updateWorkspace(id, { prState: 'CLOSED' });
+            }
+
+            res.json(result);
+        } catch (error: any) {
+            console.error('Error closing workspace PR:', error);
+            res.status(500).json({ error: error.message || 'Failed to close PR' });
+        }
+    }
+
+    private async refreshWorkspacePRStatus(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (!workspace.prNumber) {
+                return res.status(400).json({ error: 'No PR associated with this workspace' });
+            }
+
+            const prInfo = await githubService.getPRStatus(workspace.path, workspace.prNumber);
+
+            // Update stored state if changed
+            if (prInfo.state !== workspace.prState) {
+                databaseService.updateWorkspace(id, { prState: prInfo.state });
+            }
+
+            res.json(prInfo);
+        } catch (error: any) {
+            console.error('Error refreshing PR status:', error);
+            res.status(500).json({ error: error.message || 'Failed to refresh PR status' });
+        }
+    }
+
+    private async getCILogs(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (!workspace.prNumber) {
+                return res.status(400).json({ error: 'No PR associated with this workspace' });
+            }
+
+            const result = await githubService.getFailedCILogs(workspace.path, workspace.prNumber);
+
+            if (result.error) {
+                return res.status(500).json({ error: result.error });
+            }
+
+            // Write logs to a markdown file in the workspace
+            const fs = await import('fs/promises');
+            const path = await import('path');
+            const attachmentsDir = '.alma-attachments';
+            const logsDir = path.join(workspace.path, attachmentsDir, 'ci-logs');
+            const logsFile = path.join(logsDir, `ci-failure-pr-${workspace.prNumber}.md`);
+
+            // Ensure directory exists
+            await fs.mkdir(logsDir, { recursive: true });
+
+            // Add .alma-attachments to .gitignore if not already present
+            const gitignorePath = path.join(workspace.path, '.gitignore');
+            try {
+                let gitignoreContent = '';
+                try {
+                    gitignoreContent = await fs.readFile(gitignorePath, 'utf-8');
+                } catch {
+                    // .gitignore doesn't exist yet
+                }
+                if (!gitignoreContent.includes(attachmentsDir)) {
+                    const newLine = gitignoreContent.endsWith('\n') || gitignoreContent === '' ? '' : '\n';
+                    await fs.writeFile(gitignorePath, `${gitignoreContent}${newLine}${attachmentsDir}/\n`, 'utf-8');
+                }
+            } catch (err) {
+                console.warn('Failed to update .gitignore:', err);
+            }
+
+            // Write the markdown file
+            const markdown = `# CI Failure Logs for PR #${workspace.prNumber}
+
+**Run ID:** ${result.runId || 'Unknown'}
+**Generated:** ${new Date().toISOString()}
+
+## Failed Job Logs
+
+\`\`\`
+${result.logs}
+\`\`\`
+`;
+            await fs.writeFile(logsFile, markdown, 'utf-8');
+
+            res.json({
+                logs: result.logs,
+                runId: result.runId,
+                filePath: logsFile,
+            });
+        } catch (error: any) {
+            console.error('Error getting CI logs:', error);
+            res.status(500).json({ error: error.message || 'Failed to get CI logs' });
+        }
+    }
+
+    // Git rebase and conflict resolution operations
+    private async getRebaseStatus(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const inProgress = await gitService.isRebaseInProgress(workspace.path);
+            const progress = inProgress ? await gitService.getRebaseProgress(workspace.path) : null;
+
+            res.json({ inProgress, progress });
+        } catch (error: any) {
+            console.error('Error getting rebase status:', error);
+            res.status(500).json({ error: error.message || 'Failed to get rebase status' });
+        }
+    }
+
+    private async startRebase(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { onto } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            // Default to rebasing onto origin/main or origin/master
+            let rebaseOnto = onto;
+            if (!rebaseOnto) {
+                const remote = await gitService.getDefaultRemote(workspace.path);
+                const defaultBranch = remote ? await gitService.getRemoteDefaultBranch(workspace.path, remote) : null;
+                rebaseOnto = remote && defaultBranch ? `${remote}/${defaultBranch}` : 'origin/main';
+
+                // Fetch first to get latest
+                if (remote) {
+                    await gitService.fetch(workspace.path, remote);
+                }
+            }
+
+            const result = await gitService.rebase(workspace.path, rebaseOnto);
+            res.json(result);
+        } catch (error: any) {
+            console.error('Error starting rebase:', error);
+            res.status(500).json({ error: error.message || 'Failed to start rebase' });
+        }
+    }
+
+    private async continueRebase(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const result = await gitService.continueRebase(workspace.path);
+            res.json(result);
+        } catch (error: any) {
+            console.error('Error continuing rebase:', error);
+            res.status(500).json({ error: error.message || 'Failed to continue rebase' });
+        }
+    }
+
+    private async abortRebase(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.abortRebase(workspace.path);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error aborting rebase:', error);
+            res.status(500).json({ error: error.message || 'Failed to abort rebase' });
+        }
+    }
+
+    private async getConflicts(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const conflicts = await gitService.getConflictedFiles(workspace.path);
+            res.json({ conflicts });
+        } catch (error: any) {
+            console.error('Error getting conflicts:', error);
+            res.status(500).json({ error: error.message || 'Failed to get conflicts' });
+        }
+    }
+
+    private async resolveConflict(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { filePath, content } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (!filePath || content === undefined) {
+                return res.status(400).json({ error: 'filePath and content are required' });
+            }
+
+            await gitService.resolveConflict(workspace.path, filePath, content);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error resolving conflict:', error);
+            res.status(500).json({ error: error.message || 'Failed to resolve conflict' });
+        }
+    }
+
+    private async resolveConflictWithAI(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { filePath, context } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            // Get the conflicted file
+            const conflicts = await gitService.getConflictedFiles(workspace.path);
+            const conflictedFile = conflicts.find(c => c.path === filePath);
+
+            if (!conflictedFile) {
+                return res.status(404).json({ error: 'Conflict not found for the specified file' });
+            }
+
+            // Resolve with AI
+            const result = await conflictResolver.resolveConflictWithAI(conflictedFile, {
+                ...context,
+                branchName: workspace.worktreeBranch || undefined,
+            });
+
+            // Apply the resolution
+            await gitService.resolveConflict(workspace.path, filePath, result.resolvedContent);
+
+            res.json(result);
+        } catch (error: any) {
+            console.error('Error resolving conflict with AI:', error);
+            res.status(500).json({ error: error.message || 'Failed to resolve conflict with AI' });
+        }
+    }
+
+    private async resolveAllConflictsWithAI(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { context } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            // Get all conflicted files
+            const conflicts = await gitService.getConflictedFiles(workspace.path);
+
+            if (conflicts.length === 0) {
+                return res.json({ results: [], message: 'No conflicts to resolve' });
+            }
+
+            // Resolve all with AI
+            const results = await conflictResolver.resolveAllConflictsWithAI(conflicts, {
+                ...context,
+                branchName: workspace.worktreeBranch || undefined,
+            });
+
+            // Apply all resolutions
+            for (const result of results) {
+                if (result.confidence !== 'low' || !result.resolvedContent.includes('<<<<<<<')) {
+                    await gitService.resolveConflict(workspace.path, result.filePath, result.resolvedContent);
+                }
+            }
+
+            res.json({ results });
+        } catch (error: any) {
+            console.error('Error resolving all conflicts with AI:', error);
+            res.status(500).json({ error: error.message || 'Failed to resolve conflicts with AI' });
+        }
+    }
+
+    private async cleanupWorktreeAfterMerge(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { action } = req.body; // 'keep' | 'delete' | 'archive'
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            if (!workspace.isWorktree || !workspace.parentWorkspaceId) {
+                return res.status(400).json({ error: 'Workspace is not a worktree' });
+            }
+
+            if (action === 'keep') {
+                // Just clear the PR info
+                databaseService.updateWorkspace(id, {
+                    prNumber: null,
+                    prUrl: null,
+                    prState: null,
+                    prBaseBranch: null,
+                });
+                return res.json({ success: true, action: 'keep' });
+            }
+
+            const parentWorkspace = databaseService.getWorkspaceById(workspace.parentWorkspaceId);
+
+            if (action === 'delete' || action === 'archive') {
+                // Delete the git worktree
+                if (parentWorkspace) {
+                    try {
+                        await gitService.deleteWorktree(parentWorkspace.path, workspace.path, true);
+                    } catch (e) {
+                        console.error('Failed to delete git worktree:', e);
+                    }
+                }
+
+                // Delete the workspace entry
+                databaseService.deleteWorkspace(id);
+
+                if (action === 'archive') {
+                    // Find and archive threads associated with this workspace
+                    const threads = databaseService.getThreadsByWorkspaceId(id);
+                    for (const thread of threads) {
+                        // Store archived status in metadata since there's no status field
+                        const existingMetadata = (thread.metadata || {}) as Record<string, unknown>;
+                        databaseService.updateThread(thread.id, {
+                            metadata: { ...existingMetadata, archived: true, archivedAt: new Date().toISOString() },
+                        });
+                    }
+                }
+
+                return res.json({ success: true, action });
+            }
+
+            res.status(400).json({ error: 'Invalid action. Must be keep, delete, or archive' });
+        } catch (error: any) {
+            console.error('Error cleaning up worktree:', error);
+            res.status(500).json({ error: error.message || 'Failed to cleanup worktree' });
         }
     }
 
