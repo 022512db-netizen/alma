@@ -1,7 +1,7 @@
 /**
  * Artifact types supported by the preview panel
  */
-export type ArtifactType = 'code' | 'react' | 'mermaid' | 'svg' | 'script';
+export type ArtifactType = 'code' | 'html' | 'react' | 'mermaid' | 'svg' | 'script';
 
 /**
  * Represents a single artifact extracted from AI response

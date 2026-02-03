@@ -11,6 +11,7 @@ interface ArtifactIndicatorProps {
 
 const typeIcons: Record<ArtifactType, typeof Code2> = {
     code: Code2,
+    html: FileCode,
     react: FileCode,
     mermaid: GitBranch,
     svg: Image,
@@ -19,6 +20,7 @@ const typeIcons: Record<ArtifactType, typeof Code2> = {
 
 const typeLabels: Record<ArtifactType, string> = {
     code: 'Code',
+    html: 'HTML',
     react: 'React',
     mermaid: 'Mermaid',
     svg: 'SVG',
