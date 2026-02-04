@@ -92,6 +92,7 @@ const defaultSettings: AppSettings = {
         sessionTimeout: 60,
         enableLogging: true,
         logLevel: 'info',
+        sandboxEnabled: false, // Disabled by default
     },
     advanced: {
         enableExperimentalFeatures: false,

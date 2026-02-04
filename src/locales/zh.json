@@ -888,6 +888,9 @@
         },
         "security": {
             "title": "安全",
+            "sandbox": "命令沙箱",
+            "sandboxEnabled": "启用 Shell 命令沙箱",
+            "sandboxEnabledDesc": "在受限环境中运行 Shell 命令，限制对敏感文件和网络的访问。有助于防止恶意命令访问敏感数据。",
             "dataEncryption": "数据加密",
             "encryptApiKeysStorageDesc": "使用本地加密算法保护 API 密钥和敏感配置信息",
             "accessControl": "访问控制",

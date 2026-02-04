@@ -883,6 +883,9 @@
         },
         "security": {
             "title": "セキュリティ",
+            "sandbox": "コマンドサンドボックス",
+            "sandboxEnabled": "シェルコマンドサンドボックスを有効化",
+            "sandboxEnabledDesc": "シェルコマンドを制限された環境で実行し、機密ファイルやネットワークへのアクセスを制限します。悪意のあるコマンドが機密データにアクセスすることを防ぎます。",
             "dataEncryption": "データ暗号化",
             "encryptApiKeysStorageDesc": "ローカル暗号化アルゴリズムを使用してAPIキーと機密設定情報を保護",
             "accessControl": "アクセス制御",

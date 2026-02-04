@@ -888,6 +888,9 @@
         },
         "security": {
             "title": "Security",
+            "sandbox": "Command Sandbox",
+            "sandboxEnabled": "Enable Shell Command Sandbox",
+            "sandboxEnabledDesc": "Run shell commands in a sandboxed environment with restricted access to sensitive files and network. Helps prevent malicious commands from accessing sensitive data.",
             "dataEncryption": "Data Encryption",
             "encryptApiKeysStorageDesc": "Use local encryption algorithms to protect API keys and sensitive configuration information",
             "accessControl": "Access Control",

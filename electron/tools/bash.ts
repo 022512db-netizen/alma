@@ -5,6 +5,7 @@ import { getWorkspaceRoot } from './utils';
 import { toolPermissionManager } from './permissionManager';
 import { analyzeBashCommand } from './bash-analyzer';
 import { getBashStreamingInfo } from './bashStreamingContext';
+import { databaseService } from '../database-sqlite';
 
 /**
  * Commands that require sandbox bypass because they need:
@@ -25,6 +26,24 @@ const SANDBOX_BYPASS_COMMANDS = [
     'afplay', // Audio playback (needs audio services)
     'defaults', // System preferences (needs prefs access)
 ];
+
+/**
+ * Check if sandbox is enabled in settings
+ * Returns false (disabled) by default if settings cannot be read
+ */
+function isSandboxEnabledInSettings(): boolean {
+    try {
+        const settings = databaseService.getSettings();
+        if (settings?.settingsData) {
+            const parsed = JSON.parse(settings.settingsData);
+            // Default to false (disabled) if not set
+            return parsed?.security?.sandboxEnabled ?? false;
+        }
+    } catch {
+        // Ignore parse errors
+    }
+    return false;
+}
 
 /**
  * Check if a command requires sandbox bypass
@@ -131,13 +150,17 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         // for other purposes (e.g., permission dialogs).
 
         // Determine if sandbox should be used
-        // Sandbox is enabled by default, but automatically disabled for:
+        // Sandbox is disabled by default, and can be enabled in settings
+        // Even when enabled, it's automatically disabled for:
         // 1. Commands explicitly requesting bypass via dangerouslyDisableSandbox
         // 2. Commands that require Apple Events or system services (osascript, etc.)
+        const sandboxEnabledInSettings = isSandboxEnabledInSettings();
         const autoBypass = requiresSandboxBypass(command);
-        const sandboxed = !dangerouslyDisableSandbox && !autoBypass;
+        const sandboxed = sandboxEnabledInSettings && !dangerouslyDisableSandbox && !autoBypass;
 
-        if (dangerouslyDisableSandbox) {
+        if (!sandboxEnabledInSettings) {
+            // Sandbox is disabled in settings, no need to log
+        } else if (dangerouslyDisableSandbox) {
             console.warn('[Bash] Sandbox disabled by dangerouslyDisableSandbox flag');
         } else if (autoBypass) {
             console.log('[Bash] Sandbox auto-bypassed for system command:', command.split(' ')[0]);

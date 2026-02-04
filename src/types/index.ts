@@ -103,6 +103,8 @@ export interface AppSettings {
         sessionTimeout: number; // minutes
         enableLogging: boolean;
         logLevel: 'error' | 'warn' | 'info' | 'debug';
+        // Sandbox settings for Bash tool
+        sandboxEnabled: boolean; // Enable OS-level sandboxing for shell commands
     };
 
     // Advanced settings
