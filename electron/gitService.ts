@@ -1004,6 +1004,16 @@ export async function fetchAndGetLatestRef(workspacePath: string): Promise<strin
         console.log(`[Git] Fetching latest from remote: ${remote}`);
         await fetch(workspacePath, remote);
 
+        // Update remote HEAD reference (this ensures refs/remotes/origin/HEAD is set correctly)
+        // git fetch doesn't update this ref, but git remote set-head --auto does
+        try {
+            console.log(`[Git] Updating remote HEAD reference for: ${remote}`);
+            await runGit(workspacePath, ['remote', 'set-head', remote, '--auto']);
+        } catch (setHeadError) {
+            // This can fail if remote doesn't support it, but we can continue with fallback logic
+            console.log('[Git] Could not auto-set remote HEAD, will use fallback detection');
+        }
+
         const defaultBranch = await getRemoteDefaultBranch(workspacePath, remote);
         if (!defaultBranch) {
             console.log('[Git] Could not determine default branch, will create worktree from current HEAD');
