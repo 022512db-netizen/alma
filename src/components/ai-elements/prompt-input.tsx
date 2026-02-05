@@ -9,11 +9,26 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { ChatStatus } from 'ai';
-import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon, Eye, Wrench, Brain, Code2 } from 'lucide-react';
+import {
+    CheckIcon,
+    ChevronDownIcon,
+    ImageIcon,
+    Loader2Icon,
+    PaperclipIcon,
+    SendIcon,
+    SquareIcon,
+    XIcon,
+    Eye,
+    Wrench,
+    Brain,
+    Code2,
+    AlertCircle,
+} from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ModelCapabilities } from '@/types/api';
-import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent } from 'react';
-import { Children, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import type { ChangeEvent, ComponentProps, ErrorInfo, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { Children, Component, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import * as Sentry from '@sentry/electron/renderer';
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement> & {
     onFileDrop?: (file: File, dataUrl?: string, mediaType?: string, filePath?: string) => void;
@@ -1131,6 +1146,101 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                 </Command>
             </PopoverContent>
         </Popover>
+    );
+});
+
+/**
+ * Sanitize model data for Sentry reporting.
+ * Removes any potentially sensitive information and extracts only structural data.
+ */
+function sanitizeModelsForSentry(models: ModelOption[]): Array<{
+    valueType: string;
+    labelType: string;
+    modelIdType: string;
+    providerNameType: string;
+    providerTypeType: string;
+    hasCapabilities: boolean;
+    // Include raw values for debugging object-as-string issues
+    rawValueSample?: unknown;
+    rawLabelSample?: unknown;
+    rawModelIdSample?: unknown;
+    rawProviderNameSample?: unknown;
+}> {
+    return models.slice(0, 5).map(model => ({
+        valueType: typeof model.value,
+        labelType: typeof model.label,
+        modelIdType: typeof model.modelId,
+        providerNameType: typeof model.providerName,
+        providerTypeType: typeof model.providerType,
+        hasCapabilities: !!model.capabilities,
+        // Include raw values to debug object-as-string issues (first 3 models only)
+        rawValueSample: model.value && typeof model.value === 'object' ? JSON.stringify(model.value).slice(0, 100) : undefined,
+        rawLabelSample: model.label && typeof model.label === 'object' ? JSON.stringify(model.label).slice(0, 100) : undefined,
+        rawModelIdSample: model.modelId && typeof model.modelId === 'object' ? JSON.stringify(model.modelId).slice(0, 100) : undefined,
+        rawProviderNameSample: model.providerName && typeof model.providerName === 'object' ? JSON.stringify(model.providerName).slice(0, 100) : undefined,
+    }));
+}
+
+/**
+ * Error boundary specifically for the ModelCombobox.
+ * Catches render errors and reports model data structure to Sentry for debugging.
+ */
+class ModelComboboxErrorBoundary extends Component<{ children: ReactNode; models: ModelOption[]; value?: string }, { hasError: boolean; error: Error | null }> {
+    constructor(props: { children: ReactNode; models: ModelOption[]; value?: string }) {
+        super(props);
+        this.state = { hasError: false, error: null };
+    }
+
+    static getDerivedStateFromError(error: Error): { hasError: boolean; error: Error } {
+        return { hasError: true, error };
+    }
+
+    componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
+        console.error('ModelComboboxErrorBoundary caught an error:', error, errorInfo);
+
+        // Report to Sentry with sanitized model data
+        Sentry.withScope(scope => {
+            scope.setTag('component', 'ModelCombobox');
+            scope.setExtra('modelsCount', this.props.models.length);
+            scope.setExtra('currentValue', this.props.value);
+            scope.setExtra('modelDataStructure', sanitizeModelsForSentry(this.props.models));
+            scope.setExtra('componentStack', errorInfo.componentStack);
+            Sentry.captureException(error);
+        });
+    }
+
+    handleRetry = (): void => {
+        this.setState({ hasError: false, error: null });
+    };
+
+    render(): ReactNode {
+        if (this.state.hasError) {
+            return (
+                <Button
+                    variant="ghost"
+                    disabled
+                    className={cn('border-none !bg-transparent font-medium !text-muted-foreground shadow-none', '!px-2.5 !text-xs !h-9 justify-between gap-2')}
+                    onClick={this.handleRetry}
+                >
+                    <AlertCircle className="h-3 w-3 text-destructive" />
+                    <span className="text-destructive text-xs">Model selector error</span>
+                </Button>
+            );
+        }
+
+        return this.props.children;
+    }
+}
+
+/**
+ * Safe wrapper around PromptInputModelCombobox with error boundary.
+ * Use this instead of PromptInputModelCombobox directly to prevent app crashes.
+ */
+export const SafePromptInputModelCombobox = memo(function SafePromptInputModelCombobox(props: PromptInputModelComboboxProps) {
+    return (
+        <ModelComboboxErrorBoundary models={props.models} value={props.value}>
+            <PromptInputModelCombobox {...props} />
+        </ModelComboboxErrorBoundary>
     );
 });
 

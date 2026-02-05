@@ -17,7 +17,7 @@ import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
-import { PromptInputModelCombobox } from '@/components/ai-elements/prompt-input';
+import { SafePromptInputModelCombobox } from '@/components/ai-elements/prompt-input';
 import EmojiPicker, { EmojiStyle } from 'emoji-picker-react';
 
 interface PromptAppEditorProps {
@@ -503,17 +503,19 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     <div className="space-y-2">
                         <Label>{t('promptApps.editor.model') || 'Model'} *</Label>
                         <div className="flex items-center gap-3">
-                            <PromptInputModelCombobox
+                            <SafePromptInputModelCombobox
                                 value={selectedModel || ''}
                                 onValueChange={v => setSelectedModel(v || null)}
                                 models={
                                     models?.map(model => {
                                         const safeName = safeModelName(model.name, model.id);
+                                        const safeId = safeModelName(model.id, '');
+                                        const safeProviderName = safeModelName(model.providerName, model.providerId);
                                         return {
-                                            value: `${model.providerId}:${model.id}`,
-                                            label: safeName && safeName !== model.id ? safeName : model.id,
-                                            modelId: model.id,
-                                            providerName: model.providerName,
+                                            value: `${model.providerId}:${safeId}`,
+                                            label: safeName && safeName !== safeId ? safeName : safeId,
+                                            modelId: safeId,
+                                            providerName: safeProviderName,
                                             providerType: model.providerType,
                                             capabilities: model.capabilities,
                                         };

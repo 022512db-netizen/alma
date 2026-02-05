@@ -5,7 +5,7 @@ import {
     PromptInput,
     PromptInputAttachments,
     PromptInputFileUpload,
-    PromptInputModelCombobox,
+    SafePromptInputModelCombobox,
     PromptInputSubmit,
     PromptInputTextarea,
     PromptInputTextareaRef,
@@ -130,11 +130,13 @@ export function QuickChat() {
             Array.isArray(models) && models.length > 0
                 ? models.map(model => {
                       const safeName = safeModelName(model.name, model.id);
+                      const safeId = safeModelName(model.id, '');
+                      const safeProviderName = safeModelName(model.providerName, model.providerId);
                       return {
-                          value: `${model.providerId}:${model.id}`,
-                          label: safeName && safeName !== model.id ? safeName : model.id,
-                          modelId: model.id,
-                          providerName: model.providerName,
+                          value: `${model.providerId}:${safeId}`,
+                          label: safeName && safeName !== safeId ? safeName : safeId,
+                          modelId: safeId,
+                          providerName: safeProviderName,
                           providerType: model.providerType,
                       };
                   })
@@ -901,7 +903,7 @@ export function QuickChat() {
                                     onMCPServersChange={setSelectedMCPServers}
                                     onOpenChange={handleToolSelectorOpenChange}
                                 />
-                                <PromptInputModelCombobox
+                                <SafePromptInputModelCombobox
                                     value={selectedModel}
                                     onValueChange={handleModelSelect}
                                     open={isModelSelectOpen}

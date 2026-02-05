@@ -31,7 +31,7 @@ import {
     PromptInput,
     PromptInputAttachments,
     PromptInputFileUpload,
-    PromptInputModelCombobox,
+    SafePromptInputModelCombobox,
     PromptInputSubmit,
     PromptInputTextarea,
     PromptInputTextareaRef,
@@ -513,11 +513,13 @@ export function Chat({
         () =>
             models?.map(model => {
                 const safeName = safeModelName(model.name, model.id);
+                const safeId = safeModelName(model.id, '');
+                const safeProviderName = safeModelName(model.providerName, model.providerId);
                 return {
-                    value: `${model.providerId}:${model.id}`,
-                    label: safeName && safeName !== model.id ? safeName : model.id,
-                    modelId: model.id,
-                    providerName: model.providerName,
+                    value: `${model.providerId}:${safeId}`,
+                    label: safeName && safeName !== safeId ? safeName : safeId,
+                    modelId: safeId,
+                    providerName: safeProviderName,
                     providerType: model.providerType,
                     capabilities: model.capabilities,
                 };
@@ -2488,7 +2490,7 @@ export function Chat({
                                 {selectedModelSupportsReasoning && (
                                     <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                                 )}
-                                <PromptInputModelCombobox value={selectedModel} onValueChange={handleModelChange} models={modelOptions} />
+                                <SafePromptInputModelCombobox value={selectedModel} onValueChange={handleModelChange} models={modelOptions} />
                                 {contextUsage && (
                                     <Tooltip>
                                         <TooltipTrigger asChild>
