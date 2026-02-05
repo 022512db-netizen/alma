@@ -1,6 +1,6 @@
 import { memo, useState, useCallback, useEffect, useRef } from 'react';
 import useSWR from 'swr';
-import { GitPullRequest, RefreshCw, GitMerge, Loader2, ExternalLink, AlertTriangle, Check, GitCommitHorizontal, Wrench } from 'lucide-react';
+import { GitPullRequest, RefreshCw, GitMerge, Loader2, ExternalLink, AlertTriangle, Check, GitCommitHorizontal, Wrench, ArrowUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
@@ -38,7 +38,7 @@ export const GitPRSection = memo(function GitPRSection({ workspaceId, branchName
         () => workspaceApiClient.getWorkspacePR(workspaceId),
         {
             // Poll every 15 seconds when PR is open and checks haven't succeeded
-            refreshInterval: (data) => {
+            refreshInterval: data => {
                 if (data?.state === 'OPEN' && data?.checksStatus !== 'SUCCESS') {
                     return 15000; // 15 seconds
                 }
@@ -90,6 +90,13 @@ Please read this file to understand the CI failures, then make the necessary cod
             sendMessage(
                 'Please help me commit the current changes and push to the remote branch using git. Follow conventional commit format (e.g., feat:, fix:, refactor:). Create multiple commits if the changes are logically separate.'
             );
+        }
+    }, [sendMessage]);
+
+    const handlePush = useCallback(() => {
+        if (sendMessage) {
+            setIsCommittingAndPushing(true);
+            sendMessage('Please push the current branch to the remote repository using git.');
         }
     }, [sendMessage]);
 
@@ -290,11 +297,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                                         onClick={handleFixCI}
                                         disabled={!sendMessage || isFixingCI}
                                     >
-                                        {isFixingCI ? (
-                                            <Loader2 className="size-3 animate-spin" />
-                                        ) : (
-                                            <Wrench className="size-3" />
-                                        )}
+                                        {isFixingCI ? <Loader2 className="size-3 animate-spin" /> : <Wrench className="size-3" />}
                                         <span className="text-[10px] font-medium">Fix</span>
                                     </button>
                                 )}
@@ -330,7 +333,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                 {/* PR Actions */}
                 {prInfo.state === 'OPEN' && (
                     <div className="px-3.5 py-2.5 border-t border-border/50 flex items-center gap-2">
-                        {hasChanges || ahead > 0 ? (
+                        {hasChanges ? (
                             <Button
                                 size="sm"
                                 className="h-8 flex-1 text-xs font-medium"
@@ -343,6 +346,11 @@ Please read this file to understand the CI failures, then make the necessary cod
                                     <GitCommitHorizontal className="size-3.5 mr-1.5" />
                                 )}
                                 Commit & Push
+                            </Button>
+                        ) : ahead > 0 ? (
+                            <Button size="sm" className="h-8 flex-1 text-xs font-medium" onClick={handlePush} disabled={!sendMessage || isCommitAndPushLoading}>
+                                {isCommitAndPushLoading ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <ArrowUp className="size-3.5 mr-1.5" />}
+                                Push
                             </Button>
                         ) : (
                             <>
