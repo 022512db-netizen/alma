@@ -76,6 +76,9 @@ import {
     threadLabels,
     type ThreadLabel,
     type NewThreadLabel,
+    threadDiffStatsCache,
+    type ThreadDiffStatsCache,
+    type NewThreadDiffStatsCache,
 } from './database-schema';
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
@@ -246,6 +249,18 @@ export class DatabaseService {
                 provider_id TEXT NOT NULL,
                 models TEXT NOT NULL,
                 fetched_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createThreadDiffStatsCacheTable = `
+            CREATE TABLE IF NOT EXISTS thread_diff_stats_cache (
+                id TEXT PRIMARY KEY,
+                thread_updated_at TEXT NOT NULL,
+                additions INTEGER NOT NULL DEFAULT 0,
+                deletions INTEGER NOT NULL DEFAULT 0,
+                files_changed INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
@@ -533,6 +548,7 @@ export class DatabaseService {
         this.sqlite.exec(createProvidersTable);
         this.sqlite.exec(createModelCapabilitiesCacheTable);
         this.sqlite.exec(createProviderModelsCacheTable);
+        this.sqlite.exec(createThreadDiffStatsCacheTable);
         this.sqlite.exec(createPromptAppsTable);
         this.sqlite.exec(createPromptAppExecutionsTable);
         this.sqlite.exec(createGalleryImagesTable);
@@ -2780,6 +2796,63 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
         this.db.delete(providerModelsCache).run();
+    }
+
+    // Thread Diff Stats Cache CRUD
+    getThreadDiffStatsCache(threadId: string): ThreadDiffStatsCache | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(threadDiffStatsCache).where(eq(threadDiffStatsCache.id, threadId)).get();
+    }
+
+    setThreadDiffStatsCache(
+        threadId: string,
+        threadUpdatedAt: string,
+        stats: { additions: number; deletions: number; filesChanged: number }
+    ): ThreadDiffStatsCache {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const existing = this.getThreadDiffStatsCache(threadId);
+
+        if (existing) {
+            const result = this.db
+                .update(threadDiffStatsCache)
+                .set({
+                    threadUpdatedAt,
+                    additions: stats.additions,
+                    deletions: stats.deletions,
+                    filesChanged: stats.filesChanged,
+                    updatedAt: now,
+                })
+                .where(eq(threadDiffStatsCache.id, threadId))
+                .returning()
+                .get();
+            return result;
+        } else {
+            const newEntry: NewThreadDiffStatsCache = {
+                id: threadId,
+                threadUpdatedAt,
+                additions: stats.additions,
+                deletions: stats.deletions,
+                filesChanged: stats.filesChanged,
+                createdAt: now,
+                updatedAt: now,
+            };
+            const result = this.db.insert(threadDiffStatsCache).values(newEntry).returning().get();
+            return result;
+        }
+    }
+
+    deleteThreadDiffStatsCache(threadId: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        const result = this.db.delete(threadDiffStatsCache).where(eq(threadDiffStatsCache.id, threadId)).run();
+        return result.changes > 0;
     }
 
     searchThreads(keyword: string, options?: { limit?: number; contextSize?: number; maxMessagesPerThread?: number }): ThreadSearchResult[] {

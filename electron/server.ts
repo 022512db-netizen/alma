@@ -955,8 +955,7 @@ export class APIServer {
     // Cache for usage stats to avoid recomputing on every request
     private usageStatsCache: { data: any; timestamp: number; key: string } | null = null;
     private static USAGE_STATS_CACHE_TTL = 60000; // 60 seconds
-    // Cache for thread diff stats (keyed by threadId, stores updatedAt for invalidation)
-    private threadDiffStatsCache = new Map<string, { updatedAt: string; additions: number; deletions: number; filesChanged: number }>();
+    // Thread diff stats cache is now persisted in the database (via databaseService.getThreadDiffStatsCache/setThreadDiffStatsCache)
     // Background migration state
     private usageMigrationRunning = false;
     private subagentAccumulators = new Map<
@@ -5349,8 +5348,8 @@ export class APIServer {
                 return res.status(404).json({ error: 'Thread not found' });
             }
 
-            // Clean up diff stats cache
-            this.threadDiffStatsCache.delete(id);
+            // Clean up diff stats cache from database
+            databaseService.deleteThreadDiffStatsCache(id);
 
             // Clean up any ACP sessions associated with this thread
             acpSessionManager.cleanupSession(id).catch(error => {
@@ -5921,9 +5920,9 @@ export class APIServer {
                 return;
             }
 
-            // Check cache
-            const cached = this.threadDiffStatsCache.get(threadId);
-            if (cached && cached.updatedAt === thread.updatedAt) {
+            // Check persistent database cache
+            const cached = databaseService.getThreadDiffStatsCache(threadId);
+            if (cached && cached.threadUpdatedAt === thread.updatedAt) {
                 res.json({
                     additions: cached.additions,
                     deletions: cached.deletions,
@@ -6005,11 +6004,8 @@ export class APIServer {
                 filesChanged: filesChanged.size,
             };
 
-            // Cache the result
-            this.threadDiffStatsCache.set(threadId, {
-                updatedAt: thread.updatedAt,
-                ...result,
-            });
+            // Cache the result in the database for persistence across app restarts
+            databaseService.setThreadDiffStatsCache(threadId, thread.updatedAt, result);
 
             res.json(result);
         } catch (error) {

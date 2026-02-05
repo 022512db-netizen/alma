@@ -533,6 +533,20 @@ export const providerModelsCache = sqliteTable('provider_models_cache', {
 export type ProviderModelsCache = InferSelectModel<typeof providerModelsCache>;
 export type NewProviderModelsCache = InferInsertModel<typeof providerModelsCache>;
 
+// Thread diff stats cache table - stores diff stats for threads to avoid recomputing on each app restart
+export const threadDiffStatsCache = sqliteTable('thread_diff_stats_cache', {
+    id: text('id').primaryKey(), // thread ID
+    threadUpdatedAt: text('thread_updated_at').notNull(), // thread.updatedAt for cache invalidation
+    additions: integer('additions').notNull().default(0),
+    deletions: integer('deletions').notNull().default(0),
+    filesChanged: integer('files_changed').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type ThreadDiffStatsCache = InferSelectModel<typeof threadDiffStatsCache>;
+export type NewThreadDiffStatsCache = InferInsertModel<typeof threadDiffStatsCache>;
+
 // MCP Server configuration schema - supports both stdio and remote transports
 export interface MCPStdioConfigData {
     command: string;
