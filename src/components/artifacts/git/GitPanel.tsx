@@ -1,5 +1,5 @@
 import { memo, useCallback, useState, useRef, useEffect } from 'react';
-import useSWR from 'swr';
+import useSWR, { mutate } from 'swr';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { workspaceApiClient, Workspace } from '@/services/workspaceApiClient';
 import { GitStatus } from '@/types/git';
@@ -64,10 +64,17 @@ export const GitPanel = memo(function GitPanel() {
     }, [gitStatus?.branch]);
 
     const handleRefresh = useCallback(async () => {
-        await refreshStatus();
+        // For worktree workspaces, fetch from remote first to update ahead/behind info
+        if (workspace?.isWorktree && workspaceId) {
+            const freshStatus = await workspaceApiClient.getGitStatus(workspaceId, { fetch: true });
+            // Update SWR cache with fresh data
+            await mutate(['git-status', workspaceId], freshStatus, { revalidate: false });
+        } else {
+            await refreshStatus();
+        }
         // Trigger history refresh (needed for branch switches, pull, etc.)
         setHistoryRefreshTrigger(prev => prev + 1);
-    }, [refreshStatus]);
+    }, [refreshStatus, workspace?.isWorktree, workspaceId]);
 
     const handleCommitSuccess = useCallback(async () => {
         await refreshStatus();
@@ -196,8 +203,10 @@ export const GitPanel = memo(function GitPanel() {
                         />
                     )}
 
-                    {/* Commit section */}
-                    <GitCommitSection workspaceId={workspaceId} hasStaged={(gitStatus?.staged.length ?? 0) > 0} onCommit={handleCommitSuccess} />
+                    {/* Commit section - hide when workspace can create PR (worktree with GitHub auth) */}
+                    {!(workspace?.isWorktree && githubStatus?.isAuthenticated) && (
+                        <GitCommitSection workspaceId={workspaceId} hasStaged={(gitStatus?.staged.length ?? 0) > 0} onCommit={handleCommitSuccess} />
+                    )}
 
                     {/* Changes section */}
                     <GitChangesSection

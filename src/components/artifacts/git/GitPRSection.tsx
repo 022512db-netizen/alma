@@ -47,6 +47,55 @@ export const GitPRSection = memo(function GitPRSection({ workspaceId, branchName
         }
     );
 
+    // Auto-poll git status when PR is open and ahead > 0 (waiting for push to be reflected)
+    useEffect(() => {
+        if (!prInfo || prInfo.state !== 'OPEN' || ahead === 0 || hasChanges) {
+            return;
+        }
+
+        let interval: ReturnType<typeof setInterval> | null = null;
+
+        const startPolling = () => {
+            if (interval) return;
+            // Poll every 5 seconds to check if ahead has become 0
+            interval = setInterval(() => {
+                // Only poll if window is visible
+                if (document.visibilityState === 'visible') {
+                    onRefresh();
+                }
+            }, 5000);
+        };
+
+        const stopPolling = () => {
+            if (interval) {
+                clearInterval(interval);
+                interval = null;
+            }
+        };
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                // Window became visible, do an immediate refresh then start polling
+                onRefresh();
+                startPolling();
+            } else {
+                stopPolling();
+            }
+        };
+
+        // Start polling if window is visible
+        if (document.visibilityState === 'visible') {
+            startPolling();
+        }
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+
+        return () => {
+            stopPolling();
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+        };
+    }, [prInfo?.state, ahead, hasChanges, onRefresh]);
+
     const handleCreatePR = useCallback(() => {
         if (sendMessage) {
             setIsCreatingPR(true);

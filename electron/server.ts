@@ -13389,13 +13389,27 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
     private async getGitStatus(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
+            const shouldFetch = req.query.fetch === 'true';
             const workspace = databaseService.getWorkspaceById(id);
 
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
+            // Optionally fetch from remote first to update ahead/behind info
+            if (shouldFetch) {
+                console.log('[Server] getGitStatus: fetching for', workspace.path);
+                try {
+                    await gitService.fetch(workspace.path);
+                    console.log('[Server] getGitStatus: fetch completed');
+                } catch (err) {
+                    console.error('[Server] getGitStatus: fetch error:', err);
+                    // Ignore fetch errors, still return status
+                }
+            }
+
             const status = await gitService.getStatus(workspace.path);
+            console.log('[Server] getGitStatus: returning status, ahead=', status.ahead, 'behind=', status.behind);
             res.json(status);
         } catch (error) {
             console.error('Error getting git status:', error);
@@ -14571,6 +14585,9 @@ ${result.logs}
             const parentWorkspace = databaseService.getWorkspaceById(workspace.parentWorkspaceId);
 
             if (action === 'delete' || action === 'archive') {
+                // Get threads BEFORE deleting workspace (foreign key sets workspaceId to null on delete)
+                const threads = action === 'archive' ? databaseService.getThreadsByWorkspaceId(id) : [];
+
                 // Delete the git worktree
                 if (parentWorkspace) {
                     try {
@@ -14584,14 +14601,9 @@ ${result.logs}
                 databaseService.deleteWorkspace(id);
 
                 if (action === 'archive') {
-                    // Find and archive threads associated with this workspace
-                    const threads = databaseService.getThreadsByWorkspaceId(id);
+                    // Archive (delete) threads associated with this workspace
                     for (const thread of threads) {
-                        // Store archived status in metadata since there's no status field
-                        const existingMetadata = (thread.metadata || {}) as Record<string, unknown>;
-                        databaseService.updateThread(thread.id, {
-                            metadata: { ...existingMetadata, archived: true, archivedAt: new Date().toISOString() },
-                        });
+                        databaseService.deleteThread(thread.id);
                     }
                 }
 

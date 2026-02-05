@@ -241,8 +241,13 @@ class WorkspaceAPIClient {
     }
 
     // Git operations
-    async getGitStatus(workspaceId: string): Promise<GitStatus> {
-        return this.request(`/api/workspaces/${workspaceId}/git/status`);
+    async getGitStatus(workspaceId: string, options?: { fetch?: boolean }): Promise<GitStatus> {
+        const params = new URLSearchParams();
+        if (options?.fetch) {
+            params.set('fetch', 'true');
+        }
+        const query = params.toString();
+        return this.request(`/api/workspaces/${workspaceId}/git/status${query ? `?${query}` : ''}`);
     }
 
     async isGitRepo(workspaceId: string): Promise<{ isGitRepo: boolean }> {

@@ -211,6 +211,39 @@ export const VirtualizedMessageList = memo(
                 }
             }, [messages.length]);
 
+            // Auto-scroll during streaming when content height changes
+            // This handles the case where the last message content grows during generation
+            useEffect(() => {
+                if (!isLoading || !isAtBottomRef.current) return;
+
+                let animationFrameId: number;
+                let lastScrollSize = virtuaRef.current?.scrollSize ?? 0;
+
+                const checkAndScroll = () => {
+                    const vlist = virtuaRef.current;
+                    if (!vlist) {
+                        animationFrameId = requestAnimationFrame(checkAndScroll);
+                        return;
+                    }
+
+                    const currentScrollSize = vlist.scrollSize;
+
+                    // If content height increased and we should be at bottom, scroll to bottom
+                    if (currentScrollSize > lastScrollSize && isAtBottomRef.current) {
+                        vlist.scrollTo(currentScrollSize);
+                    }
+
+                    lastScrollSize = currentScrollSize;
+                    animationFrameId = requestAnimationFrame(checkAndScroll);
+                };
+
+                animationFrameId = requestAnimationFrame(checkAndScroll);
+
+                return () => {
+                    cancelAnimationFrame(animationFrameId);
+                };
+            }, [isLoading]);
+
             // Expose imperative methods
             useImperativeHandle(
                 ref,

@@ -362,6 +362,46 @@ export async function getStatus(workspacePath: string): Promise<GitStatus> {
             }
         }
 
+        // Recalculate ahead/behind using rev-list for accuracy
+        // For PR workflows, we want to track commits not yet pushed to the PR branch (origin/<branch>)
+        // Not the distance from the base branch (upstream, which might be origin/main)
+        // Priority: 1) origin/<branch> if it exists (for PR push status)
+        //           2) upstream as fallback (for non-pushed branches)
+        let remoteRef: string | null = null;
+        const defaultRemote = branch ? await getDefaultRemote(workspacePath) : null;
+
+        // First, try to use origin/<branch> - this is what we care about for push status
+        if (branch && defaultRemote) {
+            const branchRef = `${defaultRemote}/${branch}`;
+            try {
+                await runGit(workspacePath, ['rev-parse', '--verify', branchRef]);
+                remoteRef = branchRef;
+                console.log('[GitService] getStatus: using branch remote ref:', remoteRef);
+            } catch {
+                // Remote branch doesn't exist yet, fall back to upstream
+                remoteRef = upstream;
+                console.log('[GitService] getStatus: branch remote ref not found, using upstream:', remoteRef);
+            }
+        } else {
+            remoteRef = upstream;
+        }
+
+        console.log('[GitService] getStatus: branch=', branch, 'upstream=', upstream, 'remoteRef=', remoteRef, 'initial ahead=', ahead);
+        if (remoteRef && branch) {
+            try {
+                const aheadOutput = await runGit(workspacePath, ['rev-list', '--count', `${remoteRef}..HEAD`]);
+                const behindOutput = await runGit(workspacePath, ['rev-list', '--count', `HEAD..${remoteRef}`]);
+                const newAhead = parseInt(aheadOutput.trim(), 10) || 0;
+                const newBehind = parseInt(behindOutput.trim(), 10) || 0;
+                console.log('[GitService] getStatus: rev-list result ahead=', newAhead, 'behind=', newBehind);
+                ahead = newAhead;
+                behind = newBehind;
+            } catch (err) {
+                console.error('[GitService] getStatus: rev-list failed:', err);
+                // rev-list failed, keep values from git status
+            }
+        }
+
         return {
             isGitRepo: true,
             branch,
