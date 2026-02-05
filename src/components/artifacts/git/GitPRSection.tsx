@@ -262,18 +262,18 @@ Please read this file to understand the CI failures, then make the necessary cod
     // PR exists
     const stateColor =
         prInfo.state === 'OPEN'
-            ? 'bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 border-emerald-500/20'
+            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400/80 border-emerald-500/20'
             : prInfo.state === 'MERGED'
-              ? 'bg-violet-500/10 text-violet-500 dark:text-violet-400 border-violet-500/20'
-              : 'bg-rose-500/10 text-rose-500 dark:text-rose-400 border-rose-500/20';
+              ? 'bg-violet-500/10 text-violet-600 dark:text-violet-400/80 border-violet-500/20'
+              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400/80 border-rose-500/20';
 
     const mergeableStatus = prInfo.mergeable === 'MERGEABLE' ? 'Can be merged' : prInfo.mergeable === 'CONFLICTING' ? 'Has conflicts' : 'Unknown';
 
     const mergeableColor =
         prInfo.mergeable === 'MERGEABLE'
-            ? 'text-emerald-600 dark:text-emerald-400'
+            ? 'text-emerald-600 dark:text-emerald-400/80'
             : prInfo.mergeable === 'CONFLICTING'
-              ? 'text-amber-600 dark:text-amber-400'
+              ? 'text-amber-600 dark:text-amber-400/80'
               : 'text-muted-foreground';
 
     return (
@@ -310,9 +310,9 @@ Please read this file to understand the CI failures, then make the necessary cod
                     <div className="flex items-center justify-between">
                         <span className="text-muted-foreground/80">Changes</span>
                         <span className="font-medium">
-                            <span className="text-emerald-600 dark:text-emerald-400">+{prInfo.additions}</span>
+                            <span className="text-emerald-600 dark:text-emerald-400/70">+{prInfo.additions}</span>
                             <span className="mx-1 text-muted-foreground/50">/</span>
-                            <span className="text-rose-600 dark:text-rose-400">-{prInfo.deletions}</span>
+                            <span className="text-rose-600 dark:text-rose-400/70">-{prInfo.deletions}</span>
                             <span className="text-muted-foreground/70 ml-1.5">({prInfo.changedFiles} files)</span>
                         </span>
                     </div>
@@ -332,17 +332,17 @@ Please read this file to understand the CI failures, then make the necessary cod
                                     className={cn(
                                         'font-medium',
                                         prInfo.checksStatus === 'SUCCESS'
-                                            ? 'text-emerald-600 dark:text-emerald-400'
+                                            ? 'text-emerald-600 dark:text-emerald-400/80'
                                             : prInfo.checksStatus === 'FAILURE'
-                                              ? 'text-rose-600 dark:text-rose-400'
-                                              : 'text-amber-600 dark:text-amber-400'
+                                              ? 'text-rose-600 dark:text-rose-400/80'
+                                              : 'text-amber-600 dark:text-amber-400/80'
                                     )}
                                 >
                                     {prInfo.checksStatus}
                                 </span>
                                 {prInfo.checksStatus === 'FAILURE' && prInfo.state === 'OPEN' && (
                                     <button
-                                        className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300 transition-colors disabled:opacity-50"
+                                        className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400/80 hover:text-rose-500 dark:hover:text-rose-300/80 transition-colors disabled:opacity-50"
                                         onClick={handleFixCI}
                                         disabled={!sendMessage || isFixingCI}
                                     >
@@ -360,10 +360,10 @@ Please read this file to understand the CI failures, then make the necessary cod
                                 className={cn(
                                     'font-medium',
                                     prInfo.reviewDecision === 'APPROVED'
-                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        ? 'text-emerald-600 dark:text-emerald-400/80'
                                         : prInfo.reviewDecision === 'CHANGES_REQUESTED'
-                                          ? 'text-rose-600 dark:text-rose-400'
-                                          : 'text-amber-600 dark:text-amber-400'
+                                          ? 'text-rose-600 dark:text-rose-400/80'
+                                          : 'text-amber-600 dark:text-amber-400/80'
                                 )}
                             >
                                 {prInfo.reviewDecision.replace('_', ' ')}
@@ -375,7 +375,7 @@ Please read this file to understand the CI failures, then make the necessary cod
                 {/* Error message */}
                 {error && (
                     <div className="px-3.5 pb-2">
-                        <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
+                        <p className="text-xs text-rose-600 dark:text-rose-400/80">{error}</p>
                     </div>
                 )}
 

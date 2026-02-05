@@ -5786,7 +5786,10 @@ export class APIServer {
     private getThreadFileWrites(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
-            const messages = databaseService.getMessagesByThreadId(threadId);
+            // Include both direct messages and subagent messages
+            const directMessages = databaseService.getMessagesByThreadId(threadId);
+            const subagentMessages = databaseService.getSubagentMessagesByThreadId(threadId);
+            const messages = [...directMessages, ...subagentMessages];
 
             interface FileWriteChange {
                 type: 'write';
@@ -5929,8 +5932,10 @@ export class APIServer {
                 return;
             }
 
-            // Calculate diff stats
-            const messages = databaseService.getMessagesByThreadId(threadId);
+            // Calculate diff stats - include both direct messages and subagent messages
+            const directMessages = databaseService.getMessagesByThreadId(threadId);
+            const subagentMessages = databaseService.getSubagentMessagesByThreadId(threadId);
+            const allMessages = [...directMessages, ...subagentMessages];
 
             let additions = 0;
             let deletions = 0;
@@ -5942,7 +5947,7 @@ export class APIServer {
                 return str.split('\n').length;
             };
 
-            for (const message of messages) {
+            for (const message of allMessages) {
                 const uiMessage = message.message;
                 if (!uiMessage || !uiMessage.parts) continue;
 

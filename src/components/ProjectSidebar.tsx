@@ -84,10 +84,10 @@ const DiffStatsBadge = React.memo(function DiffStatsBadge({ threadId }: { thread
     }
 
     return (
-        <span className="inline-flex items-center gap-0.5 text-[10px] opacity-70">
-            {stats.additions > 0 && <span className="text-green-600 dark:text-green-400/80">+{stats.additions}</span>}
-            {stats.additions > 0 && stats.deletions > 0 && <span className="text-muted-foreground/60">/</span>}
-            {stats.deletions > 0 && <span className="text-red-600/80 dark:text-red-400/70">-{stats.deletions}</span>}
+        <span className="inline-flex items-center gap-0.5 text-[10px] ml-auto">
+            {stats.additions > 0 && <span className="text-emerald-600/70 dark:text-emerald-400/60 font-medium">+{stats.additions}</span>}
+            {stats.additions > 0 && stats.deletions > 0 && <span className="text-muted-foreground/40">/</span>}
+            {stats.deletions > 0 && <span className="text-rose-600/60 dark:text-rose-400/50 font-medium">-{stats.deletions}</span>}
         </span>
     );
 });
@@ -559,7 +559,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         getScrollElement: () => listParentRef.current,
         estimateSize: index => {
             const item = virtualItems[index];
-            return item?.type === 'group-header' ? 40 : 52; // Group header (36 + 4px padding) vs thread height
+            return item?.type === 'group-header' ? 36 : 40; // Compact heights
         },
         overscan: 5,
         getItemKey: index => {
@@ -642,8 +642,15 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         return name.charAt(0).toUpperCase();
     };
 
+    // Track previous pathname to only auto-expand on actual navigation
+    const prevPathnameRef = useRef(location.pathname);
+
     // Auto-expand the group when navigating to a thread
     useEffect(() => {
+        // Only run when pathname actually changes (not on other dependency changes)
+        if (prevPathnameRef.current === location.pathname) return;
+        prevPathnameRef.current = location.pathname;
+
         // Extract thread ID from path like /chat/:threadId
         const match = location.pathname.match(/^\/chat\/([^/]+)/);
         if (!match) return;
@@ -674,27 +681,26 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         }
 
         // Auto-expand if collapsed
-        if (collapsedProjects.has(groupId)) {
-            setCollapsedProjects(prev => {
-                const next = new Set(prev);
-                next.delete(groupId);
-                // Save to settings
-                const sections: Record<string, boolean> = {};
-                next.forEach(id => {
-                    sections[id] = true;
-                });
-                if (settings?.ui) {
-                    void updateSettings({
-                        ui: {
-                            ...settings.ui,
-                            projectSidebarSections: sections,
-                        },
-                    });
-                }
-                return next;
+        setCollapsedProjects(prev => {
+            if (!prev.has(groupId)) return prev;
+            const next = new Set(prev);
+            next.delete(groupId);
+            // Save to settings
+            const sections: Record<string, boolean> = {};
+            next.forEach(id => {
+                sections[id] = true;
             });
-        }
-    }, [location.pathname, threads, workspaces, collapsedProjects, settings?.ui, updateSettings]);
+            if (settings?.ui) {
+                void updateSettings({
+                    ui: {
+                        ...settings.ui,
+                        projectSidebarSections: sections,
+                    },
+                });
+            }
+            return next;
+        });
+    }, [location.pathname, threads, workspaces, settings?.ui, updateSettings]);
 
     return (
         <DiffStatsContext.Provider value={diffStatsMap}>
@@ -758,37 +764,37 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                             key={`header-${item.workspaceId}`}
                                             data-index={virtualRow.index}
                                             ref={rowVirtualizer.measureElement}
-                                            className="absolute left-0 top-0 w-full pb-1"
+                                            className="absolute left-0 top-0 w-full"
                                             style={{ transform: `translateY(${virtualRow.start}px)` }}
                                         >
                                             <div
-                                                className="flex items-center justify-between px-2 py-1.5 cursor-pointer hover:bg-muted/50 rounded-md transition-colors group mt-2 first:mt-0"
+                                                className="flex items-center justify-between px-1.5 py-1 cursor-pointer hover:bg-muted/40 rounded-lg transition-colors group"
                                                 onClick={() => toggleProjectCollapse(item.workspaceId)}
                                             >
-                                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                <div className="flex items-center gap-1.5 min-w-0 flex-1">
                                                     <ChevronRight
-                                                        size={14}
+                                                        size={12}
                                                         className={cn(
-                                                            'text-muted-foreground flex-shrink-0 transition-transform duration-200',
+                                                            'text-muted-foreground/70 flex-shrink-0 transition-transform duration-200',
                                                             !isGroupCollapsed && 'rotate-90'
                                                         )}
                                                     />
-                                                    <div className="w-6 h-6 rounded-md bg-muted flex items-center justify-center flex-shrink-0">
-                                                        <span className="text-xs font-medium text-muted-foreground">{workspaceLetter}</span>
+                                                    <div className="w-5 h-5 rounded-md bg-gradient-to-br from-muted to-muted/60 flex items-center justify-center flex-shrink-0 shadow-sm">
+                                                        <span className="text-[10px] font-semibold text-muted-foreground/80">{workspaceLetter}</span>
                                                     </div>
-                                                    <span className="text-sm font-medium truncate text-left flex-1">{workspaceName}</span>
+                                                    <span className="text-[13px] font-medium truncate text-left flex-1 text-foreground/90">{workspaceName}</span>
                                                 </div>
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
+                                                    className="h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
                                                     onClick={e => {
                                                         e.stopPropagation();
                                                         handleNewThreadInWorkspace(item.workspace?.id ?? null);
                                                     }}
                                                     title={t('chat.newChat')}
                                                 >
-                                                    <Plus size={14} />
+                                                    <Plus size={12} />
                                                 </Button>
                                             </div>
                                         </div>
@@ -808,7 +814,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                         key={thread.id}
                                         data-index={virtualRow.index}
                                         ref={rowVirtualizer.measureElement}
-                                        className="absolute left-0 top-0 w-full pl-4"
+                                        className="absolute left-0 top-0 w-full pl-5"
                                         style={{ transform: `translateY(${virtualRow.start}px)` }}
                                     >
                                         <div
@@ -822,19 +828,19 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                             <Button
                                                 variant={isActive ? 'secondary' : 'ghost'}
                                                 className={cn(
-                                                    'w-full justify-start h-auto py-2 px-3 overflow-hidden transition-all duration-200 dark:hover:text-sidebar-foreground',
+                                                    'w-full justify-start h-auto py-1.5 px-2.5 overflow-hidden transition-all duration-150 dark:hover:text-sidebar-foreground rounded-lg',
                                                     collapsed && 'justify-center px-2 pr-2',
-                                                    !isActive && 'text-sidebar-foreground/80'
+                                                    !isActive && 'text-sidebar-foreground/80 hover:bg-muted/40'
                                                 )}
                                                 onClick={() => navigate(`/chat/${thread.id}`)}
                                             >
                                                 {!collapsed && (
-                                                    <div className="flex-1 text-left min-w-0 pr-4">
-                                                        <div className="truncate text-sm font-medium flex items-center gap-1.5">
+                                                    <div className="flex-1 text-left min-w-0 pr-3">
+                                                        <div className="truncate text-[13px] font-medium flex items-center gap-1.5 leading-tight">
                                                             {thread.isFavorited && (
                                                                 <Star
-                                                                    size={12}
-                                                                    className="text-amber-500/50 fill-amber-500/50 flex-shrink-0"
+                                                                    size={11}
+                                                                    className="text-amber-500/60 fill-amber-500/60 flex-shrink-0"
                                                                 />
                                                             )}
                                                             <ThreadTitle
@@ -844,14 +850,16 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                 onAnimationComplete={() => clearTitleGenerated(thread.id)}
                                                             />
                                                         </div>
-                                                        <div className="text-xs text-muted-foreground truncate mt-0.5 flex items-center gap-1">
-                                                            {relativeTime && <span>{relativeTime}</span>}
-                                                            {thread.isGenerating && (
-                                                                <>
-                                                                    <span>·</span>
-                                                                    <span className="text-primary">{t('sidebar.project.working')}</span>
-                                                                </>
-                                                            )}
+                                                        <div className="text-[11px] text-muted-foreground/70 mt-px flex items-center gap-1">
+                                                            <span className="truncate">
+                                                                {relativeTime && <span>{relativeTime}</span>}
+                                                                {thread.isGenerating && (
+                                                                    <>
+                                                                        <span className="text-muted-foreground/40"> · </span>
+                                                                        <span className="text-primary/80 font-medium">{t('sidebar.project.working')}</span>
+                                                                    </>
+                                                                )}
+                                                            </span>
                                                             <DiffStatsBadge threadId={thread.id} />
                                                         </div>
                                                     </div>
@@ -859,10 +867,13 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                             </Button>
                                             {!collapsed &&
                                                 (thread.isGenerating ? (
-                                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse" />
+                                                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-primary/60 animate-pulse" />
+                                                        <span className="absolute w-2.5 h-2.5 rounded-full bg-primary/20 animate-ping" />
+                                                    </span>
                                                 ) : (
                                                     <button
-                                                        className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                                        className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/60 hover:text-destructive/80 opacity-0 group-hover:opacity-100 transition-all duration-150 p-0.5 rounded"
                                                         onClick={e => {
                                                             e.stopPropagation();
                                                             if (e.shiftKey) {
@@ -873,7 +884,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                         }}
                                                         title={t('common.delete')}
                                                     >
-                                                        <CircleX size={14} />
+                                                        <CircleX size={13} />
                                                     </button>
                                                 ))}
                                         </div>
