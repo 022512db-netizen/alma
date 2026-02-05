@@ -58,7 +58,7 @@ export interface AppSettings {
         wordWrap: boolean;
         showMinimap: boolean;
         useSystemCaret: boolean; // Use system caret instead of custom animated caret in prompt input
-        sidebarMode: 'simple' | 'gtd'; // Sidebar display mode: simple (default) or GTD (advanced with status/labels)
+        sidebarMode: 'simple' | 'gtd' | 'project'; // Sidebar display mode: simple (default), GTD (advanced with status/labels), or project (grouped by workspace)
         // GTD sidebar section collapse states (persisted across restarts)
         gtdSidebarSections?: {
             favorites?: boolean;
@@ -69,6 +69,8 @@ export interface AppSettings {
             archived?: boolean;
             labels?: Record<string, boolean>; // Label ID -> expanded state
         };
+        // Project sidebar section collapse states (persisted across restarts)
+        projectSidebarSections?: Record<string, boolean>; // Workspace ID -> collapsed state
     };
 
     // Network settings

@@ -198,6 +198,10 @@ class ChatAPIClient {
         return this.request<{ fileWrites: ThreadFileChange[] }>(`/api/threads/${threadId}/file-writes`);
     }
 
+    async getThreadDiffStats(threadId: string): Promise<{ additions: number; deletions: number; filesChanged: number }> {
+        return this.request<{ additions: number; deletions: number; filesChanged: number }>(`/api/threads/${threadId}/diff-stats`);
+    }
+
     async deleteMessage(messageId: string): Promise<void> {
         await this.request(`/api/messages/${messageId}`, {
             method: 'DELETE',

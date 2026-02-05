@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { AppSettings } from '@/types';
 import { useI18n, useTheme } from '@/hooks';
-import { LaptopMinimal, Moon, Sun, ChevronsUpDown, Check, List, LayoutGrid, Plus, Pencil, Trash2 } from 'lucide-react';
+import { LaptopMinimal, Moon, Sun, ChevronsUpDown, Check, List, LayoutGrid, Plus, Pencil, Trash2, FolderKanban } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import useSWR from 'swr';
 import { threadLabelsApiClient } from '@/services/threadLabelsApiClient';
@@ -337,8 +337,9 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                 <div className="space-y-4">
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.ui.sidebarMode')}</label>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-3 gap-3">
                             {[
+                                { value: 'project', label: t('settings.ui.sidebarProject'), icon: <FolderKanban size={20} />, desc: t('settings.ui.sidebarProjectDesc') },
                                 { value: 'simple', label: t('settings.ui.sidebarSimple'), icon: <List size={20} />, desc: t('settings.ui.sidebarSimpleDesc') },
                                 { value: 'gtd', label: t('settings.ui.sidebarGtd'), icon: <LayoutGrid size={20} />, desc: t('settings.ui.sidebarGtdDesc') },
                             ].map(mode => (

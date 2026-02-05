@@ -955,6 +955,8 @@ export class APIServer {
     // Cache for usage stats to avoid recomputing on every request
     private usageStatsCache: { data: any; timestamp: number; key: string } | null = null;
     private static USAGE_STATS_CACHE_TTL = 60000; // 60 seconds
+    // Cache for thread diff stats (keyed by threadId, stores updatedAt for invalidation)
+    private threadDiffStatsCache = new Map<string, { updatedAt: string; additions: number; deletions: number; filesChanged: number }>();
     // Background migration state
     private usageMigrationRunning = false;
     private subagentAccumulators = new Map<
@@ -1404,6 +1406,7 @@ export class APIServer {
         this.app.get('/api/threads/:threadId/subagent-messages', this.getSubagentMessages.bind(this));
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
         this.app.get('/api/threads/:threadId/file-writes', this.getThreadFileWrites.bind(this));
+        this.app.get('/api/threads/:threadId/diff-stats', this.getThreadDiffStats.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
         this.app.post('/api/messages/:messageId/rollback', this.rollbackToMessage.bind(this));
@@ -1616,6 +1619,7 @@ export class APIServer {
         this.app.post('/api/workspaces/:id/git/unstage-all', this.unstageAllFiles.bind(this));
         this.app.post('/api/workspaces/:id/git/discard', this.discardChanges.bind(this));
         this.app.get('/api/workspaces/:id/git/diff', this.getGitDiff.bind(this));
+        this.app.get('/api/workspaces/:id/git/diff-stats', this.getGitDiffStats.bind(this));
         this.app.post('/api/workspaces/:id/git/commit', this.createGitCommit.bind(this));
         this.app.get('/api/workspaces/:id/git/log', this.getGitLog.bind(this));
         this.app.get('/api/workspaces/:id/git/commit/:hash', this.getGitCommitDetail.bind(this));
@@ -5345,6 +5349,9 @@ export class APIServer {
                 return res.status(404).json({ error: 'Thread not found' });
             }
 
+            // Clean up diff stats cache
+            this.threadDiffStatsCache.delete(id);
+
             // Clean up any ACP sessions associated with this thread
             acpSessionManager.cleanupSession(id).catch(error => {
                 console.error('[ACP] Error cleaning up sessions for deleted thread:', error);
@@ -5892,6 +5899,117 @@ export class APIServer {
         } catch (error) {
             console.error('Error getting thread file writes:', error);
             res.status(500).json({ error: 'Failed to get thread file writes' });
+        }
+    }
+
+    /**
+     * GET /api/threads/:threadId/diff-stats
+     * Calculate diff stats based on Edit and Write tool calls in the thread
+     * Results are cached and invalidated when thread.updatedAt changes
+     */
+    private getThreadDiffStats(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+
+            // Get thread to check updatedAt for cache validation
+            const thread = databaseService.getThreadById(threadId);
+            if (!thread) {
+                res.json({ additions: 0, deletions: 0, filesChanged: 0 });
+                return;
+            }
+
+            // Check cache
+            const cached = this.threadDiffStatsCache.get(threadId);
+            if (cached && cached.updatedAt === thread.updatedAt) {
+                res.json({
+                    additions: cached.additions,
+                    deletions: cached.deletions,
+                    filesChanged: cached.filesChanged,
+                });
+                return;
+            }
+
+            // Calculate diff stats
+            const messages = databaseService.getMessagesByThreadId(threadId);
+
+            let additions = 0;
+            let deletions = 0;
+            const filesChanged = new Set<string>();
+
+            // Helper to count lines in a string
+            const countLines = (str: string): number => {
+                if (!str) return 0;
+                return str.split('\n').length;
+            };
+
+            for (const message of messages) {
+                const uiMessage = message.message;
+                if (!uiMessage || !uiMessage.parts) continue;
+
+                for (const part of uiMessage.parts) {
+                    const toolPart = part as any;
+                    const isDone = toolPart.state === 'done' || toolPart.state === 'output-available';
+
+                    // Write tool: count all lines as additions
+                    if (part.type === 'tool-Write' && isDone && toolPart.input?.file_path && toolPart.input?.content) {
+                        const content = toolPart.input.content;
+                        additions += countLines(content);
+                        filesChanged.add(toolPart.input.file_path);
+                    }
+
+                    // Edit tool: calculate diff between old_string and new_string
+                    if (
+                        part.type === 'tool-Edit' &&
+                        isDone &&
+                        toolPart.input?.file_path &&
+                        toolPart.input?.old_string !== undefined &&
+                        toolPart.input?.new_string !== undefined
+                    ) {
+                        const oldLines = countLines(toolPart.input.old_string);
+                        const newLines = countLines(toolPart.input.new_string);
+                        const diff = newLines - oldLines;
+
+                        if (diff > 0) {
+                            additions += diff;
+                        } else if (diff < 0) {
+                            deletions += Math.abs(diff);
+                        }
+                        // If lines are equal but content changed, count as 1 modification each
+                        if (diff === 0 && toolPart.input.old_string !== toolPart.input.new_string) {
+                            // Count character-level changes as additions/deletions
+                            const oldLen = toolPart.input.old_string.length;
+                            const newLen = toolPart.input.new_string.length;
+                            if (newLen > oldLen) {
+                                additions += 1;
+                            } else if (oldLen > newLen) {
+                                deletions += 1;
+                            } else {
+                                // Same length but different content - count as 1 change
+                                additions += 1;
+                                deletions += 1;
+                            }
+                        }
+                        filesChanged.add(toolPart.input.file_path);
+                    }
+                }
+            }
+
+            const result = {
+                additions,
+                deletions,
+                filesChanged: filesChanged.size,
+            };
+
+            // Cache the result
+            this.threadDiffStatsCache.set(threadId, {
+                updatedAt: thread.updatedAt,
+                ...result,
+            });
+
+            res.json(result);
+        } catch (error) {
+            console.error('Error getting thread diff stats:', error);
+            res.status(500).json({ error: 'Failed to get thread diff stats' });
         }
     }
 
@@ -13438,6 +13556,24 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         } catch (error) {
             console.error('Error getting git diff:', error);
             res.status(500).json({ error: 'Failed to get git diff' });
+        }
+    }
+
+    private async getGitDiffStats(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const stats = await gitService.getDiffStats(workspace.path);
+            res.json(stats);
+        } catch (error) {
+            console.error('Error getting git diff stats:', error);
+            res.status(500).json({ error: 'Failed to get git diff stats' });
         }
     }
 

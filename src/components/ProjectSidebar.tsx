@@ -1,0 +1,1054 @@
+import * as React from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { ChevronRight, CircleX, Cog, ImageIcon, MoreHorizontal, Music, Plus, Star, ArrowUpCircle } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
+import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
+import { useI18n, useSettings, useThreads, useWorkspaces } from '@/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { UpdaterDialog } from '@/components/UpdaterDialog';
+import type { AutoUpdateStatusPayload } from '@/types';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
+import type { ChatThread } from '@/lib/newChatThreads';
+import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
+import { ThreadTitle } from './ThreadTitle';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import type { Workspace } from '@/services/workspaceApiClient';
+import { chatApiClient } from '@/services/chatApiClient';
+import { formatDistanceToNow } from 'date-fns';
+import useSWR from 'swr';
+
+interface DiffStats {
+    additions: number;
+    deletions: number;
+    filesChanged: number;
+}
+
+// Context for sharing diff stats across the sidebar (keyed by thread ID)
+const DiffStatsContext = React.createContext<Map<string, DiffStats>>(new Map());
+
+// Hook to fetch diff stats for multiple threads at once (based on Edit/Write tool calls)
+function useThreadsDiffStats(threadIds: string[]) {
+    const { data } = useSWR<Map<string, DiffStats>>(
+        threadIds.length > 0 ? ['thread-diff-stats-batch', ...threadIds.sort()] : null,
+        async () => {
+            const results = new Map<string, DiffStats>();
+            // Fetch in parallel but limit concurrency
+            const batchSize = 3;
+            for (let i = 0; i < threadIds.length; i += batchSize) {
+                const batch = threadIds.slice(i, i + batchSize);
+                const batchResults = await Promise.all(
+                    batch.map(async id => {
+                        try {
+                            const stats = await chatApiClient.getThreadDiffStats(id);
+                            return { id, stats };
+                        } catch {
+                            return { id, stats: { additions: 0, deletions: 0, filesChanged: 0 } };
+                        }
+                    })
+                );
+                batchResults.forEach(({ id, stats }) => results.set(id, stats));
+            }
+            return results;
+        },
+        {
+            revalidateOnFocus: false,
+            dedupingInterval: 60000, // 1 minute deduping
+            refreshInterval: 120000, // Refresh every 2 minutes
+        }
+    );
+
+    return data ?? new Map();
+}
+
+// Component to display diff stats badge (memoized)
+const DiffStatsBadge = React.memo(function DiffStatsBadge({ threadId }: { threadId: string }) {
+    const diffStatsMap = React.useContext(DiffStatsContext);
+    const stats = diffStatsMap.get(threadId);
+
+    if (!stats || (stats.additions === 0 && stats.deletions === 0)) {
+        return null;
+    }
+
+    return (
+        <span className="inline-flex items-center gap-0.5 text-[10px] opacity-70">
+            {stats.additions > 0 && <span className="text-green-600 dark:text-green-400/80">+{stats.additions}</span>}
+            {stats.additions > 0 && stats.deletions > 0 && <span className="text-muted-foreground/60">/</span>}
+            {stats.deletions > 0 && <span className="text-red-600/80 dark:text-red-400/70">-{stats.deletions}</span>}
+        </span>
+    );
+});
+
+interface ProjectSidebarProps {
+    className?: string;
+    collapsed?: boolean;
+    onToggle?: () => void;
+    width?: number;
+    onWidthChange?: (width: number) => void;
+    onResizingChange?: (isResizing: boolean) => void;
+    minWidth?: number;
+    maxWidth?: number;
+}
+
+interface ProjectGroup {
+    workspace: Workspace | null;
+    threads: ChatThread[];
+}
+
+// Virtual list item types for flattened rendering
+type VirtualItem =
+    | { type: 'group-header'; workspaceId: string; workspace: Workspace | null }
+    | { type: 'thread'; thread: ChatThread; workspaceId: string };
+
+export function ProjectSidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: ProjectSidebarProps) {
+    const { t } = useI18n();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const { settings, updateSettings } = useSettings();
+    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated } = useThreads();
+    const { workspaces, mutate: mutateWorkspaces } = useWorkspaces({ includeWorktrees: true });
+    const { openManager, openRunner } = usePromptAppsContext();
+    const [isResizing, setIsResizing] = useState(false);
+    const [startX, setStartX] = useState(0);
+    const [startWidth, setStartWidth] = useState(0);
+    const [isSettingsClicked, setIsSettingsClicked] = useState(false);
+    const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+    const moreMenuCloseTimerRef = useRef<number | null>(null);
+    const sidebarRef = useRef<HTMLDivElement>(null);
+    const listParentRef = useRef<HTMLDivElement>(null);
+    const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(new Set());
+    const [removedThreadIds, setRemovedThreadIds] = useState<Set<string>>(new Set());
+    const deletionSnapshotsRef = useRef<Map<string, { thread: ChatThread; index: number; wasActive: boolean }>>(new Map());
+    const deletionTimersRef = useRef<Record<string, number>>({});
+    const previousThreadsRef = useRef<ChatThread[]>([]);
+    const animationCompletedIdsRef = useRef<Set<string>>(new Set());
+    const threadsRef = useRef(threads);
+    threadsRef.current = threads;
+
+    // Collapsed state for project groups
+    const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => {
+        // Initialize from settings or empty set
+        const saved = settings?.ui?.projectSidebarSections;
+        if (saved) {
+            return new Set(
+                Object.entries(saved)
+                    .filter(([, collapsed]) => collapsed)
+                    .map(([id]) => id)
+            );
+        }
+        return new Set();
+    });
+
+    // Platform detection for conditional styling
+    const { isMac } = usePlatformContext();
+
+    // Delete confirmation state
+    const [deleteConfirmThread, setDeleteConfirmThread] = useState<{ thread: ChatThread; isActive: boolean } | null>(null);
+
+    // Auto-update state
+    const [updateStatus, setUpdateStatus] = useState<AutoUpdateStatusPayload | null>(null);
+    const [isUpdaterOpen, setIsUpdaterOpen] = useState(false);
+
+    // Scroll state for gradient indicators
+    const [canScrollUp, setCanScrollUp] = useState(false);
+    const [canScrollDown, setCanScrollDown] = useState(false);
+
+    // Listen for auto-update status
+    useEffect(() => {
+        let unsubscribe: (() => void) | undefined;
+
+        const bootstrap = async () => {
+            if (!window.almaApp) return;
+            try {
+                const info = await window.almaApp.getInfo();
+                if (info.autoUpdateSupported) {
+                    setUpdateStatus(info.autoUpdateStatus);
+                }
+                unsubscribe = window.almaApp.onAutoUpdateStatus?.(payload => {
+                    setUpdateStatus(payload);
+                });
+            } catch (error) {
+                console.error('Failed to initialize auto-update listener:', error);
+            }
+        };
+
+        bootstrap();
+
+        return () => {
+            unsubscribe?.();
+        };
+    }, []);
+
+    const hasUpdate = updateStatus?.status === 'update-available' || updateStatus?.status === 'update-downloaded';
+
+    // Use settings width if not provided
+    const actualWidth = width ?? settings?.ui?.sidebarWidth ?? 200;
+
+    const handleMouseDown = useCallback(
+        (e: React.MouseEvent) => {
+            e.preventDefault();
+            setIsResizing(true);
+            onResizingChange?.(true);
+            setStartX(e.clientX);
+            setStartWidth(actualWidth);
+        },
+        [actualWidth, onResizingChange]
+    );
+
+    useEffect(() => {
+        const handleMouseMove = (e: MouseEvent) => {
+            if (!isResizing || collapsed) return;
+
+            const deltaX = e.clientX - startX;
+            const newWidth = startWidth + deltaX;
+            const constrainedWidth = Math.max(minWidth, Math.min(maxWidth, newWidth));
+
+            if (onWidthChange) {
+                onWidthChange(constrainedWidth);
+            }
+        };
+
+        const handleMouseUp = () => {
+            setIsResizing(false);
+            onResizingChange?.(false);
+        };
+
+        if (isResizing) {
+            document.addEventListener('mousemove', handleMouseMove);
+            document.addEventListener('mouseup', handleMouseUp);
+            document.body.style.cursor = 'col-resize';
+            document.body.style.userSelect = 'none';
+        }
+
+        return () => {
+            document.removeEventListener('mousemove', handleMouseMove);
+            document.removeEventListener('mouseup', handleMouseUp);
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+        };
+    }, [isResizing, collapsed, minWidth, maxWidth, onWidthChange, startX, startWidth, onResizingChange]);
+
+    useEffect(() => {
+        const timers = deletionTimersRef.current;
+        return () => {
+            Object.values(timers).forEach(timer => clearTimeout(timer));
+        };
+    }, []);
+
+    useEffect(() => {
+        setRemovedThreadIds(prev => {
+            if (prev.size === 0) return prev;
+            const threadIdSet = new Set(threads.map(thread => thread.id));
+            let changed = false;
+            const next = new Set(prev);
+            prev.forEach(id => {
+                if (!threadIdSet.has(id) && !animationCompletedIdsRef.current.has(id)) {
+                    next.delete(id);
+                    changed = true;
+                }
+            });
+            return changed ? next : prev;
+        });
+    }, [threads]);
+
+    const finalizeThreadDeletion = useCallback((threadId: string) => {
+        deletionSnapshotsRef.current.delete(threadId);
+        setDeletingThreadIds(prev => {
+            if (!prev.has(threadId)) return prev;
+            const next = new Set(prev);
+            next.delete(threadId);
+            return next;
+        });
+        if (deletionTimersRef.current[threadId]) {
+            clearTimeout(deletionTimersRef.current[threadId]);
+            delete deletionTimersRef.current[threadId];
+        }
+    }, []);
+
+    const markThreadDeleting = useCallback(
+        (thread: ChatThread, fallbackIndex?: number, wasActive?: boolean) => {
+            const currentThreads = threadsRef.current;
+            const baseIndex = currentThreads.findIndex(item => item.id === thread.id);
+            const snapshotIndex = baseIndex >= 0 ? baseIndex : typeof fallbackIndex === 'number' ? fallbackIndex : currentThreads.length;
+            if (!deletionSnapshotsRef.current.has(thread.id)) {
+                deletionSnapshotsRef.current.set(thread.id, { thread, index: snapshotIndex, wasActive: wasActive ?? false });
+            }
+
+            setRemovedThreadIds(prev => {
+                if (prev.has(thread.id)) return prev;
+                const next = new Set(prev);
+                next.add(thread.id);
+                return next;
+            });
+
+            setDeletingThreadIds(prev => {
+                if (prev.has(thread.id)) return prev;
+                const next = new Set(prev);
+                next.add(thread.id);
+                return next;
+            });
+
+            if (typeof window === 'undefined') {
+                finalizeThreadDeletion(thread.id);
+                return;
+            }
+
+            if (deletionTimersRef.current[thread.id]) {
+                clearTimeout(deletionTimersRef.current[thread.id]);
+            }
+
+            deletionTimersRef.current[thread.id] = window.setTimeout(() => {
+                finalizeThreadDeletion(thread.id);
+            }, MESSAGE_SMOKE_DURATION_MS);
+        },
+        [finalizeThreadDeletion]
+    );
+
+    useEffect(() => {
+        const prevThreads = previousThreadsRef.current;
+        previousThreadsRef.current = threads;
+
+        if (prevThreads.length === 0) {
+            return;
+        }
+
+        const currentIds = new Set(threads.map(thread => thread.id));
+        prevThreads.forEach((thread, index) => {
+            if (!currentIds.has(thread.id) && !deletingThreadIds.has(thread.id) && !animationCompletedIdsRef.current.has(thread.id)) {
+                markThreadDeleting(thread, index);
+            }
+        });
+    }, [threads, deletingThreadIds, markThreadDeleting]);
+
+    const handleThreadDelete = useCallback(
+        (thread: ChatThread, isActive: boolean) => {
+            const currentThreads = threadsRef.current;
+            const fallbackIndex = currentThreads.findIndex(item => item.id === thread.id);
+
+            const threadElement = document.querySelector(`[data-thread-id="${thread.id}"]`);
+            if (threadElement) {
+                animationCompletedIdsRef.current.add(thread.id);
+                markThreadDeleting(thread, fallbackIndex >= 0 ? fallbackIndex : undefined, isActive);
+
+                (threadElement as HTMLElement).style.pointerEvents = 'none';
+                threadElement.animate(
+                    [
+                        { opacity: 1, transform: 'translateY(0) scale(1)', filter: 'blur(0px)' },
+                        { opacity: 0, transform: 'translateY(-20px) scale(1.1)', filter: 'blur(8px)' },
+                    ],
+                    {
+                        duration: MESSAGE_SMOKE_DURATION_MS,
+                        easing: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
+                        fill: 'forwards',
+                    }
+                );
+
+                deleteThread(thread.id, false).catch(error => {
+                    console.error('Failed to delete thread:', error);
+                });
+            } else {
+                markThreadDeleting(thread, fallbackIndex >= 0 ? fallbackIndex : undefined, isActive);
+                deleteThread(thread.id, false).catch(error => {
+                    console.error('Failed to delete thread:', error);
+                });
+            }
+
+            if (isActive) {
+                setTimeout(() => {
+                    navigate('/');
+                }, MESSAGE_SMOKE_DURATION_MS);
+            }
+        },
+        [deleteThread, markThreadDeleting, navigate]
+    );
+
+    // Handle delete confirmation
+    const handleDeleteConfirm = useCallback(() => {
+        if (deleteConfirmThread) {
+            handleThreadDelete(deleteConfirmThread.thread, deleteConfirmThread.isActive);
+            setDeleteConfirmThread(null);
+        }
+    }, [deleteConfirmThread, handleThreadDelete]);
+
+    // Toggle project collapse
+    const toggleProjectCollapse = useCallback(
+        (workspaceId: string) => {
+            setCollapsedProjects(prev => {
+                const next = new Set(prev);
+                if (next.has(workspaceId)) {
+                    next.delete(workspaceId);
+                } else {
+                    next.add(workspaceId);
+                }
+                // Save to settings
+                const sections: Record<string, boolean> = {};
+                next.forEach(id => {
+                    sections[id] = true;
+                });
+                if (settings?.ui) {
+                    void updateSettings({
+                        ui: {
+                            ...settings.ui,
+                            projectSidebarSections: sections,
+                        },
+                    });
+                }
+                return next;
+            });
+        },
+        [settings?.ui, updateSettings]
+    );
+
+    // Create new thread in workspace
+    const handleNewThreadInWorkspace = useCallback(
+        async (workspaceId: string | null) => {
+            try {
+                // Auto-expand the group if it's collapsed
+                const groupId = workspaceId ?? '__uncategorized__';
+                if (collapsedProjects.has(groupId)) {
+                    setCollapsedProjects(prev => {
+                        const next = new Set(prev);
+                        next.delete(groupId);
+                        // Save to settings
+                        const sections: Record<string, boolean> = {};
+                        next.forEach(id => {
+                            sections[id] = true;
+                        });
+                        if (settings?.ui) {
+                            void updateSettings({
+                                ui: {
+                                    ...settings.ui,
+                                    projectSidebarSections: sections,
+                                },
+                            });
+                        }
+                        return next;
+                    });
+                }
+
+                const thread = await chatThreadManager.createThread(t('chat.newChat'));
+                if (workspaceId) {
+                    await chatThreadManager.updateThread(thread.id, { workspaceId });
+                }
+                navigate(`/chat/${thread.id}`);
+            } catch (error) {
+                console.error('Failed to create thread:', error);
+            }
+        },
+        [navigate, t, collapsedProjects, settings?.ui, updateSettings]
+    );
+
+    // Group threads by workspace (with worktrees grouped under parent)
+    const projectGroups = useMemo(() => {
+        const renderedThreads = threads.filter(thread => !removedThreadIds.has(thread.id) && !animationCompletedIdsRef.current.has(thread.id));
+
+        // Add deleting threads back
+        if (deletingThreadIds.size > 0) {
+            const pending = Array.from(deletionSnapshotsRef.current.values())
+                .filter(snapshot => deletingThreadIds.has(snapshot.thread.id))
+                .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+
+            pending.forEach(({ thread }) => {
+                if (!renderedThreads.some(item => item.id === thread.id)) {
+                    renderedThreads.push(thread);
+                }
+            });
+        }
+
+        // Create workspace lookup map
+        const workspaceMap = new Map<string, Workspace>();
+        workspaces.forEach(ws => workspaceMap.set(ws.id, ws));
+
+        // Helper function to get root parent workspace ID
+        // Worktrees have parentWorkspaceId pointing to their parent
+        const getRootWorkspaceId = (wsId: string): string => {
+            const ws = workspaceMap.get(wsId);
+            if (!ws) return wsId;
+            if (!ws.parentWorkspaceId) return wsId;
+            // Recurse to find root (in case of nested worktrees)
+            return getRootWorkspaceId(ws.parentWorkspaceId);
+        };
+
+        // Group threads by root parent workspace
+        const groups = new Map<string, ProjectGroup>();
+
+        // Initialize with "Uncategorized" group
+        groups.set('__uncategorized__', { workspace: null, threads: [] });
+
+        renderedThreads.forEach(thread => {
+            // If thread has no workspaceId or workspace doesn't exist, treat as uncategorized
+            const workspace = thread.workspaceId ? workspaceMap.get(thread.workspaceId) ?? null : null;
+            if (!workspace) {
+                groups.get('__uncategorized__')!.threads.push(thread);
+                return;
+            }
+
+            // Get root parent workspace ID (for worktrees, this resolves to the parent project)
+            const rootWsId = getRootWorkspaceId(thread.workspaceId!);
+            const rootWorkspace = workspaceMap.get(rootWsId) ?? workspace;
+
+            if (!groups.has(rootWsId)) {
+                groups.set(rootWsId, { workspace: rootWorkspace, threads: [] });
+            }
+            groups.get(rootWsId)!.threads.push(thread);
+        });
+
+        // Sort threads within each group by updatedAt
+        groups.forEach(group => {
+            group.threads.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+        });
+
+        // Convert to array and sort by workspace name (uncategorized at end)
+        const result: ProjectGroup[] = [];
+        const uncategorized = groups.get('__uncategorized__');
+        groups.delete('__uncategorized__');
+
+        // Sort workspaces by name
+        const sortedGroups = Array.from(groups.values()).sort((a, b) => {
+            const nameA = a.workspace?.name ?? '';
+            const nameB = b.workspace?.name ?? '';
+            return nameA.localeCompare(nameB);
+        });
+
+        result.push(...sortedGroups);
+
+        // Add uncategorized at the end if it has threads
+        if (uncategorized && uncategorized.threads.length > 0) {
+            result.push(uncategorized);
+        }
+
+        return result;
+    }, [threads, workspaces, removedThreadIds, deletingThreadIds]);
+
+    // Flatten project groups into a single list for virtualization
+    const virtualItems = useMemo(() => {
+        const items: VirtualItem[] = [];
+        projectGroups.forEach(group => {
+            const workspaceId = group.workspace?.id ?? '__uncategorized__';
+            const isCollapsed = collapsedProjects.has(workspaceId);
+
+            // Add group header
+            items.push({ type: 'group-header', workspaceId, workspace: group.workspace });
+
+            // Add threads if not collapsed
+            if (!isCollapsed) {
+                group.threads.forEach(thread => {
+                    items.push({ type: 'thread', thread, workspaceId });
+                });
+            }
+        });
+        return items;
+    }, [projectGroups, collapsedProjects]);
+
+    // Virtualizer for efficient rendering
+    const rowVirtualizer = useVirtualizer({
+        count: virtualItems.length,
+        getScrollElement: () => listParentRef.current,
+        estimateSize: index => {
+            const item = virtualItems[index];
+            return item?.type === 'group-header' ? 40 : 52; // Group header (36 + 4px padding) vs thread height
+        },
+        overscan: 5,
+        getItemKey: index => {
+            const item = virtualItems[index];
+            if (!item) return index;
+            return item.type === 'group-header' ? `header-${item.workspaceId}` : `thread-${item.thread.id}`;
+        },
+    });
+
+    // Collect thread IDs for batch diff stats fetching (based on Edit/Write tool calls)
+    const threadIdsForDiffStats = useMemo(() => {
+        return threads.map(thread => thread.id);
+    }, [threads]);
+
+    // Fetch diff stats for all threads at once
+    const diffStatsMap = useThreadsDiffStats(threadIdsForDiffStats);
+
+    // Refresh workspaces when threads reference unknown workspace IDs
+    // This handles the case when auto-worktree creates a new workspace and the frontend hasn't fetched it yet
+    useEffect(() => {
+        const workspaceIds = new Set(workspaces.map(ws => ws.id));
+        const hasUnknownWorkspace = threads.some(
+            thread => thread.workspaceId && !workspaceIds.has(thread.workspaceId)
+        );
+        if (hasUnknownWorkspace) {
+            // Trigger a workspace refresh
+            mutateWorkspaces();
+        }
+    }, [threads, workspaces, mutateWorkspaces]);
+
+    // Update scroll indicators
+    const updateScrollIndicators = useCallback(() => {
+        const el = listParentRef.current;
+        if (!el) return;
+        setCanScrollUp(el.scrollTop > 0);
+        setCanScrollDown(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    }, []);
+
+    useEffect(() => {
+        const el = listParentRef.current;
+        if (!el) return;
+
+        updateScrollIndicators();
+        el.addEventListener('scroll', updateScrollIndicators);
+
+        const resizeObserver = new ResizeObserver(updateScrollIndicators);
+        resizeObserver.observe(el);
+
+        return () => {
+            el.removeEventListener('scroll', updateScrollIndicators);
+            resizeObserver.disconnect();
+        };
+    }, [updateScrollIndicators]);
+
+    useEffect(() => {
+        updateScrollIndicators();
+    }, [projectGroups, updateScrollIndicators]);
+
+    const sidebarStyle = { width: actualWidth };
+
+    // Format relative time
+    const formatRelativeTime = (dateString: string) => {
+        try {
+            return formatDistanceToNow(new Date(dateString), { addSuffix: false });
+        } catch {
+            return '';
+        }
+    };
+
+    // Get workspace display name
+    const getWorkspaceDisplayName = (workspace: Workspace | null): string => {
+        if (!workspace) return t('sidebar.project.uncategorized');
+        return workspace.name;
+    };
+
+    // Get workspace letter icon
+    const getWorkspaceLetter = (workspace: Workspace | null): string => {
+        if (!workspace) return 'U';
+        const name = workspace.name;
+        return name.charAt(0).toUpperCase();
+    };
+
+    // Auto-expand the group when navigating to a thread
+    useEffect(() => {
+        // Extract thread ID from path like /chat/:threadId
+        const match = location.pathname.match(/^\/chat\/([^/]+)/);
+        if (!match) return;
+
+        const currentThreadId = match[1];
+        const currentThread = threads.find(t => t.id === currentThreadId);
+        if (!currentThread) return;
+
+        // Build workspace map for lookup
+        const workspaceMap = new Map<string, Workspace>();
+        workspaces.forEach(ws => workspaceMap.set(ws.id, ws));
+
+        // Helper to get root workspace ID
+        const getRootWorkspaceId = (wsId: string): string => {
+            const ws = workspaceMap.get(wsId);
+            if (!ws) return wsId;
+            if (!ws.parentWorkspaceId) return wsId;
+            return getRootWorkspaceId(ws.parentWorkspaceId);
+        };
+
+        // Determine which group this thread belongs to
+        let groupId = '__uncategorized__';
+        if (currentThread.workspaceId) {
+            const workspace = workspaceMap.get(currentThread.workspaceId);
+            if (workspace) {
+                groupId = getRootWorkspaceId(currentThread.workspaceId);
+            }
+        }
+
+        // Auto-expand if collapsed
+        if (collapsedProjects.has(groupId)) {
+            setCollapsedProjects(prev => {
+                const next = new Set(prev);
+                next.delete(groupId);
+                // Save to settings
+                const sections: Record<string, boolean> = {};
+                next.forEach(id => {
+                    sections[id] = true;
+                });
+                if (settings?.ui) {
+                    void updateSettings({
+                        ui: {
+                            ...settings.ui,
+                            projectSidebarSections: sections,
+                        },
+                    });
+                }
+                return next;
+            });
+        }
+    }, [location.pathname, threads, workspaces, collapsedProjects, settings?.ui, updateSettings]);
+
+    return (
+        <DiffStatsContext.Provider value={diffStatsMap}>
+            <div
+                ref={sidebarRef}
+                className={cn(
+                    'm-2.5 bg-background dark:bg-sidebar shadow-lg flex flex-col relative overflow-hidden',
+                    isMac ? 'rounded-[18px]' : 'rounded-md',
+                    'h-[calc(100vh-1.25rem)]',
+                    'border border-white/30 dark:border-white/20',
+                    isMac &&
+                        'before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden',
+                    isMac &&
+                        'after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none',
+                    isMac &&
+                    'dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]',
+                !isResizing && 'transition-all duration-500 ease-in-out',
+                collapsed && 'opacity-0 pointer-events-none',
+                className
+            )}
+            style={{
+                ...sidebarStyle,
+                transform: 'translateZ(0)',
+                willChange: 'transform',
+                backfaceVisibility: 'hidden',
+            }}
+        >
+            <div className="h-12 flex items-center bg-transparent relative z-10" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}></div>
+
+            <div className="flex-1 p-2 relative z-10 overflow-hidden flex flex-col">
+                {/* Scroll gradient indicators */}
+                <div
+                    className={cn(
+                        'pointer-events-none absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-background dark:from-sidebar to-transparent z-20 transition-opacity duration-200',
+                        canScrollUp ? 'opacity-100' : 'opacity-0'
+                    )}
+                />
+
+                {/* Project groups list (virtualized) */}
+                <div ref={listParentRef} className="overflow-y-auto overflow-x-hidden max-h-full flex-1">
+                    {virtualItems.length === 0 ? (
+                        !collapsed && (
+                            <div className="text-center text-muted-foreground text-sm py-8">
+                                <p>{t('chat.clearHistory')}</p>
+                                <p className="text-xs mt-1">{t('chat.newChat')}</p>
+                            </div>
+                        )
+                    ) : (
+                        <div style={{ height: rowVirtualizer.getTotalSize(), width: '100%', position: 'relative' }}>
+                            {rowVirtualizer.getVirtualItems().map(virtualRow => {
+                                const item = virtualItems[virtualRow.index];
+                                if (!item) return null;
+
+                                if (item.type === 'group-header') {
+                                    const isGroupCollapsed = collapsedProjects.has(item.workspaceId);
+                                    const workspaceName = getWorkspaceDisplayName(item.workspace);
+                                    const workspaceLetter = getWorkspaceLetter(item.workspace);
+
+                                    return (
+                                        <div
+                                            key={`header-${item.workspaceId}`}
+                                            data-index={virtualRow.index}
+                                            ref={rowVirtualizer.measureElement}
+                                            className="absolute left-0 top-0 w-full pb-1"
+                                            style={{ transform: `translateY(${virtualRow.start}px)` }}
+                                        >
+                                            <div
+                                                className="flex items-center justify-between px-2 py-1.5 cursor-pointer hover:bg-muted/50 rounded-md transition-colors group mt-2 first:mt-0"
+                                                onClick={() => toggleProjectCollapse(item.workspaceId)}
+                                            >
+                                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                    <ChevronRight
+                                                        size={14}
+                                                        className={cn(
+                                                            'text-muted-foreground flex-shrink-0 transition-transform duration-200',
+                                                            !isGroupCollapsed && 'rotate-90'
+                                                        )}
+                                                    />
+                                                    <div className="w-6 h-6 rounded-md bg-muted flex items-center justify-center flex-shrink-0">
+                                                        <span className="text-xs font-medium text-muted-foreground">{workspaceLetter}</span>
+                                                    </div>
+                                                    <span className="text-sm font-medium truncate text-left flex-1">{workspaceName}</span>
+                                                </div>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
+                                                    onClick={e => {
+                                                        e.stopPropagation();
+                                                        handleNewThreadInWorkspace(item.workspace?.id ?? null);
+                                                    }}
+                                                    title={t('chat.newChat')}
+                                                >
+                                                    <Plus size={14} />
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    );
+                                }
+
+                                // Thread item
+                                const { thread } = item;
+                                const isDeleting = deletingThreadIds.has(thread.id);
+                                const snapshot = deletionSnapshotsRef.current.get(thread.id);
+                                const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
+                                const isHighlighted = highlightedThread === thread.id;
+                                const relativeTime = formatRelativeTime(thread.updatedAt);
+
+                                return (
+                                    <div
+                                        key={thread.id}
+                                        data-index={virtualRow.index}
+                                        ref={rowVirtualizer.measureElement}
+                                        className="absolute left-0 top-0 w-full pl-4"
+                                        style={{ transform: `translateY(${virtualRow.start}px)` }}
+                                    >
+                                        <div
+                                            data-thread-id={thread.id}
+                                            className={cn(
+                                                'group relative fleeting',
+                                                isHighlighted && 'highlight',
+                                                isDeleting && 'pointer-events-none'
+                                            )}
+                                        >
+                                            <Button
+                                                variant={isActive ? 'secondary' : 'ghost'}
+                                                className={cn(
+                                                    'w-full justify-start h-auto py-2 px-3 overflow-hidden transition-all duration-200 dark:hover:text-sidebar-foreground',
+                                                    collapsed && 'justify-center px-2 pr-2',
+                                                    !isActive && 'text-sidebar-foreground/80'
+                                                )}
+                                                onClick={() => navigate(`/chat/${thread.id}`)}
+                                            >
+                                                {!collapsed && (
+                                                    <div className="flex-1 text-left min-w-0 pr-4">
+                                                        <div className="truncate text-sm font-medium flex items-center gap-1.5">
+                                                            {thread.isFavorited && (
+                                                                <Star
+                                                                    size={12}
+                                                                    className="text-amber-500/50 fill-amber-500/50 flex-shrink-0"
+                                                                />
+                                                            )}
+                                                            <ThreadTitle
+                                                                title={thread.title}
+                                                                isGenerating={generatingTitleThreadIds.has(thread.id)}
+                                                                newTitle={titleGeneratedMap.get(thread.id)}
+                                                                onAnimationComplete={() => clearTitleGenerated(thread.id)}
+                                                            />
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground truncate mt-0.5 flex items-center gap-1">
+                                                            {relativeTime && <span>{relativeTime}</span>}
+                                                            {thread.isGenerating && (
+                                                                <>
+                                                                    <span>·</span>
+                                                                    <span className="text-primary">{t('sidebar.project.working')}</span>
+                                                                </>
+                                                            )}
+                                                            <DiffStatsBadge threadId={thread.id} />
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </Button>
+                                            {!collapsed &&
+                                                (thread.isGenerating ? (
+                                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse" />
+                                                ) : (
+                                                    <button
+                                                        className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                                        onClick={e => {
+                                                            e.stopPropagation();
+                                                            if (e.shiftKey) {
+                                                                handleThreadDelete(thread, isActive);
+                                                            } else {
+                                                                setDeleteConfirmThread({ thread, isActive });
+                                                            }
+                                                        }}
+                                                        title={t('common.delete')}
+                                                    >
+                                                        <CircleX size={14} />
+                                                    </button>
+                                                ))}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+                <div
+                    className={cn(
+                        'pointer-events-none absolute bottom-0 left-0 right-0 h-10 bg-gradient-to-t from-background dark:from-sidebar to-transparent z-20 transition-opacity duration-200',
+                        canScrollDown ? 'opacity-100' : 'opacity-0'
+                    )}
+                />
+            </div>
+
+            {!collapsed && (
+                <div className="p-2 flex items-center justify-between">
+                    <Popover
+                        open={isMoreMenuOpen}
+                        onOpenChange={open => {
+                            if (!open) {
+                                if (moreMenuCloseTimerRef.current) {
+                                    clearTimeout(moreMenuCloseTimerRef.current);
+                                }
+                                setIsMoreMenuOpen(false);
+                            }
+                        }}
+                    >
+                        <PopoverTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="p-0 justify-start"
+                                onMouseEnter={() => {
+                                    if (moreMenuCloseTimerRef.current) {
+                                        clearTimeout(moreMenuCloseTimerRef.current);
+                                        moreMenuCloseTimerRef.current = null;
+                                    }
+                                    setIsMoreMenuOpen(true);
+                                }}
+                                onClick={e => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                }}
+                            >
+                                <MoreHorizontal size={14} />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent
+                            side="top"
+                            align="start"
+                            className="w-auto min-w-[180px] max-w-[220px] p-1 flex flex-col gap-1"
+                            onMouseEnter={() => {
+                                if (moreMenuCloseTimerRef.current) {
+                                    clearTimeout(moreMenuCloseTimerRef.current);
+                                    moreMenuCloseTimerRef.current = null;
+                                }
+                            }}
+                            onMouseLeave={() => {
+                                moreMenuCloseTimerRef.current = window.setTimeout(() => {
+                                    setIsMoreMenuOpen(false);
+                                    moreMenuCloseTimerRef.current = null;
+                                }, 300);
+                            }}
+                        >
+                            <PromptAppsMenuItems
+                                onOpenManager={() => {
+                                    setIsMoreMenuOpen(false);
+                                    openManager();
+                                }}
+                                onRunApp={app => {
+                                    setIsMoreMenuOpen(false);
+                                    openRunner(app);
+                                }}
+                            />
+                            <div className="h-px bg-border my-1" />
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    setIsMoreMenuOpen(false);
+                                    if (window.galleryWindow) {
+                                        window.galleryWindow.open().catch(console.error);
+                                    }
+                                }}
+                            >
+                                <ImageIcon size={14} />
+                                <span className="text-sm">{t('gallery.title')}</span>
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    setIsMoreMenuOpen(false);
+                                    if (window.liveCodingWindow) {
+                                        window.liveCodingWindow.open().catch(console.error);
+                                    }
+                                }}
+                            >
+                                <Music size={14} />
+                                <span className="text-sm">{t('liveCoding.title')}</span>
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    setIsSettingsClicked(true);
+                                    setTimeout(() => setIsSettingsClicked(false), 300);
+                                    setIsMoreMenuOpen(false);
+                                    if (window.settingsWindow) {
+                                        window.settingsWindow.open().catch(console.error);
+                                    }
+                                }}
+                            >
+                                <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
+                                <span className="text-sm">{t('settings.title')}</span>
+                            </Button>
+                        </PopoverContent>
+                    </Popover>
+
+                    {/* Update Badge */}
+                    {hasUpdate && (
+                        <button
+                            onClick={() => setIsUpdaterOpen(true)}
+                            className={cn(
+                                'flex items-center gap-1.5 px-2 py-1 rounded-md text-xs',
+                                'bg-primary/15 hover:bg-primary/25',
+                                'text-primary hover:text-primary',
+                                'transition-colors duration-150'
+                            )}
+                            title={t('updater.updateAvailable')}
+                        >
+                            <ArrowUpCircle size={12} />
+                            <span>{t('updater.badge')}</span>
+                        </button>
+                    )}
+                </div>
+            )}
+
+            {!collapsed && (
+                <div
+                    className={cn(
+                        'absolute top-0 right-0 w-1 h-full cursor-col-resize bg-transparent hover:bg-border/50 transition-colors z-20',
+                        isResizing && 'bg-border'
+                    )}
+                    onMouseDown={handleMouseDown}
+                />
+            )}
+
+            {/* Updater Dialog */}
+            <UpdaterDialog open={isUpdaterOpen} onOpenChange={setIsUpdaterOpen} />
+
+            <AlertDialog open={!!deleteConfirmThread} onOpenChange={open => !open && setDeleteConfirmThread(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('sidebar.deleteConfirm.title')}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('sidebar.deleteConfirm.description')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={handleDeleteConfirm}
+                            className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                        >
+                            {t('common.delete')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+            </div>
+        </DiffStatsContext.Provider>
+    );
+}

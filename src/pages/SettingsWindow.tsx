@@ -69,6 +69,12 @@ export function SettingsWindow() {
             component: NewProvidersSettings,
         },
         {
+            id: 'workspace',
+            name: t('workspace.title'),
+            icon: <FolderOpen size={18} strokeWidth={1.6} />,
+            component: WorkspaceSettings as unknown as SettingsTab['component'],
+        },
+        {
             id: 'chat',
             name: t('settings.chat.title'),
             icon: <MessageCircleMore size={18} strokeWidth={1.6} />,
@@ -103,12 +109,6 @@ export function SettingsWindow() {
             name: t('settings.plugins.title', 'Plugins'),
             icon: <Puzzle size={18} strokeWidth={1.6} />,
             component: PluginsSettings as unknown as SettingsTab['component'],
-        },
-        {
-            id: 'workspace',
-            name: t('workspace.title'),
-            icon: <FolderOpen size={18} strokeWidth={1.6} />,
-            component: WorkspaceSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'whisper',

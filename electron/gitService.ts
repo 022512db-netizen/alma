@@ -479,6 +479,66 @@ export async function getDiff(workspacePath: string, filePath?: string, staged: 
     return runGit(workspacePath, args);
 }
 
+// Get diff stats (additions and deletions count)
+export interface DiffStats {
+    additions: number;
+    deletions: number;
+    filesChanged: number;
+}
+
+export async function getDiffStats(workspacePath: string): Promise<DiffStats> {
+    try {
+        // First check if this is a git repo to avoid spamming errors
+        const isRepo = await isGitRepo(workspacePath);
+        if (!isRepo) {
+            return { additions: 0, deletions: 0, filesChanged: 0 };
+        }
+
+        let additions = 0;
+        let deletions = 0;
+        const filesSet = new Set<string>();
+
+        const parseNumstat = (output: string) => {
+            const lines = output.split('\n').filter(line => line.trim());
+            for (const line of lines) {
+                const parts = line.split('\t');
+                if (parts.length >= 3) {
+                    const add = parts[0] === '-' ? 0 : parseInt(parts[0], 10) || 0;
+                    const del = parts[1] === '-' ? 0 : parseInt(parts[1], 10) || 0;
+                    const file = parts[2];
+                    additions += add;
+                    deletions += del;
+                    filesSet.add(file);
+                }
+            }
+        };
+
+        // Get uncommitted changes only (staged + unstaged)
+        try {
+            const stagedOutput = await runGit(workspacePath, ['diff', '--cached', '--numstat']);
+            parseNumstat(stagedOutput);
+        } catch {
+            // Ignore errors for staged diff
+        }
+
+        try {
+            const unstagedOutput = await runGit(workspacePath, ['diff', '--numstat']);
+            parseNumstat(unstagedOutput);
+        } catch {
+            // Ignore errors for unstaged diff
+        }
+
+        return {
+            additions,
+            deletions,
+            filesChanged: filesSet.size,
+        };
+    } catch {
+        // Silently return empty stats on error
+        return { additions: 0, deletions: 0, filesChanged: 0 };
+    }
+}
+
 // Get branches
 export async function getBranches(workspacePath: string): Promise<GitBranch[]> {
     const output = await runGit(workspacePath, ['branch', '-a', '--format=%(HEAD)%(refname:short)%00%(upstream:short)%00%(refname:rstrip=-3)']);

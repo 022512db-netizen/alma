@@ -68,6 +68,7 @@ const defaultSettings: AppSettings = {
             archived: false,
             labels: {},
         },
+        projectSidebarSections: {},
     },
     network: {
         proxy: {

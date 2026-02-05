@@ -723,6 +723,8 @@
             "sidebarSimpleDesc": "時系列のリスト",
             "sidebarGtd": "GTD",
             "sidebarGtdDesc": "ステータス、ラベル、お気に入り",
+            "sidebarProject": "プロジェクト",
+            "sidebarProjectDesc": "ワークスペース別にグループ化",
             "manageLabels": "ラベルを管理",
             "addLabel": "ラベルを追加",
             "editLabel": "ラベルを編集",
@@ -1366,6 +1368,10 @@
             "editLabelDesc": "ラベル名と色を編集します。",
             "deleteLabelTitle": "ラベルを削除",
             "deleteLabelDesc": "このラベルを削除してもよろしいですか？このラベルが付いたスレッドは削除されません。"
+        },
+        "project": {
+            "uncategorized": "未分類",
+            "working": "作業中..."
         }
     },
     "windowControls": {

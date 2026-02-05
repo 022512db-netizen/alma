@@ -728,6 +728,8 @@
             "sidebarSimpleDesc": "Clean chronological list",
             "sidebarGtd": "GTD",
             "sidebarGtdDesc": "Status, labels & favorites",
+            "sidebarProject": "Projects",
+            "sidebarProjectDesc": "Grouped by workspace",
             "manageLabels": "Manage Labels",
             "addLabel": "Add Label",
             "editLabel": "Edit Label",
@@ -1371,6 +1373,10 @@
             "editLabelDesc": "Edit the label name and color.",
             "deleteLabelTitle": "Delete Label",
             "deleteLabelDesc": "Are you sure you want to delete this label? Threads with this label will not be deleted."
+        },
+        "project": {
+            "uncategorized": "Uncategorized",
+            "working": "Working..."
         }
     },
     "windowControls": {
@@ -1633,7 +1639,7 @@
         "hideHiddenFiles": "Hide hidden files"
     },
     "workspace": {
-        "title": "Project",
+        "title": "Projects",
         "selectWorkspace": "Select Project",
         "selectDirectory": "Select Directory...",
         "temporary": "Temp",

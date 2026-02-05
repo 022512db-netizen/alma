@@ -85,10 +85,13 @@ class WorkspaceAPIClient {
     }
 
     // Workspace CRUD
-    async getWorkspaces(options?: { includeHiddenTemporary?: boolean }): Promise<Workspace[]> {
+    async getWorkspaces(options?: { includeHiddenTemporary?: boolean; includeWorktrees?: boolean }): Promise<Workspace[]> {
         const params = new URLSearchParams();
         if (options?.includeHiddenTemporary) {
             params.set('includeHiddenTemporary', 'true');
+        }
+        if (options?.includeWorktrees) {
+            params.set('includeWorktrees', 'true');
         }
         const queryString = params.toString();
         const endpoint = queryString ? `/api/workspaces?${queryString}` : '/api/workspaces';
@@ -292,6 +295,10 @@ class WorkspaceAPIClient {
         const queryString = params.toString();
         const endpoint = queryString ? `/api/workspaces/${workspaceId}/git/diff?${queryString}` : `/api/workspaces/${workspaceId}/git/diff`;
         return this.request(endpoint);
+    }
+
+    async getGitDiffStats(workspaceId: string): Promise<{ additions: number; deletions: number; filesChanged: number }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/diff-stats`);
     }
 
     async createCommit(workspaceId: string, message: string): Promise<GitCommit> {

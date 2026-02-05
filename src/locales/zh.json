@@ -728,6 +728,8 @@
             "sidebarSimpleDesc": "按时间排序的列表",
             "sidebarGtd": "GTD",
             "sidebarGtdDesc": "状态、标签和收藏",
+            "sidebarProject": "项目",
+            "sidebarProjectDesc": "按工作区分组",
             "manageLabels": "管理标签",
             "addLabel": "添加标签",
             "editLabel": "编辑标签",
@@ -1371,6 +1373,10 @@
             "editLabelDesc": "编辑标签名称和颜色。",
             "deleteLabelTitle": "删除标签",
             "deleteLabelDesc": "确定要删除此标签吗？带有此标签的对话不会被删除。"
+        },
+        "project": {
+            "uncategorized": "未分类",
+            "working": "工作中..."
         }
     },
     "windowControls": {

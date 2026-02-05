@@ -22,6 +22,7 @@ export { useACPCommands } from './useACPCommands';
 export { usePluginCommands } from './usePluginCommands';
 export type { PluginCommand } from './usePluginCommands';
 export { useThreadTodos } from './useThreadTodos';
+export { useWorkspaces } from './useWorkspaces';
 export type { TodoItem, TodoStatus, TodoState } from './useThreadTodos';
 export { ImageContextMenuProvider, useImageContextMenuHandler } from './useImageContextMenu';
 export {

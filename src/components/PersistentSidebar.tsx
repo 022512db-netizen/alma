@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { GTDSidebar } from '@/components/GTDSidebar';
+import { ProjectSidebar } from '@/components/ProjectSidebar';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useSettings } from '@/hooks';
@@ -14,7 +15,7 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
 
     // Determine which sidebar to render based on settings
     const sidebarMode = settings?.ui?.sidebarMode ?? 'simple';
-    const SidebarComponent = sidebarMode === 'gtd' ? GTDSidebar : Sidebar;
+    const SidebarComponent = sidebarMode === 'gtd' ? GTDSidebar : sidebarMode === 'project' ? ProjectSidebar : Sidebar;
 
     return (
         <div
