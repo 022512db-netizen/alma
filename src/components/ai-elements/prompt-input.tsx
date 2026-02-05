@@ -2,8 +2,8 @@
 
 import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { VList, VListHandle } from 'virtua';
 import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -23,6 +23,7 @@ import {
     Brain,
     Code2,
     AlertCircle,
+    SearchIcon,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ModelCapabilities } from '@/types/api';
@@ -992,12 +993,10 @@ export type PromptInputModelComboboxProps = {
     showLabel?: boolean;
 };
 
-// Group models by provider
-type GroupedModels = {
-    providerName: string;
-    providerType?: ProviderType;
-    models: ModelOption[];
-};
+// Flat list item type for virtualization
+type ModelListItem =
+    | { type: 'header'; providerName: string; providerType?: ProviderType }
+    | { type: 'model'; model: ModelOption; isSelected: boolean; capabilityIcons: Array<{ key: string; icon: React.ReactNode; tooltip: string }> };
 
 export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
     value,
@@ -1013,49 +1012,61 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
     showLabel = false,
 }: PromptInputModelComboboxProps) {
     const [internalOpen, setInternalOpen] = useState(false);
+    const [search, setSearch] = useState('');
+    const [highlightedIndex, setHighlightedIndex] = useState(0);
+
+    const vlistRef = useRef<VListHandle>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const isKeyboardNavRef = useRef(false);
 
     const isControlled = controlledOpen !== undefined;
     const open = isControlled ? controlledOpen : internalOpen;
-    const setOpen = (newOpen: boolean) => {
-        if (!isControlled) {
-            setInternalOpen(newOpen);
-        }
-        onOpenChange?.(newOpen);
-    };
+    const setOpen = useCallback(
+        (newOpen: boolean) => {
+            if (!isControlled) {
+                setInternalOpen(newOpen);
+            }
+            onOpenChange?.(newOpen);
+        },
+        [isControlled, onOpenChange]
+    );
 
     const selectedModel = models.find(model => model.value === value);
 
-    // Group models by provider, with selected provider/model first
-    const groupedModels = useMemo(() => {
-        const groups: GroupedModels[] = [];
-        const seenProviders = new Set<string>();
+    // Flatten models into virtualized list with headers
+    const flatItems = useMemo(() => {
+        const searchLower = search.toLowerCase().trim();
         const selectedProviderName = selectedModel?.providerName;
 
-        for (const model of models) {
+        // Filter models by search
+        const filteredModels = searchLower
+            ? models.filter(
+                  m =>
+                      m.label.toLowerCase().includes(searchLower) ||
+                      m.providerName?.toLowerCase().includes(searchLower) ||
+                      m.modelId?.toLowerCase().includes(searchLower)
+              )
+            : models;
+
+        // Group by provider
+        const groups: Map<string, { providerType?: ProviderType; models: ModelOption[] }> = new Map();
+        for (const model of filteredModels) {
             const providerKey = model.providerName || 'Unknown';
-            if (!seenProviders.has(providerKey)) {
-                seenProviders.add(providerKey);
-                groups.push({
-                    providerName: providerKey,
-                    providerType: model.providerType,
-                    models: [],
-                });
+            if (!groups.has(providerKey)) {
+                groups.set(providerKey, { providerType: model.providerType, models: [] });
             }
-            const group = groups.find(g => g.providerName === providerKey);
-            if (group) {
-                group.models.push(model);
-            }
+            groups.get(providerKey)!.models.push(model);
         }
 
-        // Sort: selected provider first, then sort models within each group (selected model first)
-        groups.sort((a, b) => {
-            if (a.providerName === selectedProviderName) return -1;
-            if (b.providerName === selectedProviderName) return 1;
+        // Sort groups: selected provider first
+        const sortedGroups = Array.from(groups.entries()).sort(([a], [b]) => {
+            if (a === selectedProviderName) return -1;
+            if (b === selectedProviderName) return 1;
             return 0;
         });
 
         // Sort models within each group: selected model first
-        for (const group of groups) {
+        for (const [, group] of sortedGroups) {
             group.models.sort((a, b) => {
                 if (a.value === value) return -1;
                 if (b.value === value) return 1;
@@ -1063,8 +1074,139 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
             });
         }
 
-        return groups;
-    }, [models, selectedModel?.providerName, value]);
+        // Flatten to list items
+        const items: ModelListItem[] = [];
+        for (const [providerName, group] of sortedGroups) {
+            items.push({ type: 'header', providerName, providerType: group.providerType });
+            for (const model of group.models) {
+                items.push({
+                    type: 'model',
+                    model,
+                    isSelected: value === model.value,
+                    capabilityIcons: getModelCapabilityIcons(model.capabilities),
+                });
+            }
+        }
+
+        return items;
+    }, [models, search, selectedModel?.providerName, value]);
+
+    // Get selectable items for keyboard navigation (only models, not headers)
+    const selectableIndices = useMemo(() => {
+        return flatItems.map((item, index) => (item.type === 'model' ? index : -1)).filter(i => i !== -1);
+    }, [flatItems]);
+
+    // Reset highlight when search changes
+    useEffect(() => {
+        setHighlightedIndex(0);
+    }, [search]);
+
+    // Reset search and highlight when popup opens
+    useEffect(() => {
+        if (open) {
+            setSearch('');
+            setHighlightedIndex(0);
+            setTimeout(() => {
+                inputRef.current?.focus();
+            }, 0);
+        }
+    }, [open]);
+
+    // Scroll highlighted item into view (only for keyboard navigation)
+    useEffect(() => {
+        if (isKeyboardNavRef.current && selectableIndices.length > 0 && highlightedIndex < selectableIndices.length) {
+            vlistRef.current?.scrollToIndex(selectableIndices[highlightedIndex], { align: 'center', smooth: true });
+        }
+        isKeyboardNavRef.current = false;
+    }, [highlightedIndex, selectableIndices]);
+
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+        if (selectableIndices.length === 0) return;
+
+        switch (e.key) {
+            case 'ArrowDown':
+                e.preventDefault();
+                isKeyboardNavRef.current = true;
+                setHighlightedIndex(prev => Math.min(prev + 1, selectableIndices.length - 1));
+                break;
+            case 'ArrowUp':
+                e.preventDefault();
+                isKeyboardNavRef.current = true;
+                setHighlightedIndex(prev => Math.max(prev - 1, 0));
+                break;
+            case 'Enter':
+                e.preventDefault();
+                if (highlightedIndex < selectableIndices.length) {
+                    const item = flatItems[selectableIndices[highlightedIndex]];
+                    if (item.type === 'model') {
+                        onValueChange?.(item.model.value);
+                        setOpen(false);
+                    }
+                }
+                break;
+            case 'Escape':
+                e.preventDefault();
+                setOpen(false);
+                break;
+        }
+    };
+
+    const renderItem = useCallback(
+        (item: ModelListItem, index: number) => {
+            const isHighlighted = selectableIndices[highlightedIndex] === index;
+
+            if (item.type === 'header') {
+                return (
+                    <div key={`header-${item.providerName}`} className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                        <span className="inline-flex items-center gap-1.5 -ml-0.5">
+                            <ProviderLogo providerType={item.providerType} className="size-4" />
+                            <span>{item.providerName}</span>
+                        </span>
+                    </div>
+                );
+            }
+
+            return (
+                <div
+                    key={item.model.value}
+                    className={cn(
+                        'flex items-start gap-2 px-2 py-1.5 text-sm rounded-sm cursor-pointer select-none',
+                        isHighlighted && 'bg-primary/15 dark:bg-primary/25',
+                        item.isSelected && !isHighlighted && 'bg-primary/10 dark:bg-primary/20'
+                    )}
+                    onClick={() => {
+                        onValueChange?.(item.model.value);
+                        setOpen(false);
+                    }}
+                    onMouseEnter={() => {
+                        const idx = selectableIndices.indexOf(index);
+                        if (idx !== -1) setHighlightedIndex(idx);
+                    }}
+                >
+                    <CheckIcon className={cn('h-4 w-4 shrink-0 mt-0.5', item.isSelected ? 'opacity-100' : 'opacity-0')} />
+                    <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                        <span className="truncate">{item.model.label}</span>
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2 text-muted-foreground/80 scale-[0.75] origin-left">
+                                {item.capabilityIcons.map(({ key, icon, tooltip }) => (
+                                    <Tooltip key={key}>
+                                        <TooltipTrigger asChild>
+                                            <span className="inline-flex items-center justify-center">{icon}</span>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom" className="text-xs">
+                                            {tooltip}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                ))}
+                            </div>
+                            {item.model.modelId && <span className="text-muted-foreground/50 font-mono text-[10px]">{item.model.modelId}</span>}
+                        </div>
+                    </div>
+                </div>
+            );
+        },
+        [highlightedIndex, onValueChange, selectableIndices, setOpen]
+    );
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
@@ -1088,62 +1230,27 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                     <ChevronDownIcon className={cn('h-3 w-3 shrink-0 opacity-50', showLabel ? 'inline' : 'hidden @xl/toolbar:inline')} />
                 </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-[300px] p-0" align="start">
-                <Command>
-                    <CommandInput placeholder={searchPlaceholder} />
-                    <CommandList>
-                        <CommandEmpty>{emptyText}</CommandEmpty>
-                        {groupedModels.map(group => (
-                            <CommandGroup
-                                key={group.providerName}
-                                heading={
-                                    <span className="inline-flex items-center gap-1.5 -ml-0.5">
-                                        <ProviderLogo providerType={group.providerType} className="size-4" />
-                                        <span>{group.providerName}</span>
-                                    </span>
-                                }
-                            >
-                                {group.models.map(model => {
-                                    const capabilityIcons = getModelCapabilityIcons(model.capabilities);
-                                    return (
-                                        <CommandItem
-                                            key={model.value}
-                                            value={model.value}
-                                            keywords={[model.label, model.providerName || '']}
-                                            onSelect={() => {
-                                                onValueChange?.(model.value);
-                                                setOpen(false);
-                                            }}
-                                            className="gap-2 items-start"
-                                        >
-                                            <CheckIcon className={cn('h-4 w-4 shrink-0 mt-0.5', value === model.value ? 'opacity-100' : 'opacity-0')} />
-                                            <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                                                <span className="truncate">{model.label}</span>
-                                                <div className="flex items-center justify-between">
-                                                    <div className="flex items-center gap-2 text-muted-foreground/80 scale-[0.75] origin-left">
-                                                        <TooltipProvider delayDuration={200}>
-                                                            {capabilityIcons.map(({ key, icon, tooltip }) => (
-                                                                <Tooltip key={key}>
-                                                                    <TooltipTrigger asChild>
-                                                                        <span className="inline-flex items-center justify-center">{icon}</span>
-                                                                    </TooltipTrigger>
-                                                                    <TooltipContent side="bottom" className="text-xs">
-                                                                        {tooltip}
-                                                                    </TooltipContent>
-                                                                </Tooltip>
-                                                            ))}
-                                                        </TooltipProvider>
-                                                    </div>
-                                                    {model.modelId && <span className="text-muted-foreground/50 font-mono text-[10px]">{model.modelId}</span>}
-                                                </div>
-                                            </div>
-                                        </CommandItem>
-                                    );
-                                })}
-                            </CommandGroup>
-                        ))}
-                    </CommandList>
-                </Command>
+            <PopoverContent className="w-[300px] p-0" align="start" onKeyDown={handleKeyDown}>
+                <div className="flex items-center border-b px-3">
+                    <SearchIcon className="mr-2 h-4 w-4 shrink-0 opacity-50" />
+                    <input
+                        ref={inputRef}
+                        type="text"
+                        placeholder={searchPlaceholder}
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                        className="flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                </div>
+                {flatItems.length === 0 ? (
+                    <div className="py-6 text-center text-sm text-muted-foreground">{emptyText}</div>
+                ) : (
+                    <TooltipProvider delayDuration={200}>
+                        <VList ref={vlistRef} style={{ height: Math.min(flatItems.length * 45, 300) }} className="p-1">
+                            {flatItems.map((item, index) => renderItem(item, index))}
+                        </VList>
+                    </TooltipProvider>
+                )}
             </PopoverContent>
         </Popover>
     );
