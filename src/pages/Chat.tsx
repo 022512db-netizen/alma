@@ -40,6 +40,24 @@ import {
 } from '@/components/ai-elements/prompt-input';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
+
+/**
+ * Safely extract model display name as a string.
+ * Some providers return model.name as an object with {id, name} instead of a string.
+ * This prevents "Objects are not valid as a React child" errors.
+ */
+function safeModelName(name: unknown, fallback: string): string {
+    if (typeof name === 'string') {
+        return name;
+    }
+    // Handle case where name is an object with id/name
+    if (name && typeof name === 'object') {
+        const obj = name as Record<string, unknown>;
+        if (typeof obj.name === 'string') return obj.name;
+        if (typeof obj.id === 'string') return obj.id;
+    }
+    return fallback;
+}
 import { ToolPermission } from '@/components/ai-elements/tool-permission';
 import { Tool as ToolCollapsible, ToolContent, ToolHeader } from '@/components/ai-elements/tool';
 import { Suggestions, Suggestion } from '@/components/ai-elements/suggestion';
@@ -493,14 +511,17 @@ export function Chat({
     // Memoize model options for the combobox to prevent re-renders during streaming
     const modelOptions = useMemo(
         () =>
-            models?.map(model => ({
-                value: `${model.providerId}:${model.id}`,
-                label: model.name && model.name !== model.id ? model.name : model.id,
-                modelId: model.id,
-                providerName: model.providerName,
-                providerType: model.providerType,
-                capabilities: model.capabilities,
-            })) ?? [],
+            models?.map(model => {
+                const safeName = safeModelName(model.name, model.id);
+                return {
+                    value: `${model.providerId}:${model.id}`,
+                    label: safeName && safeName !== model.id ? safeName : model.id,
+                    modelId: model.id,
+                    providerName: model.providerName,
+                    providerType: model.providerType,
+                    capabilities: model.capabilities,
+                };
+            }) ?? [],
         [models]
     );
 
