@@ -1,0 +1,355 @@
+import { memo, forwardRef, useRef, useImperativeHandle, useCallback, useEffect, useState, ReactNode, useLayoutEffect } from 'react';
+import { VList, VListHandle } from 'virtua';
+import { FileUIPart } from 'ai';
+import { ChatMessageCard } from './ChatMessageCard';
+import type { ChatMessage, ChatThreadWithMessages, ToolPermissionRequest, PermissionDecisionAction, RetrievedMemory } from '@/types/chat';
+import type { SubagentMessage } from '@/types/streaming';
+import type { ExtendedToolSelectionMode } from '@/constants/tools';
+import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
+
+export interface VirtualizedMessageListProps {
+    messages: ChatMessage[];
+    currentThread: ChatThreadWithMessages;
+    isLoading: boolean;
+    selectedModel?: string;
+    selectedTools?: ExtendedToolSelectionMode;
+    selectedMCPServers?: string[];
+    reasoningEffort?: ReasoningEffort;
+    toolAnalysisSelectedTools: string[];
+    skillAnalysisSelectedSkills: string[];
+    retrievedMemories: RetrievedMemory[];
+    pendingPermissionRequests: Map<string, ToolPermissionRequest>;
+    subagentMessages?: Map<string, SubagentMessage>;
+    deletingMessageIds?: Set<string>;
+    onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
+    onBranchRequest?: (messageId: string) => Promise<void> | void;
+    onRetryStart?: (messageId: string) => void;
+    onPermissionDecision?: (toolCallId: string, action: PermissionDecisionAction, reason?: string) => void;
+    onRollbackRequest?: (messageId: string, mode: 'files-only' | 'files-and-messages') => Promise<void> | void;
+    onScroll?: (isNearBottom: boolean, scrollTop: number) => void;
+    onVisibleMessageChange?: (messageId: string) => void;
+    /** Footer content to render after the message list (e.g., standalone permission requests) */
+    footerContent?: ReactNode;
+    className?: string;
+    /** Unique key to trigger initial scroll (e.g., threadId) */
+    scrollKey?: string;
+    /** Callback when initial scroll is complete */
+    onInitialScrollComplete?: () => void;
+}
+
+export interface VirtualizedMessageListHandle {
+    scrollToBottom: (immediate?: boolean) => void;
+    scrollToMessage: (messageId: string) => void;
+    /** Get whether the list is currently scrolled near the bottom */
+    isAtBottom: () => boolean;
+}
+
+// Threshold for considering the user is "at bottom"
+const AT_BOTTOM_THRESHOLD = 50;
+
+export const VirtualizedMessageList = memo(
+    forwardRef<VirtualizedMessageListHandle, VirtualizedMessageListProps>(
+        (
+            {
+                messages,
+                currentThread,
+                isLoading,
+                selectedModel,
+                selectedTools,
+                selectedMCPServers,
+                reasoningEffort,
+                toolAnalysisSelectedTools,
+                skillAnalysisSelectedSkills,
+                retrievedMemories,
+                pendingPermissionRequests,
+                subagentMessages,
+                deletingMessageIds,
+                onEditRequest,
+                onBranchRequest,
+                onRetryStart,
+                onPermissionDecision,
+                onRollbackRequest,
+                onScroll,
+                onVisibleMessageChange,
+                footerContent,
+                className,
+                scrollKey,
+                onInitialScrollComplete,
+            },
+            ref
+        ) => {
+            const virtuaRef = useRef<VListHandle>(null);
+            const [isAtBottom, setIsAtBottom] = useState(true);
+            const prevMessagesLengthRef = useRef(messages.length);
+            const messageIndexMap = useRef<Map<string, number>>(new Map());
+            const isAtBottomRef = useRef(true);
+            const lastScrollKeyRef = useRef<string | undefined>(undefined);
+            const hasInitialScrolledRef = useRef(false);
+
+            // Keep ref in sync with state
+            useEffect(() => {
+                isAtBottomRef.current = isAtBottom;
+            }, [isAtBottom]);
+
+            // Handle initial scroll to bottom when thread loads
+            // Note: We check scrollKey change inside the effect to ensure proper timing
+            useLayoutEffect(() => {
+                // Reset hasInitialScrolledRef when scrollKey changes
+                if (scrollKey !== lastScrollKeyRef.current) {
+                    lastScrollKeyRef.current = scrollKey;
+                    hasInitialScrolledRef.current = false;
+                }
+
+                if (hasInitialScrolledRef.current || messages.length === 0) {
+                    return;
+                }
+
+                // Use multiple attempts to ensure VList is ready
+                let attempts = 0;
+                const maxAttempts = 30;
+                let lastScrollSize = 0;
+                let stableCount = 0;
+
+                const attemptScroll = () => {
+                    attempts++;
+                    const vlist = virtuaRef.current;
+                    const scrollSize = vlist?.scrollSize ?? 0;
+                    const viewportSize = vlist?.viewportSize ?? 0;
+
+                    // Check if scrollSize has stabilized (same value for 3 consecutive frames)
+                    if (scrollSize === lastScrollSize && scrollSize > 0) {
+                        stableCount++;
+                    } else {
+                        stableCount = 0;
+                        lastScrollSize = scrollSize;
+                    }
+
+                    // Scroll when either: 1) scrollSize is stable for 3 frames, or 2) we've waited long enough and have some content
+                    const shouldScroll = stableCount >= 3 || (attempts >= 15 && scrollSize > viewportSize);
+
+                    if (vlist && scrollSize > 0 && shouldScroll) {
+                        vlist.scrollTo(scrollSize);
+                        hasInitialScrolledRef.current = true;
+                        setIsAtBottom(true);
+
+                        // Wait for scroll position to stabilize before showing content
+                        // This prevents users from seeing the scroll animation
+                        let checkAttempts = 0;
+                        const maxCheckAttempts = 20; // Max 1000ms wait for complex content
+                        let lastCheckedScrollSize = scrollSize;
+                        let stableChecks = 0;
+
+                        const waitAndShow = () => {
+                            checkAttempts++;
+                            const currentScrollSize = vlist.scrollSize;
+                            const currentOffset = vlist.scrollOffset;
+                            const expectedOffset = currentScrollSize - vlist.viewportSize;
+                            const isAtBottom = Math.abs(currentOffset - expectedOffset) < 50;
+
+                            // Check if scrollSize has stabilized
+                            if (currentScrollSize === lastCheckedScrollSize) {
+                                stableChecks++;
+                            } else {
+                                // scrollSize changed - scroll to new bottom
+                                vlist.scrollTo(currentScrollSize);
+                                stableChecks = 0;
+                                lastCheckedScrollSize = currentScrollSize;
+                            }
+
+                            // Show content when: stable for 3 checks AND at bottom, OR max attempts reached
+                            if ((stableChecks >= 3 && isAtBottom) || checkAttempts >= maxCheckAttempts) {
+                                // Final correction if needed
+                                if (!isAtBottom) {
+                                    vlist.scrollTo(vlist.scrollSize);
+                                    // Wait for final scroll to take effect
+                                    setTimeout(() => onInitialScrollComplete?.(), 50);
+                                } else {
+                                    onInitialScrollComplete?.();
+                                }
+                            } else {
+                                setTimeout(waitAndShow, 50);
+                            }
+                        };
+
+                        // Start checking after a brief delay for scroll to take effect
+                        setTimeout(waitAndShow, 50);
+                    } else if (attempts < maxAttempts) {
+                        requestAnimationFrame(attemptScroll);
+                    } else {
+                        // Fallback: try to scroll anyway and mark as complete
+                        if (vlist && scrollSize > 0) {
+                            vlist.scrollTo(scrollSize);
+                        }
+                        hasInitialScrolledRef.current = true;
+                        onInitialScrollComplete?.();
+                    }
+                };
+
+                requestAnimationFrame(attemptScroll);
+            }, [scrollKey, messages.length, onInitialScrollComplete]);
+
+            // Build message index map for quick lookup
+            useEffect(() => {
+                const map = new Map<string, number>();
+                messages.forEach((msg, index) => {
+                    map.set(msg.id, index);
+                });
+                messageIndexMap.current = map;
+            }, [messages]);
+
+            // Auto-scroll to bottom when new messages arrive
+            useEffect(() => {
+                const prevLength = prevMessagesLengthRef.current;
+                const currentLength = messages.length;
+                prevMessagesLengthRef.current = currentLength;
+
+                // If messages were added and we were at bottom, scroll to bottom
+                if (currentLength > prevLength && isAtBottomRef.current) {
+                    requestAnimationFrame(() => {
+                        virtuaRef.current?.scrollToIndex(currentLength - 1, { align: 'end', smooth: false });
+                    });
+                }
+            }, [messages.length]);
+
+            // Expose imperative methods
+            useImperativeHandle(
+                ref,
+                () => ({
+                    scrollToBottom: (immediate = false) => {
+                        if (messages.length === 0) return;
+                        virtuaRef.current?.scrollToIndex(messages.length - 1, {
+                            align: 'end',
+                            smooth: !immediate,
+                        });
+                        setIsAtBottom(true);
+                    },
+                    scrollToMessage: (messageId: string) => {
+                        const index = messageIndexMap.current.get(messageId);
+                        if (index !== undefined) {
+                            virtuaRef.current?.scrollToIndex(index, {
+                                align: 'start',
+                                smooth: true,
+                            });
+                            setIsAtBottom(false);
+                            onVisibleMessageChange?.(messageId);
+                        }
+                    },
+                    isAtBottom: () => isAtBottomRef.current,
+                }),
+                [messages.length, onVisibleMessageChange]
+            );
+
+            // Handle scroll events
+            const handleScroll = useCallback(
+                (offset: number) => {
+                    const virtualList = virtuaRef.current;
+                    if (!virtualList) return;
+
+                    const scrollSize = virtualList.scrollSize;
+                    const viewportSize = virtualList.viewportSize;
+
+                    // Check if at bottom
+                    const nearBottom = scrollSize - offset - viewportSize <= AT_BOTTOM_THRESHOLD;
+                    setIsAtBottom(nearBottom);
+                    onScroll?.(nearBottom, offset);
+
+                    // Track visible message for timeline (at ~25% of viewport)
+                    if (onVisibleMessageChange && messages.length > 0) {
+                        // Use findItemIndex to find the item at 25% of viewport
+                        const targetOffset = offset + viewportSize * 0.25;
+                        const index = virtualList.findItemIndex(targetOffset);
+
+                        if (index >= 0 && index < messages.length) {
+                            const visibleMessage = messages[index];
+                            if (visibleMessage) {
+                                onVisibleMessageChange(visibleMessage.id);
+                            }
+                        }
+                    }
+                },
+                [onScroll, onVisibleMessageChange, messages]
+            );
+
+            // Render a single message item
+            const renderMessage = useCallback(
+                (message: ChatMessage, index: number) => {
+                    const isLastMessage = index === messages.length - 1;
+                    const isLastAssistant = isLastMessage && message.message.role === 'assistant';
+                    const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
+                    const showAutoSkills = isLastAssistant && skillAnalysisSelectedSkills.length > 0;
+                    const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
+
+                    return (
+                        <div key={message.metadata?.slotId || message.id} data-message-id={message.id} className="pb-4">
+                            <ChatMessageCard
+                                currentThread={currentThread}
+                                message={message}
+                                isLoading={isLoading}
+                                selectedModel={selectedModel}
+                                selectedTools={selectedTools}
+                                selectedMCPServers={selectedMCPServers}
+                                reasoningEffort={reasoningEffort}
+                                autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
+                                autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
+                                retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
+                                pendingPermissionRequests={pendingPermissionRequests}
+                                subagentMessages={subagentMessages}
+                                isDeleting={Boolean(deletingMessageIds?.has(message.id))}
+                                onEditRequest={onEditRequest}
+                                onBranchRequest={onBranchRequest}
+                                onRetryStart={onRetryStart}
+                                onPermissionDecision={onPermissionDecision}
+                                onRollbackRequest={onRollbackRequest}
+                            />
+                        </div>
+                    );
+                },
+                [
+                    messages.length,
+                    currentThread,
+                    isLoading,
+                    selectedModel,
+                    selectedTools,
+                    selectedMCPServers,
+                    reasoningEffort,
+                    toolAnalysisSelectedTools,
+                    skillAnalysisSelectedSkills,
+                    retrievedMemories,
+                    pendingPermissionRequests,
+                    subagentMessages,
+                    deletingMessageIds,
+                    onEditRequest,
+                    onBranchRequest,
+                    onRetryStart,
+                    onPermissionDecision,
+                    onRollbackRequest,
+                ]
+            );
+
+            if (messages.length === 0) {
+                return footerContent ? <div className={className}>{footerContent}</div> : null;
+            }
+
+            return (
+                <VList
+                    ref={virtuaRef}
+                    className={className}
+                    style={{ height: '100%' }}
+                    onScroll={handleScroll}
+                    // Pre-render content for smooth scrolling (in pixels)
+                    bufferSize={typeof window !== 'undefined' ? window.innerHeight : 800}
+                >
+                    {messages.map((message, index) => renderMessage(message, index))}
+                    {/* Footer content rendered as part of the virtualized list */}
+                    {footerContent && (
+                        <div key="__footer__" className="pb-4">
+                            {footerContent}
+                        </div>
+                    )}
+                </VList>
+            );
+        }
+    )
+);
+
+VirtualizedMessageList.displayName = 'VirtualizedMessageList';

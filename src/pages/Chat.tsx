@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ConversationTimeline } from '@/components/ConversationTimeline';
+import { VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
 import { chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
 import type {
@@ -20,7 +21,6 @@ import type {
     QueuedMessage,
 } from '@/types/chat';
 import { useI18n, useSettings, usePrompts, useMCPServers, useMCPClientTools, useThreadTodos } from '@/hooks';
-import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon } from 'lucide-react';
@@ -326,10 +326,35 @@ export function Chat({
         return [];
     }, [visibleMessages, localIsLoading]);
 
-    const messagesEndRef = useRef<HTMLDivElement>(null);
-    const messagesContentRef = useRef<HTMLDivElement>(null);
+    // Standalone permission requests - those without a corresponding tool part
+    // For ACP providers, permission_request may arrive before or instead of tool_call
+    const standalonePermissionRequests = useMemo(() => {
+        // Collect all toolCallIds from message parts
+        const existingToolCallIds = new Set<string>();
+        for (const { message } of visibleMessages) {
+            if (message.role === 'assistant' && message.parts) {
+                for (const part of message.parts) {
+                    if (part && typeof part === 'object' && 'toolCallId' in part && typeof (part as { toolCallId: unknown }).toolCallId === 'string') {
+                        existingToolCallIds.add((part as { toolCallId: string }).toolCallId);
+                    }
+                }
+            }
+        }
+        // Find standalone permission requests (those without a corresponding tool part)
+        // Include both pending and decided ones for ACP providers
+        // currentThreadPermissionRequests is already filtered by threadId
+        const standaloneRequests: ToolPermissionRequest[] = [];
+        for (const [toolCallId, request] of currentThreadPermissionRequests) {
+            if (!existingToolCallIds.has(toolCallId)) {
+                standaloneRequests.push(request);
+            }
+        }
+        return standaloneRequests;
+    }, [visibleMessages, currentThreadPermissionRequests]);
+
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
+    const virtualizedListRef = useRef<VirtualizedMessageListHandle>(null);
     const inputContainerRef = useRef<HTMLDivElement>(null);
     const [followBottom, setFollowBottom] = useState(true);
     const followBottomRef = useRef(followBottom);
@@ -338,7 +363,6 @@ export function Chat({
     // Conversation Timeline state
     const [showTimeline, setShowTimeline] = useState(false);
     const [currentVisibleMessageId, setCurrentVisibleMessageId] = useState<string | null>(null);
-    const messageRefsMap = useRef<Map<string, HTMLDivElement>>(new Map());
 
     // Thread content visibility state - used to hide content during thread switch to prevent flicker
     // Initialize as false so content is hidden until scroll completes
@@ -493,29 +517,18 @@ export function Chat({
     // Stable reference for messages existence check (avoids re-triggering effect on every currentThread change)
     const messagesLength = currentThread?.messages?.length ?? 0;
 
-    // When messages are loaded for the current thread, scroll to bottom and show content
+    // When messages are loaded for the current thread, handle content visibility
+    // Note: Scroll to bottom is now handled by VirtualizedMessageList's onInitialScrollComplete callback
     useEffect(() => {
         // Only proceed if we haven't scrolled yet and currentThread matches the URL threadId
         if (!hasScrolledRef.current && currentThread?.id === threadId && currentThread?.messages) {
             hasScrolledRef.current = true;
 
-            if (currentThread.messages.length > 0) {
-                // Use requestAnimationFrame to ensure DOM is updated, then scroll
-                requestAnimationFrame(() => {
-                    // Use scrollTop for more reliable synchronous scrolling
-                    const container = messagesContainerRef.current;
-                    if (container) {
-                        container.scrollTop = container.scrollHeight;
-                    }
-                    // Wait a bit longer to ensure scroll is painted before showing
-                    setTimeout(() => {
-                        setThreadContentReady(true);
-                    }, 100);
-                });
-            } else {
-                // Empty thread - just show content immediately
+            // Empty thread - show content immediately (VirtualizedMessageList will handle scroll for non-empty)
+            if (currentThread.messages.length === 0) {
                 setThreadContentReady(true);
             }
+            // For non-empty threads, VirtualizedMessageList will call onInitialScrollComplete
         }
         // Use messagesLength instead of currentThread?.messages to avoid unstable array reference dependency
         // threadContentReady is intentionally excluded - this effect sets it, shouldn't re-run when it changes
@@ -1289,22 +1302,8 @@ export function Chat({
         });
     }, []);
 
-    // Listen to message container scroll
-    useEffect(() => {
-        const messagesContainer = messagesContainerRef.current;
-        if (!messagesContainer) return;
-
-        const handleScroll = () => {
-            // Auto-follow only when user is near the bottom
-            const isNearBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight <= 50;
-            setFollowBottom(isNearBottom);
-            const shouldShowShadow = messagesContainer.scrollTop > 10;
-            onShowShadowChange?.(shouldShowShadow);
-        };
-
-        messagesContainer.addEventListener('scroll', handleScroll, { passive: true });
-        return () => messagesContainer.removeEventListener('scroll', handleScroll);
-    }, [onShowShadowChange, currentThread?.id]);
+    // Note: Scroll handling is now done via VirtualizedMessageList's onScroll callback
+    // which calls handleVirtualizedScroll
 
     useEffect(() => {
         if (!threadId) return;
@@ -1612,148 +1611,52 @@ export function Chat({
     ]);
 
     const scrollToBottom = useCallback(() => {
-        const container = messagesContainerRef.current;
-        if (!container) return;
-        // Only scroll if not already at bottom (within 5px tolerance)
-        // This prevents unnecessary scroll adjustments that cause flickering
-        const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
-        if (distanceFromBottom > 5) {
-            container.scrollTop = container.scrollHeight;
-        }
+        virtualizedListRef.current?.scrollToBottom();
     }, []);
 
     // Scroll to a specific message (used by ConversationTimeline)
     const scrollToMessage = useCallback((messageId: string) => {
-        const element = messageRefsMap.current.get(messageId);
-        if (element) {
-            element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            setFollowBottom(false); // Disable follow-bottom when user navigates manually
-            setCurrentVisibleMessageId(messageId); // Immediately highlight the target message
-        }
+        virtualizedListRef.current?.scrollToMessage(messageId);
+        setFollowBottom(false); // Disable follow-bottom when user navigates manually
+        setCurrentVisibleMessageId(messageId); // Immediately highlight the target message
     }, []);
 
-    // Register message element ref (used by ChatMessageCard wrapper)
-    const registerMessageRef = useCallback((messageId: string, element: HTMLDivElement | null) => {
-        if (element) {
-            messageRefsMap.current.set(messageId, element);
-        } else {
-            messageRefsMap.current.delete(messageId);
-        }
+    // Handle virtualized list scroll events
+    const handleVirtualizedScroll = useCallback(
+        (isNearBottom: boolean, scrollTop: number) => {
+            setFollowBottom(isNearBottom);
+            const shouldShowShadow = scrollTop > 10;
+            onShowShadowChange?.(shouldShowShadow);
+        },
+        [onShowShadowChange]
+    );
+
+    // Handle visible message change from virtualized list
+    const handleVisibleMessageChange = useCallback((messageId: string) => {
+        setCurrentVisibleMessageId(messageId);
     }, []);
 
-    // Auto-show timeline when content exceeds viewport
+    // Auto-show timeline when there are enough messages
     useEffect(() => {
-        const container = messagesContainerRef.current;
-        const content = messagesContentRef.current;
-        if (!container) return;
+        // Show timeline when there are more than 5 messages (user or assistant)
+        const timelineMessages = visibleMessages.filter(m => m.message.role === 'user' || m.message.role === 'assistant');
+        setShowTimeline(timelineMessages.length > 5);
+    }, [visibleMessages]);
 
-        const checkOverflow = () => {
-            const hasOverflow = container.scrollHeight > container.clientHeight + 100; // Add buffer
-            setShowTimeline(hasOverflow);
-        };
-
-        // Check on resize and content changes
-        const resizeObserver = new ResizeObserver(checkOverflow);
-        resizeObserver.observe(container);
-        // Also observe content element for height changes (when messages are added/rendered)
-        if (content) {
-            resizeObserver.observe(content);
-        }
-
-        // Initial check
-        checkOverflow();
-
-        return () => resizeObserver.disconnect();
-    }, [currentThread?.id]); // Re-run when thread changes
-
-    // Track current visible message for timeline highlighting using IntersectionObserver
+    // Set initial visible message when thread loads
     useEffect(() => {
-        const container = messagesContainerRef.current;
-        if (!container || visibleMessages.length === 0) return;
+        if (visibleMessages.length === 0) return;
 
         // Filter to get only user/assistant messages for timeline
         const timelineMessages = visibleMessages.filter(m => m.message.role === 'user' || m.message.role === 'assistant');
         if (timelineMessages.length === 0) return;
 
-        const observerCallback: IntersectionObserverCallback = entries => {
-            // Find the most visible entry that is intersecting
-            let bestEntry: IntersectionObserverEntry | null = null;
-            let bestRatio = 0;
+        // Set last message as initially visible
+        setCurrentVisibleMessageId(timelineMessages[timelineMessages.length - 1].id);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentThread?.id]); // Only run when thread changes, not when messages update
 
-            for (const entry of entries) {
-                if (entry.isIntersecting && entry.intersectionRatio > bestRatio) {
-                    bestRatio = entry.intersectionRatio;
-                    bestEntry = entry;
-                }
-            }
-
-            if (bestEntry) {
-                const messageId = (bestEntry.target as HTMLElement).dataset.messageId;
-                if (messageId) {
-                    setCurrentVisibleMessageId(messageId);
-                }
-            }
-        };
-
-        const observer = new IntersectionObserver(observerCallback, {
-            root: container,
-            rootMargin: '-20% 0px -60% 0px', // Favor items in upper portion of viewport
-            threshold: [0, 0.25, 0.5, 0.75, 1],
-        });
-
-        // Observe all message elements
-        messageRefsMap.current.forEach(element => {
-            observer.observe(element);
-        });
-
-        // Handle edge cases: scrolled to top or bottom
-        const handleScroll = () => {
-            if (container.scrollTop <= 10) {
-                // At the top, highlight first message
-                setCurrentVisibleMessageId(timelineMessages[0].id);
-            } else if (container.scrollTop + container.clientHeight >= container.scrollHeight - 10) {
-                // At the bottom, highlight last message
-                setCurrentVisibleMessageId(timelineMessages[timelineMessages.length - 1].id);
-            }
-        };
-
-        container.addEventListener('scroll', handleScroll);
-
-        // Initial check
-        handleScroll();
-
-        return () => {
-            observer.disconnect();
-            container.removeEventListener('scroll', handleScroll);
-        };
-    }, [visibleMessages, currentThread?.id]);
-
-    // Monitor messages container height changes (for Markdown rendering completion)
-    // Observe content height changes (e.g., streaming tokens, images loading)
-    // Use ref to always read the latest followBottom value without recreating the observer
-    // Re-run when currentThread?.id changes to ensure we observe the correct DOM element
-    // (messagesContentRef DOM element only exists when currentThread is not null)
-    useEffect(() => {
-        const contentEl = messagesContentRef.current;
-        if (!contentEl) return;
-
-        // Throttle scroll using requestAnimationFrame to avoid excessive reflows
-        let rafId: number | null = null;
-        const resizeObserver = new ResizeObserver(() => {
-            if (followBottomRef.current && rafId === null) {
-                rafId = requestAnimationFrame(() => {
-                    rafId = null;
-                    scrollToBottom();
-                });
-            }
-        });
-
-        resizeObserver.observe(contentEl);
-        return () => {
-            resizeObserver.disconnect();
-            if (rafId !== null) cancelAnimationFrame(rafId);
-        };
-    }, [currentThread?.id, scrollToBottom]);
+    // Note: Auto-scroll to bottom on content changes is now handled by VirtualizedMessageList
 
     // Function to stop the current generation
     const stopCurrentGeneration = async () => {
@@ -2244,137 +2147,97 @@ export function Chat({
 
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
+            {/* Virtualized message list */}
             <div
                 ref={messagesContainerRef}
-                className={cn(
-                    'flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-[margin,padding] duration-300',
-                    showFloatingArtifactBar ? 'pr-14' : 'pr-3'
-                )}
+                className={cn('flex-1 min-w-0 min-h-0 transition-[margin,padding] duration-300', showFloatingArtifactBar ? 'pr-14' : 'pr-3')}
                 style={{
                     opacity: messagesVisible && threadContentReady ? 1 : 0,
                     transition: threadContentReady ? 'opacity 500ms cubic-bezier(0.25, 0.1, 0.25, 1)' : 'none',
-                    overflowAnchor: 'none', // Disable scroll anchoring to prevent flickering when TypingIndicator is removed
                 }}
             >
-                {/* Message list */}
-                <div ref={messagesContentRef} className="space-y-4 pb-4">
-                    {visibleMessages.map((message, index) => {
-                        // Pass autoSelectedTools, autoSelectedSkills, and retrievedMemories to the last assistant message
-                        const isLastMessage = index === visibleMessages.length - 1;
-                        const isLastAssistant = isLastMessage && message.message.role === 'assistant';
-                        const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
-                        const showAutoSkills = isLastAssistant && skillAnalysisSelectedSkills.length > 0;
-                        const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
-
-                        return (
-                            <div key={message.metadata?.slotId || message.id} ref={el => registerMessageRef(message.id, el)} data-message-id={message.id}>
-                                <ChatMessageCard
-                                    currentThread={currentThread}
-                                    message={message}
-                                    isLoading={localIsLoading}
-                                    selectedModel={selectedModel}
-                                    selectedTools={selectedTools}
-                                    selectedMCPServers={selectedMCPServers}
-                                    reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
-                                    autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
-                                    autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
-                                    retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
-                                    pendingPermissionRequests={currentThreadPermissionRequests}
-                                    subagentMessages={subagentMessages}
-                                    isDeleting={Boolean(deletingMessageIds?.has(message.id))}
-                                    onEditRequest={handleEditRequest}
-                                    onBranchRequest={handleBranchRequest}
-                                    onRetryStart={handleRetryStart}
-                                    onPermissionDecision={handlePermissionDecision}
-                                    onRollbackRequest={handleRollbackRequest}
+                <VirtualizedMessageList
+                    ref={virtualizedListRef}
+                    messages={visibleMessages}
+                    currentThread={currentThread}
+                    isLoading={localIsLoading}
+                    selectedModel={selectedModel}
+                    selectedTools={selectedTools}
+                    selectedMCPServers={selectedMCPServers}
+                    reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
+                    toolAnalysisSelectedTools={toolAnalysisSelectedTools}
+                    skillAnalysisSelectedSkills={skillAnalysisSelectedSkills}
+                    retrievedMemories={retrievedMemories}
+                    pendingPermissionRequests={currentThreadPermissionRequests}
+                    subagentMessages={subagentMessages}
+                    deletingMessageIds={deletingMessageIds}
+                    onEditRequest={handleEditRequest}
+                    onBranchRequest={handleBranchRequest}
+                    onRetryStart={handleRetryStart}
+                    onPermissionDecision={handlePermissionDecision}
+                    onRollbackRequest={handleRollbackRequest}
+                    onScroll={handleVirtualizedScroll}
+                    onVisibleMessageChange={handleVisibleMessageChange}
+                    scrollKey={threadId}
+                    onInitialScrollComplete={() => setThreadContentReady(true)}
+                    footerContent={
+                        <>
+                            {/* Standalone permission requests */}
+                            {standalonePermissionRequests.length > 0 && (
+                                <div className="space-y-3">
+                                    {standalonePermissionRequests.map(request => {
+                                        const getToolState = (decision: string): 'permission-requested' | 'input-available' | 'permission-denied' => {
+                                            if (decision === 'pending') return 'permission-requested';
+                                            if (decision === 'denied') return 'permission-denied';
+                                            return 'input-available';
+                                        };
+                                        return (
+                                            <div key={request.id} className="space-y-2">
+                                                <ToolCollapsible defaultOpen>
+                                                    <ToolHeader type={request.toolName} state={getToolState(request.decision)} />
+                                                    <ToolContent>
+                                                        {request.input != null && (
+                                                            <div className="px-4 pb-2">
+                                                                <pre className="text-xs text-muted-foreground overflow-auto max-h-32">
+                                                                    {typeof request.input === 'string' ? request.input : JSON.stringify(request.input, null, 2)}
+                                                                </pre>
+                                                            </div>
+                                                        )}
+                                                    </ToolContent>
+                                                </ToolCollapsible>
+                                                <ToolPermission
+                                                    permissionRequest={request}
+                                                    toolCallId={request.toolCallId}
+                                                    onDecision={handlePermissionDecision}
+                                                />
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                            {/* Typing indicator */}
+                            {((localIsLoading || retryingMessageId) &&
+                                visibleMessages.length > 0 &&
+                                (retryingMessageId || visibleMessages[visibleMessages.length - 1].message.role === 'user')) ||
+                            isCompacting ||
+                            compactionInfo ? (
+                                <TypingIndicator
+                                    toolAnalysisStage={toolAnalysisStage}
+                                    toolAnalysisMessage={toolAnalysisMessage}
+                                    selectedTools={toolAnalysisSelectedTools}
+                                    skillAnalysisStage={skillAnalysisStage}
+                                    skillAnalysisMessage={skillAnalysisMessage}
+                                    selectedSkills={skillAnalysisSelectedSkills}
+                                    memoryRetrievalStage={memoryRetrievalStage}
+                                    memoryRetrievalMessage={memoryRetrievalMessage}
+                                    retrievedMemories={retrievedMemories}
+                                    isCompacting={isCompacting}
+                                    compactionInfo={compactionInfo}
                                 />
-                            </div>
-                        );
-                    })}
-                    {/* Standalone permission requests - those without a corresponding tool part */}
-                    {/* For ACP providers, permission_request may arrive before or instead of tool_call */}
-                    {/* We show these standalone and keep them visible even after approval */}
-                    {(() => {
-                        // Collect all toolCallIds from message parts
-                        const existingToolCallIds = new Set<string>();
-                        for (const { message } of visibleMessages) {
-                            if (message.role === 'assistant' && message.parts) {
-                                for (const part of message.parts) {
-                                    if (
-                                        part &&
-                                        typeof part === 'object' &&
-                                        'toolCallId' in part &&
-                                        typeof (part as { toolCallId: unknown }).toolCallId === 'string'
-                                    ) {
-                                        existingToolCallIds.add((part as { toolCallId: string }).toolCallId);
-                                    }
-                                }
-                            }
-                        }
-                        // Find standalone permission requests (those without a corresponding tool part)
-                        // Include both pending and decided ones for ACP providers
-                        // currentThreadPermissionRequests is already filtered by threadId
-                        const standaloneRequests: ToolPermissionRequest[] = [];
-                        for (const [toolCallId, request] of currentThreadPermissionRequests) {
-                            if (!existingToolCallIds.has(toolCallId)) {
-                                standaloneRequests.push(request);
-                            }
-                        }
-                        if (standaloneRequests.length === 0) return null;
-
-                        // Helper to get tool state based on decision
-                        const getToolState = (decision: string): 'permission-requested' | 'input-available' | 'permission-denied' => {
-                            if (decision === 'pending') return 'permission-requested';
-                            if (decision === 'denied') return 'permission-denied';
-                            return 'input-available'; // approved or approved_all -> show as running
-                        };
-
-                        return (
-                            <div className="space-y-3 pb-4">
-                                {standaloneRequests.map(request => (
-                                    <div key={request.id} className="space-y-2">
-                                        <ToolCollapsible defaultOpen>
-                                            <ToolHeader type={request.toolName} state={getToolState(request.decision)} />
-                                            <ToolContent>
-                                                {request.input != null && (
-                                                    <div className="px-4 pb-2">
-                                                        <pre className="text-xs text-muted-foreground overflow-auto max-h-32">
-                                                            {typeof request.input === 'string' ? request.input : JSON.stringify(request.input, null, 2)}
-                                                        </pre>
-                                                    </div>
-                                                )}
-                                            </ToolContent>
-                                        </ToolCollapsible>
-                                        <ToolPermission permissionRequest={request} toolCallId={request.toolCallId} onDecision={handlePermissionDecision} />
-                                    </div>
-                                ))}
-                            </div>
-                        );
-                    })()}
-                    <div ref={messagesEndRef} />
-                </div>
-                {/* Typing indicator - show when loading/retrying with user message last, OR when compacting, OR when showing compaction result */}
-                {((localIsLoading || retryingMessageId) &&
-                    visibleMessages.length > 0 &&
-                    (retryingMessageId || visibleMessages[visibleMessages.length - 1].message.role === 'user')) ||
-                isCompacting ||
-                compactionInfo ? (
-                    <div className="pb-4">
-                        <TypingIndicator
-                            toolAnalysisStage={toolAnalysisStage}
-                            toolAnalysisMessage={toolAnalysisMessage}
-                            selectedTools={toolAnalysisSelectedTools}
-                            skillAnalysisStage={skillAnalysisStage}
-                            skillAnalysisMessage={skillAnalysisMessage}
-                            selectedSkills={skillAnalysisSelectedSkills}
-                            memoryRetrievalStage={memoryRetrievalStage}
-                            memoryRetrievalMessage={memoryRetrievalMessage}
-                            retrievedMemories={retrievedMemories}
-                            isCompacting={isCompacting}
-                            compactionInfo={compactionInfo}
-                        />
-                    </div>
-                ) : null}
+                            ) : null}
+                        </>
+                    }
+                />
             </div>
 
             {!followBottom && inputHeight > 0 && (
