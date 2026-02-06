@@ -36,11 +36,19 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                     const isValid = await window.claudeSubscription?.isTokenValid();
                     if (isValid) {
                         setAuthStep('success');
+                        // If parent doesn't know about auth yet, notify it
+                        // so it can set the placeholder apiKey and fetch models
+                        if (!initialIsAuthed) {
+                            onAuthSuccess();
+                        }
                     } else {
                         // Try to refresh token
                         try {
                             await window.claudeSubscription?.refreshTokens();
                             setAuthStep('success');
+                            if (!initialIsAuthed) {
+                                onAuthSuccess();
+                            }
                         } catch {
                             // Token refresh failed, need to re-authenticate
                             setIsAuthed(false);

@@ -1199,6 +1199,9 @@ export function NewProvidersSettings() {
     };
 
     const handleApiKeyChange = async (providerId: string, apiKey: string) => {
+        // Optimistically update local state so UI reflects the change immediately
+        // (e.g., models section renders as soon as apiKey becomes truthy after OAuth)
+        setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, apiKey } : p)));
         try {
             await apiClient.updateProvider(providerId, { apiKey });
         } catch (error) {

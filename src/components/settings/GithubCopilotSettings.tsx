@@ -46,10 +46,18 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
                         if (tokenResponse && !tokenResponse.error) {
                             // Token is valid, we're authenticated
                             setAuthStep('success');
+                            // If parent doesn't know about auth yet, notify it
+                            // so it can set the placeholder apiKey and fetch models
+                            if (!initialIsAuthed) {
+                                onAuthSuccess();
+                            }
                         }
                     } catch {
                         // Token might be expired, but we're still "authenticated"
                         setAuthStep('success');
+                        if (!initialIsAuthed) {
+                            onAuthSuccess();
+                        }
                     }
                 }
             } catch (err) {
