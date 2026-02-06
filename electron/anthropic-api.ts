@@ -18,7 +18,7 @@ import type {
 import type { FunctionParameters } from 'openai/resources/shared';
 import type { Request, Response as ExpressResponse } from 'express';
 import { getModelCapabilities } from './model-capabilities';
-import { networkFetch } from './network';
+import { networkFetch, withStreamChunkTimeout, readWithTimeout } from './network';
 import type { ProxyOptions } from './responses-api';
 
 // ============================================================================
@@ -663,7 +663,7 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
     let hasTextContent = false;
     let finishReason: string | null = null;
 
-    for await (const chunk of stream) {
+    for await (const chunk of withStreamChunkTimeout(stream)) {
         // Update usage
         if (chunk.usage) {
             inputTokens = chunk.usage.prompt_tokens;
@@ -1113,7 +1113,7 @@ async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInp
 
     try {
         while (true) {
-            const { done, value } = await reader.read();
+            const { done, value } = await readWithTimeout(reader);
             if (done) break;
 
             buffer += decoder.decode(value, { stream: true });

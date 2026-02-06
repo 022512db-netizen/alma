@@ -486,3 +486,91 @@ export async function testProxyConnection(proxy: ProxySettings, testUrl: string 
         }
     }
 }
+
+// ============================================================================
+// Stream Chunk Timeout Utilities
+// ============================================================================
+
+/**
+ * Error thrown when no data is received from a stream within the timeout period.
+ * This typically happens when the API provider runs out of quota or encounters
+ * an internal error after the connection has been established.
+ */
+export class StreamChunkTimeoutError extends Error {
+    constructor(timeoutMs: number) {
+        super(`Stream stalled: no data received for ${Math.round(timeoutMs / 1000)}s. This may indicate the API provider has run out of quota or encountered an internal error.`);
+        this.name = 'StreamChunkTimeoutError';
+    }
+}
+
+/** Default timeout (in ms) to wait for each stream chunk before considering the stream stalled. */
+const DEFAULT_STREAM_CHUNK_TIMEOUT_MS = 90_000; // 90 seconds — generous for slow models / thinking
+
+/**
+ * Wraps an async iterable (e.g. OpenAI SDK stream) with a per-chunk timeout.
+ * If no new chunk arrives within `timeoutMs`, a `StreamChunkTimeoutError` is thrown.
+ *
+ * Usage:
+ * ```ts
+ * const stream = await client.chat.completions.create(payload);
+ * for await (const chunk of withStreamChunkTimeout(stream)) { ... }
+ * ```
+ */
+export async function* withStreamChunkTimeout<T>(
+    source: AsyncIterable<T>,
+    timeoutMs: number = DEFAULT_STREAM_CHUNK_TIMEOUT_MS
+): AsyncGenerator<T> {
+    const iterator = source[Symbol.asyncIterator]();
+
+    while (true) {
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        try {
+            const result = await Promise.race([
+                iterator.next(),
+                new Promise<never>((_, reject) => {
+                    timeoutId = setTimeout(() => reject(new StreamChunkTimeoutError(timeoutMs)), timeoutMs);
+                    // Allow the timer to not keep the process alive
+                    if (typeof timeoutId === 'object' && 'unref' in timeoutId) {
+                        (timeoutId as NodeJS.Timeout).unref();
+                    }
+                }),
+            ]);
+
+            if (result.done) {
+                return;
+            }
+
+            yield result.value;
+        } finally {
+            if (timeoutId !== undefined) {
+                clearTimeout(timeoutId);
+            }
+        }
+    }
+}
+
+/**
+ * Same as `withStreamChunkTimeout` but for ReadableStreamDefaultReader.
+ * Wraps `reader.read()` calls with a per-read timeout.
+ */
+export async function readWithTimeout(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    timeoutMs: number = DEFAULT_STREAM_CHUNK_TIMEOUT_MS
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            reader.read(),
+            new Promise<never>((_, reject) => {
+                timeoutId = setTimeout(() => reject(new StreamChunkTimeoutError(timeoutMs)), timeoutMs);
+                if (typeof timeoutId === 'object' && 'unref' in timeoutId) {
+                    (timeoutId as NodeJS.Timeout).unref();
+                }
+            }),
+        ]);
+    } finally {
+        if (timeoutId !== undefined) {
+            clearTimeout(timeoutId);
+        }
+    }
+}

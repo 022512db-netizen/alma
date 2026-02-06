@@ -13,6 +13,7 @@ import OpenAI from 'openai';
 import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
 import type { FunctionParameters } from 'openai/resources/shared';
 import type { Request, Response as ExpressResponse } from 'express';
+import { withStreamChunkTimeout } from './network';
 
 // ============================================================================
 // Types
@@ -614,7 +615,7 @@ async function* handleOneTurnStream(
     const previousTotalTokens = responseObject.usage?.total_tokens ?? 0;
     let currentTextMode: 'text' | 'reasoning' = 'text';
 
-    for await (const chunk of stream) {
+    for await (const chunk of withStreamChunkTimeout(stream)) {
         if (chunk.usage) {
             responseObject.usage = {
                 input_tokens: previousInputTokens + chunk.usage.prompt_tokens,
