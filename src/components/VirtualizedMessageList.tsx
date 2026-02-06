@@ -213,11 +213,14 @@ export const VirtualizedMessageList = memo(
 
             // Auto-scroll during streaming when content height changes
             // This handles the case where the last message content grows during generation
+            // and when new footer content (e.g., permission requests) appears
             useEffect(() => {
                 if (!isLoading || !isAtBottomRef.current) return;
 
                 let animationFrameId: number;
                 let lastScrollSize = virtuaRef.current?.scrollSize ?? 0;
+                let stableAwayCount = 0;
+                const STABLE_AWAY_THRESHOLD = 10;
 
                 const checkAndScroll = () => {
                     const vlist = virtuaRef.current;
@@ -227,9 +230,25 @@ export const VirtualizedMessageList = memo(
                     }
 
                     const currentScrollSize = vlist.scrollSize;
+                    const viewportSize = vlist.viewportSize;
+                    const distanceFromBottom = currentScrollSize - vlist.scrollOffset - viewportSize;
 
-                    // If content height increased and we should be at bottom, scroll to bottom
-                    if (currentScrollSize > lastScrollSize && isAtBottomRef.current) {
+                    // Detect intentional user scroll-up: consistently far from bottom
+                    // while content is NOT growing. When content grows (tool expansion,
+                    // streaming text), we always want to follow.
+                    if (viewportSize > 0 && distanceFromBottom > AT_BOTTOM_THRESHOLD && currentScrollSize <= lastScrollSize) {
+                        stableAwayCount++;
+                        if (stableAwayCount >= STABLE_AWAY_THRESHOLD) {
+                            return;
+                        }
+                    } else {
+                        stableAwayCount = 0;
+                    }
+
+                    // Scroll to bottom if not already there. Using distanceFromBottom
+                    // instead of scrollSize comparison ensures we catch all cases:
+                    // tool expansion, VList internal layout shifts, etc.
+                    if (distanceFromBottom > 1) {
                         vlist.scrollTo(currentScrollSize);
                     }
 

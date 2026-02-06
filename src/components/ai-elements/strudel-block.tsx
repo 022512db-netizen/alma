@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard } from '@/lib/clipboard';
-import { highlightCodeImmediate } from '@/lib/shikiHighlighter';
+import { highlightCode } from '@/lib/shikiHighlighter';
 import { PlayIcon, SquareIcon, CopyIcon, CheckIcon, ExternalLinkIcon, AlertCircleIcon, Loader2Icon } from 'lucide-react';
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTheme, useI18n } from '@/hooks';
@@ -130,9 +130,9 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
         };
     }, [instanceId, stop]);
 
-    // Highlight code with Shiki immediately (no debounce)
+    // Highlight code with Shiki
     useEffect(() => {
-        highlightCodeImmediate(code, 'javascript', isDark)
+        highlightCode(code, 'javascript', isDark)
             .then(html => setHighlightedHtml(html))
             .catch(() => setHighlightedHtml(''));
     }, [code, isDark]);
