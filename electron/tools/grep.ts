@@ -1,6 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { resolveWorkspacePath, relativeToWorkspace, spawnCommand } from './utils';
 
 const grepInputSchema = z.object({
@@ -74,6 +75,29 @@ export const grepTool = tool<z.infer<typeof grepInputSchema>, z.infer<typeof gre
         offset = 0,
     }) => {
         const resolvedPath = resolveWorkspacePath(targetPath);
+
+        // Validate the resolved path and handle file vs directory
+        let cwd: string;
+        let searchTarget = '.';
+        try {
+            const stat = await fs.stat(resolvedPath);
+            if (stat.isFile()) {
+                // If the path points to a file, use its parent directory as cwd
+                // and restrict the search to that specific file
+                cwd = path.dirname(resolvedPath);
+                searchTarget = path.basename(resolvedPath);
+            } else if (stat.isDirectory()) {
+                cwd = resolvedPath;
+            } else {
+                throw new Error(`Path "${targetPath}" is neither a file nor a directory.`);
+            }
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+                throw new Error(`Path "${targetPath}" does not exist.`);
+            }
+            throw error;
+        }
+
         const args = ['--color', 'never'];
         if (ignoreCase) args.push('-i');
         if (showLineNumbers ?? output_mode === 'content') args.push('-n');
@@ -92,13 +116,13 @@ export const grepTool = tool<z.infer<typeof grepInputSchema>, z.infer<typeof gre
         }
 
         args.push(pattern);
-        args.push('.');
+        args.push(searchTarget);
 
         let stdout: string;
         let stderr: string;
         let exitCode: number;
         try {
-            ({ stdout, stderr, exitCode } = await spawnCommand('rg', args, resolvedPath));
+            ({ stdout, stderr, exitCode } = await spawnCommand('rg', args, cwd));
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
                 throw new Error('ripgrep (rg) is not installed or not available in PATH.');
@@ -114,9 +138,9 @@ export const grepTool = tool<z.infer<typeof grepInputSchema>, z.infer<typeof gre
                 .split('\n')
                 .map(line => line.trim())
                 .filter(Boolean)
-                .map(line => relativeToWorkspace(path.resolve(resolvedPath, line)));
+                .map(line => relativeToWorkspace(path.resolve(cwd, line)));
             return {
-                cwd: relativeToWorkspace(resolvedPath),
+                cwd: relativeToWorkspace(cwd),
                 pattern,
                 mode: output_mode,
                 files,
@@ -132,12 +156,12 @@ export const grepTool = tool<z.infer<typeof grepInputSchema>, z.infer<typeof gre
                 .map(line => {
                     const [file, countStr] = line.split(':');
                     return {
-                        file: relativeToWorkspace(path.resolve(resolvedPath, file)),
+                        file: relativeToWorkspace(path.resolve(cwd, file)),
                         count: Number(countStr ?? '0'),
                     };
                 });
             return {
-                cwd: relativeToWorkspace(resolvedPath),
+                cwd: relativeToWorkspace(cwd),
                 pattern,
                 mode: output_mode,
                 counts,
@@ -146,13 +170,13 @@ export const grepTool = tool<z.infer<typeof grepInputSchema>, z.infer<typeof gre
         }
 
         const matches = parseContentOutput(stdout, offset).map(match => ({
-            file: relativeToWorkspace(path.resolve(resolvedPath, match.file)),
+            file: relativeToWorkspace(path.resolve(cwd, match.file)),
             line: match.line,
             preview: match.preview,
         }));
 
         return {
-            cwd: relativeToWorkspace(resolvedPath),
+            cwd: relativeToWorkspace(cwd),
             pattern,
             mode: output_mode,
             matches,

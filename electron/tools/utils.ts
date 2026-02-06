@@ -112,7 +112,20 @@ export function formatDuration(start: number): number {
     return Math.round(performance.now() - start);
 }
 
-export function spawnCommand(command: string, args: string[], cwd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+export async function spawnCommand(command: string, args: string[], cwd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+    // Validate that cwd is a directory to prevent ENOTDIR errors
+    try {
+        const stat = await fs.stat(cwd);
+        if (!stat.isDirectory()) {
+            throw new Error(`spawn cwd "${cwd}" is not a directory.`);
+        }
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+            throw new Error(`spawn cwd "${cwd}" does not exist.`);
+        }
+        throw error;
+    }
+
     return new Promise((resolve, reject) => {
         const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
         let stdout = '';
