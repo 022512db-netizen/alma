@@ -15,6 +15,7 @@ import { MCPSettings } from '@/components/mcp';
 import { PromptsSettings } from '@/components/settings/PromptsSettings';
 import { SkillsSettings } from '@/components/settings/SkillsSettings';
 import { PluginsSettings } from '@/components/settings/PluginsSettings';
+import { HooksSettings } from '@/components/settings/HooksSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
@@ -39,6 +40,7 @@ import {
     HardDrive,
     Puzzle,
     BarChart3,
+    Webhook,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -109,6 +111,12 @@ export function SettingsWindow() {
             name: t('settings.plugins.title', 'Plugins'),
             icon: <Puzzle size={18} strokeWidth={1.6} />,
             component: PluginsSettings as unknown as SettingsTab['component'],
+        },
+        {
+            id: 'hooks',
+            name: t('settings.hooks.title', 'Hooks'),
+            icon: <Webhook size={18} strokeWidth={1.6} />,
+            component: HooksSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'whisper',

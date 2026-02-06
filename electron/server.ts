@@ -95,6 +95,7 @@ import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
+import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
 import { pluginHooks } from './plugins/hooks';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
@@ -1579,6 +1580,12 @@ export class APIServer {
         this.app.get('/api/plugin-themes/:id', this.getPluginTheme.bind(this));
         this.app.post('/api/plugin-themes/:id/apply', this.applyPluginTheme.bind(this));
         this.app.post('/api/plugin-themes/clear', this.clearPluginTheme.bind(this));
+
+        // Hooks routes
+        this.app.get('/api/hooks', this.getHooksConfig.bind(this));
+        this.app.put('/api/hooks', this.updateHooksConfig.bind(this));
+        this.app.get('/api/hooks/path', this.getHooksConfigPath.bind(this));
+        this.app.post('/api/hooks/reload', this.reloadHooks.bind(this));
 
         // Workspace routes - IMPORTANT: Put specific routes before generic :id routes
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
@@ -11142,6 +11149,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             sourceClient?: WebSocket;
         }
     ): Promise<void> {
+        void _opts;
         try {
             // Extract prompt from the last user message
             const lastUserMsg = messages.findLast(m => m.role === 'user');
@@ -11758,6 +11766,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         );
         skillsManager.loadSkills().catch(error => {
             console.error('[Skills] Background initialization failed:', error);
+        });
+
+        // Initialize file-based hooks manager
+        hooksManager.initialize().catch(error => {
+            console.error('[Hooks] Background initialization failed:', error);
         });
 
         // Initialize plugin manager with database callbacks
@@ -15542,6 +15555,50 @@ ${result.logs}
             if (client.readyState === WebSocket.OPEN) {
                 client.send(message);
             }
+        }
+    }
+
+    // ========================================================================
+    // Hooks endpoints
+    // ========================================================================
+
+    private getHooksConfig(_req: express.Request, res: express.Response) {
+        try {
+            const config = hooksManager.getConfig();
+            const configPath = hooksManager.getConfigPath();
+            res.json({ config, configPath });
+        } catch (error) {
+            console.error('Error getting hooks config:', error);
+            res.status(500).json({ error: 'Failed to get hooks config' });
+        }
+    }
+
+    private updateHooksConfig(req: express.Request, res: express.Response) {
+        try {
+            const { config } = req.body;
+            hooksManager.saveConfig(config);
+            res.json({ config: hooksManager.getConfig() });
+        } catch (error) {
+            console.error('Error updating hooks config:', error);
+            res.status(500).json({ error: 'Failed to update hooks config' });
+        }
+    }
+
+    private getHooksConfigPath(_req: express.Request, res: express.Response) {
+        try {
+            res.json({ path: hooksManager.getConfigPath() });
+        } catch (error) {
+            res.status(500).json({ error: 'Failed to get hooks path' });
+        }
+    }
+
+    private reloadHooks(_req: express.Request, res: express.Response) {
+        try {
+            hooksManager.reload();
+            res.json({ config: hooksManager.getConfig() });
+        } catch (error) {
+            console.error('Error reloading hooks:', error);
+            res.status(500).json({ error: 'Failed to reload hooks' });
         }
     }
 

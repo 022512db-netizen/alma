@@ -18,6 +18,7 @@ export { useMCPClientTools, useMCPClientStatus } from './useMCPClientTools';
 export { useMCPOAuth } from './useMCPOAuth';
 export { usePrompts } from './usePrompts';
 export { useSkills, useSkill, useSkillsPath } from './useSkills';
+export { useHooks } from './useHooks';
 export { useACPCommands } from './useACPCommands';
 export { usePluginCommands } from './usePluginCommands';
 export type { PluginCommand } from './usePluginCommands';
