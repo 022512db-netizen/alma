@@ -37,12 +37,17 @@ export const GitPRSection = memo(function GitPRSection({ workspaceId, branchName
         workspaceId && githubStatus.isAuthenticated ? ['workspace-pr', workspaceId] : null,
         () => workspaceApiClient.getWorkspacePR(workspaceId),
         {
-            // Poll every 15 seconds when PR is open and checks haven't succeeded
             refreshInterval: data => {
+                // Poll every 15 seconds when PR is open and checks haven't succeeded
                 if (data?.state === 'OPEN' && data?.checksStatus !== 'SUCCESS') {
                     return 15000; // 15 seconds
                 }
-                return 0; // No polling
+                // Poll every 60 seconds when PR is open with passing checks
+                // to detect external state changes (e.g., merged on GitHub)
+                if (data?.state === 'OPEN') {
+                    return 60000; // 60 seconds
+                }
+                return 0; // No polling for merged/closed PRs or when no PR exists
             },
         }
     );
@@ -151,6 +156,9 @@ Please read this file to understand the CI failures, then make the necessary cod
 
     // Track previous isGenerating state to detect when generation completes
     const wasGeneratingRef = useRef(false);
+    // Track whether we just finished creating a PR (for retry logic)
+    const [pendingPRDetection, setPendingPRDetection] = useState(false);
+    const prDetectionRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Reset loading states and refresh PR info when generation completes
     const isCreatePRLoading = isCreatingPR && isGenerating;
@@ -158,15 +166,63 @@ Please read this file to understand the CI failures, then make the necessary cod
     useEffect(() => {
         // When generation completes after clicking Create PR, Fix CI, or Commit & Push, refresh
         if ((isCreatingPR || isFixingCI || isCommittingAndPushing) && wasGeneratingRef.current && !isGenerating) {
+            const wasCreatingPR = isCreatingPR;
             setIsCreatingPR(false);
             setIsFixingCI(false);
             setIsCommittingAndPushing(false);
             // Refresh PR info and git status to show the updated status
             refreshPR();
             onRefresh();
+            // If we were creating a PR, enable retry detection in case the first
+            // refreshPR() call doesn't find the PR yet (race condition with
+            // server-side PR detection in bash output)
+            if (wasCreatingPR) {
+                setPendingPRDetection(true);
+            }
         }
         wasGeneratingRef.current = isGenerating;
     }, [isGenerating, isCreatingPR, isFixingCI, isCommittingAndPushing, refreshPR, onRefresh]);
+
+    // Retry PR detection after creation — handles the case where the server-side
+    // detectAndPersistPRFromOutput hasn't finished yet when refreshPR() first fires.
+    // Retries up to 3 times with 2s intervals, then gives up.
+    useEffect(() => {
+        if (!pendingPRDetection) return;
+
+        // PR was found, stop retrying
+        if (prInfo) {
+            setPendingPRDetection(false);
+            return;
+        }
+
+        let retryCount = 0;
+        const maxRetries = 3;
+
+        const retry = () => {
+            retryCount++;
+            if (retryCount > maxRetries) {
+                setPendingPRDetection(false);
+                return;
+            }
+            prDetectionRetryRef.current = setTimeout(async () => {
+                const result = await refreshPR();
+                if (result) {
+                    setPendingPRDetection(false);
+                } else {
+                    retry();
+                }
+            }, 2000);
+        };
+
+        retry();
+
+        return () => {
+            if (prDetectionRetryRef.current) {
+                clearTimeout(prDetectionRetryRef.current);
+                prDetectionRetryRef.current = null;
+            }
+        };
+    }, [pendingPRDetection, prInfo, refreshPR]);
 
     const handleMerge = useCallback(async () => {
         if (!prInfo) return;

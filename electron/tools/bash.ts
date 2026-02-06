@@ -6,6 +6,76 @@ import { toolPermissionManager } from './permissionManager';
 import { analyzeBashCommand } from './bash-analyzer';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { databaseService } from '../database-sqlite';
+import { toolHooksContext } from './toolHooks';
+import * as githubService from '../githubService';
+
+/**
+ * Detect GitHub PR URLs in bash command output and auto-persist PR info to workspace.
+ *
+ * When the AI runs `gh pr create` via bash, the output contains a PR URL like:
+ *   https://github.com/owner/repo/pull/123
+ *
+ * This function detects that URL, extracts the PR number, fetches the full PR info
+ * from GitHub, and persists it to the workspace database — so the PR Panel can
+ * immediately detect the PR without relying on polling or branch-based discovery.
+ */
+async function detectAndPersistPRFromOutput(stdout: string, stderr: string, cwd: string): Promise<void> {
+    try {
+        // Match GitHub PR URLs in both stdout and stderr
+        // gh pr create outputs the URL to stdout on success
+        const combinedOutput = `${stdout}\n${stderr}`;
+        const prUrlPattern = /https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/;
+        const match = combinedOutput.match(prUrlPattern);
+
+        if (!match) return;
+
+        const prNumber = parseInt(match[1], 10);
+        if (isNaN(prNumber)) return;
+
+        // Get the thread context to find the workspace
+        const context = toolHooksContext.getContext();
+        if (!context?.threadId) {
+            console.log('[Bash PR Detection] No thread context, skipping PR persistence');
+            return;
+        }
+
+        const thread = databaseService.getThreadById(context.threadId);
+        if (!thread?.workspaceId) {
+            console.log('[Bash PR Detection] No workspace for thread, skipping PR persistence');
+            return;
+        }
+
+        const workspace = databaseService.getWorkspaceById(thread.workspaceId);
+        if (!workspace?.isWorktree || !workspace.worktreeBranch) {
+            console.log('[Bash PR Detection] Workspace is not a worktree, skipping PR persistence');
+            return;
+        }
+
+        // Already has this PR stored
+        if (workspace.prNumber === prNumber) {
+            console.log(`[Bash PR Detection] PR #${prNumber} already stored for workspace ${workspace.id}`);
+            return;
+        }
+
+        console.log(`[Bash PR Detection] Detected PR #${prNumber} in bash output, fetching PR info...`);
+
+        // Fetch full PR info from GitHub
+        const prInfo = await githubService.getPRStatus(cwd, prNumber);
+
+        // Persist to workspace database
+        databaseService.updateWorkspace(workspace.id, {
+            prNumber: prInfo.number,
+            prUrl: prInfo.url,
+            prState: prInfo.state,
+            prBaseBranch: prInfo.baseRefName,
+        });
+
+        console.log(`[Bash PR Detection] Successfully persisted PR #${prNumber} (${prInfo.state}) for workspace ${workspace.id}`);
+    } catch (error) {
+        // Non-critical: log and continue, don't break the bash tool
+        console.error('[Bash PR Detection] Failed to detect/persist PR:', error);
+    }
+}
 
 /**
  * Commands that require sandbox bypass because they need:
@@ -217,6 +287,14 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
             if (throttleTimeout) {
                 clearTimeout(throttleTimeout);
                 flushBuffer();
+            }
+
+            // Detect and persist PR info if the command created a GitHub PR
+            // This runs asynchronously in the background — fire and forget
+            if (result.exitCode === 0) {
+                detectAndPersistPRFromOutput(result.stdout, result.stderr, cwd).catch(() => {
+                    // Silently ignore — PR detection is non-critical
+                });
             }
 
             return {
