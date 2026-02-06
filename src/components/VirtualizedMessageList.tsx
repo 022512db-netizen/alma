@@ -83,6 +83,8 @@ export const VirtualizedMessageList = memo(
             const prevMessagesLengthRef = useRef(messages.length);
             const messageIndexMap = useRef<Map<string, number>>(new Map());
             const isAtBottomRef = useRef(true);
+            const autoScrollSuspendedRef = useRef(false);
+            const lastUserScrollOffsetRef = useRef<number | null>(null);
             const lastScrollKeyRef = useRef<string | undefined>(undefined);
             const hasInitialScrolledRef = useRef(false);
 
@@ -98,6 +100,8 @@ export const VirtualizedMessageList = memo(
                 if (scrollKey !== lastScrollKeyRef.current) {
                     lastScrollKeyRef.current = scrollKey;
                     hasInitialScrolledRef.current = false;
+                    autoScrollSuspendedRef.current = false;
+                    lastUserScrollOffsetRef.current = null;
                 }
 
                 if (hasInitialScrolledRef.current || messages.length === 0) {
@@ -188,6 +192,13 @@ export const VirtualizedMessageList = memo(
                 requestAnimationFrame(attemptScroll);
             }, [scrollKey, messages.length, onInitialScrollComplete]);
 
+            // Ensure streaming auto-scroll isn't "stuck" disabled between generations
+            useEffect(() => {
+                if (!isLoading) {
+                    autoScrollSuspendedRef.current = false;
+                }
+            }, [isLoading]);
+
             // Build message index map for quick lookup
             useEffect(() => {
                 const map = new Map<string, number>();
@@ -218,10 +229,6 @@ export const VirtualizedMessageList = memo(
                 if (!isLoading || !isAtBottomRef.current) return;
 
                 let animationFrameId: number;
-                // Track whether the user has intentionally scrolled away from bottom.
-                // Once set, we stop auto-scrolling until the user scrolls back to bottom
-                // (which will be detected by the normal onScroll handler resetting isAtBottomRef).
-                let userScrolledAway = false;
                 // Track the last scroll offset to detect user-initiated upward scrolling
                 let lastScrollOffset = virtuaRef.current?.scrollOffset ?? 0;
 
@@ -232,15 +239,11 @@ export const VirtualizedMessageList = memo(
                         return;
                     }
 
-                    // If the user scrolled away, stop auto-scrolling entirely.
-                    // The loop keeps running so it can resume if isAtBottomRef becomes true
-                    // again (e.g., user clicks "scroll to bottom" button).
-                    if (userScrolledAway) {
-                        if (isAtBottomRef.current) {
-                            // User scrolled back to bottom — resume auto-scroll
-                            userScrolledAway = false;
-                            lastScrollOffset = vlist.scrollOffset;
-                        }
+                    // If the user intentionally scrolled away, never fight their scroll.
+                    // Keep the loop running so auto-scroll can resume after they return
+                    // to bottom (handled via scroll events / scrollToBottom()).
+                    if (autoScrollSuspendedRef.current) {
+                        lastScrollOffset = vlist.scrollOffset;
                         animationFrameId = requestAnimationFrame(checkAndScroll);
                         return;
                     }
@@ -254,7 +257,7 @@ export const VirtualizedMessageList = memo(
                     // upward (decreased) while they are not near the bottom.
                     // This works regardless of whether content is growing or not.
                     if (viewportSize > 0 && distanceFromBottom > AT_BOTTOM_THRESHOLD && currentScrollOffset < lastScrollOffset - 2) {
-                        userScrolledAway = true;
+                        autoScrollSuspendedRef.current = true;
                         lastScrollOffset = currentScrollOffset;
                         animationFrameId = requestAnimationFrame(checkAndScroll);
                         return;
@@ -284,19 +287,23 @@ export const VirtualizedMessageList = memo(
                 () => ({
                     scrollToBottom: (immediate = false) => {
                         if (messages.length === 0) return;
+                        autoScrollSuspendedRef.current = false;
                         virtuaRef.current?.scrollToIndex(messages.length - 1, {
                             align: 'end',
                             smooth: !immediate,
                         });
+                        isAtBottomRef.current = true;
                         setIsAtBottom(true);
                     },
                     scrollToMessage: (messageId: string) => {
                         const index = messageIndexMap.current.get(messageId);
                         if (index !== undefined) {
+                            autoScrollSuspendedRef.current = true;
                             virtuaRef.current?.scrollToIndex(index, {
                                 align: 'start',
                                 smooth: true,
                             });
+                            isAtBottomRef.current = false;
                             setIsAtBottom(false);
                             onVisibleMessageChange?.(messageId);
                         }
@@ -312,13 +319,26 @@ export const VirtualizedMessageList = memo(
                     const virtualList = virtuaRef.current;
                     if (!virtualList) return;
 
+                    const prevOffset = lastUserScrollOffsetRef.current;
+                    lastUserScrollOffsetRef.current = offset;
+                    const scrolledUp = prevOffset != null && offset < prevOffset - 2;
+                    const scrolledDown = prevOffset != null && offset > prevOffset + 2;
+
                     const scrollSize = virtualList.scrollSize;
                     const viewportSize = virtualList.viewportSize;
 
                     // Check if at bottom
                     const nearBottom = scrollSize - offset - viewportSize <= AT_BOTTOM_THRESHOLD;
-                    setIsAtBottom(nearBottom);
-                    onScroll?.(nearBottom, offset);
+                    if (scrolledUp) {
+                        autoScrollSuspendedRef.current = true;
+                    } else if (autoScrollSuspendedRef.current && scrolledDown && nearBottom) {
+                        autoScrollSuspendedRef.current = false;
+                    }
+
+                    const effectiveNearBottom = nearBottom && !autoScrollSuspendedRef.current;
+                    isAtBottomRef.current = effectiveNearBottom;
+                    setIsAtBottom(effectiveNearBottom);
+                    onScroll?.(effectiveNearBottom, offset);
 
                     // Track visible message for timeline (at ~25% of viewport)
                     if (onVisibleMessageChange && messages.length > 0) {
