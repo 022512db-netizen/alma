@@ -218,9 +218,12 @@ export const VirtualizedMessageList = memo(
                 if (!isLoading || !isAtBottomRef.current) return;
 
                 let animationFrameId: number;
-                let lastScrollSize = virtuaRef.current?.scrollSize ?? 0;
-                let stableAwayCount = 0;
-                const STABLE_AWAY_THRESHOLD = 10;
+                // Track whether the user has intentionally scrolled away from bottom.
+                // Once set, we stop auto-scrolling until the user scrolls back to bottom
+                // (which will be detected by the normal onScroll handler resetting isAtBottomRef).
+                let userScrolledAway = false;
+                // Track the last scroll offset to detect user-initiated upward scrolling
+                let lastScrollOffset = virtuaRef.current?.scrollOffset ?? 0;
 
                 const checkAndScroll = () => {
                     const vlist = virtuaRef.current;
@@ -229,20 +232,32 @@ export const VirtualizedMessageList = memo(
                         return;
                     }
 
+                    // If the user scrolled away, stop auto-scrolling entirely.
+                    // The loop keeps running so it can resume if isAtBottomRef becomes true
+                    // again (e.g., user clicks "scroll to bottom" button).
+                    if (userScrolledAway) {
+                        if (isAtBottomRef.current) {
+                            // User scrolled back to bottom — resume auto-scroll
+                            userScrolledAway = false;
+                            lastScrollOffset = vlist.scrollOffset;
+                        }
+                        animationFrameId = requestAnimationFrame(checkAndScroll);
+                        return;
+                    }
+
                     const currentScrollSize = vlist.scrollSize;
                     const viewportSize = vlist.viewportSize;
-                    const distanceFromBottom = currentScrollSize - vlist.scrollOffset - viewportSize;
+                    const currentScrollOffset = vlist.scrollOffset;
+                    const distanceFromBottom = currentScrollSize - currentScrollOffset - viewportSize;
 
-                    // Detect intentional user scroll-up: consistently far from bottom
-                    // while content is NOT growing. When content grows (tool expansion,
-                    // streaming text), we always want to follow.
-                    if (viewportSize > 0 && distanceFromBottom > AT_BOTTOM_THRESHOLD && currentScrollSize <= lastScrollSize) {
-                        stableAwayCount++;
-                        if (stableAwayCount >= STABLE_AWAY_THRESHOLD) {
-                            return;
-                        }
-                    } else {
-                        stableAwayCount = 0;
+                    // Detect intentional user scroll-up: the user's scroll offset moved
+                    // upward (decreased) while they are not near the bottom.
+                    // This works regardless of whether content is growing or not.
+                    if (viewportSize > 0 && distanceFromBottom > AT_BOTTOM_THRESHOLD && currentScrollOffset < lastScrollOffset - 2) {
+                        userScrolledAway = true;
+                        lastScrollOffset = currentScrollOffset;
+                        animationFrameId = requestAnimationFrame(checkAndScroll);
+                        return;
                     }
 
                     // Scroll to bottom if not already there. Using distanceFromBottom
@@ -252,7 +267,7 @@ export const VirtualizedMessageList = memo(
                         vlist.scrollTo(currentScrollSize);
                     }
 
-                    lastScrollSize = currentScrollSize;
+                    lastScrollOffset = vlist.scrollOffset;
                     animationFrameId = requestAnimationFrame(checkAndScroll);
                 };
 

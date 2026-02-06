@@ -45,3 +45,4 @@ vendor/
 .vitepress/dist
 .vitepress/cache
 website/docs/
+.alma-snapshots
