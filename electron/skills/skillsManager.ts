@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { app } from 'electron';
 import { createHash } from 'crypto';
@@ -537,45 +538,84 @@ class SkillsManager {
             return null;
         }
 
-        // Handle ZIP files vs directories
+        // Handle ZIP files - extract to temp directory first
+        let tempDir: string | null = null;
         if (sourcePath.endsWith('.zip')) {
-            // TODO: Implement ZIP extraction
-            console.error('[Skills] ZIP import not yet implemented');
-            return null;
+            tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-import-'));
+            try {
+                const AdmZip = (await import('adm-zip')).default;
+                const zip = new AdmZip(sourcePath);
+                zip.extractAllTo(tempDir, true);
+                console.log(`[Skills] Extracted ZIP to temp directory: ${tempDir}`);
+
+                // Find SKILL.md - could be at root or inside a single subdirectory
+                if (fs.existsSync(path.join(tempDir, 'SKILL.md'))) {
+                    sourcePath = tempDir;
+                } else {
+                    // Check for a single subdirectory containing SKILL.md
+                    const entries = fs.readdirSync(tempDir).filter(
+                        e => fs.statSync(path.join(tempDir!, e)).isDirectory()
+                    );
+                    const subDir = entries.length === 1 ? path.join(tempDir, entries[0]) : null;
+                    if (subDir && fs.existsSync(path.join(subDir, 'SKILL.md'))) {
+                        sourcePath = subDir;
+                    } else {
+                        console.error('[Skills] ZIP does not contain SKILL.md at root or in a single subdirectory');
+                        fs.rmSync(tempDir, { recursive: true, force: true });
+                        return null;
+                    }
+                }
+            } catch (error) {
+                console.error('[Skills] Failed to extract ZIP:', error);
+                fs.rmSync(tempDir, { recursive: true, force: true });
+                return null;
+            }
         }
 
-        // Verify source is a valid skill directory
-        const sourceSkillMd = path.join(sourcePath, 'SKILL.md');
-        if (!fs.existsSync(sourceSkillMd)) {
-            console.error('[Skills] Source directory does not contain SKILL.md');
-            return null;
+        try {
+            // Verify source is a valid skill directory
+            const sourceSkillMd = path.join(sourcePath, 'SKILL.md');
+            if (!fs.existsSync(sourceSkillMd)) {
+                console.error('[Skills] Source directory does not contain SKILL.md');
+                return null;
+            }
+
+            // Get skill name from SKILL.md
+            const content = fs.readFileSync(sourceSkillMd, 'utf-8');
+            const parsed = this.parseSkillMd(content);
+            if (!parsed) {
+                console.error('[Skills] Failed to parse source SKILL.md');
+                return null;
+            }
+
+            // Create destination directory
+            const skillDirName = parsed.metadata.name.toLowerCase().replace(/\s+/g, '-');
+            const skillDestPath = path.join(destDir, skillDirName);
+
+            // Copy skill directory
+            if (fs.existsSync(skillDestPath)) {
+                console.error(`[Skills] Skill already exists at: ${skillDestPath}`);
+                return null;
+            }
+
+            fs.cpSync(sourcePath, skillDestPath, { recursive: true });
+            console.log(`[Skills] Imported skill to: ${skillDestPath}`);
+
+            // Reload skills and return the new one
+            await this.refresh(workspacePath);
+            const newSkillId = this.generateSkillId(skillDestPath);
+            return this.skills.get(newSkillId) || null;
+        } finally {
+            // Clean up temp directory from ZIP extraction
+            if (tempDir) {
+                try {
+                    fs.rmSync(tempDir, { recursive: true, force: true });
+                    console.log(`[Skills] Cleaned up temp directory: ${tempDir}`);
+                } catch (cleanupError) {
+                    console.error('[Skills] Failed to clean up temp directory:', cleanupError);
+                }
+            }
         }
-
-        // Get skill name from SKILL.md
-        const content = fs.readFileSync(sourceSkillMd, 'utf-8');
-        const parsed = this.parseSkillMd(content);
-        if (!parsed) {
-            console.error('[Skills] Failed to parse source SKILL.md');
-            return null;
-        }
-
-        // Create destination directory
-        const skillDirName = parsed.metadata.name.toLowerCase().replace(/\s+/g, '-');
-        const skillDestPath = path.join(destDir, skillDirName);
-
-        // Copy skill directory
-        if (fs.existsSync(skillDestPath)) {
-            console.error(`[Skills] Skill already exists at: ${skillDestPath}`);
-            return null;
-        }
-
-        fs.cpSync(sourcePath, skillDestPath, { recursive: true });
-        console.log(`[Skills] Imported skill to: ${skillDestPath}`);
-
-        // Reload skills and return the new one
-        await this.refresh(workspacePath);
-        const newSkillId = this.generateSkillId(skillDestPath);
-        return this.skills.get(newSkillId) || null;
     }
 
     /**
