@@ -359,11 +359,14 @@ export function Chat({
             }
         }
         // Find standalone permission requests (those without a corresponding tool part)
-        // Include both pending and decided ones for ACP providers
+        // Only include PENDING requests - decided ones (approved/denied) don't need standalone display
+        // because their tool parts will appear via ensureToolPartInMessage (ACP) or AI SDK (regular tools)
+        // This also prevents race condition where permission_request arrives before delta update
+        // is committed to React state (delta is deferred via RAF, permission is immediate)
         // currentThreadPermissionRequests is already filtered by threadId
         const standaloneRequests: ToolPermissionRequest[] = [];
         for (const [toolCallId, request] of currentThreadPermissionRequests) {
-            if (!existingToolCallIds.has(toolCallId)) {
+            if (!existingToolCallIds.has(toolCallId) && request.decision === 'pending') {
                 standaloneRequests.push(request);
             }
         }
@@ -1350,6 +1353,21 @@ export function Chat({
                     setSkillAnalysisMessage(null);
                     setMemoryRetrievalStage(null);
                     setMemoryRetrievalMessage(null);
+                    // Clean up decided (non-pending) permission requests for this thread
+                    // After generation ends, decided requests are no longer needed in the map
+                    // because the server injects permissionRequest into tool parts on message_updated.
+                    // Keeping them would cause stale entries to accumulate indefinitely.
+                    setPendingPermissionRequests(prev => {
+                        let hasChanges = false;
+                        const next = new Map(prev);
+                        for (const [key, request] of prev) {
+                            if (request.threadId === threadData.id && request.decision !== 'pending') {
+                                next.delete(key);
+                                hasChanges = true;
+                            }
+                        }
+                        return hasChanges ? next : prev;
+                    });
                 }
                 // Don't clear retryingMessageId here - let it clear when message is no longer in the list
             } else if (message.type === 'generation_error') {
@@ -1375,6 +1393,20 @@ export function Chat({
                 setMemoryRetrievalStage(null);
                 setMemoryRetrievalMessage(null);
                 setRetrievedMemories([]);
+                // Clean up decided permission requests on error too
+                if (errorData.threadId) {
+                    setPendingPermissionRequests(prev => {
+                        let hasChanges = false;
+                        const next = new Map(prev);
+                        for (const [key, request] of prev) {
+                            if (request.threadId === errorData.threadId && request.decision !== 'pending') {
+                                next.delete(key);
+                                hasChanges = true;
+                            }
+                        }
+                        return hasChanges ? next : prev;
+                    });
+                }
             } else if (message.type === 'tool_analysis_progress') {
                 const progressData = message.data as ToolAnalysisProgressData;
                 if (progressData.threadId !== threadId) return;
