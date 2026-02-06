@@ -67,35 +67,44 @@ export async function generateSuggestionsWithToolModel(assistantMessage: UIMessa
         // Only analyze the last portion of the message for efficiency
         const lastPart = textContent.slice(-2000);
 
-        const systemPrompt = `You are a quick reply suggestion analyzer. Analyze AI assistant responses and determine if they require a user response with specific choices.
+        const systemPrompt = `You are a quick reply suggestion analyzer. Analyze AI assistant responses and extract clickable quick-reply options ONLY when the AI presents **explicit, enumerated choices** for the user to pick from.
 
-CRITICAL: Only generate suggestions when the AI is WAITING for user input to proceed. Return empty array in all other cases.
+CRITICAL RULE: The AI response must contain **concrete options listed out** for the user to select. A question alone is NEVER enough — there must be clearly stated options/choices in the text.
 
-Generate suggestions ONLY when:
-- AI explicitly asks user to choose between specific options (e.g., "Would you prefer A or B?")
-- AI asks a yes/no confirmation question (e.g., "Should I proceed?", "Do you want me to continue?")
-- AI presents numbered/lettered options and asks user to select one
+Generate suggestions ONLY when ALL of these conditions are met:
+1. The AI explicitly lists out 2 or more **specific, concrete options** (numbered, lettered, bulleted, or inline with "or"/"还是")
+2. The AI asks the user to **pick/choose** among those listed options
+3. The options are **actionable choices** that determine what the AI does next
 
-DO NOT generate suggestions when:
-- AI is just explaining or providing information (even with numbered lists)
-- AI completed a task and is summarizing what was done
-- AI is asking an open-ended question (e.g., "What would you like to do next?", "Any questions?")
-- AI is offering help without requiring immediate choice
-- The response is informational, not interactive
+Examples that SHOULD produce suggestions:
+- "I can: 1. Add tests 2. Fix the bug. Which would you prefer?" → {"suggestions": ["Add tests", "Fix the bug"]}
+- "Should I use approach A or approach B?" → {"suggestions": ["Approach A", "Approach B"]}
+- "Do you want me to proceed with the changes? (yes/no)" → {"suggestions": ["Yes", "No"]}
+
+Examples that should return EMPTY (no suggestions):
+- "What do you think?" → {} (question without listed options)
+- "Does that make sense?" → {} (rhetorical/conversational question)
+- "Do you have any questions?" → {} (open-ended question)
+- "Is there anything else I can help with?" → {} (open-ended offer)
+- "What would you like to do next?" → {} (open-ended, no options listed)
+- "How does this look?" → {} (feedback question, no choices listed)
+- "Shall I explain further?" → {} (question but no explicit choices listed — do NOT infer yes/no)
+- "Would you like me to help with that?" → {} (no explicit choices)
+- "Have you tried restarting?" → {} (diagnostic question)
+- "这样可以吗？" → {} (conversational check-in)
+- "你觉得怎么样？" → {} (asking for opinion, no options)
+- "需要我解释一下吗？" → {} (question without listed choices)
+- "Here's what I found: 1. File A 2. File B 3. File C" → {} (informational list, not asking to choose)
+- "I've completed the task. Let me know if you need anything else." → {} (task done)
+
+KEY DISTINCTION: A yes/no question like "Should I proceed?" does NOT get suggestions UNLESS the response explicitly frames it as a binary choice (e.g., "yes/no", "是/否"). Do NOT infer yes/no options from ordinary questions. The choices must be **written out** in the text.
 
 Rules for suggestions:
 - Max 80 characters per suggestion
 - 2-5 suggestions maximum
 - Use the exact choice text from the AI response
 
-Return JSON: {"suggestions": [...]} or {"suggestions": []}
-
-Examples:
-- "I can: 1. Add tests 2. Fix bug. Which would you prefer?" → {"suggestions": ["Add tests", "Fix bug"]}
-- "Should I commit these changes? (yes/no)" → {"suggestions": ["Yes", "No"]}
-- "Here's what I found: 1. File A 2. File B 3. File C" → {"suggestions": []} (informational list, no question)
-- "I've completed the task. Let me know if you need anything else." → {"suggestions": []} (task done, no choice needed)
-- "What feature would you like to build?" → {"suggestions": []} (open-ended)`;
+Return JSON: {"suggestions": [...]} or {"suggestions": []}`;
 
         const prompt = `Analyze this AI assistant response and extract quick reply suggestions:
 
