@@ -2,8 +2,6 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand, type StreamCallback } from './shellManager';
 import { getWorkspaceRoot } from './utils';
-import { toolPermissionManager } from './permissionManager';
-import { analyzeBashCommand } from './bash-analyzer';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { databaseService } from '../database-sqlite';
 import { toolHooksContext } from './toolHooks';
@@ -178,46 +176,6 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         // Get the current workspace root (from AsyncLocalStorage context)
         const cwd = getWorkspaceRoot();
         console.log('[Bash] cwd:', cwd);
-
-        // Analyze the command to determine if permission is needed
-        // Pass workspace root so write operations within workspace can be allowed
-        const analysis = await analyzeBashCommand(command, cwd);
-
-        if (analysis.needsPermission) {
-            // Request permission before executing
-            const permissionDescription = description || analysis.description;
-            console.log('[Bash] Requesting permission for command:', command);
-            console.log('[Bash] toolCallId:', toolCallId);
-            console.log('[Bash] description:', permissionDescription);
-            const permissionResult = await toolPermissionManager.requestPermission(
-                'Bash',
-                toolCallId,
-                { command, description: permissionDescription },
-                'Execute Shell Command',
-                permissionDescription
-            );
-            console.log('[Bash] Permission result:', permissionResult);
-
-            if (!permissionResult.approved) {
-                // Return a denied result with the user's reason if provided
-                const denialMessage = permissionResult.denialReason
-                    ? `Permission denied by user: ${permissionResult.denialReason}`
-                    : 'Permission denied by user';
-                return {
-                    stdout: '',
-                    stderr: denialMessage,
-                    exitCode: 1,
-                    durationMs: 0,
-                    timedOut: false,
-                    cwd,
-                    background: false,
-                };
-            }
-        }
-
-        // Note: File snapshots are now created at the message level (before assistant generation)
-        // for a more intuitive rollback experience. The mightModifyFiles analysis is still used
-        // for other purposes (e.g., permission dialogs).
 
         // Determine if sandbox should be used
         // Sandbox is disabled by default, and can be enabled in settings
