@@ -279,11 +279,24 @@ class ToolPermissionManager {
 
     /**
      * Cancel a pending permission request (e.g., when generation is stopped).
+     * Notifies the frontend via onDecisionCallback so the UI can clean up.
      */
     cancelRequest(requestId: string): void {
+        const request = this.pendingRequests.get(requestId);
         const resolver = this.pendingResolvers.get(requestId);
         if (resolver) {
             resolver({ approved: false, denialReason: 'Request cancelled' }); // Treat cancellation as denial
+        }
+        // Notify frontend about the cancellation so it can remove the request from UI state.
+        // Without this, cancelled requests remain as orphaned 'pending' entries in the frontend,
+        // causing phantom permission request UI to appear at the bottom of threads.
+        if (request) {
+            request.decision = 'denied';
+            request.denialReason = 'Request cancelled';
+            request.decidedAt = new Date().toISOString();
+            if (this.onDecisionCallback) {
+                this.onDecisionCallback(request);
+            }
         }
         this.pendingRequests.delete(requestId);
         this.pendingResolvers.delete(requestId);

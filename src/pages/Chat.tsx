@@ -1353,15 +1353,17 @@ export function Chat({
                     setSkillAnalysisMessage(null);
                     setMemoryRetrievalStage(null);
                     setMemoryRetrievalMessage(null);
-                    // Clean up decided (non-pending) permission requests for this thread
-                    // After generation ends, decided requests are no longer needed in the map
-                    // because the server injects permissionRequest into tool parts on message_updated.
-                    // Keeping them would cause stale entries to accumulate indefinitely.
+                    // Clean up ALL permission requests for this thread when generation ends.
+                    // Decided requests are no longer needed because the server injects
+                    // permissionRequest into tool parts on message_updated.
+                    // Pending requests should also be cleaned up because the server cancels
+                    // them via cancelRequestsByThread() - keeping them would cause orphaned
+                    // "phantom" permission request UI to appear at the bottom of threads.
                     setPendingPermissionRequests(prev => {
                         let hasChanges = false;
                         const next = new Map(prev);
                         for (const [key, request] of prev) {
-                            if (request.threadId === threadData.id && request.decision !== 'pending') {
+                            if (request.threadId === threadData.id) {
                                 next.delete(key);
                                 hasChanges = true;
                             }
@@ -1393,13 +1395,13 @@ export function Chat({
                 setMemoryRetrievalStage(null);
                 setMemoryRetrievalMessage(null);
                 setRetrievedMemories([]);
-                // Clean up decided permission requests on error too
+                // Clean up ALL permission requests on error too (same reasoning as generation_completed)
                 if (errorData.threadId) {
                     setPendingPermissionRequests(prev => {
                         let hasChanges = false;
                         const next = new Map(prev);
                         for (const [key, request] of prev) {
-                            if (request.threadId === errorData.threadId && request.decision !== 'pending') {
+                            if (request.threadId === errorData.threadId) {
                                 next.delete(key);
                                 hasChanges = true;
                             }
