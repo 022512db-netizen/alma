@@ -621,6 +621,17 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
             groups.get(rootWsId)!.threads.push(thread);
         });
 
+        // Add empty groups for workspaces that have no threads yet
+        // (exclude temporary workspaces and worktrees)
+        workspaces.forEach(ws => {
+            if (ws.isTemporary || ws.isWorktree) return;
+            const rootId = getRootWorkspaceId(ws.id);
+            if (rootId !== ws.id) return; // Skip non-root workspaces
+            if (!groups.has(ws.id)) {
+                groups.set(ws.id, { workspace: ws, threads: [] });
+            }
+        });
+
         // Sort threads within each group by updatedAt
         groups.forEach(group => {
             group.threads.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
