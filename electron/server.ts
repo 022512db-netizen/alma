@@ -14618,6 +14618,17 @@ ${result.logs}
                     // Archive (delete) threads associated with this workspace
                     for (const thread of threads) {
                         databaseService.deleteThread(thread.id);
+
+                        // Clean up diff stats cache
+                        databaseService.deleteThreadDiffStatsCache(thread.id);
+
+                        // Clean up any ACP sessions associated with this thread
+                        acpSessionManager.cleanupSession(thread.id).catch(error => {
+                            console.error('[ACP] Error cleaning up sessions for deleted thread:', error);
+                        });
+
+                        // Notify frontend so sidebar updates immediately
+                        this.broadcastThreadSync('thread_deleted', { id: thread.id });
                     }
                 }
 
