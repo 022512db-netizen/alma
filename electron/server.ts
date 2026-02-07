@@ -7365,8 +7365,8 @@ export class APIServer {
         );
     }
 
-    // Generate a branch name from a title using LLM (handles non-English titles)
-    private async generateBranchNameFromTitle(title: string): Promise<string | null> {
+    // Generate a branch name from user's request message using LLM
+    private async generateBranchNameFromUserMessage(userMessage: string): Promise<string | null> {
         try {
             // Get the tool model for branch name generation
             const toolModelResult = await getEffectiveToolModel();
@@ -7393,37 +7393,41 @@ export class APIServer {
                 messages: [
                     {
                         role: 'system',
-                        content: `You are a helpful assistant that converts conversation titles into valid git branch names.
+                        content: `You are a helpful assistant that generates valid git branch names from user requests.
+
+Analyze the user's message to understand what they want to do, then create a concise, descriptive branch name.
 
 Rules for the branch name:
 1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)
 2. No spaces, underscores, or special characters
 3. Must be 3-50 characters long
-4. Should be descriptive and capture the main topic
+4. Should be descriptive and capture the main task or topic from the user's request
 5. Use hyphens to separate words (kebab-case)
-6. If the title is in a non-English language (Chinese, Japanese, etc.), translate the meaning to English first, then create the branch name
+6. If the message is in a non-English language (Chinese, Japanese, etc.), translate the meaning to English first, then create the branch name
+7. Focus on the core intent/task, ignore conversational fluff
 
 Examples:
-- "添加深色模式切换" → "add-dark-mode-toggle"
-- "Fix authentication bug" → "fix-auth-bug"
-- "用户注册功能实现" → "implement-user-registration"
-- "データベース最適化" → "database-optimization"
+- "帮我添加一个深色模式的切换按钮" → "add-dark-mode-toggle"
+- "Can you fix the authentication bug where users can't login?" → "fix-auth-login-bug"
+- "我想实现用户注册功能，包括邮箱验证" → "implement-user-registration"
+- "データベースのクエリを最適化してください" → "optimize-database-queries"
+- "Please refactor the payment module to use Stripe API" → "refactor-payment-stripe-api"
 
 Output ONLY the branch name, nothing else.`,
                     },
                     {
                         role: 'user',
-                        content: `Convert this title to a git branch name: "${title}"`,
+                        content: userMessage,
                     },
                 ],
             });
 
-            const branchName = result.text.trim().replace(/^["']|["']$/g, '');
+            const branchName = result.text.trim().replace(/^[\"']|[\"']$/g, '');
             // Sanitize the result to ensure it's valid
             const sanitized = this.sanitizeBranchName(branchName);
 
             if (sanitized && sanitized.length >= 3) {
-                console.log(`[BranchGen] Generated branch name: "${sanitized}" from title: "${title}"`);
+                console.log(`[BranchGen] Generated branch name: "${sanitized}" from user message`);
                 return sanitized;
             }
 
@@ -7681,40 +7685,6 @@ Do NOT include any explanation, just output the title directly.`,
             // Update the thread with the new title
             if (title && title.length > 0 && title.length <= 100) {
                 databaseService.updateThread(threadId, { title });
-
-                // Auto-rename worktree branch based on generated title (using LLM for non-English titles)
-                try {
-                    const thread = databaseService.getThreadById(threadId);
-                    if (thread?.workspaceId) {
-                        const workspace = databaseService.getWorkspaceById(thread.workspaceId);
-                        if (workspace?.isWorktree && workspace.worktreeBranch && workspace.parentWorkspaceId) {
-                            const parentWorkspace = databaseService.getWorkspaceById(workspace.parentWorkspaceId);
-                            if (parentWorkspace) {
-                                // Use LLM to generate a proper branch name from the title
-                                const newBranchName = await this.generateBranchNameFromTitle(title);
-                                if (newBranchName && newBranchName !== workspace.worktreeBranch) {
-                                    const oldBranch = workspace.worktreeBranch;
-                                    console.log(`[TitleGen] Renaming branch: ${oldBranch} -> ${newBranchName}`);
-                                    await gitService.renameBranch(workspace.path, oldBranch, newBranchName);
-
-                                    // Update workspace with new branch name and display name
-                                    const newDisplayName = `${parentWorkspace.name} (${newBranchName})`;
-                                    databaseService.updateWorkspace(workspace.id, {
-                                        worktreeBranch: newBranchName,
-                                        name: newDisplayName,
-                                    });
-
-                                    // Broadcast workspace update
-                                    this.broadcastThreadSync('workspace_updated', databaseService.getWorkspaceById(workspace.id));
-                                    console.log(`[TitleGen] Worktree branch renamed successfully`);
-                                }
-                            }
-                        }
-                    }
-                } catch (error) {
-                    console.error('[TitleGen] Failed to auto-rename worktree branch:', error);
-                    // Don't fail the title generation if branch rename fails
-                }
 
                 // Broadcast title generation complete with the new title
                 this.broadcastThreadSync('title_generated', { id: threadId, title, isGeneratingTitle: false });
@@ -8390,6 +8360,43 @@ ${memoryList}`;
                         }
 
                         console.log(`[AutoWorktree] Created worktree for thread ${threadId}: ${worktreeResult.path} (branch: ${worktreeName})`);
+
+                        // Auto-rename worktree branch based on user's request message (in background)
+                        if (userMessage) {
+                            const uiMsg: UIMessage = {
+                                id: 'temp',
+                                role: userMessage.role,
+                                parts: userMessage.parts,
+                            };
+                            const userText = this.extractTextFromUIMessage(uiMsg);
+                            if (userText) {
+                                const capturedWorkspacePath = worktreeResult.path;
+                                const capturedWorktreeName = worktreeName;
+                                const capturedNewWorkspaceId = newWorkspace.id;
+                                const capturedParentWorkspaceName = workspace.name;
+                                this.generateBranchNameFromUserMessage(userText).then(newBranchName => {
+                                    if (newBranchName && newBranchName !== capturedWorktreeName) {
+                                        console.log(`[AutoWorktree] Renaming branch: ${capturedWorktreeName} -> ${newBranchName}`);
+                                        gitService.renameBranch(capturedWorkspacePath, capturedWorktreeName, newBranchName).then(() => {
+                                            // Update workspace with new branch name and display name
+                                            const newDisplayName = `${capturedParentWorkspaceName} (${newBranchName})`;
+                                            databaseService.updateWorkspace(capturedNewWorkspaceId, {
+                                                worktreeBranch: newBranchName,
+                                                name: newDisplayName,
+                                            });
+
+                                            // Broadcast workspace update
+                                            this.broadcastThreadSync('workspace_updated', databaseService.getWorkspaceById(capturedNewWorkspaceId));
+                                            console.log(`[AutoWorktree] Worktree branch renamed successfully: ${newBranchName}`);
+                                        }).catch(err => {
+                                            console.error('[AutoWorktree] Failed to rename worktree branch:', err);
+                                        });
+                                    }
+                                }).catch(err => {
+                                    console.error('[AutoWorktree] Failed to generate branch name from user message:', err);
+                                });
+                            }
+                        }
                     } else {
                         workspacePath = workspace?.path || null;
                     }
