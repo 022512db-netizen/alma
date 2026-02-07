@@ -196,8 +196,14 @@ const ThreadItem = React.memo(function ThreadItem({
     };
 
     return (
-        <ContextMenu>
-            <ContextMenuTrigger asChild>
+        <ContextMenu modal={false} onOpenChange={(open) => {
+            // Prevent context menu from opening while rename input is active
+            // to avoid Radix focus management stealing focus from the input
+            if (open && isEditing) {
+                return;
+            }
+        }}>
+            <ContextMenuTrigger asChild disabled={isEditing}>
                 <div className="group relative px-2">
                     <Button
                         variant="ghost"
@@ -244,6 +250,8 @@ const ThreadItem = React.memo(function ThreadItem({
                                     }}
                                     onClick={e => e.stopPropagation()}
                                     onMouseDown={e => e.stopPropagation()}
+                                    onPointerDown={e => e.stopPropagation()}
+                                    onContextMenu={e => e.stopPropagation()}
                                     className="w-full bg-transparent border-none outline-none text-sm p-0 m-0 focus:ring-0"
                                 />
                             ) : (

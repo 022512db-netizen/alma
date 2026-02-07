@@ -139,13 +139,20 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     // Focus input when inline editing starts
     useEffect(() => {
         if (editingThreadId) {
-            // Delay focus to ensure input is rendered and context menu is fully closed
-            const timer = setTimeout(() => {
-                renameInputRef.current?.focus();
-                renameInputRef.current?.select();
-                isRenameFocusedRef.current = true;
-            }, 100);
-            return () => clearTimeout(timer);
+            isRenameFocusedRef.current = false;
+            // Use rAF + setTimeout to ensure DOM is updated by virtualizer and context menu focus restore is complete
+            const raf = requestAnimationFrame(() => {
+                setTimeout(() => {
+                    if (renameInputRef.current) {
+                        renameInputRef.current.focus();
+                        renameInputRef.current.select();
+                        setTimeout(() => {
+                            isRenameFocusedRef.current = true;
+                        }, 50);
+                    }
+                }, 0);
+            });
+            return () => cancelAnimationFrame(raf);
         } else {
             isRenameFocusedRef.current = false;
         }
@@ -641,8 +648,14 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                         className="absolute left-0 top-0 w-full pb-1"
                                         style={{ transform: `translateY(${virtualRow.start}px)` }}
                                     >
-                                        <ContextMenu>
-                                            <ContextMenuTrigger asChild>
+                                        <ContextMenu modal={false} onOpenChange={(open) => {
+                                            // Prevent context menu from opening while rename input is active
+                                            // to avoid Radix focus management stealing focus from the input
+                                            if (open && editingThreadId === thread.id) {
+                                                return;
+                                            }
+                                        }}>
+                                            <ContextMenuTrigger asChild disabled={editingThreadId === thread.id}>
                                                 <div
                                                     data-thread-id={thread.id}
                                                     className={cn('group relative fleeting', isHighlighted && 'highlight', isDeleting && 'pointer-events-none')}
@@ -726,6 +739,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                                     }}
                                                                                     onClick={e => e.stopPropagation()}
                                                                                     onMouseDown={e => e.stopPropagation()}
+                                                                                    onPointerDown={e => e.stopPropagation()}
+                                                                                    onContextMenu={e => e.stopPropagation()}
                                                                                     className="w-full bg-transparent border-none outline-none text-sm font-medium p-0 m-0 focus:ring-0"
                                                                                 />
                                                                             ) : (
