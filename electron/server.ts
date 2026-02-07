@@ -9188,7 +9188,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     }
 
                     if (contextWindow && contextWindow > 0) {
-                        const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
+                        const configuredKeepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
 
                         // Use opencode's isOverflow approach: check actual token usage from the last assistant message
                         // Key differences from old approach:
@@ -9256,10 +9256,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     messageCount: messagesWithMemory.length,
                                 });
 
-                                try {
-                                    // Calculate target token limit (60% of context window)
-                                    const targetTokenLimit = Math.floor(contextWindow * 0.6);
+                                const targetTokenLimit = Math.floor(contextWindow * 0.6);
+                                const keepRecentMessages = Math.min(configuredKeepRecentMessages, Math.max(messagesWithMemory.length - 1, 1));
 
+                                try {
                                     compactionResult = await compactContext(messagesWithMemory, systemPrompt, {
                                         targetTokenLimit,
                                         keepRecentMessages,
@@ -9270,11 +9270,34 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     });
 
                                     if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
-                                        messagesWithMemory = compactionResult.compactedMessages;
-                                        console.log(
-                                            `[AutoCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
-                                                `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
-                                        );
+                                        const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
+                                        if (savedTokens > 0) {
+                                            messagesWithMemory = compactionResult.compactedMessages;
+                                            console.log(
+                                                `[AutoCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
+                                                    `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
+                                            );
+                                        } else {
+                                            console.warn(
+                                                `[AutoCompact] Ignoring ineffective compaction (saved=${savedTokens}, ` +
+                                                    `tokens=${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount})`
+                                            );
+
+                                            // Emergency fallback: force truncation to break compaction loops.
+                                            const emergencyResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1);
+                                            const emergencySaved = emergencyResult.originalTokenCount - emergencyResult.compactedTokenCount;
+                                            if (emergencyResult.compactedMessageCount > 0 && emergencySaved > 0) {
+                                                compactionResult = emergencyResult;
+                                                messagesWithMemory = emergencyResult.compactedMessages;
+                                                console.log(
+                                                    `[AutoCompact] Emergency truncation compacted ${emergencyResult.compactedMessageCount} messages ` +
+                                                        `(saved=${emergencySaved})`
+                                                );
+                                            } else {
+                                                compactionResult = null;
+                                                console.warn('[AutoCompact] Compaction skipped: no token reduction possible');
+                                            }
+                                        }
                                     } else if (!compactionResult.success) {
                                         console.warn(`[AutoCompact] Compaction returned unsuccessful: ${compactionResult.error || 'unknown error'}`);
                                     } else {
@@ -9282,11 +9305,17 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     }
                                 } catch (compactError) {
                                     console.error('[AutoCompact] Compaction failed, using fallback:', compactError);
-                                    // Use fallback: simple message truncation
-                                    compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, keepRecentMessages);
-                                    if (compactionResult.compactedMessageCount > 0) {
+                                    // Use fallback: simple message truncation (aggressive to avoid repeated compaction loops)
+                                    compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, 1);
+                                    const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
+                                    if (compactionResult.compactedMessageCount > 0 && savedTokens > 0) {
                                         messagesWithMemory = compactionResult.compactedMessages;
-                                        console.log(`[AutoCompact] Fallback truncated ${compactionResult.compactedMessageCount} messages`);
+                                        console.log(
+                                            `[AutoCompact] Fallback truncated ${compactionResult.compactedMessageCount} messages (saved=${savedTokens})`
+                                        );
+                                    } else {
+                                        compactionResult = null;
+                                        console.warn('[AutoCompact] Fallback compaction skipped: no token reduction');
                                     }
                                 }
                             }
@@ -9305,7 +9334,13 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     }
                                 }
 
-                                this.persistCompactionResult(threadId, compactionResult, dbMessages);
+                                const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
+                                if (savedTokens > 0) {
+                                    this.persistCompactionResult(threadId, compactionResult, dbMessages);
+                                } else {
+                                    compactionResult = null;
+                                    console.warn('[AutoCompact] Skipping persistence for ineffective compaction');
+                                }
                             }
 
                             // Always broadcast compaction completion after context_compaction_started was sent
@@ -9758,6 +9793,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                 // Track dynamically activated tools from ToolSearch results
                 const dynamicallyActivatedTools = new Set<string>();
+                let hasPrepareStepCompacted = false;
 
                 // === ATTEMPT COMPLETION RETRY LOOP FOR GEMINI ===
                 // Wrap streamText and stream processing in a loop to support retrying
@@ -9903,6 +9939,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
                                 return result;
                             }
+                            if (hasPrepareStepCompacted) {
+                                return result;
+                            }
 
                             // Get last step's token usage for overflow check
                             const lastStepForUsage = steps[steps.length - 1];
@@ -9952,6 +9991,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                                 if (compactionResult) {
                                     console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
+                                    hasPrepareStepCompacted = true;
 
                                     // Broadcast compaction result via websocket
                                     // Note: originalTokens/compactedTokens are estimates since ModelMessage compaction
@@ -9988,6 +10028,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 if (messages.length > keepCount + 1) {
                                     const truncatedMessages = messages.slice(-keepCount);
                                     console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
+                                    hasPrepareStepCompacted = true;
                                     result.messages = truncatedMessages;
                                     return result;
                                 }
@@ -11016,64 +11057,44 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 messageCount: messages.length,
                             });
 
-                            // Get settings for compaction (systemPrompt is only used for token estimation)
-                            const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
+                            // Token limit recovery should be aggressive to break compaction loops.
+                            const keepRecentMessages = Math.min(autoCompactSettings.keepRecentMessages || 4, 1);
+                            const targetTokenLimit = Math.floor(contextWindow * 0.6);
 
                             // Perform compaction (pass empty string for systemPrompt - only used for token estimation)
-                            const compactionResult = await compactContext(messages, '', {
-                                targetTokenLimit: Math.floor(contextWindow * 0.6),
+                            let compactionResult: CompactionResult | null = await compactContext(messages, '', {
+                                targetTokenLimit,
                                 keepRecentMessages,
                                 model: summaryAiModel,
                                 onProgress: (stage, msg) => console.log(`[TokenLimit:Compact] ${stage}: ${msg}`),
                             });
 
-                            if (compactionResult && compactionResult.success && compactionResult.compactedMessageCount > 0) {
-                                // Mark compacted messages (don't delete them, just mark for LLM to skip)
+                            const isEffectiveCompaction = (result: CompactionResult | null): boolean => {
+                                if (!result || !result.success || result.compactedMessageCount <= 0) {
+                                    return false;
+                                }
+                                const savedTokens = result.originalTokenCount - result.compactedTokenCount;
+                                if (savedTokens <= 0) {
+                                    return false;
+                                }
+                                return result.compactedTokenCount <= targetTokenLimit;
+                            };
+
+                            if (!isEffectiveCompaction(compactionResult)) {
+                                const primaryResult = compactionResult;
+                                const savedTokens = compactionResult ? primaryResult.originalTokenCount - primaryResult.compactedTokenCount : 0;
+                                console.warn(
+                                    `[TokenLimit] Primary compaction ineffective (saved=${savedTokens}, ` +
+                                        `tokens=${primaryResult?.originalTokenCount ?? 0} -> ${primaryResult?.compactedTokenCount ?? 0}, ` +
+                                        `target=${targetTokenLimit}), trying fallback truncation`
+                                );
+                                const fallbackResult = fallbackCompaction(messages, '', 1);
+                                compactionResult = isEffectiveCompaction(fallbackResult) ? fallbackResult : null;
+                            }
+
+                            if (compactionResult && isEffectiveCompaction(compactionResult)) {
                                 const dbMessages = databaseService.getMessagesByThreadId(threadId);
-                                const compactedIdSet = new Set(compactionResult.compactedMessageIds);
-                                const compactedDbIds: string[] = [];
-
-                                for (const dbMsg of dbMessages) {
-                                    const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
-                                    if (compactedIdSet.has(uiMsgId)) {
-                                        compactedDbIds.push(dbMsg.id);
-                                        // Mark message as compacted (will be skipped when sending to LLM)
-                                        databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
-                                    }
-                                }
-
-                                // Broadcast metadata updates so frontend knows these messages are compacted
-                                for (const dbId of compactedDbIds) {
-                                    const updatedMsg = databaseService.getMessageById(dbId);
-                                    if (updatedMsg) {
-                                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsg));
-                                    }
-                                }
-
-                                // Add compaction indicator message
-                                const compactionIndicatorMessage: UIMessage = {
-                                    id: `compaction-${Date.now()}`,
-                                    role: 'assistant',
-                                    parts: [
-                                        {
-                                            type: 'text',
-                                            text: `---\n\n🗜️ **Context Compacted (Token Limit Recovery)**\n\n${compactionResult.compactedMessageCount} earlier messages were summarized to recover from context limit.\nTokens: ${compactionResult.originalTokenCount.toLocaleString()} → ${compactionResult.compactedTokenCount.toLocaleString()} (saved ~${(compactionResult.originalTokenCount - compactionResult.compactedTokenCount).toLocaleString()})\n\n---`,
-                                        },
-                                    ],
-                                };
-
-                                const [indicatorDbMsg] = databaseService.addMessage(threadId, compactionIndicatorMessage, {
-                                    appendToActivePath: true,
-                                    metadata: {
-                                        isCompactionIndicator: true,
-                                        compactedMessageCount: compactionResult.compactedMessageCount,
-                                        compactedMessageIds: compactedDbIds, // Store which messages were compacted
-                                        compactionSummary: compactionResult.summary, // Store summary for LLM context
-                                        originalTokens: compactionResult.originalTokenCount,
-                                        compactedTokens: compactionResult.compactedTokenCount,
-                                    },
-                                });
-                                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
+                                this.persistCompactionResult(threadId, compactionResult, dbMessages);
 
                                 // Broadcast compaction completion
                                 this.broadcastThreadSync('context_compacted', {
@@ -11100,18 +11121,18 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 // Small delay before retry
                                 await new Promise(resolve => setTimeout(resolve, 500));
                                 continue;
-                            } else {
-                                // Compaction failed or no messages to compact
-                                this.broadcastThreadSync('context_compacted', {
-                                    threadId,
-                                    originalTokens: 0,
-                                    compactedTokens: 0,
-                                    compactedMessageCount: 0,
-                                    success: false,
-                                });
-                                console.log('[TokenLimit] Compaction did not reduce messages, cannot recover');
-                                throw (error as any).originalError || error;
                             }
+
+                            // Compaction failed or was not effective enough to recover
+                            this.broadcastThreadSync('context_compacted', {
+                                threadId,
+                                originalTokens: 0,
+                                compactedTokens: 0,
+                                compactedMessageCount: 0,
+                                success: false,
+                            });
+                            console.log('[TokenLimit] Compaction did not reduce messages enough, cannot recover');
+                            throw (error as any).originalError || error;
                         } catch (compactError) {
                             console.error('[TokenLimit] Compaction failed:', compactError);
                             // If compaction fails, re-throw the original error

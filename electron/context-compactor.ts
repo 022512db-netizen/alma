@@ -49,6 +49,25 @@ Format your summary as structured markdown:
 
 IMPORTANT: Your summary should be complete enough that someone reading only the summary (without the original messages) would have all the context needed to continue the conversation effectively.`;
 
+const CONTEXT_BLOCK_REGEX = /<(context_from_earlier_conversation|context_summary)>\s*([\s\S]*?)\s*<\/\1>/gi;
+const MAX_SUMMARY_INPUT_TEXT_LENGTH = 4000;
+
+function normalizeTextForCompaction(text: string): string {
+    let normalized = text.trim();
+    if (!normalized) {
+        return '';
+    }
+
+    // Avoid recursive growth when compacting already-compacted context blocks.
+    normalized = normalized.replace(CONTEXT_BLOCK_REGEX, (_match, _tag, inner) => (inner || '').trim());
+
+    if (normalized.length > MAX_SUMMARY_INPUT_TEXT_LENGTH) {
+        normalized = `${normalized.slice(0, MAX_SUMMARY_INPUT_TEXT_LENGTH)}\n...[truncated for compaction]`;
+    }
+
+    return normalized;
+}
+
 /**
  * Result of a compaction operation
  */
@@ -103,7 +122,7 @@ function formatMessagesForSummary(messages: UIMessage[]): string {
             const partAny = part as any;
 
             if (part.type === 'text') {
-                const text = partAny.text?.trim();
+                const text = normalizeTextForCompaction(partAny.text || '');
                 if (text) {
                     parts.push(text);
                 }
@@ -116,7 +135,8 @@ function formatMessagesForSummary(messages: UIMessage[]): string {
                 if (part.type.includes('result')) {
                     // Truncate long tool results
                     const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
-                    const truncatedResult = resultStr.length > 500 ? resultStr.slice(0, 500) + '...' : resultStr;
+                    const normalizedResult = normalizeTextForCompaction(resultStr);
+                    const truncatedResult = normalizedResult.length > 500 ? normalizedResult.slice(0, 500) + '...' : normalizedResult;
                     parts.push(`[Tool Result: ${truncatedResult}]`);
                 } else {
                     parts.push(`[Tool Call: ${toolName}]`);
@@ -327,7 +347,10 @@ function formatModelMessagesForSummary(messages: ModelMessage[]): string {
         const parts: string[] = [];
 
         if (typeof msg.content === 'string') {
-            parts.push(msg.content);
+            const text = normalizeTextForCompaction(msg.content);
+            if (text) {
+                parts.push(text);
+            }
         } else if (Array.isArray(msg.content)) {
             for (const part of msg.content) {
                 // Use any casting for complex union types
@@ -335,13 +358,17 @@ function formatModelMessagesForSummary(messages: ModelMessage[]): string {
                 const partAny = part as any;
 
                 if (part.type === 'text') {
-                    parts.push(partAny.text);
+                    const text = normalizeTextForCompaction(partAny.text || '');
+                    if (text) {
+                        parts.push(text);
+                    }
                 } else if (part.type === 'tool-call') {
                     parts.push(`[Tool Call: ${partAny.toolName}]`);
                 } else if (part.type === 'tool-result') {
                     const result = partAny.result || partAny.content || '';
                     const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
-                    const truncated = resultStr.length > 500 ? resultStr.slice(0, 500) + '...' : resultStr;
+                    const normalizedResult = normalizeTextForCompaction(resultStr);
+                    const truncated = normalizedResult.length > 500 ? normalizedResult.slice(0, 500) + '...' : normalizedResult;
                     parts.push(`[Tool Result: ${truncated}]`);
                 }
             }
