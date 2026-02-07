@@ -516,6 +516,35 @@
     }
 }
 
+/* Sidebar-specific scrollbar refinements: hidden by default, visible on hover */
+.sidebar-scroll-area {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+}
+
+.sidebar-scroll-area:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar {
+    width: 5px;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar-thumb {
+    background-color: transparent;
+    border-radius: 999px;
+    border: none;
+    background-clip: padding-box;
+}
+
+.sidebar-scroll-area:hover::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+}
+
+.sidebar-scroll-area::-webkit-scrollbar-track {
+    background: transparent;
+}
+
 @layer utilities {
     /* Font utilities that scale proportionally with the user-selected UI font size */
     .text-ui-2xs {

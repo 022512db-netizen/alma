@@ -138,10 +138,10 @@ const DiffStatsBadge = React.memo(function DiffStatsBadge({ threadId }: { thread
     }
 
     return (
-        <span className="inline-flex items-center gap-0.5 text-[10px] ml-auto">
-            {stats.additions > 0 && <span className="text-emerald-600/70 dark:text-emerald-400/60 font-medium">+{stats.additions}</span>}
-            {stats.additions > 0 && stats.deletions > 0 && <span className="text-muted-foreground/40">/</span>}
-            {stats.deletions > 0 && <span className="text-rose-600/60 dark:text-rose-400/50 font-medium">-{stats.deletions}</span>}
+        <span className="inline-flex items-center gap-0.5 text-[9.5px] ml-auto tabular-nums tracking-wide">
+            {stats.additions > 0 && <span className="text-emerald-600/60 dark:text-emerald-400/50 font-medium">+{stats.additions}</span>}
+            {stats.additions > 0 && stats.deletions > 0 && <span className="text-muted-foreground/30">/</span>}
+            {stats.deletions > 0 && <span className="text-rose-600/50 dark:text-rose-400/40 font-medium">-{stats.deletions}</span>}
         </span>
     );
 });
@@ -776,7 +776,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         getScrollElement: () => listParentRef.current,
         estimateSize: index => {
             const item = virtualItems[index];
-            return item?.type === 'group-header' ? 34 : 38;
+            return item?.type === 'group-header' ? 34 : 40;
         },
         overscan: 5,
         getItemKey: index => {
@@ -938,10 +938,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
             <div
                 ref={sidebarRef}
                 className={cn(
-                    'm-2.5 bg-background dark:bg-sidebar shadow-[0_10px_30px_-20px_rgba(15,23,42,0.5)] flex flex-col relative overflow-hidden',
+                    'm-2.5 bg-background dark:bg-sidebar shadow-[0_8px_32px_-12px_rgba(15,23,42,0.35)] dark:shadow-[0_8px_32px_-12px_rgba(0,0,0,0.6)] flex flex-col relative overflow-hidden',
                     isMac ? 'rounded-[18px]' : 'rounded-md',
                     'h-[calc(100vh-1.25rem)]',
-                    'border border-border/45 dark:border-white/10',
+                    'border border-border/40 dark:border-white/[0.08]',
                     isMac &&
                         'before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden',
                     isMac &&
@@ -960,7 +960,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 }}
             >
                 <div
-                    className="h-12 flex items-center bg-transparent relative z-10 border-b border-border/35 dark:border-white/10"
+                    className="h-11 flex items-center bg-transparent relative z-10 border-b border-border/25 dark:border-white/[0.06]"
                     style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
                 ></div>
 
@@ -968,20 +968,24 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     {/* Scroll gradient indicators */}
                     <div
                         className={cn(
-                            'pointer-events-none absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-background dark:from-sidebar to-transparent z-20 transition-opacity duration-200',
-                            canScrollUp ? 'opacity-100' : 'opacity-0'
+                            'pointer-events-none absolute top-0 left-0 right-0 h-8 bg-gradient-to-b from-background dark:from-sidebar to-transparent z-20 transition-opacity duration-300',
+                            canScrollUp ? 'opacity-80' : 'opacity-0'
                         )}
                     />
 
                     {!isSelectionMode && (
-                        <div className="mb-1.5 flex items-end justify-between px-1.5 py-0.5">
-                            <span className="text-[11px] font-medium text-foreground/85">
+                        <div className="mb-2 flex items-end justify-between px-2 py-0.5">
+                            <span className="text-[10.5px] font-semibold uppercase tracking-widest text-muted-foreground/70">
                                 {t('settings.appearance.sidebarProject', { defaultValue: 'Projects' })}
                             </span>
                             <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                                <span className="inline-flex items-center rounded-md bg-muted/55 px-1.5 py-px font-medium">{projectSummary.projectCount}</span>
+                                <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.05] px-1.5 py-px font-medium tabular-nums">
+                                    {projectSummary.projectCount}
+                                </span>
                                 <span>/</span>
-                                <span className="inline-flex items-center rounded-md bg-muted/55 px-1.5 py-px font-medium">{projectSummary.threadCount}</span>
+                                <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.05] px-1.5 py-px font-medium tabular-nums">
+                                    {projectSummary.threadCount}
+                                </span>
                             </div>
                         </div>
                     )}
@@ -1018,7 +1022,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     )}
 
                     {/* Project groups list (virtualized) */}
-                    <div ref={listParentRef} className="overflow-y-auto overflow-x-hidden max-h-full flex-1 pr-0.5">
+                    <div ref={listParentRef} className="overflow-y-auto overflow-x-hidden max-h-full flex-1 pr-0.5 sidebar-scroll-area">
                         {virtualItems.length === 0 ? (
                             !collapsed && (
                                 <div className="text-center text-muted-foreground text-sm py-8">
@@ -1048,42 +1052,42 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                             >
                                                 <div
                                                     className={cn(
-                                                        'group flex items-center justify-between px-2 py-0.5 cursor-pointer rounded-md border transition-colors duration-150',
+                                                        'group flex items-center justify-between px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
                                                         isGroupCollapsed
-                                                            ? 'border-transparent hover:border-border/35 hover:bg-foreground/[0.03]'
-                                                            : 'border-border/30 bg-foreground/[0.04]'
+                                                            ? 'border-transparent hover:border-border/20 hover:bg-foreground/[0.025]'
+                                                            : 'border-border/20 bg-foreground/[0.03]'
                                                     )}
                                                     onClick={() => toggleProjectCollapse(item.workspaceId)}
                                                 >
                                                     <div className="flex items-center gap-2 min-w-0 flex-1">
                                                         <ChevronRight
-                                                            size={12}
+                                                            size={11}
                                                             className={cn(
-                                                                'text-muted-foreground/70 flex-shrink-0 transition-transform duration-200',
+                                                                'text-muted-foreground/50 flex-shrink-0 transition-transform duration-250 ease-out',
                                                                 !isGroupCollapsed && 'rotate-90'
                                                             )}
                                                         />
                                                         <div
                                                             className={cn(
-                                                                'w-[18px] h-[18px] rounded-[7px] border flex items-center justify-center flex-shrink-0 text-[9px] font-medium',
+                                                                'w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center flex-shrink-0 text-[9px] font-semibold',
                                                                 item.workspace
-                                                                    ? 'bg-muted/55 border-border/35 text-muted-foreground'
-                                                                    : 'bg-primary/10 border-primary/25 text-primary/80'
+                                                                    ? 'bg-foreground/[0.04] border-foreground/[0.08] text-muted-foreground/80'
+                                                                    : 'bg-primary/8 border-primary/15 text-primary/70'
                                                             )}
                                                         >
                                                             <span>{workspaceLetter}</span>
                                                         </div>
-                                                        <span className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/90">
+                                                        <span className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">
                                                             {workspaceName}
                                                         </span>
-                                                        <span className="inline-flex items-center rounded-md bg-foreground/[0.06] px-1.5 py-0 text-[10px] font-medium text-muted-foreground">
+                                                        <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 text-[10px] font-medium text-muted-foreground/70 tabular-nums">
                                                             {groupThreadCount}
                                                         </span>
                                                     </div>
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        className="h-[22px] w-[22px] rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex-shrink-0 hover:bg-muted/50"
+                                                        className="h-[22px] w-[22px] rounded-md opacity-0 group-hover:opacity-100 transition-all duration-200 flex-shrink-0 hover:bg-foreground/[0.06]"
                                                         onClick={e => {
                                                             e.stopPropagation();
                                                             handleNewThreadInWorkspace(item.workspace?.id ?? null);
@@ -1112,7 +1116,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                             key={thread.id}
                                             data-index={virtualRow.index}
                                             ref={rowVirtualizer.measureElement}
-                                            className="absolute left-0 top-0 w-full pl-5 pr-0.5 pb-0.5"
+                                            className="absolute left-0 top-0 w-full pl-[18px] pr-0.5 pb-0.5"
                                             style={{ transform: `translateY(${virtualRow.start}px)` }}
                                         >
                                             <ContextMenu
@@ -1150,9 +1154,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                     onClick={e => e.stopPropagation()}
                                                                 />
                                                                 <div className="flex-1 text-left min-w-0">
-                                                                    <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-tight">
+                                                                    <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
                                                                         {thread.isFavorited && (
-                                                                            <Star size={11} className="text-amber-500/60 fill-amber-500/60 flex-shrink-0" />
+                                                                            <Star size={11} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
                                                                         )}
                                                                         <span className="truncate">{thread.title}</span>
                                                                         {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
@@ -1164,11 +1168,11 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                 <Button
                                                                     variant="ghost"
                                                                     className={cn(
-                                                                        'w-full justify-start h-auto py-0.5 px-2.5 overflow-hidden transition-colors duration-150 rounded-md border',
+                                                                        'w-full justify-start h-auto py-[3px] px-2.5 overflow-hidden transition-all duration-200 rounded-lg border',
                                                                         collapsed && 'justify-center px-2 pr-2',
                                                                         isActive
-                                                                            ? 'border-border/35 bg-foreground/[0.06] text-foreground'
-                                                                            : 'border-transparent text-sidebar-foreground/85 hover:border-border/30 hover:bg-foreground/[0.03]'
+                                                                            ? 'border-border/25 bg-foreground/[0.055] text-foreground'
+                                                                            : 'border-transparent text-sidebar-foreground/80 hover:border-border/15 hover:bg-foreground/[0.025]'
                                                                     )}
                                                                     onClick={() => {
                                                                         if (editingThreadId !== thread.id) {
@@ -1178,11 +1182,11 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                 >
                                                                     {!collapsed && (
                                                                         <div className="flex-1 text-left min-w-0 pr-3">
-                                                                            <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-tight">
+                                                                            <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
                                                                                 {thread.isFavorited && (
                                                                                     <Star
                                                                                         size={11}
-                                                                                        className="text-amber-500/60 fill-amber-500/60 flex-shrink-0"
+                                                                                        className="text-amber-500/50 fill-amber-500/50 flex-shrink-0"
                                                                                     />
                                                                                 )}
                                                                                 {editingThreadId === thread.id ? (
@@ -1227,13 +1231,13 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                 )}
                                                                                 {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
                                                                             </div>
-                                                                            <div className="text-[10px] text-muted-foreground/70 mt-0 flex items-center gap-1">
+                                                                            <div className="text-[10px] text-muted-foreground/55 mt-px flex items-center gap-1 tracking-[0.01em]">
                                                                                 <span className="truncate">
                                                                                     {relativeTime && <span>{relativeTime}</span>}
                                                                                     {thread.isGenerating && (
                                                                                         <>
-                                                                                            <span className="text-muted-foreground/40"> · </span>
-                                                                                            <span className="text-primary/80 font-medium">
+                                                                                            <span className="text-muted-foreground/30"> · </span>
+                                                                                            <span className="text-primary/65 font-medium">
                                                                                                 {t('sidebar.project.working')}
                                                                                             </span>
                                                                                         </>
@@ -1247,12 +1251,12 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                 {!collapsed &&
                                                                     (thread.isGenerating ? (
                                                                         <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
-                                                                            <span className="w-1.5 h-1.5 rounded-full bg-primary/60 animate-pulse" />
-                                                                            <span className="absolute w-2.5 h-2.5 rounded-full bg-primary/20 animate-ping" />
+                                                                            <span className="w-1.5 h-1.5 rounded-full bg-primary/50 animate-pulse" />
+                                                                            <span className="absolute w-2.5 h-2.5 rounded-full bg-primary/15 animate-ping" />
                                                                         </span>
                                                                     ) : (
                                                                         <button
-                                                                            className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/60 hover:text-destructive/85 opacity-0 group-hover:opacity-100 transition-opacity duration-150 p-1 rounded"
+                                                                            className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/40 hover:text-destructive/75 opacity-0 group-hover:opacity-100 transition-all duration-200 p-1 rounded-md"
                                                                             onClick={e => {
                                                                                 e.stopPropagation();
                                                                                 if (e.shiftKey) {
@@ -1301,14 +1305,14 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     </div>
                     <div
                         className={cn(
-                            'pointer-events-none absolute bottom-0 left-0 right-0 h-10 bg-gradient-to-t from-background dark:from-sidebar to-transparent z-20 transition-opacity duration-200',
-                            canScrollDown ? 'opacity-100' : 'opacity-0'
+                            'pointer-events-none absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-background dark:from-sidebar to-transparent z-20 transition-opacity duration-300',
+                            canScrollDown ? 'opacity-80' : 'opacity-0'
                         )}
                     />
                 </div>
 
                 {!collapsed && (
-                    <div className="px-2.5 pt-2 pb-2.5 flex items-center justify-between border-t border-border/35 dark:border-white/10">
+                    <div className="px-2.5 pt-2.5 pb-2.5 flex items-center justify-between border-t border-border/20 dark:border-white/[0.06]">
                         <Popover
                             open={isMoreMenuOpen}
                             onOpenChange={open => {
@@ -1324,7 +1328,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="h-7 w-7 p-0 justify-center rounded-md hover:bg-muted/35"
+                                    className="h-7 w-7 p-0 justify-center rounded-lg hover:bg-foreground/[0.04]"
                                     onMouseEnter={() => {
                                         if (moreMenuCloseTimerRef.current) {
                                             clearTimeout(moreMenuCloseTimerRef.current);
@@ -1420,10 +1424,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                             <button
                                 onClick={() => setIsUpdaterOpen(true)}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium',
-                                    'bg-muted/55 hover:bg-muted/75',
-                                    'text-muted-foreground hover:text-foreground',
-                                    'transition-colors duration-150'
+                                    'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[0.01em]',
+                                    'bg-foreground/[0.05] hover:bg-foreground/[0.08]',
+                                    'text-muted-foreground/80 hover:text-foreground',
+                                    'transition-all duration-200'
                                 )}
                                 title={t('updater.updateAvailable')}
                             >
@@ -1437,8 +1441,8 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 {!collapsed && (
                     <div
                         className={cn(
-                            'absolute top-0 right-0 w-1 h-full cursor-col-resize bg-transparent hover:bg-border/70 transition-colors z-20',
-                            isResizing && 'bg-border'
+                            'absolute top-0 right-0 w-1 h-full cursor-col-resize bg-transparent hover:bg-border/50 transition-colors duration-200 z-20',
+                            isResizing && 'bg-border/70'
                         )}
                         onMouseDown={handleMouseDown}
                     />
