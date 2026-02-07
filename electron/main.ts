@@ -2064,6 +2064,56 @@ ipcMain.handle('snapshot-cleanup', async (_, workspaceRoot: string, keepCount?: 
     return service.cleanup(keepCount ?? 50);
 });
 
+// Helper to sync all cookies from defaultSession to a target session
+const syncAllCookiesToToolSessions = async () => {
+    try {
+        const targetSessions = [
+            session.fromPartition('persist:websearch'),
+            session.fromPartition('persist:webfetch'),
+        ];
+
+        const cookies = await session.defaultSession.cookies.get({});
+        if (cookies.length === 0) {
+            console.log('[CookieSync] No cookies found in defaultSession');
+            return;
+        }
+
+        for (const cookie of cookies) {
+            for (const targetSession of targetSessions) {
+                try {
+                    const protocol = cookie.secure ? 'https' : 'http';
+                    const cookieDomain = cookie.domain?.startsWith('.') ? cookie.domain.substring(1) : (cookie.domain || '');
+                    if (!cookieDomain) continue;
+                    const url = `${protocol}://${cookieDomain}${cookie.path || '/'}`;
+
+                    let sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict' = 'unspecified';
+                    if (cookie.sameSite === 'lax') sameSite = 'lax';
+                    else if (cookie.sameSite === 'strict') sameSite = 'strict';
+                    else if (cookie.sameSite === 'no_restriction') sameSite = 'no_restriction';
+
+                    await targetSession.cookies.set({
+                        url,
+                        name: cookie.name,
+                        value: cookie.value,
+                        domain: cookie.domain,
+                        path: cookie.path || '/',
+                        secure: cookie.secure ?? false,
+                        httpOnly: cookie.httpOnly ?? false,
+                        expirationDate: cookie.expirationDate,
+                        sameSite,
+                    });
+                } catch {
+                    // Skip individual cookie errors (e.g., invalid domain)
+                }
+            }
+        }
+
+        console.log(`[CookieSync] Synced ${cookies.length} cookies to tool sessions`);
+    } catch (error) {
+        console.error('[CookieSync] Failed to sync cookies to tool sessions:', error);
+    }
+};
+
 // WebFetch debug window - opens a browser window for logging into websites
 // This allows WebFetch to access content that requires authentication
 ipcMain.handle('webfetch-open-debug-window', async (_, url?: string) => {
@@ -2083,7 +2133,7 @@ ipcMain.handle('webfetch-open-debug-window', async (_, url?: string) => {
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
-            session: session.defaultSession, // Explicitly use default session to share cookies with WebFetch tool
+            session: session.defaultSession,
         },
     });
 
@@ -2093,11 +2143,65 @@ ipcMain.handle('webfetch-open-debug-window', async (_, url?: string) => {
     // Note: Don't spoof User-Agent for login windows - sites may detect the mismatch.
     // Keep native Electron UA for login functionality.
 
+    // When the debug window closes, sync cookies to the tool sessions
+    // so that WebFetch and WebSearch can access authenticated content
+    debugWindow.on('closed', () => {
+        syncAllCookiesToToolSessions();
+    });
+
     // Load the URL or a default blank page
     debugWindow.loadURL(url || 'https://www.google.com/');
 
     return 'opened';
 });
+
+// Helper to sync Google cookies from defaultSession to tool sessions (persist:websearch, persist:webfetch)
+// The login debug window uses defaultSession (to avoid UA spoofing interference with Google login),
+// but the search/fetch tools use separate partitions. This syncs auth cookies after login.
+const syncGoogleCookiesToToolSessions = async () => {
+    try {
+        const targetSessions = [
+            session.fromPartition('persist:websearch'),
+            session.fromPartition('persist:webfetch'),
+        ];
+
+        // Get all Google cookies from defaultSession
+        const cookies = await session.defaultSession.cookies.get({ domain: 'google.com' });
+        if (cookies.length === 0) {
+            console.log('[Google] No Google cookies found in defaultSession');
+            return;
+        }
+
+        for (const cookie of cookies) {
+            for (const targetSession of targetSessions) {
+                const protocol = cookie.secure ? 'https' : 'http';
+                const cookieDomain = cookie.domain?.startsWith('.') ? cookie.domain.substring(1) : (cookie.domain || 'google.com');
+                const url = `${protocol}://${cookieDomain}${cookie.path || '/'}`;
+
+                let sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict' = 'unspecified';
+                if (cookie.sameSite === 'lax') sameSite = 'lax';
+                else if (cookie.sameSite === 'strict') sameSite = 'strict';
+                else if (cookie.sameSite === 'no_restriction') sameSite = 'no_restriction';
+
+                await targetSession.cookies.set({
+                    url,
+                    name: cookie.name,
+                    value: cookie.value,
+                    domain: cookie.domain,
+                    path: cookie.path || '/',
+                    secure: cookie.secure ?? false,
+                    httpOnly: cookie.httpOnly ?? false,
+                    expirationDate: cookie.expirationDate,
+                    sameSite,
+                });
+            }
+        }
+
+        console.log(`[Google] Synced ${cookies.length} cookies to tool sessions`);
+    } catch (error) {
+        console.error('[Google] Failed to sync cookies to tool sessions:', error);
+    }
+};
 
 // WebSearch debug window - opens Google in a browser window for setting search preferences
 // Note: We don't spoof User-Agent here because Google detects the mismatch and blocks login.
@@ -2128,6 +2232,12 @@ ipcMain.handle('websearch-open-debug-window', async () => {
 
     // Note: Don't spoof User-Agent for login windows - Google detects the mismatch
     // and blocks login. Keep native Electron UA which Google allows.
+
+    // When the debug window closes, sync Google cookies to the tool sessions
+    // so that WebSearch and WebFetch can access Google with the authenticated session
+    debugWindow.on('closed', () => {
+        syncGoogleCookiesToToolSessions();
+    });
 
     // Load Google
     debugWindow.loadURL('https://www.google.com/');
@@ -2161,6 +2271,12 @@ ipcMain.handle('websearch-open-xiaohongshu-debug-window', async () => {
 
     // Note: Don't spoof User-Agent for login windows - sites may detect the mismatch.
     // Keep native Electron UA for login functionality.
+
+    // When the debug window closes, sync cookies to the tool sessions
+    // so that WebSearch can access Xiaohongshu with the authenticated session
+    debugWindow.on('closed', () => {
+        syncAllCookiesToToolSessions();
+    });
 
     // Load Xiaohongshu
     debugWindow.loadURL('https://www.xiaohongshu.com/');
