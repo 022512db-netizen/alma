@@ -33,6 +33,7 @@ import {
     LanguageModelUsage,
     wrapLanguageModel,
     LanguageModel,
+    SystemModelMessage,
     type TextStreamPart,
     type ToolSet,
     type StepResult,
@@ -267,7 +268,7 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
  * Cache control options for different providers.
  * Reference: opencode's implementation in transform.ts
  */
-const PROMPT_CACHE_PROVIDER_OPTIONS = {
+const PROMPT_CACHE_PROVIDER_OPTIONS: Record<string, Record<string, any>> = {
     anthropic: {
         cacheControl: { type: 'ephemeral' },
     },
@@ -275,12 +276,36 @@ const PROMPT_CACHE_PROVIDER_OPTIONS = {
         cacheControl: { type: 'ephemeral' },
     },
     bedrock: {
-        cachePoint: { type: 'ephemeral' },
+        cachePoint: { type: 'default' },
     },
     openaiCompatible: {
         cache_control: { type: 'ephemeral' },
     },
-} as const;
+    copilot: {
+        copilot_cache_control: { type: 'ephemeral' },
+    },
+};
+
+/** Providers that support explicit prompt caching markers. */
+const CACHE_SUPPORTED_PROVIDERS = ['anthropic', 'openrouter', 'aihubmix', 'custom', 'deepseek', 'copilot'];
+
+/** Providers that require message-level (not content-level) providerOptions for caching. */
+const MESSAGE_LEVEL_CACHE_PROVIDERS = ['anthropic', 'bedrock'];
+
+/**
+ * Deep-merge two objects (one level deep for providerOptions).
+ */
+function deepMergeProviderOptions(target: Record<string, any>, source: Record<string, any>): Record<string, any> {
+    const result = { ...target };
+    for (const key of Object.keys(source)) {
+        if (key in result && typeof result[key] === 'object' && typeof source[key] === 'object') {
+            result[key] = { ...result[key], ...source[key] };
+        } else {
+            result[key] = source[key];
+        }
+    }
+    return result;
+}
 
 /**
  * Apply prompt caching markers to messages for supported providers.
@@ -292,9 +317,7 @@ const PROMPT_CACHE_PROVIDER_OPTIONS = {
  * @returns The messages with cache control markers applied
  */
 const applyCaching = (msgs: ModelMessage[], providerType: string): ModelMessage[] => {
-    // Only apply caching for supported providers
-    const supportedProviders = ['anthropic', 'openrouter', 'aihubmix', 'custom', 'deepseek'];
-    if (!supportedProviders.includes(providerType)) {
+    if (!CACHE_SUPPORTED_PROVIDERS.includes(providerType)) {
         return msgs;
     }
 
@@ -307,29 +330,85 @@ const applyCaching = (msgs: ModelMessage[], providerType: string): ModelMessage[
     const messagesToCache = new Set([...systemMessages, ...finalMessages]);
 
     for (const msg of messagesToCache) {
-        // For anthropic, apply cache control at message level
+        // For anthropic/bedrock, apply cache control at message level
         // For other providers, apply at content level if array content exists
-        const shouldUseContentOptions = providerType !== 'anthropic' && Array.isArray(msg.content) && msg.content.length > 0;
+        const useMessageLevel = MESSAGE_LEVEL_CACHE_PROVIDERS.some(p => providerType === p || providerType.includes(p));
+        const shouldUseContentOptions = !useMessageLevel && Array.isArray(msg.content) && msg.content.length > 0;
 
         if (shouldUseContentOptions) {
             const lastContent = msg.content[msg.content.length - 1];
             if (lastContent && typeof lastContent === 'object') {
-                (lastContent as any).providerOptions = {
-                    ...(lastContent as any).providerOptions,
-                    ...PROMPT_CACHE_PROVIDER_OPTIONS,
-                };
+                (lastContent as any).providerOptions = deepMergeProviderOptions(
+                    (lastContent as any).providerOptions ?? {},
+                    PROMPT_CACHE_PROVIDER_OPTIONS,
+                );
                 continue;
             }
         }
 
         // Apply at message level
-        (msg as any).providerOptions = {
-            ...(msg as any).providerOptions,
-            ...PROMPT_CACHE_PROVIDER_OPTIONS,
-        };
+        (msg as any).providerOptions = deepMergeProviderOptions(
+            (msg as any).providerOptions ?? {},
+            PROMPT_CACHE_PROVIDER_OPTIONS,
+        );
     }
 
     return msgs;
+};
+
+/**
+ * Build system prompt as SystemModelMessage[] with cache control providerOptions.
+ * This is critical for prompt caching: when system is passed as a plain string to streamText(),
+ * the AI SDK creates system messages WITHOUT providerOptions, so providers like Anthropic
+ * never receive cache_control on the system prompt.
+ *
+ * By passing SystemModelMessage[] instead, the providerOptions (including cache control)
+ * are preserved and sent to the provider API.
+ *
+ * @param systemPrompt - The system prompt text
+ * @param providerType - The provider type for cache control
+ * @returns SystemModelMessage[] with cache control markers, or the raw string for unsupported providers
+ */
+const buildSystemWithCacheControl = (
+    systemPrompt: string,
+    providerType: string,
+): string | SystemModelMessage[] => {
+    if (!CACHE_SUPPORTED_PROVIDERS.includes(providerType)) {
+        return systemPrompt;
+    }
+
+    // Split system prompt into 2 parts for better cache granularity:
+    // Part 1: Base identity + date (very stable across requests)
+    // Part 2: Feature guidance (stable per thread/session)
+    // This mirrors opencode's 2-part system prompt strategy.
+    const parts: string[] = [];
+    const lines = systemPrompt.split('\n');
+
+    // Find the split point: after the base identity block (first empty line or after SYSTEM INFO)
+    let splitIndex = -1;
+    for (let i = 0; i < lines.length; i++) {
+        if (lines[i].startsWith('SYSTEM INFO')) {
+            // Include the SYSTEM INFO line in part 1, split after it
+            splitIndex = i + 1;
+            break;
+        }
+    }
+
+    if (splitIndex > 0 && splitIndex < lines.length) {
+        parts.push(lines.slice(0, splitIndex).join('\n'));
+        parts.push(lines.slice(splitIndex).join('\n'));
+    } else {
+        // Can't find a good split point, use the whole prompt as one part
+        parts.push(systemPrompt);
+    }
+
+    return parts
+        .filter(p => p.trim().length > 0)
+        .map(content => ({
+            role: 'system' as const,
+            content,
+            providerOptions: PROMPT_CACHE_PROVIDER_OPTIONS,
+        }));
 };
 
 /**
@@ -9688,8 +9767,14 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Reference: opencode's applyCaching function in transform.ts
                 const effectiveProviderType = pluginSdkType || provider?.type || '';
                 modelMessages = applyCaching(modelMessages, effectiveProviderType);
-                if (['anthropic', 'openrouter', 'aihubmix', 'custom', 'deepseek'].includes(effectiveProviderType)) {
-                    console.log(`[PromptCache] Applied ephemeral cache markers for ${effectiveProviderType} provider`);
+
+                // Build system prompt with cache control providerOptions for supported providers.
+                // When system is passed as a plain string, the AI SDK creates system messages WITHOUT
+                // providerOptions, so providers like Anthropic never see cache_control on the system prompt.
+                // By passing SystemModelMessage[], the cache markers are preserved.
+                const systemWithCache = buildSystemWithCacheControl(systemPrompt, effectiveProviderType);
+                if (CACHE_SUPPORTED_PROVIDERS.includes(effectiveProviderType)) {
+                    console.log(`[PromptCache] Applied ephemeral cache markers for ${effectiveProviderType} provider (system: ${Array.isArray(systemWithCache) ? systemWithCache.length + ' parts' : 'string'}, messages: last 2 marked)`);
                 }
 
                 // Inject thought signatures for Gemini image generation models
@@ -9819,7 +9904,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 while (attemptCompletionRetryLoop) {
                     const streamTextOptions = {
                         model: aiModel,
-                        system: systemPrompt,
+                        system: systemWithCache,
                         messages: currentModelMessages,
                         abortSignal: abortController.signal,
                         tools: selectedTools,
