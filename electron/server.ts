@@ -12874,6 +12874,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             });
 
             res.status(201).json(workspace);
+            this.broadcastThreadSync('workspace_created', workspace);
         } catch (error) {
             console.error('Error creating workspace:', error);
             res.status(500).json({ error: 'Failed to create workspace' });
@@ -12892,6 +12893,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
 
             res.json(workspace);
+            this.broadcastThreadSync('workspace_updated', workspace);
         } catch (error) {
             console.error('Error updating workspace:', error);
             res.status(500).json({ error: 'Failed to update workspace' });
@@ -12926,6 +12928,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
 
             res.status(204).send();
+            this.broadcastThreadSync('workspace_deleted', { id });
         } catch (error) {
             console.error('Error deleting workspace:', error);
             res.status(500).json({ error: 'Failed to delete workspace' });

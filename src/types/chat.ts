@@ -145,7 +145,10 @@ export interface BroadcastMessage {
         | 'todo_update'
         | 'subagent_message_added'
         | 'subagent_message_delta'
-        | 'subagent_message_completed';
+        | 'subagent_message_completed'
+        | 'workspace_created'
+        | 'workspace_updated'
+        | 'workspace_deleted';
 
     data:
         | ChatThread

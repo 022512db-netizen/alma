@@ -1,5 +1,8 @@
+import { useEffect } from 'react';
 import useSWR from 'swr';
 import { workspaceApiClient, Workspace } from '@/services/workspaceApiClient';
+import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
+import { BroadcastMessage } from '@/services';
 
 interface UseWorkspacesReturn {
     workspaces: Workspace[];
@@ -22,6 +25,15 @@ export function useWorkspaces(options?: { includeWorktrees?: boolean }): UseWork
             dedupingInterval: 5000,
         }
     );
+
+    useEffect(() => {
+        const unsubscribe = chatThreadManager.addListener((message: BroadcastMessage) => {
+            if (message.type === 'workspace_created' || message.type === 'workspace_updated' || message.type === 'workspace_deleted') {
+                mutate();
+            }
+        });
+        return unsubscribe;
+    }, [mutate]);
 
     return {
         workspaces: data ?? [],
