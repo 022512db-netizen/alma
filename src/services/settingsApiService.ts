@@ -127,6 +127,11 @@ const defaultSettings: AppSettings = {
         model: 'base',
         language: 'auto',
     },
+    telegram: {
+        enabled: false,
+        botToken: '',
+        allowedUserIds: [],
+    },
     webSearch: {
         engine: 'google',
     },

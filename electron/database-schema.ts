@@ -476,6 +476,21 @@ export interface ChatThreadWithMessages extends ChatThread {
     messages: ChatMessage[];
 }
 
+// Channel mappings for Telegram/Discord integration
+export const channelMappings = sqliteTable('channel_mappings', {
+    id: text('id').primaryKey(),
+    platform: text('platform', { enum: ['telegram', 'discord'] }).notNull(),
+    externalChatId: text('external_chat_id').notNull(),
+    externalUserId: text('external_user_id').notNull(),
+    threadId: text('thread_id').notNull().references(() => chatThreads.id, { onDelete: 'cascade' }),
+    isActive: integer('is_active', { mode: 'boolean' }).default(true),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type ChannelMapping = InferSelectModel<typeof channelMappings>;
+export type NewChannelMapping = InferInsertModel<typeof channelMappings>;
+
 // Memory schema for semantic search with sqlite-vec
 export const memories = sqliteTable('memories', {
     id: text('id').primaryKey(),

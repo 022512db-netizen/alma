@@ -161,6 +161,13 @@ export interface AppSettings {
         language: string; // Language code (e.g., 'en', 'zh', 'auto')
     };
 
+    // Telegram Bot settings
+    telegram: {
+        enabled: boolean;
+        botToken: string;
+        allowedUserIds: string[]; // Telegram user IDs allowed to use the bot (empty = all)
+    };
+
     // Web Search settings
     webSearch: {
         engine: 'google' | 'xiaohongshu'; // Search engine to use

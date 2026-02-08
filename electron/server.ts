@@ -98,6 +98,7 @@ import { skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
+import { MessageBridge } from './channels/message-bridge';
 import { pluginHooks } from './plugins/hooks';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
 import { executeCommand } from './plugins/context';
@@ -124,6 +125,71 @@ const AUTO_TOOL_SELECTION = '__auto__';
 const AUTO_SKILL_SELECTION = '__auto_skill__';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
+
+// Stream resilience constants
+const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no data → abort
+const MAX_GENERATION_TIME_MS = 10 * 60 * 1000; // 10 minutes max generation time (watchdog)
+const GENERATION_RETRY_MAX = 3;
+const GENERATION_RETRY_BASE_DELAY_MS = 1000;
+
+/**
+ * Wraps an async iterable with an inactivity timeout.
+ * If no item is yielded within `timeoutMs`, the provided AbortController is aborted
+ * and a timeout error is thrown.
+ */
+async function* withInactivityTimeout<T>(
+    source: AsyncIterable<T>,
+    timeoutMs: number,
+    abortController: AbortController,
+    label: string,
+): AsyncGenerator<T> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let timedOut = false;
+
+    const resetTimer = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+            timedOut = true;
+            console.error(`[StreamTimeout] ${label}: No data received for ${timeoutMs}ms, aborting stream`);
+            abortController.abort();
+        }, timeoutMs);
+    };
+
+    try {
+        resetTimer();
+        for await (const item of source) {
+            if (timedOut) break;
+            resetTimer();
+            yield item;
+        }
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+
+    if (timedOut) {
+        throw new Error('STREAM_INACTIVITY_TIMEOUT');
+    }
+}
+
+/**
+ * Check if an error is retryable (network errors, rate limits, server errors).
+ */
+function isRetryableError(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    const msg = error.message || '';
+    // Rate limit
+    if (msg.includes('429') || msg.toLowerCase().includes('rate limit')) return true;
+    // Server errors
+    if (msg.includes('500') || msg.includes('502') || msg.includes('503') || msg.includes('504')) return true;
+    // Network errors
+    if (msg.includes('ECONNRESET') || msg.includes('ETIMEDOUT') || msg.includes('fetch failed') || msg.includes('network')) return true;
+    // Stream timeout (our own)
+    if (msg === 'STREAM_INACTIVITY_TIMEOUT') return true;
+    // Check for status code on the error object
+    const statusCode = (error as any).statusCode ?? (error as any).status;
+    if (statusCode === 429 || statusCode === 500 || statusCode === 502 || statusCode === 503 || statusCode === 504) return true;
+    return false;
+}
 
 // Model info with capabilities for API response
 interface ModelWithCapabilities {
@@ -1046,6 +1112,7 @@ export class APIServer {
             lastSeq: number;
         }
     >();
+    private messageBridge: MessageBridge | null = null;
     private galleryCacheDir: string;
     private whisperModelsDir: string;
     private whisperDownloads = new Map<
@@ -6670,6 +6737,13 @@ export class APIServer {
             // Broadcast settings update to all connected clients
             this.broadcastSettingsSync('settings_updated', result);
 
+            // Restart Telegram bot if telegram settings changed
+            if (mergedSettings.telegram) {
+                this.restartTelegramBot().catch(err => {
+                    console.error('[TelegramBot] Failed to restart:', err);
+                });
+            }
+
             res.json({ ...result, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error updating settings:', error);
@@ -10347,7 +10421,23 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                     let streamLoopIterationCount = 0;
 
-                    for await (const uiMessage of messageStream) {
+                    // Wrap message stream with inactivity timeout to detect hung streams
+                    const timeoutWrappedStream = withInactivityTimeout(
+                        messageStream,
+                        STREAM_INACTIVITY_TIMEOUT_MS,
+                        abortController,
+                        `thread:${threadId}`,
+                    );
+
+                    // Watchdog timer: abort if total generation time exceeds limit
+                    const watchdogTimer = setTimeout(() => {
+                        console.error(`[Watchdog] Generation for thread ${threadId} exceeded ${MAX_GENERATION_TIME_MS}ms, aborting`);
+                        abortController.abort();
+                    }, MAX_GENERATION_TIME_MS);
+
+                    console.log(`[Stream] Generation started for thread: ${threadId}`);
+
+                    for await (const uiMessage of timeoutWrappedStream) {
                         streamLoopIterationCount++;
 
                         // Check if generation was aborted
@@ -10510,6 +10600,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             }
                         }
                     }
+
+                    // Clear watchdog timer now that stream is complete
+                    clearTimeout(watchdogTimer);
+                    console.log(`[Stream] Generation stream completed for thread: ${threadId}, iterations: ${streamLoopIterationCount}`);
 
                     // Detect empty stream (LLM returned no content) - will be handled by outer retry logic
                     if (streamLoopIterationCount === 0 && !abortController.signal.aborted) {
@@ -10967,9 +11061,14 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             } catch (error) {
                 console.error('Chat generation error:', error);
 
-                // Re-throw LLM_EMPTY_STREAM immediately to let outer retry logic handle it
-                // Don't do cleanup here - the retry logic will handle it or cleanup on final failure
-                if (error instanceof Error && error.message === 'LLM_EMPTY_STREAM') {
+                // Re-throw LLM_EMPTY_STREAM and STREAM_INACTIVITY_TIMEOUT immediately
+                // to let outer retry logic handle them
+                if (error instanceof Error && (error.message === 'LLM_EMPTY_STREAM' || error.message === 'STREAM_INACTIVITY_TIMEOUT')) {
+                    throw error;
+                }
+
+                // Re-throw retryable errors for outer retry logic
+                if (error instanceof Error && isRetryableError(error)) {
                     throw error;
                 }
 
@@ -11066,6 +11165,41 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         }
                         // Small delay before retry
                         await new Promise(resolve => setTimeout(resolve, 500));
+                        continue;
+                    }
+
+                    // Handle stream inactivity timeout and other retryable API errors with exponential backoff
+                    if (error instanceof Error && isRetryableError(error)) {
+                        emptyStreamRetryCount++; // Reuse the retry counter
+                        const isTimeout = error.message === 'STREAM_INACTIVITY_TIMEOUT';
+                        const errorType = isTimeout ? 'stream inactivity timeout' : `retryable error (${error.message.slice(0, 80)})`;
+                        console.log(`[RETRY] ${errorType}, retry attempt ${emptyStreamRetryCount}/${MAX_EMPTY_STREAM_RETRIES}`);
+                        if (emptyStreamRetryCount >= GENERATION_RETRY_MAX) {
+                            console.error(`[RETRY] Max retries (${GENERATION_RETRY_MAX}) exceeded for ${errorType}`);
+                            this.activeGenerations.delete(threadId);
+                            toolHooksContext.clearContext();
+                            clearCurrentModelContext(threadId);
+                            clearSubagentContextForThread(threadId);
+                            clearBashStreamingContextForThread(threadId);
+                            toolPermissionManager.cancelRequestsByThread(threadId);
+                            databaseService.updateThread(threadId, { isGenerating: false });
+                            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                            this.broadcastThreadSync('generation_error', {
+                                threadId,
+                                error: isTimeout
+                                    ? 'Stream timed out after multiple retries. The AI provider may be experiencing issues. Please try again.'
+                                    : `Generation failed after ${GENERATION_RETRY_MAX} retries: ${error.message}`,
+                            });
+                            return;
+                        }
+                        // Exponential backoff: 1s, 2s, 4s
+                        const delay = GENERATION_RETRY_BASE_DELAY_MS * Math.pow(2, emptyStreamRetryCount - 1);
+                        console.log(`[RETRY] Waiting ${delay}ms before retry...`);
+                        // Reset the abort controller for retry
+                        this.activeGenerations.delete(threadId);
+                        const newAbortController = new AbortController();
+                        this.activeGenerations.set(threadId, newAbortController);
+                        await new Promise(resolve => setTimeout(resolve, delay));
                         continue;
                     }
 
@@ -11861,6 +11995,12 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         this.initializeDefaultWorkspace();
         logServer('Default workspace initialized');
 
+        // Startup recovery: reset any threads stuck in isGenerating state
+        // This handles cases where the app crashed or was force-quit during generation
+        logServer('Checking for stuck generations...');
+        this.resetStuckGenerations();
+        logServer('Stuck generations check complete');
+
         // Initialize model capabilities cache and MCP client in background (don't block app startup)
         logServer('Starting background initializations...');
         initializeCapabilitiesCache().catch(error => {
@@ -12000,6 +12140,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Start background usage data migration if needed
                 this.startBackgroundUsageMigrationIfNeeded();
 
+                // Start Telegram bot if enabled
+                this.initializeTelegramBot();
+
                 resolve(this.port);
             });
 
@@ -12013,6 +12156,32 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 }
             });
         });
+    }
+
+    /**
+     * Reset any threads stuck in isGenerating=true state on startup.
+     * This handles crash recovery — if the app was killed during generation,
+     * threads would be stuck in "Generating" state forever.
+     */
+    private resetStuckGenerations(): void {
+        try {
+            const allThreads = databaseService.getAllThreads();
+            let resetCount = 0;
+            for (const thread of allThreads) {
+                if (thread.isGenerating) {
+                    databaseService.updateThread(thread.id, { isGenerating: false });
+                    resetCount++;
+                    console.log(`[StartupRecovery] Reset stuck generation for thread: ${thread.id} ("${thread.title}")`);
+                }
+            }
+            if (resetCount > 0) {
+                console.log(`[StartupRecovery] Reset ${resetCount} stuck thread(s)`);
+            } else {
+                console.log('[StartupRecovery] No stuck generations found');
+            }
+        } catch (error) {
+            console.error('[StartupRecovery] Failed to reset stuck generations:', error);
+        }
     }
 
     async stop(): Promise<void> {
@@ -12029,6 +12198,12 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 client.terminate();
             });
             this.wss.close();
+        }
+
+        // Stop Telegram bot
+        if (this.messageBridge) {
+            await this.messageBridge.stop();
+            this.messageBridge = null;
         }
 
         // Stop MCP servers
@@ -15731,6 +15906,42 @@ ${result.logs}
 
     getPort(): number {
         return this.port;
+    }
+
+    // ========================================================================
+    // Telegram Bot Integration
+    // ========================================================================
+
+    private initializeTelegramBot(): void {
+        try {
+            const settingsRow = databaseService.getSettings();
+            if (!settingsRow) return;
+            const settings = JSON.parse(settingsRow.settingsData);
+            const telegram = settings?.telegram;
+            if (!telegram?.enabled || !telegram?.botToken) return;
+
+            this.messageBridge = new MessageBridge(
+                {
+                    enabled: telegram.enabled,
+                    botToken: telegram.botToken,
+                    allowedUserIds: telegram.allowedUserIds || [],
+                },
+                this.port
+            );
+            this.messageBridge.start().catch(err => {
+                console.error('[TelegramBot] Failed to start:', err);
+            });
+        } catch (err) {
+            console.error('[TelegramBot] Init error:', err);
+        }
+    }
+
+    async restartTelegramBot(): Promise<void> {
+        if (this.messageBridge) {
+            await this.messageBridge.stop();
+            this.messageBridge = null;
+        }
+        this.initializeTelegramBot();
     }
 
     // Public methods for accessing prompt apps from main process

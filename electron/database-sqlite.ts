@@ -79,6 +79,9 @@ import {
     threadDiffStatsCache,
     type ThreadDiffStatsCache,
     type NewThreadDiffStatsCache,
+    channelMappings,
+    type ChannelMapping,
+    type NewChannelMapping,
 } from './database-schema';
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
@@ -456,6 +459,20 @@ export class DatabaseService {
             )
         `;
 
+        // Channel mappings table for Telegram/Discord integration
+        const createChannelMappingsTable = `
+            CREATE TABLE IF NOT EXISTS channel_mappings (
+                id TEXT PRIMARY KEY,
+                platform TEXT NOT NULL,
+                external_chat_id TEXT NOT NULL,
+                external_user_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+                is_active INTEGER DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         // Migrations tracking table
         const createMigrationsTable = `
             CREATE TABLE IF NOT EXISTS migrations (
@@ -561,6 +578,7 @@ export class DatabaseService {
         this.sqlite.exec(createMCPOAuthTokensTable);
         this.sqlite.exec(createCustomThemesTable);
         this.sqlite.exec(createThreadLabelsTable);
+        this.sqlite.exec(createChannelMappingsTable);
         this.sqlite.exec(createMigrationsTable);
         this.sqlite.exec(createUsageRecordsTable);
         this.sqlite.exec(createUsageMigrationStatusTable);
@@ -2614,6 +2632,92 @@ export class DatabaseService {
 
         const result = this.db.delete(appSettings).where(eq(appSettings.id, 'default')).run();
         return result.changes > 0;
+    }
+
+    // ========================================================================
+    // Channel Mappings (Telegram/Discord integration)
+    // ========================================================================
+
+    getActiveChannelMapping(platform: string, externalChatId: string, externalUserId: string): ChannelMapping | undefined {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db
+            .select()
+            .from(channelMappings)
+            .where(
+                and(
+                    eq(channelMappings.platform, platform as any),
+                    eq(channelMappings.externalChatId, externalChatId),
+                    eq(channelMappings.externalUserId, externalUserId),
+                    eq(channelMappings.isActive, true)
+                )
+            )
+            .get();
+    }
+
+    createChannelMapping(mapping: NewChannelMapping): ChannelMapping {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.insert(channelMappings).values(mapping).returning().get();
+    }
+
+    setActiveChannelMapping(platform: string, externalChatId: string, externalUserId: string, threadId: string): void {
+        if (!this.db) throw new Error('Database not initialized');
+
+        // Deactivate all mappings for this chat/user
+        this.db
+            .update(channelMappings)
+            .set({ isActive: false, updatedAt: new Date().toISOString() })
+            .where(
+                and(
+                    eq(channelMappings.platform, platform as any),
+                    eq(channelMappings.externalChatId, externalChatId),
+                    eq(channelMappings.externalUserId, externalUserId)
+                )
+            )
+            .run();
+
+        // Try to activate existing mapping for this thread
+        const result = this.db
+            .update(channelMappings)
+            .set({ isActive: true, updatedAt: new Date().toISOString() })
+            .where(
+                and(
+                    eq(channelMappings.platform, platform as any),
+                    eq(channelMappings.externalChatId, externalChatId),
+                    eq(channelMappings.externalUserId, externalUserId),
+                    eq(channelMappings.threadId, threadId)
+                )
+            )
+            .run();
+
+        // If no existing mapping, create one
+        if (result.changes === 0) {
+            const now = new Date().toISOString();
+            this.db.insert(channelMappings).values({
+                id: this.generateId(),
+                platform: platform as any,
+                externalChatId,
+                externalUserId,
+                threadId,
+                isActive: true,
+                createdAt: now,
+                updatedAt: now,
+            }).run();
+        }
+    }
+
+    getChannelMappingsForUser(platform: string, externalUserId: string): ChannelMapping[] {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db
+            .select()
+            .from(channelMappings)
+            .where(
+                and(
+                    eq(channelMappings.platform, platform as any),
+                    eq(channelMappings.externalUserId, externalUserId)
+                )
+            )
+            .orderBy(desc(channelMappings.updatedAt))
+            .all();
     }
 
     // Utility methods
