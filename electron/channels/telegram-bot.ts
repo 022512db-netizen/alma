@@ -49,14 +49,14 @@ export class TelegramBot {
     private running = false;
     private abortController: AbortController | null = null;
     private allowedUserIds: Set<string>;
-    private onMessage: (chatId: number, userId: number, text: string, username?: string, messageId?: number, voiceFileId?: string) => void;
+    private onMessage: (chatId: number, userId: number, text: string, username?: string, messageId?: number, voiceFileId?: string, imagePaths?: string[]) => void;
     private onCommand: (chatId: number, userId: number, command: string, args: string) => void;
 
     constructor(
         token: string,
         opts: {
             allowedUserIds?: string[];
-            onMessage: (chatId: number, userId: number, text: string, username?: string, messageId?: number, voiceFileId?: string) => void;
+            onMessage: (chatId: number, userId: number, text: string, username?: string, messageId?: number, voiceFileId?: string, imagePaths?: string[]) => void;
             onCommand: (chatId: number, userId: number, command: string, args: string) => void;
         }
     ) {
@@ -162,11 +162,8 @@ export class TelegramBot {
                     const localPath = `/tmp/alma-telegram-photo-${Date.now()}${ext}`;
                     
                     fs.writeFileSync(localPath, buffer);
-                    const caption = msg.caption?.trim() || '';
-                    const text = caption
-                        ? `${caption}\n\n[User sent a photo, saved to: ${localPath}]`
-                        : `[User sent a photo, saved to: ${localPath}]`;
-                    this.onMessage(chatId, userId, text, msg.from.username, msg.message_id);
+                    const caption = msg.caption?.trim() || 'User sent a photo';
+                    this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, [localPath]);
                     return;
                 }
             } catch (err) {
@@ -193,10 +190,16 @@ export class TelegramBot {
                     
                     fs.writeFileSync(localPath, buffer);
                     const caption = msg.caption?.trim() || '';
-                    const text = caption
-                        ? `${caption}\n\n[User sent a file: ${fileName}, saved to: ${localPath}]`
-                        : `[User sent a file: ${fileName}, saved to: ${localPath}]`;
-                    this.onMessage(chatId, userId, text, msg.from.username, msg.message_id);
+                    const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName);
+                    if (isImage) {
+                        const text = caption || 'User sent an image file';
+                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, [localPath]);
+                    } else {
+                        const text = caption
+                            ? `${caption}\n\n[User sent a file: ${fileName}, saved to: ${localPath}]`
+                            : `[User sent a file: ${fileName}, saved to: ${localPath}]`;
+                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id);
+                    }
                     return;
                 }
             } catch (err) {

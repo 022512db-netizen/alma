@@ -67,7 +67,7 @@ export class MessageBridge {
 
         this.bot = new TelegramBot(this.settings.botToken, {
             allowedUserIds: this.settings.allowedUserIds,
-            onMessage: (chatId, userId, text, username, messageId, voiceFileId) => this.handleMessage(chatId, userId, text, username, messageId, voiceFileId),
+            onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths) => this.handleMessage(chatId, userId, text, username, messageId, voiceFileId, imagePaths),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
         });
 
@@ -131,7 +131,7 @@ export class MessageBridge {
         this.reconnectTimer = setTimeout(() => this.connectWebSocket(), 3000);
     }
 
-    private async handleMessage(chatId: number, userId: number, text: string, username?: string, userMessageId?: number, voiceFileId?: string): Promise<void> {
+    private async handleMessage(chatId: number, userId: number, text: string, username?: string, userMessageId?: number, voiceFileId?: string, imagePaths?: string[]): Promise<void> {
         debugLog('[MessageBridge] handleMessage called', { chatId, userId, text, username, userMessageId, voiceFileId });
         try {
             // If voice message, transcribe first
@@ -261,6 +261,28 @@ IMPORTANT — Image delivery to Telegram: Any absolute image file path (e.g. /tm
 
 Voice replies are also sent automatically. Keep responses concise since the user is on mobile.]`;
                 const fullText = `${platformHint}\n\n${text}`;
+                // Build message parts: text + optional images
+                const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
+                if (imagePaths && imagePaths.length > 0) {
+                    const fs = await import('fs');
+                    for (const imgPath of imagePaths) {
+                        try {
+                            const imgBuffer = fs.readFileSync(imgPath);
+                            const base64 = imgBuffer.toString('base64');
+                            const ext = imgPath.split('.').pop()?.toLowerCase() || 'jpg';
+                            const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+                            parts.push({
+                                type: 'file',
+                                url: `data:${mimeType};base64,${base64}`,
+                                mediaType: mimeType,
+                            });
+                            debugLog(`[MessageBridge] Added image part: ${imgPath} (${imgBuffer.length} bytes)`);
+                        } catch (err) {
+                            debugLog(`[MessageBridge] Failed to read image ${imgPath}:`, err);
+                        }
+                    }
+                }
+
                 this.ws.send(
                     JSON.stringify({
                         type: 'generate_response',
@@ -269,7 +291,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
                             model,
                             userMessage: {
                                 role: 'user',
-                                parts: [{ type: 'text', text: fullText }],
+                                parts,
                             },
                             source: 'telegram',
                         },
