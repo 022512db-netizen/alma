@@ -1,0 +1,68 @@
+---
+name: web-search
+description: Search the web for information using DuckDuckGo or other search engines via curl. Use when users ask questions requiring up-to-date information, research, or fact-checking.
+allowed-tools:
+  - Bash
+  - WebFetch
+---
+
+# Web Search Skill
+
+Search the web using command-line tools.
+
+## DuckDuckGo Instant Answer API (No API key needed)
+
+```bash
+# Basic search — returns instant answers
+curl -s "https://api.duckduckgo.com/?q=QUERY&format=json&no_html=1" | jq '.Abstract, .RelatedTopics[:5]'
+```
+
+## DuckDuckGo HTML Search (Full results)
+
+```bash
+# Get search results page and extract links
+curl -s "https://html.duckduckgo.com/html/?q=QUERY" | grep -oP 'href="https?://[^"]+' | head -10
+```
+
+## Google Search via SerpAPI (if API key available)
+
+```bash
+# Check if SERPAPI_KEY is set
+alma config get serpapi.apiKey
+
+# If available:
+curl -s "https://serpapi.com/search.json?q=QUERY&api_key=API_KEY" | jq '.organic_results[:5] | .[] | {title, link, snippet}'
+```
+
+## Fetching Page Content
+
+After finding URLs from search, use the **WebFetch** tool to get the actual page content:
+
+```
+WebFetch(url="https://example.com/article")
+```
+
+Or via curl:
+```bash
+curl -sL "https://example.com/article" | head -200
+```
+
+## Tips
+
+- URL-encode the query: replace spaces with `+` or `%20`
+- Use `jq` to parse JSON responses
+- For complex queries, try multiple search approaches
+- Always summarize findings for the user rather than dumping raw results
+- If DuckDuckGo doesn't have good results, try fetching specific known sources directly
+
+## Examples
+
+**"最近的 AI 新闻":**
+```bash
+curl -s "https://html.duckduckgo.com/html/?q=latest+AI+news+2026" | grep -oP 'href="https?://[^"]+' | grep -v duckduckgo | head -5
+```
+
+**"Python 3.13 新特性":**
+```bash
+curl -s "https://api.duckduckgo.com/?q=python+3.13+new+features&format=json&no_html=1" | jq '.Abstract'
+```
