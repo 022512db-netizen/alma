@@ -28,6 +28,8 @@ asarUnpack:
 extraResources:
   - from: public/AppIcons
     to: AppIcons
+  - from: electron/skills/bundled
+    to: bundled-skills
 mac:
   extraResources:
     - from: vendor/bun/darwin-${arch}

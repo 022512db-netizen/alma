@@ -532,6 +532,9 @@ class SkillsManager {
 
             // Bundled skills are in electron/skills/bundled/ (dev) or resources path (prod)
             const bundledPaths = [
+                // Production: extraResources path (electron-builder copies here)
+                path.join(process.resourcesPath || '', 'bundled-skills'),
+                // Dev: relative to __dirname (out/main/) → source
                 path.join(__dirname, 'bundled'),
                 path.join(__dirname, '..', 'skills', 'bundled'),
                 path.join(__dirname, '..', '..', 'electron', 'skills', 'bundled'),
