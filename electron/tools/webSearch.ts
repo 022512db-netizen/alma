@@ -1223,12 +1223,22 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
 
         console.log(`[WebSearch] Previous results count: ${previousCount}, starting from index: ${citationStartIndex}`);
 
-        const results = await performSearch({
-            query,
-            allowed_domains,
-            blocked_domains,
-            max_results,
-        });
+        // Hard timeout to prevent hanging when BrowserWindow is unavailable (e.g. screen locked)
+        const HARD_TIMEOUT_MS = 90_000;
+        const results = await Promise.race([
+            performSearch({
+                query,
+                allowed_domains,
+                blocked_domains,
+                max_results,
+            }),
+            new Promise<never>((_, reject) =>
+                setTimeout(
+                    () => reject(new Error(`WebSearch timed out after ${HARD_TIMEOUT_MS / 1000}s. The search may have failed due to browser unavailability.`)),
+                    HARD_TIMEOUT_MS
+                )
+            ),
+        ]);
 
         // Assign citationIndex starting from calculated index
         const numberedResults = results.map((result, index) => ({

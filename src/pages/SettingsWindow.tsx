@@ -17,7 +17,9 @@ import { SkillsSettings } from '@/components/settings/SkillsSettings';
 import { PluginsSettings } from '@/components/settings/PluginsSettings';
 import { HooksSettings } from '@/components/settings/HooksSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
+import { TelegramSettings } from '@/components/settings/TelegramSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
+import { TTSSettings } from '@/components/settings/TTSSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { DataSettings } from '@/components/settings/DataSettings';
 import { UsageSettings } from '@/components/settings/UsageSettings';
@@ -41,6 +43,8 @@ import {
     Puzzle,
     BarChart3,
     Webhook,
+    Send,
+    Volume2,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -123,6 +127,18 @@ export function SettingsWindow() {
             name: t('settings.whisper.title'),
             icon: <Mic size={18} strokeWidth={1.6} />,
             component: WhisperSettings,
+        },
+        {
+            id: 'tts',
+            name: 'Text-to-Speech',
+            icon: <Volume2 size={18} strokeWidth={1.6} />,
+            component: TTSSettings,
+        },
+        {
+            id: 'telegram',
+            name: 'Telegram',
+            icon: <Send size={18} strokeWidth={1.6} />,
+            component: TelegramSettings,
         },
         {
             id: 'websearch',

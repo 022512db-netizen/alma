@@ -1,0 +1,206 @@
+import { useState } from 'react';
+import { Card } from '@/components/ui/card';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { AppSettings } from '@/types';
+import { Volume2, Check, AlertCircle, Loader2 } from 'lucide-react';
+
+interface TTSSettingsProps {
+    settings: AppSettings;
+    onUpdate: (updates: Partial<AppSettings>) => void;
+}
+
+const ELEVENLABS_VOICES = [
+    { id: 'r6qgCCGI7RWKXCagm158', name: 'Chinese Female (Recommended)', lang: 'zh' },
+    { id: 'BqljjWyTnrioXPCNkCd4', name: 'Chinese Male', lang: 'zh' },
+    { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel (English)', lang: 'en' },
+    { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Bella (English)', lang: 'en' },
+];
+
+const OPENAI_VOICES = [
+    { id: 'nova', name: 'Nova (Warm, conversational)' },
+    { id: 'alloy', name: 'Alloy (Neutral)' },
+    { id: 'echo', name: 'Echo (Deep)' },
+    { id: 'fable', name: 'Fable (Expressive)' },
+    { id: 'onyx', name: 'Onyx (Deep, authoritative)' },
+    { id: 'shimmer', name: 'Shimmer (Bright)' },
+];
+
+export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
+    const tts = settings?.tts || { provider: 'elevenlabs', apiKey: '', voiceId: '' };
+    const [testing, setTesting] = useState(false);
+    const [testResult, setTestResult] = useState<'success' | 'error' | null>(null);
+    const [testError, setTestError] = useState('');
+
+    const updateTts = (updates: Partial<typeof tts>) => {
+        onUpdate({ tts: { ...tts, ...updates } } as Partial<AppSettings>);
+    };
+
+    const testTts = async () => {
+        setTesting(true);
+        setTestResult(null);
+        setTestError('');
+        try {
+            if (tts.provider === 'elevenlabs') {
+                const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${tts.voiceId || 'r6qgCCGI7RWKXCagm158'}`, {
+                    method: 'POST',
+                    headers: {
+                        'xi-api-key': tts.apiKey,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        text: '你好，这是一条测试语音。',
+                        model_id: tts.modelId || 'eleven_multilingual_v2',
+                    }),
+                });
+                if (!resp.ok) {
+                    const err = await resp.text();
+                    throw new Error(`HTTP ${resp.status}: ${err}`);
+                }
+                setTestResult('success');
+            } else {
+                // OpenAI TTS test - use Alma's API proxy
+                const resp = await fetch('/api/tts/test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text: '你好，这是一条测试语音。', voice: tts.voiceId || 'nova' }),
+                });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                setTestResult('success');
+            }
+        } catch (err) {
+            setTestResult('error');
+            setTestError(err instanceof Error ? err.message : 'Unknown error');
+        } finally {
+            setTesting(false);
+        }
+    };
+
+    return (
+        <div className="space-y-6">
+            <div>
+                <h3 className="text-lg font-medium">Text-to-Speech (TTS)</h3>
+                <p className="text-sm text-muted-foreground">Configure voice synthesis for Telegram voice replies.</p>
+            </div>
+
+            <Card className="p-4 space-y-4">
+                {/* Provider Selection */}
+                <div className="space-y-2">
+                    <label className="text-sm font-medium">Provider</label>
+                    <Select value={tts.provider} onValueChange={v => updateTts({ provider: v as 'elevenlabs' | 'openai' })}>
+                        <SelectTrigger>
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="elevenlabs">ElevenLabs</SelectItem>
+                            <SelectItem value="openai">OpenAI</SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+
+                {/* API Key */}
+                <div className="space-y-2">
+                    <label className="text-sm font-medium">API Key</label>
+                    <Input
+                        type="password"
+                        value={tts.apiKey || ''}
+                        onChange={e => updateTts({ apiKey: e.target.value })}
+                        placeholder={tts.provider === 'elevenlabs' ? 'sk_...' : 'sk-proj-...'}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                        {tts.provider === 'elevenlabs'
+                            ? 'Get your API key from elevenlabs.io/settings'
+                            : 'Uses your OpenAI API key. Leave empty to use the default provider key.'}
+                    </p>
+                </div>
+
+                {/* Voice Selection */}
+                <div className="space-y-2">
+                    <label className="text-sm font-medium">Voice</label>
+                    {tts.provider === 'elevenlabs' ? (
+                        <>
+                            <Select value={tts.voiceId || 'r6qgCCGI7RWKXCagm158'} onValueChange={v => updateTts({ voiceId: v })}>
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {ELEVENLABS_VOICES.map(v => (
+                                        <SelectItem key={v.id} value={v.id}>
+                                            {v.name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <div className="space-y-1">
+                                <label className="text-xs text-muted-foreground">Or enter a custom Voice ID:</label>
+                                <Input
+                                    value={tts.voiceId || ''}
+                                    onChange={e => updateTts({ voiceId: e.target.value })}
+                                    placeholder="Custom voice ID"
+                                    className="text-xs"
+                                />
+                            </div>
+                        </>
+                    ) : (
+                        <Select value={tts.voiceId || 'nova'} onValueChange={v => updateTts({ voiceId: v })}>
+                            <SelectTrigger>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {OPENAI_VOICES.map(v => (
+                                    <SelectItem key={v.id} value={v.id}>
+                                        {v.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    )}
+                </div>
+
+                {/* ElevenLabs Model */}
+                {tts.provider === 'elevenlabs' && (
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Model</label>
+                        <Select value={tts.modelId || 'eleven_multilingual_v2'} onValueChange={v => updateTts({ modelId: v })}>
+                            <SelectTrigger>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="eleven_multilingual_v2">Multilingual v2 (Recommended)</SelectItem>
+                                <SelectItem value="eleven_turbo_v2_5">Turbo v2.5 (Faster)</SelectItem>
+                                <SelectItem value="eleven_turbo_v2">Turbo v2</SelectItem>
+                                <SelectItem value="eleven_monolingual_v1">English v1</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                )}
+
+                {/* Test Button */}
+                <div className="flex items-center gap-3">
+                    <Button onClick={testTts} disabled={testing || !tts.apiKey} variant="outline" size="sm">
+                        {testing ? (
+                            <>
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Testing...
+                            </>
+                        ) : (
+                            <>
+                                <Volume2 className="mr-2 h-4 w-4" /> Test Voice
+                            </>
+                        )}
+                    </Button>
+                    {testResult === 'success' && (
+                        <span className="text-sm text-green-600 flex items-center gap-1">
+                            <Check size={14} /> Working!
+                        </span>
+                    )}
+                    {testResult === 'error' && (
+                        <span className="text-sm text-red-600 flex items-center gap-1">
+                            <AlertCircle size={14} /> {testError || 'Failed'}
+                        </span>
+                    )}
+                </div>
+            </Card>
+        </div>
+    );
+}

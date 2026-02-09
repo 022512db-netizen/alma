@@ -47,8 +47,8 @@ export class ChannelMappingService {
             externalUserId: String(externalUserId),
             threadId: thread.id,
             isActive: true,
-            createdAt: now,
-            updatedAt: now,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
         });
 
         return { threadId: thread.id, isNew: true };

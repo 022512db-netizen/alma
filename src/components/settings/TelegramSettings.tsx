@@ -1,0 +1,233 @@
+import { useState } from 'react';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { AppSettings } from '@/types';
+import { useI18n } from '@/hooks';
+import { Eye, EyeOff, Bot, Volume2, MessageCircle } from 'lucide-react';
+
+interface TelegramSettingsProps {
+    settings: AppSettings;
+    onUpdate: (updates: Partial<AppSettings>) => void;
+}
+
+export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) {
+    const { t } = useI18n();
+    const [showBotToken, setShowBotToken] = useState(false);
+    const [showTtsApiKey, setShowTtsApiKey] = useState(false);
+    const [userIdInput, setUserIdInput] = useState('');
+
+    const telegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [] };
+    const tts = settings.tts || { provider: 'openai' as const, apiKey: '', voiceId: 'alloy' };
+
+    const updateTelegram = (updates: Partial<typeof telegram>) => {
+        onUpdate({ telegram: { ...telegram, ...updates } });
+    };
+
+    const updateTts = (updates: Partial<typeof tts>) => {
+        onUpdate({ tts: { ...tts, ...updates } });
+    };
+
+    const addUserId = () => {
+        const id = userIdInput.trim();
+        if (id && !telegram.allowedUserIds.includes(id)) {
+            updateTelegram({ allowedUserIds: [...telegram.allowedUserIds, id] });
+            setUserIdInput('');
+        }
+    };
+
+    const removeUserId = (id: string) => {
+        updateTelegram({ allowedUserIds: telegram.allowedUserIds.filter(uid => uid !== id) });
+    };
+
+    return (
+        <div className="space-y-6">
+            {/* Telegram Bot Section */}
+            <Card className="p-5">
+                <div className="flex items-center gap-3 mb-4">
+                    <Bot size={20} className="text-blue-500" />
+                    <h3 className="text-lg font-medium">Telegram Bot</h3>
+                </div>
+
+                <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <Label className="text-sm font-medium">Enable Telegram Bot</Label>
+                            <p className="text-xs text-muted-foreground mt-0.5">Connect Alma to Telegram for mobile chat access</p>
+                        </div>
+                        <Switch checked={telegram.enabled} onCheckedChange={checked => updateTelegram({ enabled: checked })} />
+                    </div>
+
+                    {telegram.enabled && (
+                        <>
+                            <div className="space-y-2">
+                                <Label className="text-sm">Bot Token</Label>
+                                <div className="flex gap-2">
+                                    <Input
+                                        type={showBotToken ? 'text' : 'password'}
+                                        value={telegram.botToken}
+                                        onChange={e => updateTelegram({ botToken: e.target.value })}
+                                        placeholder="123456:ABC-DEF..."
+                                        className="font-mono text-sm"
+                                    />
+                                    <Button variant="ghost" size="icon" onClick={() => setShowBotToken(!showBotToken)}>
+                                        {showBotToken ? <EyeOff size={16} /> : <Eye size={16} />}
+                                    </Button>
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    Get a token from{' '}
+                                    <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
+                                        @BotFather
+                                    </a>
+                                </p>
+                            </div>
+
+                            <div className="space-y-2">
+                                <Label className="text-sm">Allowed User IDs</Label>
+                                <p className="text-xs text-muted-foreground">
+                                    Only these Telegram users can interact with the bot. Leave empty to allow everyone.
+                                </p>
+                                <div className="flex gap-2">
+                                    <Input
+                                        value={userIdInput}
+                                        onChange={e => setUserIdInput(e.target.value)}
+                                        placeholder="Telegram user ID"
+                                        className="font-mono text-sm"
+                                        onKeyDown={e => e.key === 'Enter' && addUserId()}
+                                    />
+                                    <Button variant="outline" size="sm" onClick={addUserId}>
+                                        Add
+                                    </Button>
+                                </div>
+                                {telegram.allowedUserIds.length > 0 && (
+                                    <div className="flex flex-wrap gap-2 mt-2">
+                                        {telegram.allowedUserIds.map(id => (
+                                            <span key={id} className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-muted text-sm font-mono">
+                                                {id}
+                                                <button onClick={() => removeUserId(id)} className="text-muted-foreground hover:text-destructive ml-1">
+                                                    ×
+                                                </button>
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </>
+                    )}
+                </div>
+            </Card>
+
+            {/* TTS Section */}
+            <Card className="p-5">
+                <div className="flex items-center gap-3 mb-4">
+                    <Volume2 size={20} className="text-green-500" />
+                    <h3 className="text-lg font-medium">Text-to-Speech (TTS)</h3>
+                </div>
+                <p className="text-xs text-muted-foreground mb-4">
+                    Voice replies for Telegram voice messages. When a user sends a voice message, Alma replies with voice too.
+                </p>
+
+                <div className="space-y-4">
+                    <div className="space-y-2">
+                        <Label className="text-sm">Provider</Label>
+                        <Select value={tts.provider} onValueChange={(value: 'elevenlabs' | 'openai') => updateTts({ provider: value })}>
+                            <SelectTrigger>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="elevenlabs">ElevenLabs</SelectItem>
+                                <SelectItem value="openai">OpenAI</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    {tts.provider === 'elevenlabs' ? (
+                        <>
+                            <div className="space-y-2">
+                                <Label className="text-sm">API Key</Label>
+                                <div className="flex gap-2">
+                                    <Input
+                                        type={showTtsApiKey ? 'text' : 'password'}
+                                        value={tts.apiKey}
+                                        onChange={e => updateTts({ apiKey: e.target.value })}
+                                        placeholder="sk_..."
+                                        className="font-mono text-sm"
+                                    />
+                                    <Button variant="ghost" size="icon" onClick={() => setShowTtsApiKey(!showTtsApiKey)}>
+                                        {showTtsApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                                    </Button>
+                                </div>
+                            </div>
+                            <div className="space-y-2">
+                                <Label className="text-sm">Voice ID</Label>
+                                <Input
+                                    value={tts.voiceId}
+                                    onChange={e => updateTts({ voiceId: e.target.value })}
+                                    placeholder="r6qgCCGI7RWKXCagm158"
+                                    className="font-mono text-sm"
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    Find voices at{' '}
+                                    <a
+                                        href="https://elevenlabs.io/voice-library"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-blue-500 hover:underline"
+                                    >
+                                        ElevenLabs Voice Library
+                                    </a>
+                                </p>
+                            </div>
+                            <div className="space-y-2">
+                                <Label className="text-sm">Model ID</Label>
+                                <Select value={tts.modelId || 'eleven_multilingual_v2'} onValueChange={value => updateTts({ modelId: value })}>
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="eleven_multilingual_v2">Multilingual v2</SelectItem>
+                                        <SelectItem value="eleven_turbo_v2_5">Turbo v2.5</SelectItem>
+                                        <SelectItem value="eleven_turbo_v2">Turbo v2</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </>
+                    ) : (
+                        <div className="space-y-2">
+                            <Label className="text-sm">Voice</Label>
+                            <Select value={tts.voiceId || 'alloy'} onValueChange={value => updateTts({ voiceId: value })}>
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="alloy">Alloy</SelectItem>
+                                    <SelectItem value="echo">Echo</SelectItem>
+                                    <SelectItem value="fable">Fable</SelectItem>
+                                    <SelectItem value="onyx">Onyx</SelectItem>
+                                    <SelectItem value="nova">Nova</SelectItem>
+                                    <SelectItem value="shimmer">Shimmer</SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <p className="text-xs text-muted-foreground">Uses your OpenAI provider's API key automatically.</p>
+                        </div>
+                    )}
+                </div>
+            </Card>
+
+            {/* Voice Recognition Info */}
+            <Card className="p-5">
+                <div className="flex items-center gap-3 mb-4">
+                    <MessageCircle size={20} className="text-purple-500" />
+                    <h3 className="text-lg font-medium">Voice Recognition (STT)</h3>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                    Voice messages sent to the Telegram bot are automatically transcribed using OpenAI Whisper API. This uses the API key from your configured
+                    OpenAI provider — no additional setup needed.
+                </p>
+            </Card>
+        </div>
+    );
+}

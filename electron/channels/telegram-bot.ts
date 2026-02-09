@@ -19,6 +19,8 @@ interface TelegramUpdate {
         from?: { id: number; first_name?: string; username?: string };
         chat: { id: number; type: string };
         text?: string;
+        voice?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
+        audio?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
         date: number;
     };
     callback_query?: {
@@ -41,14 +43,14 @@ export class TelegramBot {
     private running = false;
     private abortController: AbortController | null = null;
     private allowedUserIds: Set<string>;
-    private onMessage: (chatId: number, userId: number, text: string, username?: string) => void;
+    private onMessage: (chatId: number, userId: number, text: string, username?: string, messageId?: number, voiceFileId?: string) => void;
     private onCommand: (chatId: number, userId: number, command: string, args: string) => void;
 
     constructor(
         token: string,
         opts: {
             allowedUserIds?: string[];
-            onMessage: (chatId: number, userId: number, text: string, username?: string) => void;
+            onMessage: (chatId: number, userId: number, text: string, username?: string, messageId?: number, voiceFileId?: string) => void;
             onCommand: (chatId: number, userId: number, command: string, args: string) => void;
         }
     ) {
@@ -120,17 +122,25 @@ export class TelegramBot {
 
     private handleUpdate(update: TelegramUpdate): void {
         const msg = update.message;
-        if (!msg || !msg.text || !msg.from) return;
+        if (!msg || !msg.from) return;
 
         const userId = msg.from.id;
         const chatId = msg.chat.id;
 
         // Security: check allowed users
         if (this.allowedUserIds.size > 0 && !this.allowedUserIds.has(String(userId))) {
-            this.sendMessage(chatId, '⛔ You are not authorized to use this bot.').catch(() => {});
+            this.sendMessage(chatId, '⛔ 你没有使用此机器人的权限').catch(() => {});
             return;
         }
 
+        // Handle voice/audio messages
+        const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
+        if (voiceFileId) {
+            this.onMessage(chatId, userId, '', msg.from.username, msg.message_id, voiceFileId);
+            return;
+        }
+
+        if (!msg.text) return;
         const text = msg.text.trim();
 
         // Check for commands
@@ -142,7 +152,7 @@ export class TelegramBot {
             const cleanCmd = command.split('@')[0].toLowerCase();
             this.onCommand(chatId, userId, cleanCmd, args);
         } else {
-            this.onMessage(chatId, userId, text, msg.from.username);
+            this.onMessage(chatId, userId, text, msg.from.username, msg.message_id);
         }
     }
 
@@ -188,6 +198,70 @@ export class TelegramBot {
 
     async sendChatAction(chatId: number, action: string = 'typing'): Promise<void> {
         await this.apiCall('sendChatAction', { chat_id: chatId, action }).catch(() => {});
+    }
+
+    /**
+     * Set emoji reaction on a message.
+     * @param emoji - Unicode emoji string (e.g. '👍', '🔥', '❤️')
+     */
+    async setReaction(chatId: number, messageId: number, emoji: string): Promise<boolean> {
+        const result = await this.apiCall('setMessageReaction', {
+            chat_id: chatId,
+            message_id: messageId,
+            reaction: [{ type: 'emoji', emoji }],
+        }).catch(() => ({ ok: false }));
+        return result?.ok ?? false;
+    }
+
+    /**
+     * Start a repeating typing indicator. Returns a stop function.
+     */
+    startTypingLoop(chatId: number, intervalMs: number = 3000): () => void {
+        let stopped = false;
+        const send = () => {
+            if (!stopped) this.sendChatAction(chatId, 'typing');
+        };
+        send();
+        const timer = setInterval(send, intervalMs);
+        return () => {
+            stopped = true;
+            clearInterval(timer);
+        };
+    }
+
+    /**
+     * Get a direct download URL for a Telegram file.
+     */
+    async getFileUrl(fileId: string): Promise<string | null> {
+        const result = await this.apiCall('getFile', { file_id: fileId });
+        if (result.ok && result.result?.file_path) {
+            return `https://api.telegram.org/file/bot${this.token}/${result.result.file_path}`;
+        }
+        return null;
+    }
+
+    /**
+     * Send a voice message (OGG/Opus).
+     */
+    async sendVoice(chatId: number, audioBuffer: Buffer, caption?: string): Promise<number | null> {
+        const formData = new FormData();
+        formData.append('chat_id', String(chatId));
+        formData.append('voice', new Blob([audioBuffer], { type: 'audio/ogg' }), 'voice.ogg');
+        if (caption) formData.append('caption', caption);
+
+        const resp = await fetch(this.apiUrl('sendVoice'), {
+            method: 'POST',
+            body: formData,
+        });
+        const result = (await resp.json()) as TelegramSendResult;
+        return result.ok && result.result ? result.result.message_id : null;
+    }
+
+    /**
+     * Send audio action indicator.
+     */
+    async sendRecordVoiceAction(chatId: number): Promise<void> {
+        await this.apiCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
     }
 
     private sleep(ms: number): Promise<void> {

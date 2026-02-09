@@ -168,6 +168,14 @@ export interface AppSettings {
         allowedUserIds: string[]; // Telegram user IDs allowed to use the bot (empty = all)
     };
 
+    // TTS settings (for text-to-speech in Telegram)
+    tts: {
+        provider: 'elevenlabs' | 'openai';
+        apiKey: string;
+        voiceId: string;
+        modelId?: string; // ElevenLabs model ID
+    };
+
     // Web Search settings
     webSearch: {
         engine: 'google' | 'xiaohongshu'; // Search engine to use

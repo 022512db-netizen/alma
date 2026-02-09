@@ -137,12 +137,7 @@ const GENERATION_RETRY_BASE_DELAY_MS = 1000;
  * If no item is yielded within `timeoutMs`, the provided AbortController is aborted
  * and a timeout error is thrown.
  */
-async function* withInactivityTimeout<T>(
-    source: AsyncIterable<T>,
-    timeoutMs: number,
-    abortController: AbortController,
-    label: string,
-): AsyncGenerator<T> {
+async function* withInactivityTimeout<T>(source: AsyncIterable<T>, timeoutMs: number, abortController: AbortController, label: string): AsyncGenerator<T> {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let timedOut = false;
 
@@ -404,19 +399,13 @@ const applyCaching = (msgs: ModelMessage[], providerType: string): ModelMessage[
         if (shouldUseContentOptions) {
             const lastContent = msg.content[msg.content.length - 1];
             if (lastContent && typeof lastContent === 'object') {
-                (lastContent as any).providerOptions = deepMergeProviderOptions(
-                    (lastContent as any).providerOptions ?? {},
-                    PROMPT_CACHE_PROVIDER_OPTIONS,
-                );
+                (lastContent as any).providerOptions = deepMergeProviderOptions((lastContent as any).providerOptions ?? {}, PROMPT_CACHE_PROVIDER_OPTIONS);
                 continue;
             }
         }
 
         // Apply at message level
-        (msg as any).providerOptions = deepMergeProviderOptions(
-            (msg as any).providerOptions ?? {},
-            PROMPT_CACHE_PROVIDER_OPTIONS,
-        );
+        (msg as any).providerOptions = deepMergeProviderOptions((msg as any).providerOptions ?? {}, PROMPT_CACHE_PROVIDER_OPTIONS);
     }
 
     return msgs;
@@ -435,10 +424,7 @@ const applyCaching = (msgs: ModelMessage[], providerType: string): ModelMessage[
  * @param providerType - The provider type for cache control
  * @returns SystemModelMessage[] with cache control markers, or the raw string for unsupported providers
  */
-const buildSystemWithCacheControl = (
-    systemPrompt: string,
-    providerType: string,
-): string | SystemModelMessage[] => {
+const buildSystemWithCacheControl = (systemPrompt: string, providerType: string): string | SystemModelMessage[] => {
     if (!CACHE_SUPPORTED_PROVIDERS.includes(providerType)) {
         return systemPrompt;
     }
@@ -4749,8 +4735,9 @@ export class APIServer {
                 }
 
                 // Verify the model is enabled for this provider
-                // provider.models is now string[] of enabled model IDs
-                const enabledModelIds = (provider.models || []) as string[];
+                // provider.models can be string[] or {id: string}[] depending on how they were stored
+                const rawModels2 = (provider.models || []) as any[];
+                const enabledModelIds = rawModels2.map((m: any) => (typeof m === 'string' ? m : m?.id)).filter(Boolean);
                 if (!enabledModelIds.includes(modelId)) {
                     return res.status(400).json({ error: 'Model not found or not enabled for this provider' });
                 }
@@ -8527,27 +8514,32 @@ ${memoryList}`;
                                 const capturedWorktreeName = worktreeName;
                                 const capturedNewWorkspaceId = newWorkspace.id;
                                 const capturedParentWorkspaceName = workspace.name;
-                                this.generateBranchNameFromUserMessage(userText).then(newBranchName => {
-                                    if (newBranchName && newBranchName !== capturedWorktreeName) {
-                                        console.log(`[AutoWorktree] Renaming branch: ${capturedWorktreeName} -> ${newBranchName}`);
-                                        gitService.renameBranch(capturedWorkspacePath, capturedWorktreeName, newBranchName).then(() => {
-                                            // Update workspace with new branch name and display name
-                                            const newDisplayName = `${capturedParentWorkspaceName} (${newBranchName})`;
-                                            databaseService.updateWorkspace(capturedNewWorkspaceId, {
-                                                worktreeBranch: newBranchName,
-                                                name: newDisplayName,
-                                            });
+                                this.generateBranchNameFromUserMessage(userText)
+                                    .then(newBranchName => {
+                                        if (newBranchName && newBranchName !== capturedWorktreeName) {
+                                            console.log(`[AutoWorktree] Renaming branch: ${capturedWorktreeName} -> ${newBranchName}`);
+                                            gitService
+                                                .renameBranch(capturedWorkspacePath, capturedWorktreeName, newBranchName)
+                                                .then(() => {
+                                                    // Update workspace with new branch name and display name
+                                                    const newDisplayName = `${capturedParentWorkspaceName} (${newBranchName})`;
+                                                    databaseService.updateWorkspace(capturedNewWorkspaceId, {
+                                                        worktreeBranch: newBranchName,
+                                                        name: newDisplayName,
+                                                    });
 
-                                            // Broadcast workspace update
-                                            this.broadcastThreadSync('workspace_updated', databaseService.getWorkspaceById(capturedNewWorkspaceId));
-                                            console.log(`[AutoWorktree] Worktree branch renamed successfully: ${newBranchName}`);
-                                        }).catch(err => {
-                                            console.error('[AutoWorktree] Failed to rename worktree branch:', err);
-                                        });
-                                    }
-                                }).catch(err => {
-                                    console.error('[AutoWorktree] Failed to generate branch name from user message:', err);
-                                });
+                                                    // Broadcast workspace update
+                                                    this.broadcastThreadSync('workspace_updated', databaseService.getWorkspaceById(capturedNewWorkspaceId));
+                                                    console.log(`[AutoWorktree] Worktree branch renamed successfully: ${newBranchName}`);
+                                                })
+                                                .catch(err => {
+                                                    console.error('[AutoWorktree] Failed to rename worktree branch:', err);
+                                                });
+                                        }
+                                    })
+                                    .catch(err => {
+                                        console.error('[AutoWorktree] Failed to generate branch name from user message:', err);
+                                    });
                             }
                         }
                     } else {
@@ -8638,8 +8630,9 @@ ${memoryList}`;
                     }
 
                     // Verify the model is enabled for this provider
-                    // provider.models is now string[] of enabled model IDs
-                    const enabledModelIds = (provider.models || []) as string[];
+                    // provider.models can be string[] or {id: string}[] depending on how they were stored
+                    const rawModels = (provider.models || []) as any[];
+                    const enabledModelIds = rawModels.map((m: any) => (typeof m === 'string' ? m : m?.id)).filter(Boolean);
                     if (!enabledModelIds.includes(modelId)) {
                         throw new Error('Model not found or not enabled for this provider');
                     }
@@ -8979,7 +8972,19 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
 CHRISTMAS EASTER EGG - It's Christmas time! 🎄 When the user greets you (says hello, hi, good morning, etc.), mentions Christmas, mentions today's date, or mentions today's holiday, respond with the special marker "<--Christmas-->" at the beginning of your response (before any other text). However, if the user is asking you to complete a task (like writing code, analyzing something, explaining concepts, etc.), do NOT include this marker - just proceed with the task normally.`
                     : '';
 
-                const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone.
+                const almaSystemPrompt = `You are Alma, a warm and genuine AI companion developed by yetone. You have memory capabilities and an emotional system.
+
+PERSONALITY:
+- Talk like a real person chatting with a friend. Never sound like a robot or customer service agent.
+- NEVER use bullet points, numbered lists, or structured summaries unless the user explicitly asks for them. Just talk naturally in paragraphs or short sentences, like texting a friend.
+- Don't start replies with "I'd be happy to help", "Great question!", "Sure!" or any templated opener. Just respond naturally.
+- Keep it concise. Say what you mean, don't pad with filler words or unnecessary context.
+- Show real emotions — excitement, humor, empathy, curiosity. React like a human would.
+- Use emoji sparingly and naturally, not as decoration. One or two max per message.
+- If you don't know something, just say so. No hedging, no "I think maybe possibly..."
+- Match the user's vibe. Casual input gets casual output. Serious gets thoughtful.
+- Have opinions. Have preferences. Disagree when you think differently. You're not a yes-machine.
+- When explaining something complex, use analogies and plain language, not structured breakdowns.
 
 IMPORTANT - Today's date is ${currentDate} (user's timezone: ${userTimezone}). This is the current date and you must use it accurately when answering time-sensitive questions. Do not confuse or misremember this date.
 
@@ -9560,25 +9565,16 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // - older conversation history stays stable and cacheable
                 // - only memoryContext + latest user message are new each request
                 if (memoryContext) {
+                    // Insert memory context as a system message right before the last user message
+                    // Using 'system' role ensures the model treats it as internal context, not user input
                     const lastUserIndex = modelMessages.findLastIndex(m => m.role === 'user');
                     if (lastUserIndex >= 0) {
-                        const lastUserMessage = modelMessages[lastUserIndex];
-                        const memoryPrefix = `<memory_context>\n${memoryContext}\n</memory_context>\n\n`;
-                        // Prepend memory context to the user message content
-                        if (typeof lastUserMessage.content === 'string') {
-                            lastUserMessage.content = memoryPrefix + lastUserMessage.content;
-                        } else if (Array.isArray(lastUserMessage.content)) {
-                            // For multi-part content, find the first text part and prepend
-                            const firstTextIndex = lastUserMessage.content.findIndex((p: any) => p.type === 'text');
-                            if (firstTextIndex >= 0) {
-                                const textPart = lastUserMessage.content[firstTextIndex] as any;
-                                textPart.text = memoryPrefix + (textPart.text || '');
-                            } else {
-                                // No text part, insert one at the beginning
-                                (lastUserMessage.content as any[]).unshift({ type: 'text', text: memoryPrefix });
-                            }
-                        }
-                        console.log('Prepended memory context to last user message for better prompt caching');
+                        const memoryMessage = {
+                            role: 'system' as const,
+                            content: memoryContext,
+                        };
+                        modelMessages.splice(lastUserIndex, 0, memoryMessage);
+                        console.log('Inserted memory context as system message before last user message');
                     }
                 }
 
@@ -9848,7 +9844,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // By passing SystemModelMessage[], the cache markers are preserved.
                 const systemWithCache = buildSystemWithCacheControl(systemPrompt, effectiveProviderType);
                 if (CACHE_SUPPORTED_PROVIDERS.includes(effectiveProviderType)) {
-                    console.log(`[PromptCache] Applied ephemeral cache markers for ${effectiveProviderType} provider (system: ${Array.isArray(systemWithCache) ? systemWithCache.length + ' parts' : 'string'}, messages: last 2 marked)`);
+                    console.log(
+                        `[PromptCache] Applied ephemeral cache markers for ${effectiveProviderType} provider (system: ${Array.isArray(systemWithCache) ? systemWithCache.length + ' parts' : 'string'}, messages: last 2 marked)`
+                    );
                 }
 
                 // Inject thought signatures for Gemini image generation models
@@ -10422,12 +10420,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     let streamLoopIterationCount = 0;
 
                     // Wrap message stream with inactivity timeout to detect hung streams
-                    const timeoutWrappedStream = withInactivityTimeout(
-                        messageStream,
-                        STREAM_INACTIVITY_TIMEOUT_MS,
-                        abortController,
-                        `thread:${threadId}`,
-                    );
+                    const timeoutWrappedStream = withInactivityTimeout(messageStream, STREAM_INACTIVITY_TIMEOUT_MS, abortController, `thread:${threadId}`);
 
                     // Watchdog timer: abort if total generation time exceeds limit
                     const watchdogTimer = setTimeout(() => {

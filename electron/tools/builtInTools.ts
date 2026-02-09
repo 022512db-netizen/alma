@@ -20,6 +20,12 @@ import { recallTool } from './recall';
 import { operateMemoryTool } from './operateMemory';
 import { toolSearchTool } from './toolSearch';
 import { attemptCompletionTool } from './attemptCompletion';
+import { readThreadTool } from './readThread';
+import { createThreadTool } from './createThread';
+import { deleteThreadTool } from './deleteThread';
+import { searchThreadTool } from './searchThread';
+import { setReactionTool } from './setReaction';
+import { sendVoiceTool } from './sendVoice';
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
 
@@ -46,6 +52,12 @@ const rawBuiltInTools = {
     OperateMemory: operateMemoryTool,
     ToolSearch: toolSearchTool,
     AttemptCompletion: attemptCompletionTool,
+    ReadThread: readThreadTool,
+    CreateThread: createThreadTool,
+    DeleteThread: deleteThreadTool,
+    SearchThread: searchThreadTool,
+    SetReaction: setReactionTool,
+    SendVoice: sendVoiceTool,
 };
 
 // Wrap all built-in tools with plugin hook triggers
