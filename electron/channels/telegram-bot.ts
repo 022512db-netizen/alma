@@ -6,6 +6,9 @@
  * sendMessage/editMessageText for responses.
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
+
 export interface TelegramSettings {
     enabled: boolean;
     botToken: string;
@@ -21,6 +24,9 @@ interface TelegramUpdate {
         text?: string;
         voice?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
         audio?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
+        photo?: Array<{ file_id: string; file_unique_id: string; width: number; height: number; file_size?: number }>;
+        document?: { file_id: string; file_unique_id: string; file_name?: string; mime_type?: string; file_size?: number };
+        caption?: string;
         date: number;
     };
     callback_query?: {
@@ -121,7 +127,7 @@ export class TelegramBot {
         }
     }
 
-    private handleUpdate(update: TelegramUpdate): void {
+    private async handleUpdate(update: TelegramUpdate): Promise<void> {
         const msg = update.message;
         if (!msg || !msg.from) return;
 
@@ -138,6 +144,68 @@ export class TelegramBot {
         const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
         if (voiceFileId) {
             this.onMessage(chatId, userId, '', msg.from.username, msg.message_id, voiceFileId);
+            return;
+        }
+
+        // Handle photo messages
+        if (msg.photo && msg.photo.length > 0) {
+            // Get the largest photo (last in array)
+            const largestPhoto = msg.photo[msg.photo.length - 1];
+            const fileId = largestPhoto.file_id;
+            try {
+                const fileUrl = await this.getFileUrl(fileId);
+                if (fileUrl) {
+                    // Download the photo to /tmp
+                    const resp = await fetch(fileUrl);
+                    const buffer = Buffer.from(await resp.arrayBuffer());
+                    const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
+                    const localPath = `/tmp/alma-telegram-photo-${Date.now()}${ext}`;
+                    
+                    fs.writeFileSync(localPath, buffer);
+                    const caption = msg.caption?.trim() || '';
+                    const text = caption
+                        ? `${caption}\n\n[User sent a photo, saved to: ${localPath}]`
+                        : `[User sent a photo, saved to: ${localPath}]`;
+                    this.onMessage(chatId, userId, text, msg.from.username, msg.message_id);
+                    return;
+                }
+            } catch (err) {
+                console.error('[TelegramBot] Failed to download photo:', err);
+            }
+            // Fallback: notify with caption only
+            const caption = msg.caption?.trim();
+            if (caption) {
+                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id);
+            }
+            return;
+        }
+
+        // Handle document/file messages (images sent as files, PDFs, etc.)
+        if (msg.document) {
+            const fileId = msg.document.file_id;
+            const fileName = msg.document.file_name || 'file';
+            try {
+                const fileUrl = await this.getFileUrl(fileId);
+                if (fileUrl) {
+                    const resp = await fetch(fileUrl);
+                    const buffer = Buffer.from(await resp.arrayBuffer());
+                    const localPath = `/tmp/alma-telegram-${Date.now()}-${fileName}`;
+                    
+                    fs.writeFileSync(localPath, buffer);
+                    const caption = msg.caption?.trim() || '';
+                    const text = caption
+                        ? `${caption}\n\n[User sent a file: ${fileName}, saved to: ${localPath}]`
+                        : `[User sent a file: ${fileName}, saved to: ${localPath}]`;
+                    this.onMessage(chatId, userId, text, msg.from.username, msg.message_id);
+                    return;
+                }
+            } catch (err) {
+                console.error('[TelegramBot] Failed to download document:', err);
+            }
+            const caption = msg.caption?.trim();
+            if (caption) {
+                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id);
+            }
             return;
         }
 
@@ -262,8 +330,8 @@ export class TelegramBot {
      * Send audio action indicator.
      */
     async sendPhoto(chatId: number, photoPath: string, caption?: string): Promise<number | null> {
-        const fs = await import('fs');
-        const path = await import('path');
+        
+        
         const fileBuffer = fs.readFileSync(photoPath);
         const ext = path.extname(photoPath).toLowerCase();
         const mimeType = ext === '.png' ? 'image/png' : 'image/jpeg';
@@ -281,8 +349,8 @@ export class TelegramBot {
     }
 
     async sendDocument(chatId: number, filePath: string, caption?: string): Promise<number | null> {
-        const fs = await import('fs');
-        const path = await import('path');
+        
+        
         const fileBuffer = fs.readFileSync(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();
