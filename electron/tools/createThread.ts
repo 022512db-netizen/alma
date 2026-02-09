@@ -1,13 +1,19 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
-import { channelMappingService } from '../channels/channel-mapping';
 
 // Callback to notify message bridge about thread switch
 let pendingSwitchCallback: ((threadId: string) => void) | null = null;
 
 export function setPendingSwitchCallback(cb: ((threadId: string) => void) | null) {
     pendingSwitchCallback = cb;
+}
+
+// Callback to broadcast thread sync events to frontend
+let broadcastCallback: ((event: string, data: Record<string, unknown>) => void) | null = null;
+
+export function setCreateThreadBroadcastCallback(cb: ((event: string, data: Record<string, unknown>) => void) | null) {
+    broadcastCallback = cb;
 }
 
 const createThreadInputSchema = z.object({
@@ -22,6 +28,11 @@ export const createThreadTool = tool({
     inputSchema: zodSchema(createThreadInputSchema),
     execute: async ({ title, model, switch_to = true }) => {
         const thread = databaseService.createThread(title, model);
+
+        // Notify frontend sidebar
+        if (broadcastCallback) {
+            broadcastCallback('thread_created', thread);
+        }
 
         if (switch_to && pendingSwitchCallback) {
             pendingSwitchCallback(thread.id);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -6,8 +6,10 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
-import { useI18n } from '@/hooks';
-import { Eye, EyeOff, Bot, Volume2, MessageCircle } from 'lucide-react';
+import { useProviders } from '@/hooks';
+import { apiClient, ModelWithCapabilities } from '@/services';
+import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
+import { Eye, EyeOff, Bot, Volume2, MessageCircle, Cpu } from 'lucide-react';
 
 interface TelegramSettingsProps {
     settings: AppSettings;
@@ -15,13 +17,63 @@ interface TelegramSettingsProps {
 }
 
 export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) {
-    const { t } = useI18n();
     const [showBotToken, setShowBotToken] = useState(false);
     const [showTtsApiKey, setShowTtsApiKey] = useState(false);
     const [userIdInput, setUserIdInput] = useState('');
 
-    const telegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [] };
+    const telegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [], defaultModel: '' };
     const tts = settings.tts || { provider: 'openai' as const, apiKey: '', voiceId: 'alloy' };
+    const { providers } = useProviders();
+
+    // Build model options from enabled providers
+    const [providerModels, setProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
+    useEffect(() => {
+        const enabledProviders = providers.filter(p => {
+            if (!p.enabled) return false;
+            if (p.type === 'plugin') return p.isAuthenticated;
+            return !!p.apiKey;
+        });
+        if (enabledProviders.length === 0) return;
+        Promise.all(
+            enabledProviders.map(async provider => {
+                try {
+                    const resp = await apiClient.getProviderModels(provider.id);
+                    return { providerId: provider.id, models: resp.models || [] };
+                } catch {
+                    return {
+                        providerId: provider.id,
+                        models: (provider.availableModels || []).map((m: Record<string, string>) => ({
+                            id: m.id || m,
+                            name: m.name || m.id || m,
+                            capabilities: {},
+                        })) as ModelWithCapabilities[],
+                    };
+                }
+            })
+        ).then(results => {
+            const map: Record<string, ModelWithCapabilities[]> = {};
+            for (const r of results) map[r.providerId] = r.models;
+            setProviderModels(map);
+        });
+    }, [providers]);
+
+    const modelOptions = useMemo(() => {
+        const options: { value: string; label: string; providerName: string; providerType: string }[] = [];
+        for (const p of providers) {
+            if (!p.enabled) continue;
+            if (p.type === 'plugin' ? !p.isAuthenticated : !p.apiKey) continue;
+            const models = providerModels[p.id] || [];
+            for (const m of models) {
+                options.push({
+                    value: `${p.id}:${m.id}`,
+                    label: m.id,
+                    providerName: p.name,
+                    providerType: p.type,
+                });
+            }
+        }
+        return options;
+    }, [providers, providerModels]);
 
     const updateTelegram = (updates: Partial<typeof telegram>) => {
         onUpdate({ telegram: { ...telegram, ...updates } });
@@ -114,6 +166,36 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                         ))}
                                     </div>
                                 )}
+                            </div>
+
+                            {/* Default Model for Telegram */}
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2">
+                                    <Cpu size={16} className="text-purple-500" />
+                                    <Label className="text-sm font-medium">Default Model</Label>
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    The AI model used for Telegram conversations. New threads created via Telegram will use this model.
+                                </p>
+                                <Select
+                                    value={telegram.defaultModel || settings.chat?.defaultModel || ''}
+                                    onValueChange={value => updateTelegram({ defaultModel: value })}
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue placeholder="Select a model..." />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {modelOptions.map(opt => (
+                                            <SelectItem key={opt.value} value={opt.value}>
+                                                <span className="flex items-center gap-2">
+                                                    <ProviderLogo providerType={opt.providerType as ProviderType} className="size-4" />
+                                                    <span className="font-mono text-sm">{opt.label}</span>
+                                                    <span className="text-xs text-muted-foreground">({opt.providerName})</span>
+                                                </span>
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
                             </div>
                         </>
                     )}

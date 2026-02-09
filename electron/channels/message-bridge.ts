@@ -7,17 +7,20 @@
  */
 
 import { WebSocket } from 'ws';
-import { writeFileSync, appendFileSync, unlinkSync } from 'fs';
+import { appendFileSync } from 'fs';
 import { TelegramBot, type TelegramSettings } from './telegram-bot';
 import { setPendingReactionCallback } from '../tools/setReaction';
 import { setPendingSendVoiceCallback } from '../tools/sendVoice'; // kept for cleanup
 import { setPendingSwitchCallback } from '../tools/createThread';
 
-function debugLog(msg: string, ...args: any[]) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function debugLog(msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
     try {
         appendFileSync('/tmp/alma-bridge-debug.log', line);
-    } catch {}
+    } catch {
+        // ignore
+    }
     console.log(msg, ...args);
 }
 import { channelMappingService } from './channel-mapping';
@@ -148,10 +151,10 @@ export class MessageBridge {
             // Get default model from settings
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const defaultModel = settings?.chat?.defaultModel;
+            const defaultModel = settings?.telegram?.defaultModel || settings?.chat?.defaultModel;
 
             // Find or create thread
-            let { threadId, isNew } = await channelMappingService.getOrCreateMapping('telegram', String(chatId), String(userId), defaultModel);
+            const { threadId, isNew } = await channelMappingService.getOrCreateMapping('telegram', String(chatId), String(userId), defaultModel);
 
             // If new thread and we have a username, set a better title
             if (isNew && username) {
@@ -228,6 +231,9 @@ export class MessageBridge {
 
             // Trigger generation via WebSocket
             if (this.ws?.readyState === WebSocket.OPEN) {
+                // Add Telegram context hint so the AI knows the platform
+                const platformHint = `[System: The user is chatting with you via Telegram (username: @${username || 'unknown'}). But remember — you live on the user's macOS computer, not inside Telegram. Telegram is just the communication channel. You have full access to the operating system: you can take screenshots, run commands, read/write files, browse the web, and do anything a desktop AI agent can do. Keep responses concise since the user is on mobile.]`;
+                const fullText = `${platformHint}\n\n${text}`;
                 this.ws.send(
                     JSON.stringify({
                         type: 'generate_response',
@@ -236,7 +242,7 @@ export class MessageBridge {
                             model,
                             userMessage: {
                                 role: 'user',
-                                parts: [{ type: 'text', text }],
+                                parts: [{ type: 'text', text: fullText }],
                             },
                         },
                     })
@@ -360,7 +366,7 @@ export class MessageBridge {
         }
     }
 
-    private handleWsMessage(msg: { type: string; data: any }): void {
+    private handleWsMessage(msg: { type: string; data: Record<string, unknown> }): void {
         const { type, data } = msg;
         debugLog('[MessageBridge] WS event:', type, data?.threadId || '');
 
@@ -380,7 +386,7 @@ export class MessageBridge {
         }
     }
 
-    private handleMessageDelta(data: { messageId: string; threadId: string; deltas: any[] }): void {
+    private handleMessageDelta(data: { messageId: string; threadId: string; deltas: Array<Record<string, unknown>> }): void {
         const gen = this.activeGenerations.get(data.threadId);
         if (!gen || gen.completed) return;
 
@@ -405,39 +411,43 @@ export class MessageBridge {
         const gen = this.activeGenerations.get(data.threadId);
         if (!gen) return;
 
-        gen.completed = true;
-        gen.stopTyping?.();
-        setPendingReactionCallback(null);
-        setPendingSendVoiceCallback(null);
-        setPendingSwitchCallback(null);
+        try {
+            gen.completed = true;
+            gen.stopTyping?.();
+            setPendingReactionCallback(null);
+            setPendingSendVoiceCallback(null);
+            setPendingSwitchCallback(null);
 
-        if (gen.accumulatedText) {
-            if (gen.isVoiceInput) {
-                // Voice input → voice reply + text (some people prefer reading)
-                let text = gen.accumulatedText;
-                if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
-                try {
-                    await this.bot?.sendRecordVoiceAction(gen.chatId);
-                    const audioBuffer = await this.textToSpeech(gen.accumulatedText);
-                    if (audioBuffer) {
-                        await this.bot?.sendVoice(gen.chatId, audioBuffer);
+            if (gen.accumulatedText) {
+                if (gen.isVoiceInput) {
+                    // Voice input → voice reply + text (some people prefer reading)
+                    let text = gen.accumulatedText;
+                    if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
+                    try {
+                        await this.bot?.sendRecordVoiceAction(gen.chatId);
+                        const audioBuffer = await this.textToSpeech(gen.accumulatedText);
+                        if (audioBuffer) {
+                            await this.bot?.sendVoice(gen.chatId, audioBuffer);
+                        }
+                    } catch (err) {
+                        debugLog('[MessageBridge] TTS error:', err instanceof Error ? err.message : err);
                     }
-                } catch (err) {
-                    debugLog('[MessageBridge] TTS error:', err instanceof Error ? err.message : err);
+                    // Always send text alongside voice
+                    await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
+                } else {
+                    // Text input → text reply
+                    let text = gen.accumulatedText;
+                    if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
+                    await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
                 }
-                // Always send text alongside voice
-                await this.bot?.sendMessage(gen.chatId, text);
             } else {
-                // Text input → text reply
-                let text = gen.accumulatedText;
-                if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
-                await this.bot?.sendMessage(gen.chatId, text);
+                await this.bot?.sendMessage(gen.chatId, '✅ 完成（无文本输出）').catch(() => {});
             }
-        } else {
-            await this.bot?.sendMessage(gen.chatId, '✅ 完成（无文本输出）');
+        } catch (err) {
+            debugLog('[MessageBridge] handleGenerationCompleted error:', err instanceof Error ? err.message : err);
+        } finally {
+            this.activeGenerations.delete(data.threadId);
         }
-
-        this.activeGenerations.delete(data.threadId);
     }
 
     private async handleGenerationError(data: { threadId: string; error?: string }): Promise<void> {
@@ -464,7 +474,7 @@ export class MessageBridge {
     private getOpenAIApiKey(): string | null {
         try {
             const providers = databaseService.getEnabledProviders();
-            const openai = providers.find((p: any) => p.type === 'openai' && p.apiKey);
+            const openai = providers.find((p: Record<string, unknown>) => p.type === 'openai' && p.apiKey);
             return openai?.apiKey || null;
         } catch {
             return null;

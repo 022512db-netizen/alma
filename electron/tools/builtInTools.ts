@@ -26,6 +26,7 @@ import { deleteThreadTool } from './deleteThread';
 import { searchThreadTool } from './searchThread';
 import { setReactionTool } from './setReaction';
 import { sendVoiceTool } from './sendVoice';
+import { screenshotTool } from './screenshot';
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
 
@@ -58,6 +59,7 @@ const rawBuiltInTools = {
     SearchThread: searchThreadTool,
     SetReaction: setReactionTool,
     SendVoice: sendVoiceTool,
+    Screenshot: screenshotTool,
 };
 
 // Wrap all built-in tools with plugin hook triggers

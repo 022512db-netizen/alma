@@ -63,6 +63,8 @@ import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK } from '.
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
+import { setCreateThreadBroadcastCallback } from './tools/createThread';
+import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
 import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
 import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
 import { setBashStreamingContextForThread, clearBashStreamingContextForThread, type BashStreamingContext } from './tools/bashStreamingContext';
@@ -1130,6 +1132,7 @@ export class APIServer {
         this.setupTodoManager();
         this.setupMCPResourcesSync();
         this.setupACPToolCallUpdateHandler();
+        this.setupThreadToolBroadcasts();
     }
 
     /**
@@ -1183,6 +1186,18 @@ export class APIServer {
         setTodoChangeCallback((state: TodoState) => {
             this.broadcastThreadSync('todo_update', state);
             console.log(`[TodoWrite] Broadcasting todo update: ${state.todos.length} todos for thread ${state.threadId}`);
+        });
+    }
+
+    /**
+     * Setup thread tool broadcast callbacks so CreateThread/DeleteThread notify the frontend sidebar.
+     */
+    private setupThreadToolBroadcasts(): void {
+        setCreateThreadBroadcastCallback((event: string, data: any) => {
+            this.broadcastThreadSync(event, data);
+        });
+        setDeleteThreadBroadcastCallback((event: string, data: any) => {
+            this.broadcastThreadSync(event, data);
         });
     }
 
@@ -7563,7 +7578,7 @@ Output ONLY the branch name, nothing else.`,
                 ],
             });
 
-            const branchName = result.text.trim().replace(/^[\"']|[\"']$/g, '');
+            const branchName = result.text.trim().replace(/^["']|["']$/g, '');
             // Sanitize the result to ensure it's valid
             const sanitized = this.sanitizeBranchName(branchName);
 
