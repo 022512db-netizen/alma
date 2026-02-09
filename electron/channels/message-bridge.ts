@@ -462,7 +462,44 @@ Voice replies are also sent automatically. Keep responses concise since the user
 
     private async handleGenerationCompleted(data: { threadId: string }): Promise<void> {
         const gen = this.activeGenerations.get(data.threadId);
-        if (!gen) return;
+        debugLog('[MessageBridge] handleGenerationCompleted called for:', data.threadId, 'gen exists:', !!gen, 'activeKeys:', [...this.activeGenerations.keys()]);
+        if (!gen) {
+            // Fallback: gen was lost (race condition with tool continuations).
+            // Try to recover by reading the latest assistant message from DB and sending it.
+            try {
+                const thread = databaseService.getThreadById(data.threadId);
+                if (!thread) return;
+                const mapping = channelMappingService.getActiveMapping('telegram');
+                if (!mapping || mapping.threadId !== data.threadId) return;
+                const chatId = parseInt(mapping.chatId);
+                const messages = databaseService.getMessages(data.threadId, 50);
+                const lastAssistant = [...messages].reverse().find((m: any) => {
+                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                    return msg.role === 'assistant';
+                });
+                if (lastAssistant) {
+                    const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                    const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
+                    const text = textParts.join('\n').trim();
+                    if (text) {
+                        debugLog('[MessageBridge] Fallback: sending recovered text, len:', text.length);
+                        await this.extractAndSendImages(chatId, text);
+                        const shouldSendVoice = this.shouldSendVoiceReply(true);
+                        if (shouldSendVoice) {
+                            try {
+                                const audioBuffer = await this.textToSpeech(text);
+                                if (audioBuffer) await this.bot?.sendVoice(chatId, audioBuffer);
+                            } catch {}
+                        }
+                        const truncated = text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
+                        await this.bot?.sendMessage(chatId, truncated).catch(() => {});
+                    }
+                }
+            } catch (err) {
+                debugLog('[MessageBridge] Fallback recovery error:', err);
+            }
+            return;
+        }
 
         // If there were tool calls and this is the first completion, don't finalize yet.
         // Reset and wait for the next generation_completed (after tool execution).
