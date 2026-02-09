@@ -34,6 +34,7 @@ import {
     wrapLanguageModel,
     LanguageModel,
     SystemModelMessage,
+    UserModelMessage,
     type TextStreamPart,
     type ToolSet,
     type StepResult,
@@ -9559,22 +9560,27 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 let modelMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                 modelMessages = await this.processFilePartsToText(modelMessages);
 
-                // Prepend memory context to the last user message
+                // Prepend memory context to the last user message's content
                 // This improves prompt caching:
                 // - instructions (system prompt) stays stable and cacheable
                 // - older conversation history stays stable and cacheable
                 // - only memoryContext + latest user message are new each request
+                // NOTE: We prepend to the user message content instead of inserting a
+                // separate system message, because Claude models reject system messages
+                // that are separated by user/assistant messages.
                 if (memoryContext) {
-                    // Insert memory context as a system message right before the last user message
-                    // Using 'system' role ensures the model treats it as internal context, not user input
                     const lastUserIndex = modelMessages.findLastIndex(m => m.role === 'user');
                     if (lastUserIndex >= 0) {
-                        const memoryMessage = {
-                            role: 'system' as const,
-                            content: memoryContext,
-                        };
-                        modelMessages.splice(lastUserIndex, 0, memoryMessage);
-                        console.log('Inserted memory context as system message before last user message');
+                        const lastUserMsg = modelMessages[lastUserIndex] as UserModelMessage;
+                        if (typeof lastUserMsg.content === 'string') {
+                            lastUserMsg.content = `${memoryContext}\n\n${lastUserMsg.content}`;
+                        } else if (Array.isArray(lastUserMsg.content)) {
+                            lastUserMsg.content = [
+                                { type: 'text' as const, text: memoryContext },
+                                ...lastUserMsg.content,
+                            ];
+                        }
+                        console.log('Prepended memory context to last user message');
                     }
                 }
 
