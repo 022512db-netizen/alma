@@ -79,7 +79,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                 </div>
                                 <p className="text-xs text-muted-foreground">
                                     Get a token from{' '}
-                                    <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
+                                    <a href="#" onClick={(e) => { e.preventDefault(); window.systemFile?.openExternal('https://t.me/BotFather'); }} className="text-blue-500 hover:underline">
                                         @BotFather
                                     </a>
                                 </p>
