@@ -745,7 +745,47 @@ export class MessageBridge {
             return null;
         }
 
-        return Buffer.from(await resp.arrayBuffer());
+        const mp3Buffer = Buffer.from(await resp.arrayBuffer());
+
+        // Convert MP3 to OGG/Opus for Telegram voice messages
+        try {
+            return await this.convertToOpus(mp3Buffer);
+        } catch (err) {
+            debugLog('[MessageBridge] MP3→Opus conversion failed, returning MP3:', err);
+            return mp3Buffer;
+        }
+    }
+
+    /**
+     * Convert audio buffer to OGG/Opus format using ffmpeg (required for Telegram voice messages).
+     */
+    private async convertToOpus(inputBuffer: Buffer): Promise<Buffer> {
+        const id = Math.random().toString(36).slice(2, 10);
+        const tmpIn = `/tmp/alma-tts-in-${id}.mp3`;
+        const tmpOut = `/tmp/alma-tts-out-${id}.ogg`;
+        const fs = await import('fs');
+        const cp = await import('child_process');
+
+        fs.writeFileSync(tmpIn, inputBuffer);
+        try {
+            cp.execSync(`ffmpeg -y -i "${tmpIn}" -c:a libopus -b:a 64k -ar 48000 -ac 1 "${tmpOut}"`, {
+                stdio: 'pipe',
+                timeout: 15000,
+            });
+            const result = fs.readFileSync(tmpOut);
+            return result;
+        } finally {
+            try {
+                fs.unlinkSync(tmpIn);
+            } catch (_e) {
+                /* cleanup */
+            }
+            try {
+                fs.unlinkSync(tmpOut);
+            } catch (_e) {
+                /* cleanup */
+            }
+        }
     }
 
     private async openaiTts(text: string, settings: TtsSettings): Promise<Buffer | null> {
