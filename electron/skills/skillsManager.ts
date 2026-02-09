@@ -533,9 +533,15 @@ class SkillsManager {
             // Bundled skills are in electron/skills/bundled/ (dev) or resources path (prod)
             const bundledPaths = [
                 path.join(__dirname, 'bundled'),
+                path.join(__dirname, '..', 'skills', 'bundled'),
+                path.join(__dirname, '..', '..', 'electron', 'skills', 'bundled'),
                 path.join(app.getAppPath(), 'electron', 'skills', 'bundled'),
                 path.join(app.getAppPath(), '..', 'electron', 'skills', 'bundled'),
             ];
+            console.log(
+                '[Skills] Searching bundled skills in:',
+                bundledPaths.map(p => `${p} (${fs.existsSync(p) ? 'exists' : 'missing'})`)
+            );
 
             let bundledDir: string | null = null;
             for (const p of bundledPaths) {
