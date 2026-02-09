@@ -138,6 +138,7 @@ const defaultSettings: AppSettings = {
     terminal: {
         fontFamily: 'Menlo, Monaco, "Courier New", monospace',
         fontSize: 13,
+        persistTerminals: true,
     },
     themeConfig: {
         darkTheme: null,

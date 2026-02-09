@@ -4,6 +4,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { AppSettings } from '@/types';
@@ -101,7 +102,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
         });
     };
 
-    const handleTerminalUpdate = (field: keyof AppSettings['terminal'], value: string | number) => {
+    const handleTerminalUpdate = (field: keyof AppSettings['terminal'], value: string | number | boolean) => {
         onUpdate({
             terminal: {
                 ...settings.terminal,
@@ -500,6 +501,17 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                         <p className="text-xs text-muted-foreground mt-2">
                             {TERMINAL_FONT_SIZE_MIN} – {TERMINAL_FONT_SIZE_MAX} px
                         </p>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <label className="text-sm font-medium">{t('settings.ui.persistTerminals')}</label>
+                            <p className="text-xs text-muted-foreground">{t('settings.ui.persistTerminalsDesc')}</p>
+                        </div>
+                        <Switch
+                            checked={settings.terminal?.persistTerminals ?? true}
+                            onCheckedChange={(checked) => handleTerminalUpdate('persistTerminals', checked)}
+                        />
                     </div>
                 </div>
             </Card>

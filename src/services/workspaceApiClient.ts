@@ -218,15 +218,19 @@ class WorkspaceAPIClient {
     }
 
     // Terminal operations
-    async createTerminal(workspaceId: string): Promise<{ sessionId: string }> {
+    async createTerminal(workspaceId: string, name?: string): Promise<{ sessionId: string }> {
         return this.request('/api/terminal/create', {
             method: 'POST',
-            body: JSON.stringify({ workspaceId }),
+            body: JSON.stringify({ workspaceId, name }),
         });
     }
 
     async killTerminal(sessionId: string): Promise<void> {
         await this.request(`/api/terminal/${sessionId}`, { method: 'DELETE' });
+    }
+
+    async getTerminalSessions(workspaceId: string): Promise<{ sessions: Array<{ id: string; workspaceId: string; name: string; createdAt: string }> }> {
+        return this.request(`/api/terminal/sessions?workspaceId=${encodeURIComponent(workspaceId)}`);
     }
 
     // Get WebSocket base URL

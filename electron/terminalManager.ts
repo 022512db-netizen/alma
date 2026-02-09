@@ -6,10 +6,14 @@ export interface TerminalSession {
     id: string;
     workspaceId: string;
     workspacePath: string;
+    name: string;
     pty: pty.IPty;
     clients: Set<WebSocket>;
     createdAt: string;
+    scrollbackBuffer: string;
 }
+
+const SCROLLBACK_BUFFER_MAX_SIZE = 100_000;
 
 type TerminalDataCallback = (sessionId: string, data: string) => void;
 
@@ -17,7 +21,7 @@ class TerminalManager {
     private sessions = new Map<string, TerminalSession>();
     private dataCallbacks = new Set<TerminalDataCallback>();
 
-    createSession(workspaceId: string, workspacePath: string): string {
+    createSession(workspaceId: string, workspacePath: string, name?: string): string {
         const sessionId = this.generateId();
         const shell = getInteractiveShell();
 
@@ -36,13 +40,20 @@ class TerminalManager {
             id: sessionId,
             workspaceId,
             workspacePath,
+            name: name || '',
             pty: ptyProcess,
             clients: new Set(),
             createdAt: new Date().toISOString(),
+            scrollbackBuffer: '',
         };
 
         // Handle data from PTY
         ptyProcess.onData(data => {
+            // Append to scrollback buffer for reconnection
+            session.scrollbackBuffer += data;
+            if (session.scrollbackBuffer.length > SCROLLBACK_BUFFER_MAX_SIZE) {
+                session.scrollbackBuffer = session.scrollbackBuffer.slice(-SCROLLBACK_BUFFER_MAX_SIZE);
+            }
             // Notify WebSocket clients
             session.clients.forEach(ws => {
                 if (ws.readyState === WebSocket.OPEN) {

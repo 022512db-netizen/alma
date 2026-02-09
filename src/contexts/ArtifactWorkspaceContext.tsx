@@ -399,11 +399,13 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         if (!workspaceId) return;
 
         try {
-            const data = await workspaceApiClient.createTerminal(workspaceId);
-            terminalCounterRef.current += 1;
+            const newCounter = terminalCounterRef.current + 1;
+            const name = `Terminal ${newCounter}`;
+            const data = await workspaceApiClient.createTerminal(workspaceId, name);
+            terminalCounterRef.current = newCounter;
             const newSession: TerminalSession = {
                 id: data.sessionId,
-                name: `Terminal ${terminalCounterRef.current}`,
+                name,
                 createdAt: new Date().toISOString(),
             };
             setTerminalSessions(prev => [...prev, newSession]);
@@ -481,9 +483,37 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setSelectedFileLanguage(null);
             setStreamingFiles([]);
             setPreviewServer(null);
-            setTerminalSessions([]);
-            setActiveTerminalId(null);
-            terminalCounterRef.current = 0;
+
+            // Restore persisted terminal sessions or start fresh
+            const shouldPersist = settings?.terminal?.persistTerminals ?? true;
+            if (shouldPersist) {
+                try {
+                    const { sessions } = await workspaceApiClient.getTerminalSessions(newWorkspaceId);
+                    if (sessions.length > 0) {
+                        const restored: TerminalSession[] = sessions.map((s, i) => ({
+                            id: s.id,
+                            name: s.name || `Terminal ${i + 1}`,
+                            createdAt: s.createdAt,
+                        }));
+                        setTerminalSessions(restored);
+                        setActiveTerminalId(restored[0].id);
+                        terminalCounterRef.current = restored.length;
+                    } else {
+                        setTerminalSessions([]);
+                        setActiveTerminalId(null);
+                        terminalCounterRef.current = 0;
+                    }
+                } catch (error) {
+                    console.error('[ArtifactWorkspace] Failed to restore terminal sessions:', error);
+                    setTerminalSessions([]);
+                    setActiveTerminalId(null);
+                    terminalCounterRef.current = 0;
+                }
+            } else {
+                setTerminalSessions([]);
+                setActiveTerminalId(null);
+                terminalCounterRef.current = 0;
+            }
 
             // Connect WebSocket for any workspace (artifact mode or regular)
             if (newWorkspaceId) {
@@ -572,7 +602,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             // Mark initialization as complete
             globalInitializing = false;
         },
-        [refreshFileTree]
+        [refreshFileTree, settings?.terminal?.persistTerminals]
     );
 
     // Cleanup
@@ -593,9 +623,12 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         globalInitializedWorkspaceId = null;
         globalInitializing = false;
 
-        // Kill all terminal sessions
-        for (const session of terminalSessions) {
-            workspaceApiClient.killTerminal(session.id).catch(() => {});
+        // Kill terminal sessions only if persistence is disabled
+        const shouldPersist = settings?.terminal?.persistTerminals ?? true;
+        if (!shouldPersist) {
+            for (const session of terminalSessions) {
+                workspaceApiClient.killTerminal(session.id).catch(() => {});
+            }
         }
 
         // Stop preview if running
@@ -621,7 +654,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setActiveTerminalId(null);
         terminalCounterRef.current = 0;
         setIsOpenState(false);
-    }, [terminalSessions, workspaceId, previewServer?.status]);
+    }, [terminalSessions, workspaceId, previewServer?.status, settings?.terminal?.persistTerminals]);
 
     // Cleanup on unmount
     useEffect(() => {

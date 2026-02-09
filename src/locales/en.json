@@ -719,6 +719,8 @@
             "terminalFontFamily": "Font Family",
             "terminalFontFamilyDesc": "Select a font from your system for the terminal",
             "terminalFontSize": "Font Size",
+            "persistTerminals": "Persist Terminals",
+            "persistTerminalsDesc": "Keep terminal sessions alive when switching between chats",
             "selectFont": "Select a font...",
             "searchFonts": "Search fonts...",
             "noFontsFound": "No fonts found",

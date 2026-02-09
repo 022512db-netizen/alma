@@ -714,6 +714,8 @@
             "terminalFontFamily": "フォント",
             "terminalFontFamilyDesc": "システムからターミナルのフォントを選択",
             "terminalFontSize": "フォントサイズ",
+            "persistTerminals": "ターミナルの永続化",
+            "persistTerminalsDesc": "チャット切り替え時にターミナルセッションを維持する",
             "selectFont": "フォントを選択...",
             "searchFonts": "フォントを検索...",
             "noFontsFound": "フォントが見つかりません",

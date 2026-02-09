@@ -7189,6 +7189,12 @@ export class APIServer {
                     return;
                 }
 
+                // Replay scrollback buffer for reconnecting clients
+                const session = terminalManager.getSession(sessionId);
+                if (session && session.scrollbackBuffer) {
+                    ws.send(JSON.stringify({ type: 'terminal_output', data: session.scrollbackBuffer }));
+                }
+
                 console.log(`Terminal client connected to session ${sessionId}`);
 
                 ws.on('message', data => {
@@ -14971,7 +14977,7 @@ ${result.logs}
     // Terminal operations
     private createTerminal(req: express.Request, res: express.Response) {
         try {
-            const { workspaceId } = req.body;
+            const { workspaceId, name } = req.body;
 
             if (!workspaceId) {
                 return res.status(400).json({ error: 'workspaceId is required' });
@@ -14983,7 +14989,7 @@ ${result.logs}
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            const sessionId = terminalManager.createSession(workspaceId, workspace.path);
+            const sessionId = terminalManager.createSession(workspaceId, workspace.path, name);
             res.json({ sessionId, workspaceId });
         } catch (error) {
             console.error('Error creating terminal:', error);
@@ -15007,11 +15013,16 @@ ${result.logs}
         }
     }
 
-    private getTerminalSessions(_req: express.Request, res: express.Response) {
+    private getTerminalSessions(req: express.Request, res: express.Response) {
         try {
-            const sessions = terminalManager.getAllSessions().map(s => ({
+            const { workspaceId } = req.query;
+            const allSessions = workspaceId
+                ? terminalManager.getSessionsByWorkspace(workspaceId as string)
+                : terminalManager.getAllSessions();
+            const sessions = allSessions.map(s => ({
                 id: s.id,
                 workspaceId: s.workspaceId,
+                name: s.name,
                 createdAt: s.createdAt,
             }));
             res.json({ sessions });

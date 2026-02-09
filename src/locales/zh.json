@@ -719,6 +719,8 @@
             "terminalFontFamily": "字体",
             "terminalFontFamilyDesc": "从系统中选择终端字体",
             "terminalFontSize": "字体大小",
+            "persistTerminals": "终端持久化",
+            "persistTerminalsDesc": "切换聊天时保持终端会话不被关闭",
             "selectFont": "选择字体...",
             "searchFonts": "搜索字体...",
             "noFontsFound": "未找到字体",
