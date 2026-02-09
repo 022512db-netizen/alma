@@ -10,6 +10,7 @@
  *   alma providers                       - List configured providers
  *   alma providers <id> models           - List models for a provider
  *   alma threads                         - List recent threads
+ *   alma voices                           - List available TTS voices
  *   alma help                            - Show this help
  */
 
@@ -96,6 +97,7 @@ Usage:
   alma config list                   List all settings (JSON)
   alma providers                     List configured providers
   alma providers <id> models         List models for a provider
+  alma voices                        List available TTS voices
   alma threads [limit]               List recent threads
   alma help                          Show this help
 
@@ -178,6 +180,54 @@ Environment:
             }
         } else {
             prettyPrint(providers);
+        }
+        return;
+    }
+
+    if (cmd === 'voices') {
+        // Dynamically fetch available voices from the TTS provider
+        const settings = await api('GET', '/api/settings');
+        const provider = settings?.tts?.provider || 'elevenlabs';
+        const apiKey = settings?.tts?.apiKey;
+        const currentVoiceId = settings?.tts?.voiceId;
+
+        if (provider === 'elevenlabs') {
+            if (!apiKey) {
+                console.error('❌ No ElevenLabs API key configured. Set it with: alma config set tts.apiKey <key>');
+                process.exit(1);
+            }
+            try {
+                const resp = await fetch('https://api.elevenlabs.io/v1/voices', {
+                    headers: { 'xi-api-key': apiKey }
+                });
+                const data = await resp.json();
+                const voices = data.voices || [];
+                if (voices.length === 0) {
+                    console.log('No voices found.');
+                    return;
+                }
+                console.log(`Available ElevenLabs voices (${voices.length} total):\n`);
+                for (const v of voices) {
+                    const labels = v.labels || {};
+                    const lang = labels.language || '?';
+                    const gender = labels.gender || '?';
+                    const age = labels.age || '';
+                    const accent = labels.accent || '';
+                    const desc = labels.descriptive || '';
+                    const current = v.voice_id === currentVoiceId ? ' ← current' : '';
+                    console.log(`  ${v.voice_id}  ${v.name}  [${lang}/${gender}] ${accent} ${desc}${current}`);
+                }
+                console.log(`\nTo change voice: alma config set tts.voiceId <voice_id>`);
+            } catch (err) {
+                console.error('❌ Failed to fetch voices:', err.message);
+                process.exit(1);
+            }
+        } else if (provider === 'openai') {
+            console.log('OpenAI TTS voices: alloy, echo, fable, onyx, nova, shimmer');
+            console.log(`Current: ${currentVoiceId || '(not set)'}`);
+            console.log('\nTo change: alma config set tts.voiceId <voice_name>');
+        } else {
+            console.log(`Unknown TTS provider: ${provider}`);
         }
         return;
     }
