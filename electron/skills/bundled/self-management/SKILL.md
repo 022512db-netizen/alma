@@ -28,7 +28,11 @@ alma threads [limit]               # List recent threads
 |------|--------|-------------|
 | `tts.auto` | `always` / `inbound` / `off` | When to send voice replies |
 | `tts.provider` | `elevenlabs` / `openai` | TTS provider |
+| `tts.apiKey` | API key string | TTS provider API key (ElevenLabs or OpenAI) |
 | `tts.voiceId` | voice ID string | Voice to use |
+| `tts.modelId` | model ID string | TTS model (e.g. `eleven_multilingual_v2`) |
+
+**IMPORTANT:** All TTS settings are under `tts.*`, NOT under provider names like `elevenlabs.*` or `openai.*`.
 
 ### Chat
 | Path | Values | Description |
