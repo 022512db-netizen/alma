@@ -502,17 +502,30 @@ Voice replies are also sent automatically. Keep responses concise since the user
             const imagePathRegex = /[`]?([/~][^\s`"'<>]+\.(?:jpg|jpeg|png|gif|webp|bmp))[`]?/gi;
             const matches = [...text.matchAll(imagePathRegex)];
             const sent = new Set<string>();
+            // Collect all matched paths first
+            const paths: string[] = [];
             for (const match of matches) {
                 let filePath = match[1];
                 if (filePath.startsWith('~')) {
                     filePath = filePath.replace('~', process.env.HOME || '/Users/me');
                 }
-                if (sent.has(filePath)) continue;
-                if (fs.existsSync(filePath)) {
-                    debugLog(`[MessageBridge] Sending image: ${filePath}`);
-                    await this.bot?.sendPhoto(chatId, filePath);
+                if (!sent.has(filePath) && fs.existsSync(filePath)) {
+                    paths.push(filePath);
                     sent.add(filePath);
                 }
+            }
+            // Filter out thumbnails if the original exists (e.g. skip foo-thumb.jpg if foo.jpg exists)
+            const filtered = paths.filter(p => {
+                const thumbMatch = p.match(/(.+)-thumb(\.\w+)$/);
+                if (thumbMatch) {
+                    const original = thumbMatch[1] + thumbMatch[2];
+                    return !paths.includes(original);
+                }
+                return true;
+            });
+            for (const filePath of filtered) {
+                debugLog(`[MessageBridge] Sending image: ${filePath}`);
+                await this.bot?.sendPhoto(chatId, filePath);
             }
         } catch (err) {
             debugLog('[MessageBridge] extractAndSendImages error:', err instanceof Error ? err.message : err);
