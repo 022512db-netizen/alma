@@ -496,16 +496,15 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     }
                 }
             } catch (err) {
-                debugLog('[MessageBridge] Fallback recovery error:', err);
+                debugLog('[MessageBridge] Fallback recovery error:', err instanceof Error ? err.stack || err.message : JSON.stringify(err));
             }
             return;
         }
 
-        // If there were tool calls and this is the first completion, don't finalize yet.
+        // If there were tool calls in this round, don't finalize yet.
         // Reset and wait for the next generation_completed (after tool execution).
-        if (gen.toolStatus.length > 0 && !(gen as any)._sawFirstCompletion) {
-            debugLog('[MessageBridge] Tool calls detected, waiting for final completion. Tools:', gen.toolStatus.length);
-            (gen as any)._sawFirstCompletion = true;
+        if (gen.toolStatus.length > 0) {
+            debugLog('[MessageBridge] Tool calls detected, waiting for next completion. Tools:', gen.toolStatus.length);
             gen.accumulatedText = ''; // Reset — the final text will come in next round
             gen.toolStatus = []; // Reset tool tracking for next round
             return;
