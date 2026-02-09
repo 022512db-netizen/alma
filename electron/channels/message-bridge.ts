@@ -12,6 +12,8 @@ import { TelegramBot, type TelegramSettings } from './telegram-bot';
 import { setPendingReactionCallback } from '../tools/setReaction';
 import { setPendingSendVoiceCallback } from '../tools/sendVoice'; // kept for cleanup
 import { setPendingSwitchCallback } from '../tools/createThread';
+import { setUpdateSettingsCallback } from '../tools/updateSettings';
+import { setReadSettingsCallback } from '../tools/readSettings';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function debugLog(msg: string, ...args: unknown[]) {
@@ -195,6 +197,62 @@ export class MessageBridge {
                     }
                 });
             }
+
+            // Set up settings update callback so AI can modify settings via UpdateSettings tool
+            setUpdateSettingsCallback(async (path: string, value: unknown) => {
+                try {
+                    const settingsRow = databaseService.getSettings();
+                    const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+
+                    // Navigate to the nested path and set value
+                    const parts = path.split('.');
+                    let obj = settings;
+                    const previousValue = parts.reduce((o: Record<string, unknown>, k: string) => o?.[k] as Record<string, unknown>, settings);
+
+                    for (let i = 0; i < parts.length - 1; i++) {
+                        if (!obj[parts[i]] || typeof obj[parts[i]] !== 'object') {
+                            obj[parts[i]] = {};
+                        }
+                        obj = obj[parts[i]] as Record<string, unknown>;
+                    }
+                    obj[parts[parts.length - 1]] = value;
+
+                    databaseService.saveSettings(JSON.stringify(settings));
+                    debugLog(`[MessageBridge] Settings updated: ${path} = ${JSON.stringify(value)}`);
+                    return { success: true, message: `Setting "${path}" updated successfully.`, previousValue: previousValue as unknown };
+                } catch (err) {
+                    debugLog(`[MessageBridge] Settings update error:`, err);
+                    return { success: false, message: `Failed to update setting: ${err instanceof Error ? err.message : String(err)}` };
+                }
+            });
+
+            // Set up settings read callback
+            setReadSettingsCallback(async (path?: string) => {
+                try {
+                    const settingsRow = databaseService.getSettings();
+                    const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+
+                    if (!path) {
+                        // Filter out sensitive fields
+                        const safe = { ...settings };
+                        delete safe.proxy;
+                        return { success: true, value: safe };
+                    }
+
+                    const parts = path.split('.');
+                    let value: unknown = settings;
+                    for (const part of parts) {
+                        if (value && typeof value === 'object') {
+                            value = (value as Record<string, unknown>)[part];
+                        } else {
+                            return { success: true, value: null, message: `Setting "${path}" not found.` };
+                        }
+                    }
+                    return { success: true, value };
+                } catch (err) {
+                    return { success: false, value: null, message: `Failed to read settings: ${err instanceof Error ? err.message : String(err)}` };
+                }
+            });
 
             // Detect emotion and react to user message (async, non-blocking)
             if (userMessageId && text) {
@@ -418,10 +476,15 @@ export class MessageBridge {
             setPendingReactionCallback(null);
             setPendingSendVoiceCallback(null);
             setPendingSwitchCallback(null);
+            setUpdateSettingsCallback(null);
+            setReadSettingsCallback(null);
 
             if (gen.accumulatedText) {
-                if (gen.isVoiceInput) {
-                    // Voice input → voice reply + text (some people prefer reading)
+                // Determine if we should send voice reply based on tts.auto setting
+                const shouldSendVoice = this.shouldSendVoiceReply(gen.isVoiceInput);
+
+                if (shouldSendVoice) {
+                    // Voice reply + text (some people prefer reading)
                     let text = gen.accumulatedText;
                     if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
                     try {
@@ -524,6 +587,29 @@ export class MessageBridge {
     /**
      * Get TTS settings from Alma's settings or providers.
      */
+    /**
+     * Determine whether to send a voice reply based on tts.auto setting.
+     * - "always": always send voice reply
+     * - "inbound": only when user sent a voice message
+     * - "off" or unset: never (unless isVoiceInput for backward compat)
+     */
+    private shouldSendVoiceReply(isVoiceInput?: boolean): boolean {
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            const ttsAuto = settings?.tts?.auto;
+
+            if (ttsAuto === 'always') return true;
+            if (ttsAuto === 'off') return false;
+            if (ttsAuto === 'inbound') return !!isVoiceInput;
+
+            // Default (no setting): voice reply only on voice input (backward compat)
+            return !!isVoiceInput;
+        } catch {
+            return !!isVoiceInput;
+        }
+    }
+
     private getTtsSettings(): TtsSettings | null {
         try {
             const settingsRow = databaseService.getSettings();
