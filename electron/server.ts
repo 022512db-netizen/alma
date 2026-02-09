@@ -7081,7 +7081,7 @@ export class APIServer {
                     try {
                         const payload = JSON.parse(data.toString());
                         if (payload.type === 'generate_response') {
-                            const { threadId, model, userMessage, retryOfMessageId, replaceMessageId, tools, reasoningEffort, enabledMCPServerIds } =
+                            const { threadId, model, userMessage, retryOfMessageId, replaceMessageId, tools, reasoningEffort, enabledMCPServerIds, source } =
                                 payload.data;
 
                             await this.generateChatResponse(threadId, model, userMessage, {
@@ -7091,6 +7091,7 @@ export class APIServer {
                                 reasoningEffort,
                                 enabledMCPServerIds,
                                 sourceClient: ws,
+                                source,
                             });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
@@ -8322,6 +8323,7 @@ ${memoryList}`;
             reasoningEffort?: 'off' | 'low' | 'medium' | 'high';
             enabledMCPServerIds?: string[];
             sourceClient?: WebSocket;
+            source?: string;
         }
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
@@ -9311,6 +9313,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 </example>`;
                     systemPrompt = `${systemPrompt}\n${todoWriteGuidance}`;
                     console.log('[TodoWrite] Injected task management guidance into system prompt');
+                }
+
+                // Inject Telegram-specific capabilities when message comes from Telegram
+                if (opts?.source === 'telegram') {
+                    systemPrompt = `${systemPrompt}\n\nTELEGRAM CHANNEL — The user is chatting via Telegram. You have FULL image sending capability: any absolute file path to an image (e.g. /tmp/screenshot.jpg, /Users/foo/pic.png) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo. This is already implemented and works reliably. Do NOT say you cannot send or display images — you absolutely CAN. Just include the file path in your reply text. Similarly, voice messages are sent automatically via TTS.`;
                 }
 
                 // Keep messages as-is (no longer injecting system messages into the array)

@@ -271,6 +271,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
                                 role: 'user',
                                 parts: [{ type: 'text', text: fullText }],
                             },
+                            source: 'telegram',
                         },
                     })
                 );
