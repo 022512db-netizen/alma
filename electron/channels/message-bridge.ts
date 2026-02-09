@@ -255,7 +255,7 @@ export class MessageBridge {
             if (this.ws?.readyState === WebSocket.OPEN) {
                 // Add Telegram context hint so the AI knows the platform
                 const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
-                const platformHint = `[System: The user is chatting with you via Telegram (username: @${username || 'unknown'}). But remember — you live on the user's ${osName} computer, not inside Telegram. Telegram is just the communication channel. You have full access to the operating system: you can take screenshots, run commands, read/write files, browse the web, and do anything a desktop AI agent can do. Keep responses concise since the user is on mobile.]`;
+                const platformHint = `[System: The user is chatting with you via Telegram (username: @${username || 'unknown'}). But remember — you live on the user's ${osName} computer, not inside Telegram. Telegram is just the communication channel. You have full access to the operating system: you can take screenshots, run commands, read/write files, browse the web, and do anything a desktop AI agent can do. When you output an image file path in your response (e.g. /tmp/screenshot.png), it will automatically be sent as a photo to Telegram — you don't need any special tool for that, just mention the file path. Voice replies are also sent automatically. Keep responses concise since the user is on mobile.]`;
                 const fullText = `${platformHint}\n\n${text}`;
                 this.ws.send(
                     JSON.stringify({
