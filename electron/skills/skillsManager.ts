@@ -308,6 +308,9 @@ class SkillsManager {
         console.log('[Skills] Loading skills...', workspacePath ? `workspace: ${workspacePath}` : '(no workspace)');
         this.lastWorkspacePath = workspacePath;
 
+        // Install bundled skills on first load (only copies missing ones)
+        this.installBundledSkills();
+
         // Scan personal skills
         const personalSkills = await this.scanSkillsDirectory(this.personalSkillsPath, 'personal');
         console.log(`[Skills] Found ${personalSkills.length} personal skills`);
@@ -520,6 +523,81 @@ class SkillsManager {
     }
 
     /**
+     * Install bundled skills to personal skills directory (only if not already present).
+     * Called on startup to ensure built-in skills are available out of the box.
+     */
+    installBundledSkills(): void {
+        try {
+            this.ensurePersonalSkillsDir();
+
+            // Bundled skills are in electron/skills/bundled/ (dev) or resources path (prod)
+            const bundledPaths = [
+                path.join(__dirname, 'bundled'),
+                path.join(app.getAppPath(), 'electron', 'skills', 'bundled'),
+                path.join(app.getAppPath(), '..', 'electron', 'skills', 'bundled'),
+            ];
+
+            let bundledDir: string | null = null;
+            for (const p of bundledPaths) {
+                if (fs.existsSync(p)) {
+                    bundledDir = p;
+                    break;
+                }
+            }
+
+            if (!bundledDir) {
+                console.log('[Skills] No bundled skills directory found');
+                return;
+            }
+
+            const entries = fs.readdirSync(bundledDir, { withFileTypes: true });
+            let installed = 0;
+
+            for (const entry of entries) {
+                if (!entry.isDirectory()) continue;
+
+                const skillName = entry.name;
+                const destDir = path.join(this.personalSkillsPath, skillName);
+                const sourceSkillMd = path.join(bundledDir, skillName, 'SKILL.md');
+
+                // Skip if already exists in personal skills
+                if (fs.existsSync(destDir)) continue;
+
+                // Skip if no SKILL.md in source
+                if (!fs.existsSync(sourceSkillMd)) continue;
+
+                // Copy the entire skill directory
+                this.copyDirSync(path.join(bundledDir, skillName), destDir);
+                installed++;
+                console.log(`[Skills] Installed bundled skill: ${skillName}`);
+            }
+
+            if (installed > 0) {
+                console.log(`[Skills] Installed ${installed} bundled skills`);
+            }
+        } catch (error) {
+            console.error('[Skills] Error installing bundled skills:', error);
+        }
+    }
+
+    /**
+     * Recursively copy a directory.
+     */
+    private copyDirSync(src: string, dest: string): void {
+        fs.mkdirSync(dest, { recursive: true });
+        const entries = fs.readdirSync(src, { withFileTypes: true });
+        for (const entry of entries) {
+            const srcPath = path.join(src, entry.name);
+            const destPath = path.join(dest, entry.name);
+            if (entry.isDirectory()) {
+                this.copyDirSync(srcPath, destPath);
+            } else {
+                fs.copyFileSync(srcPath, destPath);
+            }
+        }
+    }
+
+    /**
      * Import a skill from a ZIP file or directory
      */
     async importSkill(sourcePath: string, destination: 'personal' | 'project', workspacePath?: string): Promise<Skill | null> {
@@ -553,9 +631,7 @@ class SkillsManager {
                     sourcePath = tempDir;
                 } else {
                     // Check for a single subdirectory containing SKILL.md
-                    const entries = fs.readdirSync(tempDir).filter(
-                        e => fs.statSync(path.join(tempDir!, e)).isDirectory()
-                    );
+                    const entries = fs.readdirSync(tempDir).filter(e => fs.statSync(path.join(tempDir!, e)).isDirectory());
                     const subDir = entries.length === 1 ? path.join(tempDir, entries[0]) : null;
                     if (subDir && fs.existsSync(path.join(subDir, 'SKILL.md'))) {
                         sourcePath = subDir;
