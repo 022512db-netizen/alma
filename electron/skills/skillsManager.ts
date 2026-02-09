@@ -538,10 +538,7 @@ class SkillsManager {
                 path.join(app.getAppPath(), 'electron', 'skills', 'bundled'),
                 path.join(app.getAppPath(), '..', 'electron', 'skills', 'bundled'),
             ];
-            console.log(
-                '[Skills] Searching bundled skills in:',
-                bundledPaths.map(p => `${p} (${fs.existsSync(p) ? 'exists' : 'missing'})`)
-            );
+            // Resolved at runtime from __dirname or app.getAppPath()
 
             let bundledDir: string | null = null;
             for (const p of bundledPaths) {
