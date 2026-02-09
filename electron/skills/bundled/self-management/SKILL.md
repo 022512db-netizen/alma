@@ -38,6 +38,26 @@ alma threads [limit]               # List recent threads
 
 **IMPORTANT:** All TTS settings are under `tts.*`, NOT under provider names like `elevenlabs.*` or `openai.*`.
 
+### Available ElevenLabs Voices (Chinese)
+| Voice ID | Name | Style |
+|----------|------|-------|
+| `r6qgCCGI7RWKXCagm158` | Anna Su | 台湾腔，年轻女性，旁白风格 |
+| `BqljjWyTnrioXPCNkCd4` | Stella Gu | 北京腔，冷淡沉稳，中年女性 |
+
+### Available ElevenLabs Voices (English)
+| Voice ID | Name | Style |
+|----------|------|-------|
+| `CwhRBWXzGAHq8TQ4Fs17` | Roger | 美式，随性，中年男性 |
+| `EXAVITQu4vr4xnSDxMaL` | Sarah | 美式，专业自信，年轻女性 |
+| `JBFqnCBsd6RMkjVDRZzb` | George | 英式，温暖故事讲述者，中年男性 |
+| `Xb7hH8MSUJpSbSDYk0k2` | Alice | 英式，清晰教育风格，中年女性 |
+| `cgSgspJ2msm6clMCkdW9` | Jessica | 美式，活泼温暖，年轻女性 |
+| `nPczCjzI2devNBz1zQrb` | Brian | 美式，深沉舒适，中年男性 |
+| `pFZP5JQG7iQjIQuC4Bku` | Lily | 英式，丝绒质感，中年女性 |
+| `iP95p4xoKVk53GoZ742B` | Chris | 美式，随和迷人，中年男性 |
+
+To change voice: `alma config set tts.voiceId "<voice_id>"`
+
 ### Chat
 | Path | Values | Description |
 |------|--------|-------------|
