@@ -208,6 +208,9 @@ export class MessageBridge {
                         const audioBuffer = await bridge.textToSpeech(voiceText);
                         if (audioBuffer) {
                             await bot?.sendVoice(chatId, audioBuffer);
+                            // Mark that voice was already sent by tool — skip auto TTS in handleGenerationCompleted
+                            const gen = bridge.activeGenerations.get(threadId);
+                            if (gen) (gen as any).voiceSentByTool = true;
                             return true;
                         }
                         return false;
@@ -482,7 +485,8 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 await this.extractAndSendImages(gen.chatId, gen.accumulatedText);
 
                 // Determine if we should send voice reply based on tts.auto setting
-                const shouldSendVoice = this.shouldSendVoiceReply(gen.isVoiceInput);
+                // Skip auto TTS if AI already sent voice via SendVoice tool
+                const shouldSendVoice = !(gen as any).voiceSentByTool && this.shouldSendVoiceReply(gen.isVoiceInput);
                 debugLog('[MessageBridge] shouldSendVoice:', shouldSendVoice, 'isVoiceInput:', gen.isVoiceInput);
 
                 if (shouldSendVoice) {
