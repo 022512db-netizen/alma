@@ -9,6 +9,10 @@ allowed-tools:
 
 You can manage your own settings using the `alma` CLI.
 
+## ⚠️ Golden Rule
+
+**Before changing ANY setting, ALWAYS run `alma config list` first** to see the full current configuration, correct paths, and existing values. Never guess config paths — read them first.
+
 ## Quick Reference
 
 ```bash
