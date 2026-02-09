@@ -11,30 +11,39 @@ const screenshotInputSchema = z.object({
 
 const screenshotOutputSchema = z.object({
     success: z.boolean(),
-    image_base64: z.string().optional().describe('Base64 encoded JPEG image of the screenshot'),
+    image_base64: z.string().optional().describe('Base64 encoded JPEG image (resized for model context)'),
+    full_image_path: z.string().optional().describe('Path to full resolution screenshot file'),
     width: z.number().optional(),
     height: z.number().optional(),
     error: z.string().optional(),
 });
 
+/**
+ * Maximum width for the image sent to the model context.
+ * Full-res screenshots (5K = 5120px) would be ~1-5MB base64 and blow up context.
+ * 1024px wide is enough for the model to read text and see UI elements (~50-150KB).
+ */
+const MAX_MODEL_WIDTH = 1024;
+
 export const screenshotTool = tool<z.infer<typeof screenshotInputSchema>, z.infer<typeof screenshotOutputSchema>>({
     description:
-        'Take a screenshot of the screen. Returns the image so you can see what is currently displayed. Use this to check UI state, read on-screen content, debug visual issues, or verify your actions.',
+        'Take a screenshot of the screen. Returns a resized preview for you to see, and saves the full resolution file. Use this to check UI state, read on-screen content, debug visual issues, or verify your actions.',
     inputSchema: zodSchema(screenshotInputSchema),
     execute: async ({ region }) => {
         try {
-            const tmpFile = join(tmpdir(), `alma-screenshot-${Date.now()}.jpg`);
+            const ts = Date.now();
+            const fullFile = join(tmpdir(), `alma-screenshot-full-${ts}.jpg`);
+            const thumbFile = join(tmpdir(), `alma-screenshot-thumb-${ts}.jpg`);
             const flags = region === 'window' ? '-w' : '';
-            execSync(`/usr/sbin/screencapture -x ${flags} -t jpg ${tmpFile}`, { timeout: 10000 });
 
-            const imageBuffer = readFileSync(tmpFile);
-            const base64 = imageBuffer.toString('base64');
+            // Capture full resolution screenshot
+            execSync(`/usr/sbin/screencapture -x ${flags} -t jpg ${fullFile}`, { timeout: 10000 });
 
             // Get image dimensions via sips
             let width = 0;
             let height = 0;
             try {
-                const sipsOut = execSync(`/usr/bin/sips -g pixelWidth -g pixelHeight ${tmpFile} 2>/dev/null`, {
+                const sipsOut = execSync(`/usr/bin/sips -g pixelWidth -g pixelHeight ${fullFile} 2>/dev/null`, {
                     encoding: 'utf8',
                 });
                 const wMatch = sipsOut.match(/pixelWidth:\s*(\d+)/);
@@ -45,26 +54,49 @@ export const screenshotTool = tool<z.infer<typeof screenshotInputSchema>, z.infe
                 /* ignore */
             }
 
-            // Cleanup temp file
-            try {
-                unlinkSync(tmpFile);
-            } catch {
-                /* ignore */
+            // Create a resized thumbnail for the model context
+            let thumbBase64: string;
+            if (width > MAX_MODEL_WIDTH) {
+                try {
+                    execSync(`/usr/bin/sips --resampleWidth ${MAX_MODEL_WIDTH} --setProperty formatOptions 60 ${fullFile} --out ${thumbFile} 2>/dev/null`, {
+                        timeout: 10000,
+                    });
+                    thumbBase64 = readFileSync(thumbFile).toString('base64');
+                    try {
+                        unlinkSync(thumbFile);
+                    } catch {
+                        /* ignore */
+                    }
+                } catch {
+                    // Fallback: send full image if resize fails
+                    thumbBase64 = readFileSync(fullFile).toString('base64');
+                }
+            } else {
+                thumbBase64 = readFileSync(fullFile).toString('base64');
             }
 
-            return { success: true, image_base64: base64, width, height };
+            return {
+                success: true,
+                image_base64: thumbBase64,
+                full_image_path: fullFile,
+                width,
+                height,
+            };
         } catch (err: unknown) {
             return { success: false, error: err instanceof Error ? err.message : 'Screenshot failed' };
         }
     },
-    // Provide the image as visual content so multimodal models can "see" it
+    // Provide the resized image as visual content so multimodal models can "see" it
     experimental_toToolResultContent: result => {
         if (result.success && result.image_base64) {
             return [
-                { type: 'text', text: `Screenshot captured (${result.width}x${result.height})` },
-                { type: 'image', data: result.image_base64, mimeType: 'image/jpeg' },
+                {
+                    type: 'text' as const,
+                    text: `Screenshot captured (${result.width}x${result.height}, resized to ${MAX_MODEL_WIDTH}px wide for context). Full resolution saved at: ${result.full_image_path}`,
+                },
+                { type: 'image' as const, data: result.image_base64, mimeType: 'image/jpeg' as const },
             ];
         }
-        return [{ type: 'text', text: result.error || 'Screenshot failed' }];
+        return [{ type: 'text' as const, text: result.error || 'Screenshot failed' }];
     },
 });
