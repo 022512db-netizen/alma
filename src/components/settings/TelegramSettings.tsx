@@ -8,8 +8,9 @@ import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
 import { useProviders } from '@/hooks';
 import { apiClient, ModelWithCapabilities } from '@/services';
-import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
+import { type ProviderType } from '@/components/ui/provider-logo';
 import { Eye, EyeOff, Bot, Volume2, MessageCircle, Cpu } from 'lucide-react';
+import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 
 interface TelegramSettingsProps {
     settings: AppSettings;
@@ -58,7 +59,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
     }, [providers]);
 
     const modelOptions = useMemo(() => {
-        const options: { value: string; label: string; providerName: string; providerType: string }[] = [];
+        const options: ModelOption[] = [];
         for (const p of providers) {
             if (!p.enabled) continue;
             if (p.type === 'plugin' ? !p.isAuthenticated : !p.apiKey) continue;
@@ -66,9 +67,11 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             for (const m of models) {
                 options.push({
                     value: `${p.id}:${m.id}`,
-                    label: m.id,
+                    label: m.name || m.id,
+                    modelId: m.id,
                     providerName: p.name,
-                    providerType: p.type,
+                    providerType: p.type as ProviderType,
+                    capabilities: m.capabilities,
                 });
             }
         }
@@ -100,7 +103,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             {/* Telegram Bot Section */}
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
-                    <Bot size={20} className="text-blue-500" />
+                    <Bot size={20} className="text-muted-foreground" />
                     <h3 className="text-lg font-medium">Telegram Bot</h3>
                 </div>
 
@@ -171,31 +174,20 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                             {/* Default Model for Telegram */}
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2">
-                                    <Cpu size={16} className="text-purple-500" />
+                                    <Cpu size={16} className="text-muted-foreground" />
                                     <Label className="text-sm font-medium">Default Model</Label>
                                 </div>
                                 <p className="text-xs text-muted-foreground">
                                     The AI model used for Telegram conversations. New threads created via Telegram will use this model.
                                 </p>
-                                <Select
+                                <SafePromptInputModelCombobox
                                     value={telegram.defaultModel || settings.chat?.defaultModel || ''}
                                     onValueChange={value => updateTelegram({ defaultModel: value })}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Select a model..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {modelOptions.map(opt => (
-                                            <SelectItem key={opt.value} value={opt.value}>
-                                                <span className="flex items-center gap-2">
-                                                    <ProviderLogo providerType={opt.providerType as ProviderType} className="size-4" />
-                                                    <span className="font-mono text-sm">{opt.label}</span>
-                                                    <span className="text-xs text-muted-foreground">({opt.providerName})</span>
-                                                </span>
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                    models={modelOptions}
+                                    placeholder="Select a model..."
+                                    showLabel
+                                    className="h-9 rounded-md border border-input bg-transparent !px-3 text-sm hover:!bg-transparent"
+                                />
                             </div>
                         </>
                     )}
@@ -205,7 +197,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             {/* TTS Section */}
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
-                    <Volume2 size={20} className="text-green-500" />
+                    <Volume2 size={20} className="text-muted-foreground" />
                     <h3 className="text-lg font-medium">Text-to-Speech (TTS)</h3>
                 </div>
                 <p className="text-xs text-muted-foreground mb-4">
@@ -253,12 +245,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                 />
                                 <p className="text-xs text-muted-foreground">
                                     Find voices at{' '}
-                                    <a
-                                        href="https://elevenlabs.io/voice-library"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-blue-500 hover:underline"
-                                    >
+                                    <a href="#" onClick={(e) => { e.preventDefault(); window.systemFile?.openExternal('https://elevenlabs.io/voice-library'); }} className="text-blue-500 hover:underline">
                                         ElevenLabs Voice Library
                                     </a>
                                 </p>
@@ -302,7 +289,7 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             {/* Voice Recognition Info */}
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
-                    <MessageCircle size={20} className="text-purple-500" />
+                    <MessageCircle size={20} className="text-muted-foreground" />
                     <h3 className="text-lg font-medium">Voice Recognition (STT)</h3>
                 </div>
                 <p className="text-sm text-muted-foreground">

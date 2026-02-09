@@ -13,7 +13,7 @@ interface TTSSettingsProps {
 
 const ELEVENLABS_VOICES = [
     { id: 'r6qgCCGI7RWKXCagm158', name: 'Chinese Female (Recommended)', lang: 'zh' },
-    { id: 'BqljjWyTnrioXPCNkCd4', name: 'Chinese Male', lang: 'zh' },
+    { id: 'BqljjWyTnrioXPCNkCd4', name: 'Chinese Female 2', lang: 'zh' },
     { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel (English)', lang: 'en' },
     { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Bella (English)', lang: 'en' },
 ];
@@ -42,8 +42,9 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         setTestResult(null);
         setTestError('');
         try {
+            let resp: Response;
             if (tts.provider === 'elevenlabs') {
-                const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${tts.voiceId || 'r6qgCCGI7RWKXCagm158'}`, {
+                resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${tts.voiceId || 'r6qgCCGI7RWKXCagm158'}`, {
                     method: 'POST',
                     headers: {
                         'xi-api-key': tts.apiKey,
@@ -58,17 +59,21 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                     const err = await resp.text();
                     throw new Error(`HTTP ${resp.status}: ${err}`);
                 }
-                setTestResult('success');
             } else {
                 // OpenAI TTS test - use Alma's API proxy
-                const resp = await fetch('/api/tts/test', {
+                resp = await fetch('/api/tts/test', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ text: '你好，这是一条测试语音。', voice: tts.voiceId || 'nova' }),
                 });
                 if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-                setTestResult('success');
             }
+            const blob = await resp.blob();
+            const url = URL.createObjectURL(blob);
+            const audio = new Audio(url);
+            audio.onended = () => URL.revokeObjectURL(url);
+            await audio.play();
+            setTestResult('success');
         } catch (err) {
             setTestResult('error');
             setTestError(err instanceof Error ? err.message : 'Unknown error');
