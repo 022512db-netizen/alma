@@ -12,8 +12,7 @@ import { TelegramBot, type TelegramSettings } from './telegram-bot';
 import { setPendingReactionCallback } from '../tools/setReaction';
 import { setPendingSendVoiceCallback } from '../tools/sendVoice'; // kept for cleanup
 import { setPendingSwitchCallback } from '../tools/createThread';
-import { setUpdateSettingsCallback } from '../tools/updateSettings';
-import { setReadSettingsCallback } from '../tools/readSettings';
+// Settings management now handled via self-management skill (not dedicated tools)
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function debugLog(msg: string, ...args: unknown[]) {
@@ -197,62 +196,6 @@ export class MessageBridge {
                     }
                 });
             }
-
-            // Set up settings update callback so AI can modify settings via UpdateSettings tool
-            setUpdateSettingsCallback(async (path: string, value: unknown) => {
-                try {
-                    const settingsRow = databaseService.getSettings();
-                    const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-
-                    // Navigate to the nested path and set value
-                    const parts = path.split('.');
-                    let obj = settings;
-                    const previousValue = parts.reduce((o: Record<string, unknown>, k: string) => o?.[k] as Record<string, unknown>, settings);
-
-                    for (let i = 0; i < parts.length - 1; i++) {
-                        if (!obj[parts[i]] || typeof obj[parts[i]] !== 'object') {
-                            obj[parts[i]] = {};
-                        }
-                        obj = obj[parts[i]] as Record<string, unknown>;
-                    }
-                    obj[parts[parts.length - 1]] = value;
-
-                    databaseService.saveSettings(JSON.stringify(settings));
-                    debugLog(`[MessageBridge] Settings updated: ${path} = ${JSON.stringify(value)}`);
-                    return { success: true, message: `Setting "${path}" updated successfully.`, previousValue: previousValue as unknown };
-                } catch (err) {
-                    debugLog(`[MessageBridge] Settings update error:`, err);
-                    return { success: false, message: `Failed to update setting: ${err instanceof Error ? err.message : String(err)}` };
-                }
-            });
-
-            // Set up settings read callback
-            setReadSettingsCallback(async (path?: string) => {
-                try {
-                    const settingsRow = databaseService.getSettings();
-                    const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-
-                    if (!path) {
-                        // Filter out sensitive fields
-                        const safe = { ...settings };
-                        delete safe.proxy;
-                        return { success: true, value: safe };
-                    }
-
-                    const parts = path.split('.');
-                    let value: unknown = settings;
-                    for (const part of parts) {
-                        if (value && typeof value === 'object') {
-                            value = (value as Record<string, unknown>)[part];
-                        } else {
-                            return { success: true, value: null, message: `Setting "${path}" not found.` };
-                        }
-                    }
-                    return { success: true, value };
-                } catch (err) {
-                    return { success: false, value: null, message: `Failed to read settings: ${err instanceof Error ? err.message : String(err)}` };
-                }
-            });
 
             // Detect emotion and react to user message (async, non-blocking)
             if (userMessageId && text) {
@@ -476,8 +419,6 @@ export class MessageBridge {
             setPendingReactionCallback(null);
             setPendingSendVoiceCallback(null);
             setPendingSwitchCallback(null);
-            setUpdateSettingsCallback(null);
-            setReadSettingsCallback(null);
 
             if (gen.accumulatedText) {
                 // Determine if we should send voice reply based on tts.auto setting
