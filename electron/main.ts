@@ -2629,40 +2629,62 @@ ipcMain.handle('plugin-input-box-cancel', () => {
  * Install alma CLI wrapper to /usr/local/bin/alma
  * Uses the bundled Bun runtime so users don't need Node.js installed
  */
+/**
+ * Get platform-specific CLI wrapper install paths
+ * Returns { wrapperPath, wrapperContent } or null if unsupported
+ */
+function getCliWrapperConfig(): { wrapperPath: string; wrapperContent: string; bunPath: string; cliSource: string } | null {
+    const cliSource = path.join(process.resourcesPath, 'cli', 'alma');
+    if (!fs.existsSync(cliSource)) return null;
+
+    const isWin = process.platform === 'win32';
+    const bunPath = isWin ? path.join(process.resourcesPath, 'bun', 'bun.exe') : path.join(process.resourcesPath, 'bun', 'bun');
+
+    if (isWin) {
+        // Windows: install to %LOCALAPPDATA%\Alma\bin\alma.cmd
+        const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+        const binDir = path.join(localAppData, 'Alma', 'bin');
+        fs.mkdirSync(binDir, { recursive: true });
+        return {
+            wrapperPath: path.join(binDir, 'alma.cmd'),
+            wrapperContent: `@echo off\r\n"${bunPath}" "${cliSource}" %*\r\n`,
+            bunPath,
+            cliSource,
+        };
+    }
+
+    // macOS / Linux: install to ~/.local/bin/alma (user-writable, no sudo needed)
+    const binDir = path.join(os.homedir(), '.local', 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    return {
+        wrapperPath: path.join(binDir, 'alma'),
+        wrapperContent: `#!/bin/bash\nexec "${bunPath}" "${cliSource}" "$@"\n`,
+        bunPath,
+        cliSource,
+    };
+}
+
 function installCliWrapper(): void {
-    if (!app.isPackaged) return; // Only for packaged app
+    if (!app.isPackaged) return;
 
     try {
-        const cliSource = path.join(process.resourcesPath, 'cli', 'alma');
-        if (!fs.existsSync(cliSource)) {
-            console.log('[CLI] CLI script not found in resources, skipping wrapper install');
+        const config = getCliWrapperConfig();
+        if (!config) {
+            console.log('[CLI] CLI script not found in resources, skipping');
             return;
         }
 
-        const wrapperPath = '/usr/local/bin/alma';
-        const bunPath = process.platform === 'win32' ? path.join(process.resourcesPath, 'bun', 'bun.exe') : path.join(process.resourcesPath, 'bun', 'bun');
-
-        // Build wrapper script content
-        let wrapperContent: string;
-        if (process.platform === 'win32') {
-            wrapperContent = `@echo off\r\n"${bunPath}" "${cliSource}" %*\r\n`;
-        } else {
-            wrapperContent = `#!/bin/bash\nexec "${bunPath}" "${cliSource}" "$@"\n`;
-        }
+        const { wrapperPath, wrapperContent } = config;
 
         // Check if wrapper already exists with same content
         if (fs.existsSync(wrapperPath)) {
             const existing = fs.readFileSync(wrapperPath, 'utf-8');
-            if (existing === wrapperContent) {
-                return; // Already up to date
-            }
+            if (existing === wrapperContent) return;
         }
 
-        // Try to write wrapper (may need elevated permissions)
         fs.writeFileSync(wrapperPath, wrapperContent, { mode: 0o755 });
         console.log('[CLI] Installed alma CLI wrapper to', wrapperPath);
     } catch (error: unknown) {
-        // Permission denied is expected — user can manually install
         const msg = error instanceof Error ? error.message : String(error);
         if (!msg.includes('EACCES') && !msg.includes('EPERM')) {
             console.warn('[CLI] Failed to install CLI wrapper:', msg);
