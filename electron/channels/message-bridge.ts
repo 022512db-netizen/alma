@@ -53,6 +53,7 @@ export class MessageBridge {
     private port: number;
     private activeGenerations = new Map<string, ActiveGeneration>(); // threadId -> generation
     private reconnectTimer: NodeJS.Timeout | null = null;
+    private healthCheckTimer: NodeJS.Timeout | null = null;
 
     constructor(settings: TelegramSettings, port: number) {
         this.settings = settings;
@@ -74,10 +75,15 @@ export class MessageBridge {
 
         this.connectWebSocket();
         await this.bot.start();
+        this.startHealthCheck();
         console.log('[MessageBridge] Started');
     }
 
     async stop(): Promise<void> {
+        if (this.healthCheckTimer) {
+            clearInterval(this.healthCheckTimer);
+            this.healthCheckTimer = null;
+        }
         await this.bot?.stop();
         this.bot = null;
         this.ws?.close();
@@ -85,6 +91,25 @@ export class MessageBridge {
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
         this.activeGenerations.clear();
         console.log('[MessageBridge] Stopped');
+    }
+
+    /**
+     * Periodically check if the Telegram bot polling is still alive.
+     * If it died unexpectedly, restart it.
+     */
+    private startHealthCheck(): void {
+        if (this.healthCheckTimer) clearInterval(this.healthCheckTimer);
+        this.healthCheckTimer = setInterval(async () => {
+            if (this.bot && !this.bot.isRunning()) {
+                console.warn('[MessageBridge] Bot polling died unexpectedly, restarting...');
+                try {
+                    await this.bot.start();
+                    console.log('[MessageBridge] Bot polling restarted successfully');
+                } catch (err) {
+                    console.error('[MessageBridge] Failed to restart bot polling:', err);
+                }
+            }
+        }, 30000); // Check every 30 seconds
     }
 
     isRunning(): boolean {
@@ -227,6 +252,7 @@ export class MessageBridge {
                             await bot?.sendVoice(chatId, audioBuffer);
                             // Mark that voice was already sent by tool — skip auto TTS in handleGenerationCompleted
                             const gen = bridge.activeGenerations.get(threadId);
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
                             if (gen) (gen as any).voiceSentByTool = true;
                             return true;
                         }
@@ -260,7 +286,31 @@ export class MessageBridge {
 
             // Get thread to find model
             const thread = databaseService.getThreadById(threadId);
-            const model = thread?.model || defaultModel;
+            let model = thread?.model || defaultModel;
+
+            // Use tool model to detect if user wants image generation/editing
+            // If so, switch to an image-capable model (e.g., nano-banana)
+            let isImageGenMode = false;
+            try {
+                const needsImageModel = await this.detectImageIntent(text, imagePaths);
+                if (needsImageModel) {
+                    const { supportsImageOutput } = await import('../model-capabilities');
+                    const currentModelId = model?.split(':')[1] || model || '';
+                    const currentSupportsImageOutput = await supportsImageOutput(currentModelId, 'google');
+                    if (!currentSupportsImageOutput) {
+                        const imageModel = await this.findImageCapableModel();
+                        if (imageModel) {
+                            debugLog(`[MessageBridge] Intent: image gen/edit → switching to ${imageModel} (was: ${model})`);
+                            model = imageModel;
+                            isImageGenMode = true;
+                        }
+                    } else {
+                        isImageGenMode = true;
+                    }
+                }
+            } catch (err) {
+                debugLog('[MessageBridge] Image intent detection failed:', err);
+            }
 
             debugLog('[MessageBridge] model resolved:', { model, threadId, wsState: this.ws?.readyState });
 
@@ -280,7 +330,12 @@ export class MessageBridge {
 IMPORTANT — Image delivery to Telegram: Any absolute image file path (e.g. /tmp/screenshot.jpg) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo BEFORE your text message. This is already implemented and working. You DO have the ability to send images to Telegram. Just include the file path in your response text and it will be delivered as a photo. Do NOT tell the user you cannot send images — you CAN and it works.
 
 Voice replies are also sent automatically. Keep responses concise since the user is on mobile.]`;
-                const fullText = `${platformHint}\n\n${text}`;
+                let fullText = `${platformHint}\n\n${text}`;
+                // If user sent images, include file paths so AI can reference them for editing
+                if (imagePaths && imagePaths.length > 0) {
+                    const pathsInfo = imagePaths.map(p => `\`${p}\``).join(', ');
+                    fullText += `\n\n[Attached image files saved at: ${pathsInfo}. You can use these paths for image editing/processing.]`;
+                }
                 // Build message parts: text + optional images
                 const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
                 if (imagePaths && imagePaths.length > 0) {
@@ -314,6 +369,8 @@ Voice replies are also sent automatically. Keep responses concise since the user
                                 parts,
                             },
                             source: 'telegram',
+                            // Disable tools for image generation models — they should generate images directly
+                            ...(isImageGenMode ? { noTools: true } : {}),
                         },
                     })
                 );
@@ -504,26 +561,31 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 if (!mappingRow) return;
                 const chatId = parseInt(mappingRow.external_chat_id);
                 const messages = databaseService.getMessagesByThreadId(data.threadId);
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 const lastAssistant = [...messages].reverse().find((m: any) => {
                     const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
                     return msg.role === 'assistant';
                 });
                 if (lastAssistant) {
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                     const text = textParts.join('\n').trim();
                     if (text) {
                         debugLog('[MessageBridge] Fallback: sending recovered text, len:', text.length);
-                        await this.extractAndSendImages(chatId, text);
+                        const cleanedText = await this.extractAndSendImages(chatId, text);
                         const shouldSendVoice = this.shouldSendVoiceReply(true);
                         if (shouldSendVoice) {
                             try {
-                                const audioBuffer = await this.textToSpeech(text);
+                                const audioBuffer = await this.textToSpeech(cleanedText);
                                 if (audioBuffer) await this.bot?.sendVoice(chatId, audioBuffer);
+                                // eslint-disable-next-line no-empty
                             } catch {}
                         }
-                        const truncated = text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
-                        await this.bot?.sendMessage(chatId, truncated).catch(() => {});
+                        if (cleanedText) {
+                            const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
+                            await this.bot?.sendMessage(chatId, truncated).catch(() => {});
+                        }
                     }
                 }
             } catch (err) {
@@ -603,31 +665,35 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 gen.accumulatedText?.length
             );
 
+            // Always check DB for generated image parts (e.g., nano-banana returns file parts alongside text)
+            await this.sendGeneratedImages(gen.chatId, data.threadId);
+
             if (gen.accumulatedText) {
-                // Extract and send any image files mentioned in the response
-                await this.extractAndSendImages(gen.chatId, gen.accumulatedText);
+                // Extract and send any image files mentioned in the response, remove paths from text
+                const cleanedText = await this.extractAndSendImages(gen.chatId, gen.accumulatedText);
 
                 // Determine if we should send voice reply based on tts.auto setting
                 // Skip auto TTS if AI already sent voice via SendVoice tool
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 const shouldSendVoice = !(gen as any).voiceSentByTool && this.shouldSendVoiceReply(gen.isVoiceInput);
                 debugLog('[MessageBridge] shouldSendVoice:', shouldSendVoice, 'isVoiceInput:', gen.isVoiceInput);
 
                 if (shouldSendVoice) {
                     // Voice reply + text (some people prefer reading)
-                    let text = gen.accumulatedText;
+                    let text = cleanedText;
                     if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
 
                     // Skip TTS for emoji-only or very short non-speech content
                     // eslint-disable-next-line no-misleading-character-class
                     const emojiPattern = /[\p{Emoji_Presentation}\p{Extended_Pictographic}\s\u200d\ufe0f]/gu;
-                    const strippedText = gen.accumulatedText.replace(emojiPattern, '').trim();
-                    const isSpeakable = strippedText.length > 0 && gen.accumulatedText.trim().length > 2;
+                    const strippedText = cleanedText.replace(emojiPattern, '').trim();
+                    const isSpeakable = strippedText.length > 0 && cleanedText.trim().length > 2;
                     debugLog('[MessageBridge] TTS check: isSpeakable:', isSpeakable, 'stripped:', JSON.stringify(strippedText));
 
                     if (isSpeakable) {
                         try {
                             await this.bot?.sendRecordVoiceAction(gen.chatId);
-                            const audioBuffer = await this.textToSpeech(gen.accumulatedText);
+                            const audioBuffer = await this.textToSpeech(cleanedText);
                             debugLog('[MessageBridge] TTS result:', audioBuffer ? `${audioBuffer.length} bytes` : 'null');
                             if (audioBuffer) {
                                 await this.bot?.sendVoice(gen.chatId, audioBuffer);
@@ -639,16 +705,22 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     } else {
                         debugLog('[MessageBridge] Skipping TTS for emoji-only/short content');
                     }
-                    // Always send text alongside voice
-                    await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
-                } else {
+                    // Always send text alongside voice (if there's text left after image extraction)
+                    if (text) {
+                        await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
+                    }
+                } else if (cleanedText) {
                     // Text input → text reply
-                    let text = gen.accumulatedText;
+                    let text = cleanedText;
                     if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
                     await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
                 }
             } else {
-                await this.bot?.sendMessage(gen.chatId, '✅ 完成（无文本输出）').catch(() => {});
+                // No text — images were already sent above by sendGeneratedImages if any exist
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                if (!(gen as any)._sentGeneratedImages) {
+                    await this.bot?.sendMessage(gen.chatId, '✅ 完成（无文本输出）').catch(() => {});
+                }
             }
         } catch (err) {
             debugLog('[MessageBridge] handleGenerationCompleted error:', err instanceof Error ? err.message : err);
@@ -657,40 +729,103 @@ Voice replies are also sent automatically. Keep responses concise since the user
         }
     }
 
-    private async extractAndSendImages(chatId: number, text: string): Promise<void> {
+    /**
+     * Extract image paths from text, send them as photos, and return cleaned text with paths removed.
+     */
+    /**
+     * Check DB for generated image file parts in the latest assistant message and send the first one as a Telegram photo.
+     * Sets gen._sentGeneratedImages = true if an image was sent.
+     */
+    private async sendGeneratedImages(chatId: number, threadId: string): Promise<boolean> {
+        try {
+            const latestMsgs = databaseService.getMessagesByThreadId(threadId);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const lastAsstMsg = [...latestMsgs].reverse().find((m: any) => {
+                const parsed = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                return parsed.role === 'assistant';
+            });
+            if (!lastAsstMsg) return false;
+            const parsed = typeof lastAsstMsg.message === 'string' ? JSON.parse(lastAsstMsg.message) : lastAsstMsg.message;
+            const parts = parsed.parts || [];
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const firstImagePart = parts.find((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+            if (!firstImagePart) return false;
+
+            const match = firstImagePart.url.match(/^data:[^;]+;base64,(.+)$/s);
+            if (!match) return false;
+
+            const fs = await import('fs');
+            const path = await import('path');
+            const os = await import('os');
+            const ext = firstImagePart.mediaType.includes('png') ? 'png' : firstImagePart.mediaType.includes('gif') ? 'gif' : 'jpg';
+            const tmpPath = path.join(os.tmpdir(), `alma-gen-${Date.now()}.${ext}`);
+            fs.writeFileSync(tmpPath, Buffer.from(match[1], 'base64'));
+            debugLog(`[MessageBridge] Sending generated image: ${tmpPath} (${firstImagePart.mediaType})`);
+            await this.bot?.sendPhoto(chatId, tmpPath);
+            setTimeout(() => {
+                try {
+                    fs.unlinkSync(tmpPath);
+                    // eslint-disable-next-line no-empty
+                } catch {}
+            }, 30000);
+
+            // Mark on the gen object so we know images were sent
+            const gen = [...this.activeGenerations.values()].find(g => g.chatId === chatId);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            if (gen) (gen as any)._sentGeneratedImages = true;
+            return true;
+        } catch (err) {
+            debugLog('[MessageBridge] sendGeneratedImages error:', err);
+            return false;
+        }
+    }
+
+    private async extractAndSendImages(chatId: number, text: string): Promise<string> {
         try {
             const fs = await import('fs');
             // Match file paths that look like images (absolute paths ending in image extensions)
             const imagePathRegex = /[`]?([/~][^\s`"'<>]+\.(?:jpg|jpeg|png|gif|webp|bmp))[`]?/gi;
             const matches = [...text.matchAll(imagePathRegex)];
             const sent = new Set<string>();
+            const sentFullMatches: string[] = [];
             // Collect all matched paths first
-            const paths: string[] = [];
+            const paths: { filePath: string; fullMatch: string }[] = [];
             for (const match of matches) {
                 let filePath = match[1];
                 if (filePath.startsWith('~')) {
                     filePath = filePath.replace('~', process.env.HOME || '/Users/me');
                 }
                 if (!sent.has(filePath) && fs.existsSync(filePath)) {
-                    paths.push(filePath);
+                    paths.push({ filePath, fullMatch: match[0] });
                     sent.add(filePath);
                 }
             }
             // Filter out thumbnails if the original exists (e.g. skip foo-thumb.jpg if foo.jpg exists)
+            const allPaths = paths.map(p => p.filePath);
             const filtered = paths.filter(p => {
-                const thumbMatch = p.match(/(.+)-thumb(\.\w+)$/);
+                const thumbMatch = p.filePath.match(/(.+)-thumb(\.\w+)$/);
                 if (thumbMatch) {
                     const original = thumbMatch[1] + thumbMatch[2];
-                    return !paths.includes(original);
+                    return !allPaths.includes(original);
                 }
                 return true;
             });
-            for (const filePath of filtered) {
+            let cleanedText = text;
+            for (const { filePath, fullMatch } of filtered) {
                 debugLog(`[MessageBridge] Sending image: ${filePath}`);
                 await this.bot?.sendPhoto(chatId, filePath);
+                sentFullMatches.push(fullMatch);
             }
+            // Remove sent image paths from text
+            for (const fm of sentFullMatches) {
+                cleanedText = cleanedText.replace(fm, '');
+            }
+            // Clean up empty lines left behind
+            cleanedText = cleanedText.replace(/\n{3,}/g, '\n\n').trim();
+            return cleanedText;
         } catch (err) {
             debugLog('[MessageBridge] extractAndSendImages error:', err instanceof Error ? err.message : err);
+            return text;
         }
     }
 
@@ -729,6 +864,72 @@ Voice replies are also sent automatically. Keep responses concise since the user
     /**
      * Detect emotion in user message and react with appropriate emoji.
      */
+    /**
+     * Use tool model to detect if user's request involves image generation or editing.
+     */
+    private async detectImageIntent(text: string, imagePaths?: string[]): Promise<boolean> {
+        try {
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const { parseModelString } = await import('../model-utils');
+            const { getAIModelByProviderId } = await import('../ai-model');
+            const { generateText } = await import('ai');
+
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) return !!(imagePaths && imagePaths.length > 0); // fallback
+
+            const parsedModel = parseModelString(toolModelResult.model);
+            if (!parsedModel) return !!(imagePaths && imagePaths.length > 0);
+
+            const { providerId, modelId } = parsedModel;
+            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            if (!aiModel) return !!(imagePaths && imagePaths.length > 0);
+
+            const hasImages = imagePaths && imagePaths.length > 0;
+            const prompt = hasImages
+                ? `User sent image(s) with text: "${text}"\nIs the user asking to generate, edit, modify, or transform an image? Answer YES or NO only.`
+                : `User text: "${text}"\nIs the user asking to generate, create, draw, or make an image/picture/photo? Answer YES or NO only.`;
+
+            const result = await generateText({
+                model: aiModel,
+                system: 'You determine whether a user request involves image generation or image editing. Answer ONLY "YES" or "NO". Examples: "画一只猫" → YES, "帮我把背景换成蓝色" → YES, "generate a logo" → YES, "今天天气怎样" → NO, "你好" → NO, "帮我写代码" → NO, "这张图片是什么" → NO, "给这张照片加个帽子" → YES, "把图片变成卡通风格" → YES',
+                prompt,
+                maxTokens: 5,
+            });
+
+            const answer = result.text.trim().toUpperCase();
+            debugLog(`[MessageBridge] Image intent detection: "${text.substring(0, 50)}" → ${answer} (hasImages: ${hasImages})`);
+            return answer.startsWith('YES');
+        } catch (err) {
+            debugLog('[MessageBridge] detectImageIntent error:', err instanceof Error ? err.message : err);
+            // Fallback: if images attached, assume image editing
+            return !!(imagePaths && imagePaths.length > 0);
+        }
+    }
+
+    /**
+     * Find a model that supports image output (e.g., nano-banana).
+     */
+    private async findImageCapableModel(): Promise<string | null> {
+        try {
+            const { supportsImageOutput } = await import('../model-capabilities');
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const providers = databaseService.getAllProviders().filter((p: any) => p.enabled);
+            for (const provider of providers) {
+                if (provider.type !== 'google') continue;
+                const models = typeof provider.models === 'string' ? JSON.parse(provider.models) : provider.models || [];
+                for (const m of models) {
+                    const mId = typeof m === 'string' ? m : m.id;
+                    if (await supportsImageOutput(mId, 'google')) {
+                        return `${provider.id}:${mId}`;
+                    }
+                }
+            }
+        } catch (err) {
+            debugLog('[MessageBridge] findImageCapableModel error:', err);
+        }
+        return null;
+    }
+
     private async detectAndReact(chatId: number, messageId: number, text: string): Promise<void> {
         try {
             // Use the same tool model resolution as other Alma tools (lazy imports to avoid circular deps)

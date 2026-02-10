@@ -56,14 +56,30 @@ export class TelegramBot {
     private running = false;
     private abortController: AbortController | null = null;
     private allowedUserIds: Set<string>;
-    private onMessage: (chatId: number, userId: number, text: string, username?: string, messageId?: number, voiceFileId?: string, imagePaths?: string[]) => void;
+    private onMessage: (
+        chatId: number,
+        userId: number,
+        text: string,
+        username?: string,
+        messageId?: number,
+        voiceFileId?: string,
+        imagePaths?: string[]
+    ) => void;
     private onCommand: (chatId: number, userId: number, command: string, args: string) => void;
 
     constructor(
         token: string,
         opts: {
             allowedUserIds?: string[];
-            onMessage: (chatId: number, userId: number, text: string, username?: string, messageId?: number, voiceFileId?: string, imagePaths?: string[]) => void;
+            onMessage: (
+                chatId: number,
+                userId: number,
+                text: string,
+                username?: string,
+                messageId?: number,
+                voiceFileId?: string,
+                imagePaths?: string[]
+            ) => void;
             onCommand: (chatId: number, userId: number, command: string, args: string) => void;
         }
     ) {
@@ -116,6 +132,8 @@ export class TelegramBot {
         return this.running;
     }
 
+    private consecutiveErrors = 0;
+
     private async pollLoop(): Promise<void> {
         while (this.running) {
             try {
@@ -127,21 +145,37 @@ export class TelegramBot {
                 });
 
                 if (!result.ok || !Array.isArray(result.result)) {
-                    console.error('[TelegramBot] getUpdates error:', result.description);
-                    await this.sleep(5000);
+                    this.consecutiveErrors++;
+                    const backoff = Math.min(5000 * Math.pow(2, this.consecutiveErrors - 1), 60000);
+                    console.error(`[TelegramBot] getUpdates error (attempt ${this.consecutiveErrors}): ${result.description}. Retrying in ${backoff}ms`);
+                    await this.sleep(backoff);
                     continue;
                 }
+
+                // Reset error counter on success
+                this.consecutiveErrors = 0;
 
                 for (const update of result.result as TelegramUpdate[]) {
                     this.offset = update.update_id + 1;
                     this.handleUpdate(update);
                 }
             } catch (err: unknown) {
-                if (err instanceof Error && err.name === 'AbortError') break;
-                console.error('[TelegramBot] Poll error:', err);
-                await this.sleep(5000);
+                if (err instanceof Error && err.name === 'AbortError') {
+                    // Only break if we intentionally stopped
+                    if (!this.running) break;
+                    // Otherwise it's an unexpected abort — retry
+                    console.warn('[TelegramBot] Unexpected abort, retrying...');
+                    await this.sleep(2000);
+                    continue;
+                }
+                this.consecutiveErrors++;
+                const backoff = Math.min(5000 * Math.pow(2, this.consecutiveErrors - 1), 60000);
+                console.error(`[TelegramBot] Poll error (attempt ${this.consecutiveErrors}):`, err);
+                console.log(`[TelegramBot] Retrying in ${backoff}ms...`);
+                await this.sleep(backoff);
             }
         }
+        console.log(`[TelegramBot] Poll loop ended. running=${this.running}`);
     }
 
     private async handleUpdate(update: TelegramUpdate): Promise<void> {
@@ -180,7 +214,7 @@ export class TelegramBot {
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
                     const localPath = `/tmp/alma-telegram-photo-${Date.now()}${ext}`;
-                    
+
                     fs.writeFileSync(localPath, buffer);
                     let caption = msg.caption?.trim() || 'User sent a photo';
                     if (replyContext) caption = `${replyContext} ${caption}`;
@@ -208,7 +242,7 @@ export class TelegramBot {
                     const resp = await fetch(fileUrl);
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const localPath = `/tmp/alma-telegram-${Date.now()}-${fileName}`;
-                    
+
                     fs.writeFileSync(localPath, buffer);
                     const caption = msg.caption?.trim() || '';
                     const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName);
@@ -358,8 +392,6 @@ export class TelegramBot {
      * Send audio action indicator.
      */
     async sendPhoto(chatId: number, photoPath: string, caption?: string): Promise<number | null> {
-        
-        
         const fileBuffer = fs.readFileSync(photoPath);
         const ext = path.extname(photoPath).toLowerCase();
         const mimeType = ext === '.png' ? 'image/png' : 'image/jpeg';
@@ -377,8 +409,6 @@ export class TelegramBot {
     }
 
     async sendDocument(chatId: number, filePath: string, caption?: string): Promise<number | null> {
-        
-        
         const fileBuffer = fs.readFileSync(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();

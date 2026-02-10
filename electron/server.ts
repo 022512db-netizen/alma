@@ -2238,8 +2238,12 @@ export class APIServer {
                 return res.status(400).json({ error: 'Missing required fields' });
             }
 
+            // Normalize common provider type aliases
+            const TYPE_ALIASES: Record<string, string> = { gemini: 'google', 'google-gemini': 'google', gpt: 'openai', claude: 'anthropic' };
+            const normalizedType = TYPE_ALIASES[type.toLowerCase()] || type;
+
             // Create base provider
-            let newProvider = databaseService.createProvider(name, type, apiKey || '', baseURL, id);
+            let newProvider = databaseService.createProvider(name, normalizedType, apiKey || '', baseURL, id);
 
             // Apply additional fields if provided (especially for ACP providers)
             const additionalUpdates: Record<string, unknown> = {};
@@ -7078,8 +7082,18 @@ export class APIServer {
                     try {
                         const payload = JSON.parse(data.toString());
                         if (payload.type === 'generate_response') {
-                            const { threadId, model, userMessage, retryOfMessageId, replaceMessageId, tools, reasoningEffort, enabledMCPServerIds, source } =
-                                payload.data;
+                            const {
+                                threadId,
+                                model,
+                                userMessage,
+                                retryOfMessageId,
+                                replaceMessageId,
+                                tools,
+                                reasoningEffort,
+                                enabledMCPServerIds,
+                                source,
+                                noTools,
+                            } = payload.data;
 
                             await this.generateChatResponse(threadId, model, userMessage, {
                                 retryOfMessageId,
@@ -7089,6 +7103,7 @@ export class APIServer {
                                 enabledMCPServerIds,
                                 sourceClient: ws,
                                 source,
+                                noTools,
                             });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
@@ -8321,6 +8336,7 @@ ${memoryList}`;
             enabledMCPServerIds?: string[];
             sourceClient?: WebSocket;
             source?: string;
+            noTools?: boolean;
         }
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
@@ -8900,7 +8916,11 @@ ${memoryList}`;
                 // For other providers (including plugin providers), load ALL tools and use activeTools for filtering
                 let selectedTools: Record<string, any> | undefined;
                 let initialActiveTools: string[] | undefined;
-                if (provider?.type === 'acp') {
+                if (opts?.noTools) {
+                    // Explicitly no tools (e.g., image generation models that shouldn't use tools)
+                    console.log('[Tools] noTools flag set, skipping all tools');
+                    selectedTools = undefined;
+                } else if (provider?.type === 'acp') {
                     const acpSession = acpSessionManager.getSession(threadId, provider.id);
 
                     // Extract MCP tool keys from effectiveToolKeys (format: serverName__toolName)

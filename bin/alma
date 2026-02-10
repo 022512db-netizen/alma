@@ -262,7 +262,9 @@ Environment:
         // alma provider add <name> <type> [--api-key KEY] [--base-url URL] [--models m1,m2,...]
         if (sub === 'add' && args[2] && args[3]) {
             const name = args[2];
-            const type = args[3]; // openai, anthropic, google, openrouter, etc.
+            // Normalize common type aliases
+            const TYPE_ALIASES = { gemini: 'google', 'google-gemini': 'google', gpt: 'openai', claude: 'anthropic' };
+            const type = TYPE_ALIASES[args[3].toLowerCase()] || args[3]; // openai, anthropic, google, openrouter, etc.
             const body = { name, type };
             // Parse optional flags
             for (let i = 4; i < args.length; i++) {

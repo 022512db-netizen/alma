@@ -394,7 +394,7 @@ const HARDCODED_CAPABILITIES: Array<{ pattern: RegExp; capabilities: ModelCapabi
             reasoning: true,
             imageOutput: true,
             streaming: true,
-            functionCalling: true,
+            functionCalling: false,
         },
     },
     {
