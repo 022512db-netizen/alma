@@ -272,6 +272,48 @@ export class MessageBridge {
             // Start continuous typing indicator (no "Thinking..." message needed)
             const stopTyping = this.bot?.startTypingLoop(chatId) ?? (() => {});
 
+            // Generation timeout watchdog — if no completion/error in 5 minutes, force cleanup
+            const GENERATION_TIMEOUT_MS = 5 * 60 * 1000;
+            const generationTimer = setTimeout(async () => {
+                const gen = this.activeGenerations.get(threadId);
+                if (gen && !gen.completed) {
+                    debugLog(`[MessageBridge] Generation timeout for thread: ${threadId} after ${GENERATION_TIMEOUT_MS}ms`);
+                    gen.completed = true;
+                    gen.stopTyping?.();
+                    this.activeGenerations.delete(threadId);
+                    // Try to recover last assistant message from DB
+                    try {
+                        const messages = databaseService.getMessagesByThreadId(threadId);
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        const lastAssistant = [...messages].reverse().find((m: any) => {
+                            const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                            return msg.role === 'assistant';
+                        });
+                        if (lastAssistant) {
+                            const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                            const textParts = (((msg as Record<string, unknown>).parts as Array<Record<string, unknown>>) || [])
+                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                                .filter((p: any) => p.type === 'text')
+                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                                .map((p: any) => p.text);
+                            const recovered = textParts.join('\n').trim();
+                            if (recovered && recovered !== gen.accumulatedText?.trim()) {
+                                const cleanedText = await this.extractAndSendImages(chatId, recovered);
+                                if (cleanedText) {
+                                    const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
+                                    await this.bot?.sendMessage(chatId, truncated).catch(() => {});
+                                    return;
+                                }
+                            }
+                        }
+                    } catch (err) {
+                        debugLog('[MessageBridge] Timeout recovery error:', err);
+                    }
+                    // If recovery failed or no text, send timeout message
+                    await this.bot?.sendMessage(chatId, '⏰ 响应超时，请重试。如果是网络问题，可以稍后再试。').catch(() => {});
+                }
+            }, GENERATION_TIMEOUT_MS);
+
             // Set up active generation tracking (no initial message; first message sent on first text delta)
             this.activeGenerations.set(threadId, {
                 chatId,
@@ -282,6 +324,7 @@ export class MessageBridge {
                 completed: false,
                 stopTyping,
                 isVoiceInput,
+                generationTimer,
             });
 
             // Get thread to find model
@@ -517,6 +560,11 @@ Voice replies are also sent automatically. Keep responses concise since the user
         const gen = this.activeGenerations.get(data.threadId);
         if (!gen || gen.completed) return;
 
+        // Reset generation timeout on activity — generation is still alive
+        if (gen.generationTimer) {
+            gen.lastActivity = Date.now();
+        }
+
         for (const delta of data.deltas) {
             if (delta.type === 'text_append' && delta.partType === 'text') {
                 gen.accumulatedText += delta.text;
@@ -652,6 +700,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
         try {
             gen.completed = true;
             gen.stopTyping?.();
+            if (gen.generationTimer) clearTimeout(gen.generationTimer);
             setPendingReactionCallback(null);
             setPendingSendVoiceCallback(null);
             setPendingSwitchCallback(null);
@@ -845,6 +894,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
         debugLog('[MessageBridge] cleanupGeneration:', threadId, 'existed:', this.activeGenerations.has(threadId));
         const gen = this.activeGenerations.get(threadId);
         gen?.stopTyping?.();
+        if (gen?.generationTimer) clearTimeout(gen.generationTimer);
         this.activeGenerations.delete(threadId);
     }
 
