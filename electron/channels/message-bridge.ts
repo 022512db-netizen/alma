@@ -412,22 +412,29 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     }
                 }
 
-                this.ws.send(
-                    JSON.stringify({
-                        type: 'generate_response',
-                        data: {
-                            threadId,
-                            model,
-                            userMessage: {
-                                role: 'user',
-                                parts,
+                try {
+                    this.ws.send(
+                        JSON.stringify({
+                            type: 'generate_response',
+                            data: {
+                                threadId,
+                                model,
+                                userMessage: {
+                                    role: 'user',
+                                    parts,
+                                },
+                                source: 'telegram',
+                                // Disable tools for image generation models — they should generate images directly
+                                ...(isImageGenMode ? { noTools: true } : {}),
                             },
-                            source: 'telegram',
-                            // Disable tools for image generation models — they should generate images directly
-                            ...(isImageGenMode ? { noTools: true } : {}),
-                        },
-                    })
-                );
+                        })
+                    );
+                } catch (err) {
+                    debugLog('[MessageBridge] WS send error:', err);
+                    stopTyping();
+                    await this.bot?.sendMessage(chatId, '❌ 发送消息失败，请重试').catch(() => {});
+                    this.activeGenerations.delete(threadId);
+                }
             } else {
                 stopTyping();
                 await this.bot?.sendMessage(chatId, '❌ 内部连接错误，请重试');
@@ -720,76 +727,86 @@ Voice replies are also sent automatically. Keep responses concise since the user
             setPendingSendVoiceCallback(null);
             setPendingSwitchCallback(null);
 
-            debugLog(
-                '[MessageBridge] handleGenerationCompleted for thread:',
-                data.threadId,
-                'hasText:',
-                !!gen.accumulatedText,
-                'textLen:',
-                gen.accumulatedText?.length
-            );
-
-            // Always check DB for generated image parts (e.g., nano-banana returns file parts alongside text)
-            await this.sendGeneratedImages(gen.chatId, data.threadId);
-
-            if (gen.accumulatedText) {
-                // Extract and send any image files mentioned in the response, remove paths from text
-                const cleanedText = await this.extractAndSendImages(gen.chatId, gen.accumulatedText);
-
-                // Determine if we should send voice reply based on tts.auto setting
-                // Skip auto TTS if AI already sent voice via SendVoice tool
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const shouldSendVoice = !(gen as any).voiceSentByTool && this.shouldSendVoiceReply(gen.isVoiceInput);
-                debugLog('[MessageBridge] shouldSendVoice:', shouldSendVoice, 'isVoiceInput:', gen.isVoiceInput);
-
-                if (shouldSendVoice) {
-                    // Voice reply + text (some people prefer reading)
-                    let text = cleanedText;
-                    if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
-
-                    // Skip TTS for emoji-only or very short non-speech content
-                    // eslint-disable-next-line no-misleading-character-class
-                    const emojiPattern = /[\p{Emoji_Presentation}\p{Extended_Pictographic}\s\u200d\ufe0f]/gu;
-                    const strippedText = cleanedText.replace(emojiPattern, '').trim();
-                    const isSpeakable = strippedText.length > 0 && cleanedText.trim().length > 2;
-                    debugLog('[MessageBridge] TTS check: isSpeakable:', isSpeakable, 'stripped:', JSON.stringify(strippedText));
-
-                    if (isSpeakable) {
-                        try {
-                            await this.bot?.sendRecordVoiceAction(gen.chatId);
-                            const audioBuffer = await this.textToSpeech(cleanedText);
-                            debugLog('[MessageBridge] TTS result:', audioBuffer ? `${audioBuffer.length} bytes` : 'null');
-                            if (audioBuffer) {
-                                await this.bot?.sendVoice(gen.chatId, audioBuffer);
-                                debugLog('[MessageBridge] Voice sent successfully');
-                            }
-                        } catch (err) {
-                            debugLog('[MessageBridge] TTS error:', err instanceof Error ? err.message : err);
-                        }
-                    } else {
-                        debugLog('[MessageBridge] Skipping TTS for emoji-only/short content');
-                    }
-                    // Always send text alongside voice (if there's text left after image extraction)
-                    if (text) {
-                        await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
-                    }
-                } else if (cleanedText) {
-                    // Text input → text reply
-                    let text = cleanedText;
-                    if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
-                    await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
-                }
-            } else {
-                // No text — images were already sent above by sendGeneratedImages if any exist
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                if (!(gen as any)._sentGeneratedImages) {
-                    await this.bot?.sendMessage(gen.chatId, '✅ 完成（无文本输出）').catch(() => {});
-                }
-            }
+            // Safety: wrap the entire response delivery in a 60s timeout
+            // to prevent hangs in TTS, image processing, or Telegram API calls
+            const DELIVERY_TIMEOUT_MS = 60_000;
+            const deliveryTimeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Response delivery timeout')), DELIVERY_TIMEOUT_MS));
+            await Promise.race([this.deliverResponse(gen, data.threadId), deliveryTimeout]);
         } catch (err) {
             debugLog('[MessageBridge] handleGenerationCompleted error:', err instanceof Error ? err.message : err);
+            // If delivery timed out or failed, try to send a simple text fallback
+            if (gen.accumulatedText?.trim()) {
+                const fallbackText = gen.accumulatedText.length > 4000 ? gen.accumulatedText.substring(0, 4000) + '\n\n... (truncated)' : gen.accumulatedText;
+                await this.bot?.sendMessage(gen.chatId, fallbackText).catch(() => {});
+            }
         } finally {
             this.activeGenerations.delete(data.threadId);
+        }
+    }
+
+    /**
+     * Deliver the generation response to the user (text, voice, images).
+     * Extracted to allow wrapping with a timeout.
+     */
+    private async deliverResponse(gen: ActiveGeneration, threadId: string): Promise<void> {
+        debugLog('[MessageBridge] deliverResponse for thread:', threadId, 'hasText:', !!gen.accumulatedText, 'textLen:', gen.accumulatedText?.length);
+
+        // Always check DB for generated image parts (e.g., nano-banana returns file parts alongside text)
+        await this.sendGeneratedImages(gen.chatId, threadId);
+
+        if (gen.accumulatedText) {
+            // Extract and send any image files mentioned in the response, remove paths from text
+            const cleanedText = await this.extractAndSendImages(gen.chatId, gen.accumulatedText);
+
+            // Determine if we should send voice reply based on tts.auto setting
+            // Skip auto TTS if AI already sent voice via SendVoice tool
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const shouldSendVoice = !(gen as any).voiceSentByTool && this.shouldSendVoiceReply(gen.isVoiceInput);
+            debugLog('[MessageBridge] shouldSendVoice:', shouldSendVoice, 'isVoiceInput:', gen.isVoiceInput);
+
+            if (shouldSendVoice) {
+                // Voice reply + text (some people prefer reading)
+                let text = cleanedText;
+                if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
+
+                // Skip TTS for emoji-only or very short non-speech content
+                // eslint-disable-next-line no-misleading-character-class
+                const emojiPattern = /[\p{Emoji_Presentation}\p{Extended_Pictographic}\s\u200d\ufe0f]/gu;
+                const strippedText = cleanedText.replace(emojiPattern, '').trim();
+                const isSpeakable = strippedText.length > 0 && cleanedText.trim().length > 2;
+                debugLog('[MessageBridge] TTS check: isSpeakable:', isSpeakable, 'stripped:', JSON.stringify(strippedText));
+
+                if (isSpeakable) {
+                    try {
+                        await this.bot?.sendRecordVoiceAction(gen.chatId);
+                        const audioBuffer = await this.textToSpeech(cleanedText);
+                        debugLog('[MessageBridge] TTS result:', audioBuffer ? `${audioBuffer.length} bytes` : 'null');
+                        if (audioBuffer) {
+                            await this.bot?.sendVoice(gen.chatId, audioBuffer);
+                            debugLog('[MessageBridge] Voice sent successfully');
+                        }
+                    } catch (err) {
+                        debugLog('[MessageBridge] TTS error:', err instanceof Error ? err.message : err);
+                    }
+                } else {
+                    debugLog('[MessageBridge] Skipping TTS for emoji-only/short content');
+                }
+                // Always send text alongside voice (if there's text left after image extraction)
+                if (text) {
+                    await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
+                }
+            } else if (cleanedText) {
+                // Text input → text reply
+                let text = cleanedText;
+                if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
+                await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
+            }
+        } else {
+            // No text — images were already sent above by sendGeneratedImages if any exist
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            if (!(gen as any)._sentGeneratedImages) {
+                await this.bot?.sendMessage(gen.chatId, '✅ 完成（无文本输出）').catch(() => {});
+            }
         }
     }
 
