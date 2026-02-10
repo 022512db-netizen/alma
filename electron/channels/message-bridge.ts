@@ -186,9 +186,10 @@ export class MessageBridge {
                 threadId = newThread.id;
 
                 // Tell the AI about ALL busy threads so it can use ReadThread to get context
-                const busyInfo = allBusyThreadIds.length === 1
-                    ? `Previous thread (${allBusyThreadIds[0]}) is still processing.`
-                    : `${allBusyThreadIds.length} threads are still processing: ${allBusyThreadIds.join(', ')}.`;
+                const busyInfo =
+                    allBusyThreadIds.length === 1
+                        ? `Previous thread (${allBusyThreadIds[0]}) is still processing.`
+                        : `${allBusyThreadIds.length} threads are still processing: ${allBusyThreadIds.join(', ')}.`;
                 text = `[System: ${busyInfo} Use ReadThread tool to get context from any of them if needed.]\n\n${text}`;
                 debugLog('[MessageBridge] New thread created:', threadId);
             }
@@ -615,16 +616,28 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     // Voice reply + text (some people prefer reading)
                     let text = gen.accumulatedText;
                     if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
-                    try {
-                        await this.bot?.sendRecordVoiceAction(gen.chatId);
-                        const audioBuffer = await this.textToSpeech(gen.accumulatedText);
-                        debugLog('[MessageBridge] TTS result:', audioBuffer ? `${audioBuffer.length} bytes` : 'null');
-                        if (audioBuffer) {
-                            await this.bot?.sendVoice(gen.chatId, audioBuffer);
-                            debugLog('[MessageBridge] Voice sent successfully');
+
+                    // Skip TTS for emoji-only or very short non-speech content
+                    // eslint-disable-next-line no-misleading-character-class
+                    const emojiPattern = /[\p{Emoji_Presentation}\p{Extended_Pictographic}\s\u200d\ufe0f]/gu;
+                    const strippedText = gen.accumulatedText.replace(emojiPattern, '').trim();
+                    const isSpeakable = strippedText.length > 0 && gen.accumulatedText.trim().length > 2;
+                    debugLog('[MessageBridge] TTS check: isSpeakable:', isSpeakable, 'stripped:', JSON.stringify(strippedText));
+
+                    if (isSpeakable) {
+                        try {
+                            await this.bot?.sendRecordVoiceAction(gen.chatId);
+                            const audioBuffer = await this.textToSpeech(gen.accumulatedText);
+                            debugLog('[MessageBridge] TTS result:', audioBuffer ? `${audioBuffer.length} bytes` : 'null');
+                            if (audioBuffer) {
+                                await this.bot?.sendVoice(gen.chatId, audioBuffer);
+                                debugLog('[MessageBridge] Voice sent successfully');
+                            }
+                        } catch (err) {
+                            debugLog('[MessageBridge] TTS error:', err instanceof Error ? err.message : err);
                         }
-                    } catch (err) {
-                        debugLog('[MessageBridge] TTS error:', err instanceof Error ? err.message : err);
+                    } else {
+                        debugLog('[MessageBridge] Skipping TTS for emoji-only/short content');
                     }
                     // Always send text alongside voice
                     await this.bot?.sendMessage(gen.chatId, text).catch(() => {});
