@@ -904,8 +904,11 @@ Voice replies are also sent automatically. Keep responses concise since the user
     private getOpenAIApiKey(): string | null {
         try {
             const providers = databaseService.getEnabledProviders();
-            const openai = providers.find((p: Record<string, unknown>) => p.type === 'openai' && p.apiKey);
-            return openai?.apiKey || null;
+            // Prefer OpenAI providers with real API keys (not dummy/proxy providers with custom baseURL)
+            const openaiProviders = providers.filter((p: Record<string, unknown>) => p.type === 'openai' && p.apiKey && p.apiKey !== 'dummy');
+            // Prefer providers without custom baseURL (real OpenAI), fall back to any
+            const realOpenai = openaiProviders.find((p: Record<string, unknown>) => !p.baseURL);
+            return (realOpenai?.apiKey as string) || (openaiProviders[0]?.apiKey as string) || null;
         } catch {
             return null;
         }
