@@ -8,7 +8,7 @@ allowed-tools:
 
 # Todo Skill
 
-Manage tasks using a Markdown file at `.alma/todos.md` in the current workspace directory.
+Manage tasks using a Markdown file at `.alma/todos.md` in the current workspace directory. Each thread typically has its own workspace, so the file is naturally isolated per thread.
 
 ## File Format
 
