@@ -9273,7 +9273,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                     // Auto-inject ALL built-in tools when skills are selected
                     // Plugin providers use standard tools like database providers
-                    if (!provider || provider.type !== 'acp') {
+                    // Skip if noTools flag is set (e.g., image generation mode)
+                    if (!opts?.noTools && (!provider || provider.type !== 'acp')) {
                         for (const tool of Object.keys(builtInTools)) {
                             if (!effectiveToolKeys.includes(tool)) {
                                 effectiveToolKeys.push(tool);
