@@ -85,6 +85,7 @@ class SkillsManager {
     private skills: Map<string, Skill> = new Map();
     private personalSkillsPath: string;
     private claudeCodeSkillsPath: string;
+    private agentSkillsPath: string;
     private claudePluginsPath: string;
     private initialized = false;
     private lastWorkspacePath: string | undefined = undefined;
@@ -96,6 +97,8 @@ class SkillsManager {
         this.personalSkillsPath = path.join(app.getPath('home'), '.config', 'alma', 'skills');
         // Claude Code skills location: ~/.claude/skills/
         this.claudeCodeSkillsPath = path.join(app.getPath('home'), '.claude', 'skills');
+        // Agent skills location (skills.sh ecosystem): ~/.agents/skills/
+        this.agentSkillsPath = path.join(app.getPath('home'), '.agents', 'skills');
         // Claude Code plugins location: ~/.claude/plugins/
         this.claudePluginsPath = path.join(app.getPath('home'), '.claude', 'plugins');
     }
@@ -127,7 +130,7 @@ class SkillsManager {
      * Returns directories where skills can be loaded from
      */
     getAllSkillRootPaths(workspacePath?: string): string[] {
-        const paths = [this.personalSkillsPath, this.claudeCodeSkillsPath, this.claudePluginsPath];
+        const paths = [this.personalSkillsPath, this.claudeCodeSkillsPath, this.agentSkillsPath, this.claudePluginsPath];
         if (workspacePath) {
             paths.push(this.getProjectSkillsPath(workspacePath));
         }
@@ -323,6 +326,10 @@ class SkillsManager {
         const claudeCodeSkills = await this.scanSkillsDirectory(this.claudeCodeSkillsPath, 'claude-code');
         console.log(`[Skills] Found ${claudeCodeSkills.length} Claude Code skills`);
 
+        // Scan agent skills (skills.sh ecosystem: ~/.agents/skills/)
+        const agentSkills = await this.scanSkillsDirectory(this.agentSkillsPath, 'claude-code');
+        console.log(`[Skills] Found ${agentSkills.length} agent skills (skills.sh)`);
+
         // Scan marketplace plugins for skills
         const marketplaceSkills = await this.scanMarketplacePlugins();
         console.log(`[Skills] Found ${marketplaceSkills.length} marketplace skills`);
@@ -342,6 +349,9 @@ class SkillsManager {
             skillsByName.set(skill.name.toLowerCase(), skill);
         }
         for (const skill of marketplaceSkills) {
+            skillsByName.set(skill.name.toLowerCase(), skill);
+        }
+        for (const skill of agentSkills) {
             skillsByName.set(skill.name.toLowerCase(), skill);
         }
         for (const skill of claudeCodeSkills) {
