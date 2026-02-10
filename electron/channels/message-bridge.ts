@@ -36,6 +36,9 @@ interface ActiveGeneration {
     completed: boolean;
     stopTyping?: () => void;
     isVoiceInput?: boolean; // Whether user sent a voice message
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    generationTimer?: any; // setInterval timer for idle timeout watchdog
+    lastActivity?: number; // timestamp of last delta activity
 }
 
 interface TtsSettings {
@@ -143,6 +146,8 @@ export class MessageBridge {
 
         this.ws.on('close', () => {
             console.log('[MessageBridge] WebSocket disconnected');
+            // Notify users of stuck generations and clean them up
+            this.cleanupAllGenerations('WebSocket 断连，请重新发送消息。');
             this.scheduleReconnect();
         });
 
@@ -272,47 +277,53 @@ export class MessageBridge {
             // Start continuous typing indicator (no "Thinking..." message needed)
             const stopTyping = this.bot?.startTypingLoop(chatId) ?? (() => {});
 
-            // Generation timeout watchdog — if no completion/error in 5 minutes, force cleanup
-            const GENERATION_TIMEOUT_MS = 5 * 60 * 1000;
-            const generationTimer = setTimeout(async () => {
+            // Generation idle timeout watchdog — checks every 30s, triggers after 3 min idle
+            const GENERATION_IDLE_TIMEOUT_MS = 3 * 60 * 1000;
+            const generationStartTime = Date.now();
+            const generationTimer = setInterval(async () => {
                 const gen = this.activeGenerations.get(threadId);
-                if (gen && !gen.completed) {
-                    debugLog(`[MessageBridge] Generation timeout for thread: ${threadId} after ${GENERATION_TIMEOUT_MS}ms`);
-                    gen.completed = true;
-                    gen.stopTyping?.();
-                    this.activeGenerations.delete(threadId);
-                    // Try to recover last assistant message from DB
-                    try {
-                        const messages = databaseService.getMessagesByThreadId(threadId);
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        const lastAssistant = [...messages].reverse().find((m: any) => {
-                            const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                            return msg.role === 'assistant';
-                        });
-                        if (lastAssistant) {
-                            const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                            const textParts = (((msg as Record<string, unknown>).parts as Array<Record<string, unknown>>) || [])
-                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                                .filter((p: any) => p.type === 'text')
-                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                                .map((p: any) => p.text);
-                            const recovered = textParts.join('\n').trim();
-                            if (recovered && recovered !== gen.accumulatedText?.trim()) {
-                                const cleanedText = await this.extractAndSendImages(chatId, recovered);
-                                if (cleanedText) {
-                                    const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
-                                    await this.bot?.sendMessage(chatId, truncated).catch(() => {});
-                                    return;
-                                }
+                if (!gen || gen.completed) {
+                    clearInterval(generationTimer);
+                    return;
+                }
+                const idleMs = Date.now() - (gen.lastActivity || generationStartTime);
+                if (idleMs < GENERATION_IDLE_TIMEOUT_MS) return; // Still active
+                debugLog(`[MessageBridge] Generation idle timeout for thread: ${threadId} after ${idleMs}ms idle`);
+                clearInterval(generationTimer);
+                gen.completed = true;
+                gen.stopTyping?.();
+                this.activeGenerations.delete(threadId);
+                // Try to recover last assistant message from DB
+                try {
+                    const messages = databaseService.getMessagesByThreadId(threadId);
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    const lastAssistant = [...messages].reverse().find((m: any) => {
+                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                        return msg.role === 'assistant';
+                    });
+                    if (lastAssistant) {
+                        const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                        const textParts = (((msg as Record<string, unknown>).parts as Array<Record<string, unknown>>) || [])
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                            .filter((p: any) => p.type === 'text')
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                            .map((p: any) => p.text);
+                        const recovered = textParts.join('\n').trim();
+                        if (recovered && recovered !== gen.accumulatedText?.trim()) {
+                            const cleanedText = await this.extractAndSendImages(chatId, recovered);
+                            if (cleanedText) {
+                                const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
+                                await this.bot?.sendMessage(chatId, truncated).catch(() => {});
+                                return;
                             }
                         }
-                    } catch (err) {
-                        debugLog('[MessageBridge] Timeout recovery error:', err);
                     }
-                    // If recovery failed or no text, send timeout message
-                    await this.bot?.sendMessage(chatId, '⏰ 响应超时，请重试。如果是网络问题，可以稍后再试。').catch(() => {});
+                } catch (err) {
+                    debugLog('[MessageBridge] Timeout recovery error:', err);
                 }
-            }, GENERATION_TIMEOUT_MS);
+                // If recovery failed or no text, send timeout message
+                await this.bot?.sendMessage(chatId, '⏰ 响应超时，请重试。').catch(() => {});
+            }, 30_000); // Check every 30s
 
             // Set up active generation tracking (no initial message; first message sent on first text delta)
             this.activeGenerations.set(threadId, {
@@ -669,6 +680,8 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 debugLog('[MessageBridge] Tool calls detected via deltas, waiting for next completion. Tools:', gen.toolStatus.length);
                 gen.accumulatedText = '';
                 gen.toolStatus = [];
+                // Safety net: if no new generation_completed arrives within 15s, recover from DB
+                this.scheduleToolWaitRecovery(data.threadId, gen, 15_000);
                 return;
             }
         }
@@ -690,6 +703,8 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     debugLog('[MessageBridge] Tool calls detected via DB check, waiting for next completion');
                     gen.accumulatedText = '';
                     gen.toolStatus = [];
+                    // Safety net: if no new generation_completed arrives within 15s, recover from DB
+                    this.scheduleToolWaitRecovery(data.threadId, gen, 15_000);
                     return;
                 }
             }
@@ -700,7 +715,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
         try {
             gen.completed = true;
             gen.stopTyping?.();
-            if (gen.generationTimer) clearTimeout(gen.generationTimer);
+            if (gen.generationTimer) clearInterval(gen.generationTimer);
             setPendingReactionCallback(null);
             setPendingSendVoiceCallback(null);
             setPendingSwitchCallback(null);
@@ -894,8 +909,82 @@ Voice replies are also sent automatically. Keep responses concise since the user
         debugLog('[MessageBridge] cleanupGeneration:', threadId, 'existed:', this.activeGenerations.has(threadId));
         const gen = this.activeGenerations.get(threadId);
         gen?.stopTyping?.();
-        if (gen?.generationTimer) clearTimeout(gen.generationTimer);
+        if (gen?.generationTimer) clearInterval(gen.generationTimer);
         this.activeGenerations.delete(threadId);
+    }
+
+    /**
+     * Safety net for tool-wait: if we returned from generation_completed expecting more tool rounds
+     * but no new generation event arrives, recover the final response from DB.
+     */
+    private scheduleToolWaitRecovery(threadId: string, gen: ActiveGeneration, delayMs: number): void {
+        setTimeout(async () => {
+            const currentGen = this.activeGenerations.get(threadId);
+            // Only act if the same generation is still waiting (hasn't been completed or replaced)
+            if (!currentGen || currentGen !== gen || currentGen.completed) return;
+            debugLog(`[MessageBridge] Tool-wait recovery triggered for thread: ${threadId} after ${delayMs}ms`);
+            // Check if the thread is still generating on the server side
+            try {
+                const thread = databaseService.getThreadById(threadId);
+                if (thread?.isGenerating) {
+                    debugLog('[MessageBridge] Thread still generating on server, extending wait');
+                    // Reschedule another check in 15s
+                    this.scheduleToolWaitRecovery(threadId, gen, 15_000);
+                    return;
+                }
+            } catch {
+                // ignore DB errors
+            }
+            // Server is done generating — recover from DB
+            try {
+                const messages = databaseService.getMessagesByThreadId(threadId);
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const lastAssistant = [...messages].reverse().find((m: any) => {
+                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                    return msg.role === 'assistant';
+                });
+                if (lastAssistant) {
+                    const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                    const textParts = (((msg as Record<string, unknown>).parts as Array<Record<string, unknown>>) || [])
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        .filter((p: any) => p.type === 'text')
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        .map((p: any) => p.text);
+                    const recovered = textParts.join('\n').trim();
+                    if (recovered) {
+                        const cleanedText = await this.extractAndSendImages(gen.chatId, recovered);
+                        if (cleanedText) {
+                            const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
+                            await this.bot?.sendMessage(gen.chatId, truncated).catch(() => {});
+                        }
+                    } else {
+                        // Check for generated images
+                        await this.sendGeneratedImages(gen.chatId, threadId);
+                    }
+                }
+            } catch (err) {
+                debugLog('[MessageBridge] Tool-wait recovery error:', err);
+                await this.bot?.sendMessage(gen.chatId, '⚠️ 工具执行后恢复失败，请重试。').catch(() => {});
+            }
+            this.cleanupGeneration(threadId);
+        }, delayMs);
+    }
+
+    /**
+     * Clean up all active generations (e.g., on WS disconnect).
+     * Notifies users that their generation was interrupted.
+     */
+    private cleanupAllGenerations(reason: string): void {
+        if (this.activeGenerations.size === 0) return;
+        debugLog('[MessageBridge] cleanupAllGenerations:', reason, 'count:', this.activeGenerations.size);
+        for (const [threadId, gen] of this.activeGenerations.entries()) {
+            gen.stopTyping?.();
+            if (gen.generationTimer) clearInterval(gen.generationTimer);
+            // Send partial text if available, otherwise send error
+            const text = gen.accumulatedText?.trim() ? `${gen.accumulatedText.trim()}\n\n⚠️ ${reason}` : `⚠️ ${reason}`;
+            this.bot?.sendMessage(gen.chatId, text).catch(() => {});
+            this.activeGenerations.delete(threadId);
+        }
     }
 
     /**
