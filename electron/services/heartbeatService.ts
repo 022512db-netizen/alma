@@ -1,0 +1,361 @@
+/**
+ * Heartbeat Service
+ *
+ * Periodically triggers agent turns in the main session at a configurable interval.
+ * The agent reads HEARTBEAT.md from workspace and checks on things.
+ * If nothing needs attention, agent replies HEARTBEAT_OK (suppressed from Telegram).
+ * If something needs attention, deliver the alert to Telegram.
+ */
+
+import fs from 'fs';
+import path from 'path';
+import { databaseService } from '../database-sqlite';
+import { WebSocket } from 'ws';
+
+export interface HeartbeatConfig {
+    enabled: boolean;
+    intervalMinutes: number; // default 30
+    activeHoursStart: number; // 0-23, default 8
+    activeHoursEnd: number; // 0-23, default 23
+    targetChatId?: string; // Telegram chat ID to deliver alerts to
+    prompt?: string; // Custom heartbeat prompt (overrides default)
+}
+
+const DEFAULT_HEARTBEAT_CONFIG: HeartbeatConfig = {
+    enabled: false,
+    intervalMinutes: 30,
+    activeHoursStart: 8,
+    activeHoursEnd: 23,
+};
+
+const DEFAULT_HEARTBEAT_PROMPT =
+    'Read HEARTBEAT.md if it exists (in the workspace). Follow it strictly. Do not infer or repeat old tasks from prior chats. If nothing needs attention, reply HEARTBEAT_OK.';
+
+export class HeartbeatService {
+    private timer: ReturnType<typeof setInterval> | null = null;
+    private config: HeartbeatConfig = { ...DEFAULT_HEARTBEAT_CONFIG };
+    private port: number;
+    private ws: WebSocket | null = null;
+    private wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    private lastHeartbeatTime: number = 0;
+    // Callback to send messages to Telegram
+    private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
+
+    constructor(port: number) {
+        this.port = port;
+    }
+
+    /**
+     * Load heartbeat config from app_settings.
+     */
+    loadConfig(): HeartbeatConfig {
+        try {
+            const settingsRow = databaseService.getSettings();
+            if (settingsRow) {
+                const settings = JSON.parse(settingsRow.settingsData);
+                if (settings?.heartbeat) {
+                    this.config = { ...DEFAULT_HEARTBEAT_CONFIG, ...settings.heartbeat };
+                }
+            }
+        } catch (err) {
+            console.error('[Heartbeat] Failed to load config:', err);
+        }
+        return this.config;
+    }
+
+    /**
+     * Save heartbeat config to app_settings.
+     */
+    saveConfig(config: Partial<HeartbeatConfig>): void {
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            settings.heartbeat = { ...this.config, ...config };
+            databaseService.saveSettings(JSON.stringify(settings));
+            this.config = settings.heartbeat;
+        } catch (err) {
+            console.error('[Heartbeat] Failed to save config:', err);
+        }
+    }
+
+    /**
+     * Set callback for sending messages to Telegram.
+     */
+    setSendToTelegram(fn: (chatId: string, text: string) => Promise<void>): void {
+        this.sendToTelegram = fn;
+    }
+
+    /**
+     * Start the heartbeat service.
+     */
+    start(): void {
+        this.loadConfig();
+
+        if (!this.config.enabled) {
+            console.log('[Heartbeat] Disabled, not starting');
+            return;
+        }
+
+        // Connect WebSocket to trigger agent turns
+        this.connectWebSocket();
+
+        const intervalMs = this.config.intervalMinutes * 60 * 1000;
+        this.timer = setInterval(() => this.tick(), intervalMs);
+        console.log(`[Heartbeat] Started (every ${this.config.intervalMinutes}m, active ${this.config.activeHoursStart}-${this.config.activeHoursEnd})`);
+    }
+
+    /**
+     * Stop the heartbeat service.
+     */
+    stop(): void {
+        if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+        }
+        if (this.wsReconnectTimer) {
+            clearTimeout(this.wsReconnectTimer);
+            this.wsReconnectTimer = null;
+        }
+        if (this.ws) {
+            this.ws.close();
+            this.ws = null;
+        }
+        console.log('[Heartbeat] Stopped');
+    }
+
+    /**
+     * Restart with potentially updated config.
+     */
+    restart(): void {
+        this.stop();
+        this.start();
+    }
+
+    /**
+     * Check if current hour is within active hours.
+     */
+    private isActiveHour(): boolean {
+        const hour = new Date().getHours();
+        if (this.config.activeHoursStart <= this.config.activeHoursEnd) {
+            return hour >= this.config.activeHoursStart && hour < this.config.activeHoursEnd;
+        }
+        // Wraps around midnight (e.g., 22-6)
+        return hour >= this.config.activeHoursStart || hour < this.config.activeHoursEnd;
+    }
+
+    /**
+     * Connect to Alma's WebSocket to trigger agent turns and listen for responses.
+     */
+    private connectWebSocket(): void {
+        if (this.ws) {
+            this.ws.close();
+        }
+
+        this.ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws/threads`);
+
+        this.ws.on('open', () => {
+            console.log('[Heartbeat] WebSocket connected');
+        });
+
+        this.ws.on('message', data => {
+            try {
+                const msg = JSON.parse(data.toString());
+                this.handleWsMessage(msg);
+            } catch {
+                // ignore parse errors
+            }
+        });
+
+        this.ws.on('close', () => {
+            this.scheduleReconnect();
+        });
+
+        this.ws.on('error', () => {
+            // error logged by close handler
+        });
+    }
+
+    private scheduleReconnect(): void {
+        if (this.wsReconnectTimer) clearTimeout(this.wsReconnectTimer);
+        this.wsReconnectTimer = setTimeout(() => this.connectWebSocket(), 5000);
+    }
+
+    // Track the threadId of the current heartbeat generation
+    private activeHeartbeatThreadId: string | null = null;
+
+    /**
+     * Handle WebSocket messages - watch for heartbeat generation completion.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private handleWsMessage(msg: { type: string; data: any }): void {
+        if (msg.type === 'generation_completed' && msg.data?.threadId === this.activeHeartbeatThreadId) {
+            this.handleHeartbeatResponse(msg.data.threadId);
+            this.activeHeartbeatThreadId = null;
+        }
+    }
+
+    /**
+     * After heartbeat generation completes, check the response.
+     * If HEARTBEAT_OK, suppress. Otherwise, deliver to Telegram.
+     */
+    private async handleHeartbeatResponse(threadId: string): Promise<void> {
+        try {
+            const messages = databaseService.getMessagesByThreadId(threadId);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const lastAssistant = [...messages].reverse().find((m: any) => {
+                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                return msg.role === 'assistant';
+            });
+
+            if (!lastAssistant) return;
+
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const parsed = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : (lastAssistant as any).message;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const textParts = (parsed.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
+            const responseText = textParts.join('\n').trim();
+
+            if (responseText.includes('HEARTBEAT_OK')) {
+                console.log('[Heartbeat] OK - nothing needs attention');
+                return;
+            }
+
+            // Something needs attention - deliver to Telegram
+            if (this.sendToTelegram && this.config.targetChatId) {
+                const alertText = `💓 Heartbeat Alert:\n\n${responseText}`;
+                const truncated = alertText.length > 4000 ? alertText.substring(0, 4000) + '\n\n... (truncated)' : alertText;
+                await this.sendToTelegram(this.config.targetChatId, truncated);
+                console.log('[Heartbeat] Alert delivered to Telegram');
+            } else {
+                console.log('[Heartbeat] Alert (no Telegram target configured):', responseText.substring(0, 100));
+            }
+        } catch (err) {
+            console.error('[Heartbeat] Failed to process response:', err);
+        }
+    }
+
+    /**
+     * Execute a heartbeat tick - trigger an agent turn.
+     */
+    private async tick(): Promise<void> {
+        if (!this.isActiveHour()) {
+            console.log('[Heartbeat] Outside active hours, skipping');
+            return;
+        }
+
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+            console.log('[Heartbeat] WebSocket not connected, skipping');
+            return;
+        }
+
+        this.lastHeartbeatTime = Date.now();
+
+        // Find the heartbeat thread (or create one)
+        const threadId = this.getOrCreateHeartbeatThread();
+        if (!threadId) return;
+
+        // Read HEARTBEAT.md content for context
+        let heartbeatMd = '';
+        try {
+            const workspace = this.getWorkspacePath();
+            if (workspace) {
+                const heartbeatPath = path.join(workspace, 'HEARTBEAT.md');
+                if (fs.existsSync(heartbeatPath)) {
+                    heartbeatMd = fs.readFileSync(heartbeatPath, 'utf-8');
+                }
+            }
+        } catch {
+            // ignore
+        }
+
+        const prompt = this.config.prompt || DEFAULT_HEARTBEAT_PROMPT;
+        const messageText = heartbeatMd ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}` : prompt;
+
+        // Get the thread's model
+        const thread = databaseService.getThreadById(threadId);
+        const settingsRow = databaseService.getSettings();
+        const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+        const model = thread?.model || settings?.chat?.defaultModel;
+
+        if (!model) {
+            console.warn('[Heartbeat] No model configured, skipping');
+            return;
+        }
+
+        this.activeHeartbeatThreadId = threadId;
+
+        try {
+            this.ws.send(
+                JSON.stringify({
+                    type: 'generate_response',
+                    data: {
+                        threadId,
+                        model,
+                        userMessage: {
+                            role: 'user',
+                            parts: [{ type: 'text', text: messageText }],
+                        },
+                        source: 'heartbeat',
+                    },
+                })
+            );
+            console.log(`[Heartbeat] Triggered agent turn in thread ${threadId}`);
+        } catch (err) {
+            console.error('[Heartbeat] Failed to trigger agent turn:', err);
+            this.activeHeartbeatThreadId = null;
+        }
+    }
+
+    /**
+     * Get or create the dedicated heartbeat thread.
+     */
+    private getOrCreateHeartbeatThread(): string | null {
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            const defaultModel = settings?.chat?.defaultModel;
+
+            // Check if we have a stored heartbeat thread ID
+            if (settings?.heartbeat?.threadId) {
+                const thread = databaseService.getThreadById(settings.heartbeat.threadId);
+                if (thread) return thread.id;
+            }
+
+            // Create a new heartbeat thread
+            const thread = databaseService.createThread('💓 Heartbeat', defaultModel);
+
+            // Store the thread ID in settings
+            settings.heartbeat = settings.heartbeat || {};
+            settings.heartbeat.threadId = thread.id;
+            databaseService.saveSettings(JSON.stringify(settings));
+
+            return thread.id;
+        } catch (err) {
+            console.error('[Heartbeat] Failed to get/create thread:', err);
+            return null;
+        }
+    }
+
+    /**
+     * Get the active workspace path.
+     */
+    private getWorkspacePath(): string | null {
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (!sqlite) return null;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const row = sqlite.prepare('SELECT path FROM workspaces WHERE is_default = 1 LIMIT 1').get() as any;
+            return row?.path || null;
+        } catch {
+            return null;
+        }
+    }
+
+    getConfig(): HeartbeatConfig {
+        return { ...this.config };
+    }
+
+    getLastHeartbeatTime(): number {
+        return this.lastHeartbeatTime;
+    }
+}

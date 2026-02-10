@@ -103,6 +103,8 @@ import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
 import { MessageBridge } from './channels/message-bridge';
+import { HeartbeatService } from './services/heartbeatService';
+import { CronService } from './services/cronService';
 import { pluginHooks } from './plugins/hooks';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
 import { executeCommand } from './plugins/context';
@@ -1103,6 +1105,8 @@ export class APIServer {
         }
     >();
     private messageBridge: MessageBridge | null = null;
+    private heartbeatService: HeartbeatService | null = null;
+    private cronService: CronService | null = null;
     private galleryCacheDir: string;
     private whisperModelsDir: string;
     private whisperDownloads = new Map<
@@ -1863,6 +1867,73 @@ export class APIServer {
         this.app.get('/api/plan-mode', this.getPlanModeApi.bind(this));
         this.app.post('/api/plan-mode/enter', this.enterPlanModeApi.bind(this));
         this.app.post('/api/plan-mode/exit', this.exitPlanModeApi.bind(this));
+
+        // Heartbeat API
+        this.app.get('/api/heartbeat/config', (_req, res) => {
+            if (!this.heartbeatService) return res.json({ enabled: false });
+            res.json(this.heartbeatService.getConfig());
+        });
+        this.app.put('/api/heartbeat/config', (req, res) => {
+            if (!this.heartbeatService) {
+                this.heartbeatService = new HeartbeatService(this.port);
+            }
+            this.heartbeatService.saveConfig(req.body);
+            this.heartbeatService.restart();
+            res.json(this.heartbeatService.getConfig());
+        });
+        this.app.get('/api/heartbeat/status', (_req, res) => {
+            res.json({
+                running: !!this.heartbeatService,
+                lastHeartbeat: this.heartbeatService?.getLastHeartbeatTime() || null,
+                config: this.heartbeatService?.getConfig() || null,
+            });
+        });
+
+        // Cron Jobs API
+        this.app.get('/api/cron/jobs', (_req, res) => {
+            if (!this.cronService) return res.json([]);
+            res.json(this.cronService.listJobs());
+        });
+        this.app.post('/api/cron/jobs', (req, res) => {
+            if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
+            try {
+                const job = this.cronService.addJob(req.body);
+                res.json(job);
+            } catch (err: unknown) {
+                res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+        this.app.get('/api/cron/jobs/:id', (req, res) => {
+            if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
+            const job = this.cronService.getJob(req.params.id);
+            if (!job) return res.status(404).json({ error: 'Job not found' });
+            res.json(job);
+        });
+        this.app.delete('/api/cron/jobs/:id', (req, res) => {
+            if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
+            const removed = this.cronService.removeJob(req.params.id);
+            res.json({ removed });
+        });
+        this.app.post('/api/cron/jobs/:id/toggle', (req, res) => {
+            if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
+            const job = this.cronService.toggleJob(req.params.id, req.body.enabled);
+            if (!job) return res.status(404).json({ error: 'Job not found' });
+            res.json(job);
+        });
+        this.app.post('/api/cron/jobs/:id/run', async (req, res) => {
+            if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
+            try {
+                await this.cronService.runJobNow(req.params.id);
+                res.json({ ok: true });
+            } catch (err: unknown) {
+                res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+        this.app.get('/api/cron/jobs/:id/runs', (req, res) => {
+            if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
+            const limit = parseInt((req.query.limit as string) || '20');
+            res.json(this.cronService.getJobRuns(req.params.id, limit));
+        });
 
         // 404 catch-all for unmatched routes (must be last)
         this.app.use('/api/{*path}', (req, res) => {
@@ -12144,6 +12215,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // Start Telegram bot if enabled
                 this.initializeTelegramBot();
 
+                // Start heartbeat agent service
+                this.initializeHeartbeatService();
+
+                // Start cron job service
+                this.initializeCronService();
+
                 resolve(this.port);
             });
 
@@ -12206,6 +12283,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             await this.messageBridge.stop();
             this.messageBridge = null;
         }
+
+        // Stop heartbeat and cron services
+        this.heartbeatService?.stop();
+        this.heartbeatService = null;
+        this.cronService?.stop();
+        this.cronService = null;
 
         // Stop MCP servers
         await mcpClientManager.stopAll();
@@ -15988,6 +16071,44 @@ ${result.logs}
             this.messageBridge = null;
         }
         this.initializeTelegramBot();
+    }
+
+    // ── Heartbeat Agent Service ─────────────────────────────
+    private initializeHeartbeatService(): void {
+        try {
+            this.heartbeatService = new HeartbeatService(this.port);
+
+            // Wire up Telegram delivery if bot is available
+            if (this.messageBridge) {
+                this.heartbeatService.setSendToTelegram(async (chatId: string, text: string) => {
+                    // Access the bot through message bridge internals
+                    try {
+                        const resp = await fetch(`http://127.0.0.1:${this.port}/api/heartbeat/deliver`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ chatId, text }),
+                        });
+                        if (!resp.ok) console.error('[Heartbeat] Delivery failed:', resp.status);
+                    } catch (err) {
+                        console.error('[Heartbeat] Delivery error:', err);
+                    }
+                });
+            }
+
+            this.heartbeatService.start();
+        } catch (err) {
+            console.error('[HeartbeatService] Init error:', err);
+        }
+    }
+
+    // ── Cron Job Service ────────────────────────────────────
+    private initializeCronService(): void {
+        try {
+            this.cronService = new CronService(this.port);
+            this.cronService.start();
+        } catch (err) {
+            console.error('[CronService] Init error:', err);
+        }
     }
 
     // Public methods for accessing prompt apps from main process
