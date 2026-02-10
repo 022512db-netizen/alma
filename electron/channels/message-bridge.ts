@@ -492,7 +492,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     .get('telegram', data.threadId) as { external_chat_id: string } | undefined;
                 if (!mappingRow) return;
                 const chatId = parseInt(mappingRow.external_chat_id);
-                const messages = databaseService.getMessages(data.threadId, 50);
+                const messages = databaseService.getMessagesByThreadId(data.threadId);
                 const lastAssistant = [...messages].reverse().find((m: any) => {
                     const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
                     return msg.role === 'assistant';
@@ -533,7 +533,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
         // Method 2: If deltas missed tool calls, check the latest assistant message parts in DB.
         // Only look at the LAST assistant message's parts to see if it ends with tool-invocation.
         try {
-            const latestMsgs = databaseService.getMessages(data.threadId, 5);
+            const latestMsgs = databaseService.getMessagesByThreadId(data.threadId);
             const lastAsstMsg = [...latestMsgs].reverse().find((m: Record<string, unknown>) => {
                 const parsed = typeof m.message === 'string' ? JSON.parse(m.message as string) : m.message;
                 return (parsed as Record<string, unknown>).role === 'assistant';
