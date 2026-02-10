@@ -137,8 +137,10 @@ Usage:
   alma voices                          List available TTS voices
 
   alma skill list                      List installed skills
-  alma skill search <query>            Search for skills on GitHub
-  alma skill install <repo>            Install a skill from GitHub
+  alma skill search <query>            Search skills (via skills.sh)
+  alma skill find <query>              Alias for search
+  alma skill install <source>          Install a skill (skills.sh or GitHub)
+  alma skill update                    Check and update installed skills
   alma skill uninstall <name>          Remove an installed skill
 
   alma usage                           Usage statistics
@@ -464,19 +466,24 @@ Environment:
         return;
     }
 
-    // ── Skills ──────────────────────────────────────────────
+    // ── Skills (powered by skills.sh ecosystem) ─────────────
     if (cmd === 'skill' && args[1] === 'search' && args[2]) {
         const query = args.slice(2).join(' ');
+        const { execSync } = await import('child_process');
         try {
-            const resp = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(query + ' alma-skill OR ai-skill')}&sort=stars&per_page=10`);
-            const data = await resp.json();
-            if (data.items && data.items.length > 0) {
-                for (const repo of data.items) {
-                    console.log(`${repo.full_name}  ⭐${repo.stargazers_count}  ${repo.description || ''}`);
-                }
-            } else {
-                console.log('No skills found.');
-            }
+            execSync(`npx skills find ${JSON.stringify(query)}`, { stdio: 'inherit' });
+        } catch (e) {
+            console.error('Search failed:', e.message);
+        }
+        return;
+    }
+
+    if (cmd === 'skill' && args[1] === 'find' && args[2]) {
+        // Alias: alma skill find = alma skill search
+        const query = args.slice(2).join(' ');
+        const { execSync } = await import('child_process');
+        try {
+            execSync(`npx skills find ${JSON.stringify(query)}`, { stdio: 'inherit' });
         } catch (e) {
             console.error('Search failed:', e.message);
         }
@@ -497,18 +504,53 @@ Environment:
 
     if (cmd === 'skill' && args[1] === 'install' && args[2]) {
         const source = args[2];
-        console.log(`Installing skill from: ${source}...`);
+        const { execSync } = await import('child_process');
         const os = await import('os');
         const path = await import('path');
-        const { execSync } = await import('child_process');
         const skillsDir = path.join(os.homedir(), '.config', 'alma', 'skills');
+
+        // If source looks like owner/repo@skill (skills.sh format), use npx skills add
+        if (source.includes('@') || source.match(/^[\w-]+\/[\w-]+$/)) {
+            console.log(`Installing skill from skills.sh: ${source}...`);
+            try {
+                execSync(`npx skills add ${JSON.stringify(source)} -g -y`, { stdio: 'inherit', cwd: skillsDir });
+                console.log(`✅ Installed: ${source}`);
+            } catch (e) {
+                // Fallback to git clone for non-skills.sh repos
+                console.log('skills.sh install failed, trying git clone...');
+                try {
+                    const gitUrl = source.startsWith('http') ? source : `https://github.com/${source}`;
+                    const repoName = source.split('/').pop().split('@')[0].replace('.git', '');
+                    execSync(`git clone --depth 1 ${gitUrl} ${path.join(skillsDir, repoName)}`, { stdio: 'inherit' });
+                    console.log(`✅ Installed via git: ${repoName}`);
+                } catch (e2) {
+                    console.error('Install failed:', e2.message);
+                }
+            }
+        } else {
+            // Direct git URL or other format
+            console.log(`Installing skill from: ${source}...`);
+            try {
+                const gitUrl = source.startsWith('http') ? source : `https://github.com/${source}`;
+                const repoName = source.split('/').pop().replace('.git', '');
+                execSync(`git clone --depth 1 ${gitUrl} ${path.join(skillsDir, repoName)}`, { stdio: 'inherit' });
+                console.log(`✅ Installed: ${repoName}`);
+            } catch (e) {
+                console.error('Install failed:', e.message);
+            }
+        }
+        return;
+    }
+
+    if (cmd === 'skill' && args[1] === 'update') {
+        const { execSync } = await import('child_process');
+        console.log('Checking for skill updates...');
         try {
-            const gitUrl = source.startsWith('http') ? source : `https://github.com/${source}`;
-            const repoName = source.split('/').pop().replace('.git', '');
-            execSync(`git clone --depth 1 ${gitUrl} ${path.join(skillsDir, repoName)}`, { stdio: 'inherit' });
-            console.log(`✅ Installed: ${repoName}`);
+            execSync('npx skills check', { stdio: 'inherit' });
+            execSync('npx skills update', { stdio: 'inherit' });
+            console.log('✅ Skills updated.');
         } catch (e) {
-            console.error('Install failed:', e.message);
+            console.error('Update failed:', e.message);
         }
         return;
     }
