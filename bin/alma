@@ -2,16 +2,6 @@
 
 /**
  * Alma CLI — manage Alma app settings and status from the command line.
- * Usage:
- *   alma status                          - Check if Alma is running
- *   alma config get [path]               - Read settings (optional dot-path)
- *   alma config set <path> <value>       - Update a setting
- *   alma config list                     - List all settings
- *   alma providers                       - List configured providers
- *   alma providers <id> models           - List models for a provider
- *   alma threads                         - List recent threads
- *   alma voices                           - List available TTS voices
- *   alma help                            - Show this help
  */
 
 const BASE_URL = process.env.ALMA_API_URL || 'http://localhost:23001';
@@ -26,13 +16,31 @@ async function api(method, path, body) {
     try {
         const resp = await fetch(`${BASE_URL}${path}`, opts);
         if (!resp.ok) {
-            console.error(`Error: HTTP ${resp.status} ${resp.statusText}`);
+            const text = await resp.text().catch(() => '');
+            console.error(`Error: HTTP ${resp.status} ${resp.statusText}${text ? ' — ' + text : ''}`);
             process.exit(1);
         }
-        return await resp.json();
+        const ct = resp.headers.get('content-type') || '';
+        if (ct.includes('application/json')) return await resp.json();
+        return await resp.text();
     } catch (err) {
         console.error(`Error: Cannot connect to Alma at ${BASE_URL}`);
         console.error('Is Alma running? Start it with: npm run dev (in the alma directory)');
+        process.exit(1);
+    }
+}
+
+async function apiRaw(method, path) {
+    const opts = { method };
+    try {
+        const resp = await fetch(`${BASE_URL}${path}`, opts);
+        if (!resp.ok) {
+            console.error(`Error: HTTP ${resp.status} ${resp.statusText}`);
+            process.exit(1);
+        }
+        return resp;
+    } catch (err) {
+        console.error(`Error: Cannot connect to Alma at ${BASE_URL}`);
         process.exit(1);
     }
 }
@@ -83,6 +91,16 @@ function prettyPrint(val) {
     }
 }
 
+function formatDate(d) {
+    if (!d) return '';
+    return new Date(d).toLocaleString();
+}
+
+function truncate(str, len = 60) {
+    if (!str) return '';
+    return str.length > len ? str.slice(0, len - 1) + '…' : str;
+}
+
 async function main() {
     const args = process.argv.slice(2);
     const cmd = args[0];
@@ -91,28 +109,54 @@ async function main() {
         console.log(`Alma CLI — manage your Alma app
 
 Usage:
-  alma status                        Check if Alma is running
-  alma config get [path]             Read settings (e.g., "tts.auto", "chat.defaultModel")
-  alma config set <path> <value>     Update a setting
-  alma config list                   List all settings (JSON)
-  alma providers                     List configured providers
-  alma providers <id> models         List models for a provider
-  alma voices                        List available TTS voices
-  alma threads [limit]               List recent threads
-  alma help                          Show this help
+  alma status                          Check if Alma is running
+  alma health                          Detailed health check
 
-Examples:
-  alma config get tts.auto           → "inbound"
-  alma config set tts.auto always    → Set TTS to always reply with voice
-  alma config set tts.auto off       → Disable voice replies
-  alma providers                     → List all providers with IDs
-  alma threads 5                     → Show last 5 threads
+  alma config get [path]               Read settings (e.g., "tts.auto")
+  alma config set <path> <value>       Update a setting
+  alma config list                     List all settings (JSON)
+
+  alma providers                       List configured providers
+  alma providers <id> models           List models for a provider
+  alma models                          List all available models
+  alma model set <provider:model>      Set default model
+
+  alma threads [limit]                 List recent threads
+  alma thread create <title>           Create a new thread
+  alma thread delete <id>              Delete a thread
+  alma thread search <query>           Search threads
+  alma thread compact <id>             Compact a thread's context
+  alma thread messages <id> [limit]    Show messages in a thread
+
+  alma memory list                     List all memories
+  alma memory search <query>           Search memories
+  alma memory add <content>            Add a new memory
+  alma memory delete <id>              Delete a memory
+  alma memory stats                    Memory statistics
+
+  alma voices                          List available TTS voices
+
+  alma skill list                      List installed skills
+  alma skill search <query>            Search for skills on GitHub
+  alma skill install <repo>            Install a skill from GitHub
+  alma skill uninstall <name>          Remove an installed skill
+
+  alma usage                           Usage statistics
+  alma export                          Export all data to file
+  alma import <file>                   Import data from file
+
+  alma workspace list                  List workspaces
+  alma workspace set <id> <path>       Update workspace path
+
+  alma version                         Show Alma version
+  alma help                            Show this help
 
 Environment:
   ALMA_API_URL    API base URL (default: http://localhost:23001)`);
         return;
     }
 
+    // ── Status ──────────────────────────────────────────────
     if (cmd === 'status') {
         try {
             await fetch(`${BASE_URL}/api/settings`);
@@ -124,6 +168,30 @@ Environment:
         return;
     }
 
+    // ── Health ──────────────────────────────────────────────
+    if (cmd === 'health') {
+        const data = await api('GET', '/api/health');
+        prettyPrint(data);
+        return;
+    }
+
+    // ── Version ─────────────────────────────────────────────
+    if (cmd === 'version') {
+        const path = await import('path');
+        const fs = await import('fs');
+        const { fileURLToPath } = await import('url');
+        const dir = path.dirname(fileURLToPath(import.meta.url));
+        const pkgPath = path.resolve(dir, '..', 'package.json');
+        try {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+            console.log(`Alma v${pkg.version}`);
+        } catch {
+            console.log('Alma (version unknown)');
+        }
+        return;
+    }
+
+    // ── Config ──────────────────────────────────────────────
     if (cmd === 'config') {
         const subcmd = args[1];
         
@@ -142,13 +210,10 @@ Environment:
                 process.exit(1);
             }
             const value = parseValue(rawValue);
-            
-            // Read current settings, modify, write back
             const settings = await api('GET', '/api/settings');
-            delete settings.needsEmbeddingRebuild; // Don't send this back
+            delete settings.needsEmbeddingRebuild;
             setNestedValue(settings, path, value);
-            const result = await api('PUT', '/api/settings', settings);
-            
+            await api('PUT', '/api/settings', settings);
             console.log(`✅ ${path} = ${JSON.stringify(value)}`);
             return;
         }
@@ -157,6 +222,7 @@ Environment:
         process.exit(1);
     }
 
+    // ── Providers ───────────────────────────────────────────
     if (cmd === 'providers') {
         const providerId = args[1];
         
@@ -184,8 +250,175 @@ Environment:
         return;
     }
 
+    // ── Models ──────────────────────────────────────────────
+    if (cmd === 'models') {
+        const models = await api('GET', '/api/models');
+        if (Array.isArray(models)) {
+            for (const m of models) {
+                const id = typeof m === 'string' ? m : m.id || m.name;
+                const provider = m.provider || '';
+                console.log(`${provider ? provider + ':' : ''}${id}`);
+            }
+        } else {
+            prettyPrint(models);
+        }
+        return;
+    }
+
+    if (cmd === 'model') {
+        if (args[1] === 'set' && args[2]) {
+            const modelId = args[2];
+            const settings = await api('GET', '/api/settings');
+            delete settings.needsEmbeddingRebuild;
+            settings.chat = settings.chat || {};
+            settings.chat.defaultModel = modelId;
+            await api('PUT', '/api/settings', settings);
+            console.log(`✅ Default model set to: ${modelId}`);
+            return;
+        }
+        console.error('Usage: alma model set <provider:model>');
+        process.exit(1);
+    }
+
+    // ── Threads ─────────────────────────────────────────────
+    if (cmd === 'threads') {
+        const limit = parseInt(args[1] || '10', 10);
+        const threads = await api('GET', `/api/threads?limit=${limit}`);
+        if (Array.isArray(threads)) {
+            for (const t of threads) {
+                const date = t.updatedAt || t.createdAt || '';
+                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}`);
+            }
+        } else {
+            prettyPrint(threads);
+        }
+        return;
+    }
+
+    if (cmd === 'thread') {
+        const subcmd = args[1];
+
+        if (subcmd === 'create') {
+            const title = args.slice(2).join(' ') || 'New Thread';
+            const thread = await api('POST', '/api/threads', { title });
+            console.log(`✅ Created thread: ${thread.id}  "${thread.title || title}"`);
+            return;
+        }
+
+        if (subcmd === 'delete') {
+            const id = args[2];
+            if (!id) { console.error('Usage: alma thread delete <id>'); process.exit(1); }
+            await api('DELETE', `/api/threads/${id}`);
+            console.log(`✅ Deleted thread: ${id}`);
+            return;
+        }
+
+        if (subcmd === 'search') {
+            const query = args.slice(2).join(' ');
+            if (!query) { console.error('Usage: alma thread search <query>'); process.exit(1); }
+            const results = await api('GET', `/api/search/threads?q=${encodeURIComponent(query)}`);
+            if (Array.isArray(results) && results.length > 0) {
+                for (const t of results) {
+                    console.log(`${t.id}  ${t.title || '(untitled)'}`);
+                }
+            } else {
+                console.log('No threads found.');
+            }
+            return;
+        }
+
+        if (subcmd === 'compact') {
+            const id = args[2];
+            if (!id) { console.error('Usage: alma thread compact <id>'); process.exit(1); }
+            const result = await api('POST', `/api/threads/${id}/compact`);
+            console.log(`✅ Compacted thread: ${id}`);
+            if (result && typeof result === 'object') prettyPrint(result);
+            return;
+        }
+
+        if (subcmd === 'messages') {
+            const id = args[2];
+            if (!id) { console.error('Usage: alma thread messages <id> [limit]'); process.exit(1); }
+            const limit = parseInt(args[3] || '20', 10);
+            const messages = await api('GET', `/api/threads/${id}/messages?limit=${limit}`);
+            if (Array.isArray(messages)) {
+                for (const m of messages) {
+                    const role = (m.role || 'unknown').padEnd(10);
+                    const content = truncate(typeof m.content === 'string' ? m.content : JSON.stringify(m.content), 80);
+                    console.log(`${role} ${content}`);
+                }
+                console.log(`\n(${messages.length} messages)`);
+            } else {
+                prettyPrint(messages);
+            }
+            return;
+        }
+
+        console.error('Usage: alma thread <create|delete|search|compact|messages>');
+        process.exit(1);
+    }
+
+    // ── Memory ──────────────────────────────────────────────
+    if (cmd === 'memory') {
+        const subcmd = args[1];
+
+        if (subcmd === 'list' || !subcmd) {
+            const memories = await api('GET', '/api/memories');
+            if (Array.isArray(memories)) {
+                if (memories.length === 0) { console.log('No memories.'); return; }
+                for (const m of memories) {
+                    console.log(`${m.id}  ${truncate(m.content || m.text || '', 70)}`);
+                }
+                console.log(`\n(${memories.length} memories)`);
+            } else {
+                prettyPrint(memories);
+            }
+            return;
+        }
+
+        if (subcmd === 'search') {
+            const query = args.slice(2).join(' ');
+            if (!query) { console.error('Usage: alma memory search <query>'); process.exit(1); }
+            const results = await api('POST', '/api/memories/search', { query });
+            if (Array.isArray(results) && results.length > 0) {
+                for (const m of results) {
+                    const score = m.score != null ? ` (${(m.score * 100).toFixed(0)}%)` : '';
+                    console.log(`${m.id}  ${truncate(m.content || m.text || '', 60)}${score}`);
+                }
+            } else {
+                console.log('No matching memories.');
+            }
+            return;
+        }
+
+        if (subcmd === 'add') {
+            const content = args.slice(2).join(' ');
+            if (!content) { console.error('Usage: alma memory add <content>'); process.exit(1); }
+            const mem = await api('POST', '/api/memories', { content });
+            console.log(`✅ Memory added: ${mem.id || '(ok)'}`);
+            return;
+        }
+
+        if (subcmd === 'delete') {
+            const id = args[2];
+            if (!id) { console.error('Usage: alma memory delete <id>'); process.exit(1); }
+            await api('DELETE', `/api/memories/${id}`);
+            console.log(`✅ Memory deleted: ${id}`);
+            return;
+        }
+
+        if (subcmd === 'stats') {
+            const stats = await api('GET', '/api/memories/stats');
+            prettyPrint(stats);
+            return;
+        }
+
+        console.error('Usage: alma memory <list|search|add|delete|stats>');
+        process.exit(1);
+    }
+
+    // ── Voices ──────────────────────────────────────────────
     if (cmd === 'voices') {
-        // Dynamically fetch available voices from the TTS provider
         const settings = await api('GET', '/api/settings');
         const provider = settings?.tts?.provider || 'elevenlabs';
         const apiKey = settings?.tts?.apiKey;
@@ -211,7 +444,6 @@ Environment:
                     const labels = v.labels || {};
                     const lang = labels.language || '?';
                     const gender = labels.gender || '?';
-                    const age = labels.age || '';
                     const accent = labels.accent || '';
                     const desc = labels.descriptive || '';
                     const current = v.voice_id === currentVoiceId ? ' ← current' : '';
@@ -232,21 +464,7 @@ Environment:
         return;
     }
 
-    if (cmd === 'threads') {
-        const limit = parseInt(args[1] || '10', 10);
-        const threads = await api('GET', `/api/threads?limit=${limit}`);
-        if (Array.isArray(threads)) {
-            for (const t of threads) {
-                const date = t.updatedAt || t.createdAt || '';
-                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}`);
-            }
-        } else {
-            prettyPrint(threads);
-        }
-        return;
-    }
-
-    // alma skill search <query> — search for skills on GitHub
+    // ── Skills ──────────────────────────────────────────────
     if (cmd === 'skill' && args[1] === 'search' && args[2]) {
         const query = args.slice(2).join(' ');
         try {
@@ -265,7 +483,6 @@ Environment:
         return;
     }
 
-    // alma skill list — list installed skills
     if (cmd === 'skill' && (args[1] === 'list' || !args[1])) {
         const skills = await api('GET', '/api/skills');
         if (Array.isArray(skills)) {
@@ -278,7 +495,6 @@ Environment:
         return;
     }
 
-    // alma skill install <github-url-or-name> — install a skill
     if (cmd === 'skill' && args[1] === 'install' && args[2]) {
         const source = args[2];
         console.log(`Installing skill from: ${source}...`);
@@ -287,7 +503,6 @@ Environment:
         const { execSync } = await import('child_process');
         const skillsDir = path.join(os.homedir(), '.config', 'alma', 'skills');
         try {
-            // If it's a GitHub URL or user/repo format
             const gitUrl = source.startsWith('http') ? source : `https://github.com/${source}`;
             const repoName = source.split('/').pop().replace('.git', '');
             execSync(`git clone --depth 1 ${gitUrl} ${path.join(skillsDir, repoName)}`, { stdio: 'inherit' });
@@ -298,7 +513,6 @@ Environment:
         return;
     }
 
-    // alma skill uninstall <name> — remove a skill
     if (cmd === 'skill' && args[1] === 'uninstall' && args[2]) {
         const os = await import('os');
         const path = await import('path');
@@ -311,6 +525,68 @@ Environment:
             console.error(`Skill not found: ${args[2]}`);
         }
         return;
+    }
+
+    // ── Usage ───────────────────────────────────────────────
+    if (cmd === 'usage') {
+        const stats = await api('GET', '/api/usage/stats');
+        prettyPrint(stats);
+        return;
+    }
+
+    // ── Export / Import ─────────────────────────────────────
+    if (cmd === 'export') {
+        const fs = await import('fs');
+        const resp = await apiRaw('GET', '/api/data/export');
+        const data = await resp.text();
+        const filename = `alma-export-${new Date().toISOString().slice(0, 10)}.json`;
+        fs.writeFileSync(filename, data);
+        console.log(`✅ Data exported to: ${filename}`);
+        return;
+    }
+
+    if (cmd === 'import') {
+        const file = args[1];
+        if (!file) { console.error('Usage: alma import <file>'); process.exit(1); }
+        const fs = await import('fs');
+        if (!fs.existsSync(file)) {
+            console.error(`File not found: ${file}`);
+            process.exit(1);
+        }
+        const data = JSON.parse(fs.readFileSync(file, 'utf-8'));
+        await api('POST', '/api/data/import', data);
+        console.log(`✅ Data imported from: ${file}`);
+        return;
+    }
+
+    // ── Workspace ───────────────────────────────────────────
+    if (cmd === 'workspace') {
+        const subcmd = args[1];
+
+        if (subcmd === 'list' || !subcmd) {
+            const workspaces = await api('GET', '/api/workspaces');
+            if (Array.isArray(workspaces)) {
+                if (workspaces.length === 0) { console.log('No workspaces.'); return; }
+                for (const w of workspaces) {
+                    console.log(`${w.id}  ${w.path || w.name || '(unknown)'}`);
+                }
+            } else {
+                prettyPrint(workspaces);
+            }
+            return;
+        }
+
+        if (subcmd === 'set') {
+            const id = args[2];
+            const wsPath = args[3];
+            if (!id || !wsPath) { console.error('Usage: alma workspace set <id> <path>'); process.exit(1); }
+            await api('PUT', `/api/workspaces/${id}`, { path: wsPath });
+            console.log(`✅ Workspace ${id} path set to: ${wsPath}`);
+            return;
+        }
+
+        console.error('Usage: alma workspace <list|set>');
+        process.exit(1);
     }
 
     console.error(`Unknown command: ${cmd}. Run 'alma help' for usage.`);
