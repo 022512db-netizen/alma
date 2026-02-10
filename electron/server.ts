@@ -8979,7 +8979,7 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
                           ? 'Windows'
                           : 'Linux';
                 const workspaceInfo = workspacePath
-                    ? `\n\nWORKING DIRECTORY - Your current working directory is: ${workspacePath}. All file operations and shell commands will be executed relative to this directory.`
+                    ? `\n\nWORKING DIRECTORY - Your current working directory is: ${workspacePath}. All file operations and shell commands will be executed relative to this directory.\n\nTHREAD ID - Your current thread ID is: ${threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${threadId}.md).`
                     : '';
                 // Check if it's Christmas time (Dec 24th 18:30+ or Dec 25th all day)
                 const month = now.getMonth(); // 0-indexed, December = 11
