@@ -457,10 +457,10 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 gen.accumulatedText += delta.text;
             } else if (delta.type === 'text-delta' && delta.textDelta) {
                 gen.accumulatedText += delta.textDelta;
-            } else if (delta.type === 'part_add' && delta.part?.type === 'tool-invocation') {
+            } else if (delta.type === 'part_add' && (delta.part?.type === 'tool-invocation' || delta.part?.type?.startsWith?.('tool-'))) {
                 const toolName = delta.part.toolInvocation?.toolName || delta.part.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
-                debugLog('[MessageBridge] Tool detected via delta:', toolName);
+                debugLog('[MessageBridge] Tool detected via delta:', toolName, 'partType:', delta.part?.type);
                 // React with 🤔 on first tool call to indicate thinking/working
                 if (gen.toolStatus.length === 1 && gen.userMessageId) {
                     this.bot?.setReaction(gen.chatId, gen.userMessageId, '🤔').catch(() => {});
@@ -517,6 +517,18 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 }
             } catch (err) {
                 debugLog('[MessageBridge] Fallback recovery error:', err instanceof Error ? err.stack || err.message : JSON.stringify(err));
+                // Try to notify user even on error — find chatId from DB
+                try {
+                    const sqliteForErr = databaseService.getSqlite();
+                    if (sqliteForErr) {
+                        const row = sqliteForErr
+                            .prepare('SELECT external_chat_id FROM channel_mappings WHERE platform = ? AND thread_id = ? AND is_active = 1 LIMIT 1')
+                            .get('telegram', data.threadId) as { external_chat_id: string } | undefined;
+                        if (row) {
+                            await this.bot?.sendMessage(parseInt(row.external_chat_id), '⚠️ 消息处理出现异常，请重试').catch(() => {});
+                        }
+                    }
+                } catch { /* last resort, ignore */ }
             }
             return;
         }
@@ -543,7 +555,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 const parts = (parsed as Record<string, unknown>).parts as Array<Record<string, unknown>> | undefined;
                 // Check if the last part is a tool invocation (meaning tools are still pending)
                 const lastPart = parts?.[parts.length - 1];
-                if (lastPart?.type === 'tool-invocation') {
+                if (lastPart?.type === 'tool-invocation' || (lastPart?.type as string)?.startsWith?.('tool-')) {
                     debugLog('[MessageBridge] Tool calls detected via DB check, waiting for next completion');
                     gen.accumulatedText = '';
                     gen.toolStatus = [];
