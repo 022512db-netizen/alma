@@ -652,89 +652,31 @@ Voice replies are also sent automatically. Keep responses concise since the user
      */
     private async detectAndReact(chatId: number, messageId: number, text: string): Promise<void> {
         try {
-            // Get the configured tool model and resolve provider API details dynamically
-            const toolModelResp = await fetch(`http://localhost:${this.port}/api/tool-model`);
-            if (!toolModelResp.ok) return;
-            const toolModelData = await toolModelResp.json();
-            const toolModel = toolModelData?.model;
-            if (!toolModel) return;
+            // Use the same tool model resolution as other Alma tools (lazy imports to avoid circular deps)
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const { parseModelString } = await import('../model-utils');
+            const { getAIModelByProviderId } = await import('../ai-model');
+            const { generateText } = await import('ai');
 
-            // Parse providerId:modelId
-            const colonIdx = toolModel.indexOf(':');
-            if (colonIdx === -1) return;
-            const providerId = toolModel.substring(0, colonIdx);
-            const modelId = toolModel.substring(colonIdx + 1);
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) return;
 
-            // Get provider config (apiKey, baseUrl, type)
-            const providersResp = await fetch(`http://localhost:${this.port}/api/providers`);
-            if (!providersResp.ok) return;
-            const providers = await providersResp.json();
-            const provider = providers.find((p: { id: string }) => p.id === providerId);
-            if (!provider?.apiKey) return;
+            const parsedModel = parseModelString(toolModelResult.model);
+            if (!parsedModel) return;
 
-            // Determine base URL based on provider type
-            let baseUrl = provider.baseUrl?.replace(/\/+$/, '');
-            if (!baseUrl) {
-                if (provider.type === 'openai') baseUrl = 'https://api.openai.com/v1';
-                else if (provider.type === 'anthropic') baseUrl = 'https://api.anthropic.com/v1';
-                else return; // Unsupported provider type for reaction detection
-            }
+            const { providerId, modelId } = parsedModel;
+            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            if (!aiModel) return;
 
-            // For Anthropic providers, use Messages API format
-            if (provider.type === 'anthropic') {
-                const chatResp = await fetch(`${baseUrl}/messages`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-api-key': provider.apiKey,
-                        'anthropic-version': '2023-06-01',
-                    },
-                    body: JSON.stringify({
-                        model: modelId,
-                        max_tokens: 10,
-                        system: 'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
-                        messages: [{ role: 'user', content: text }],
-                    }),
-                });
-                if (!chatResp.ok) {
-                    debugLog('[MessageBridge] detectAndReact Anthropic API error:', chatResp.status);
-                    return;
-                }
-                const result = await chatResp.json();
-                const emoji = result?.content?.[0]?.text?.trim();
-                if (emoji && emoji !== 'none' && emoji.length <= 4) {
-                    await this.bot?.setReaction(chatId, messageId, emoji);
-                    debugLog(`[MessageBridge] AI reaction: ${emoji} for message: ${text.substring(0, 50)}`);
-                }
-                return;
-            }
-
-            // OpenAI-compatible API (default)
-            const chatResp = await fetch(`${baseUrl}/chat/completions`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${provider.apiKey}`,
-                },
-                body: JSON.stringify({
-                    model: modelId,
-                    messages: [
-                        {
-                            role: 'system',
-                            content:
-                                'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
-                        },
-                        { role: 'user', content: text },
-                    ],
-                    max_tokens: 10,
-                }),
+            const result = await generateText({
+                model: aiModel,
+                system:
+                    'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
+                prompt: text,
+                maxTokens: 10,
             });
-            if (!chatResp.ok) {
-                debugLog('[MessageBridge] detectAndReact API error:', chatResp.status);
-                return;
-            }
-            const chatResult = await chatResp.json();
-            const emoji = chatResult?.choices?.[0]?.message?.content?.trim();
+
+            const emoji = result.text.trim();
             if (emoji && emoji !== 'none' && emoji.length <= 4) {
                 await this.bot?.setReaction(chatId, messageId, emoji);
                 debugLog(`[MessageBridge] AI reaction: ${emoji} for message: ${text.substring(0, 50)}`);
