@@ -146,6 +146,8 @@ Usage:
   alma config list                     List all settings (JSON)
 
   alma providers                       List configured providers
+  alma provider add <name> <type>      Add a new provider (flags: --api-key, --base-url, --models)
+  alma provider delete <id>            Remove a provider
   alma providers <id> models           List models for a provider
   alma models                          List all available models
   alma model set <provider:model>      Set default model
@@ -254,9 +256,44 @@ Environment:
     }
 
     // ── Providers ───────────────────────────────────────────
-    if (cmd === 'providers') {
-        const providerId = args[1];
-        
+    if (cmd === 'providers' || cmd === 'provider') {
+        const sub = args[1];
+
+        // alma provider add <name> <type> [--api-key KEY] [--base-url URL] [--models m1,m2,...]
+        if (sub === 'add' && args[2] && args[3]) {
+            const name = args[2];
+            const type = args[3]; // openai, anthropic, google, openrouter, etc.
+            const body = { name, type };
+            // Parse optional flags
+            for (let i = 4; i < args.length; i++) {
+                if ((args[i] === '--api-key' || args[i] === '-k') && args[i + 1]) {
+                    body.apiKey = args[++i];
+                } else if ((args[i] === '--base-url' || args[i] === '-u') && args[i + 1]) {
+                    body.baseURL = args[++i];
+                } else if ((args[i] === '--models' || args[i] === '-m') && args[i + 1]) {
+                    body.models = args[++i].split(',');
+                }
+            }
+            const result = await api('POST', '/api/providers', body);
+            if (result && result.id) {
+                console.log(`✅ Provider created: ${result.id} (${result.name})`);
+                if (body.apiKey) console.log('   API key: set');
+                if (body.baseURL) console.log(`   Base URL: ${body.baseURL}`);
+            } else {
+                prettyPrint(result);
+            }
+            return;
+        }
+
+        // alma provider delete <id>
+        if ((sub === 'delete' || sub === 'remove') && args[2]) {
+            const result = await api('DELETE', `/api/providers/${args[2]}`);
+            console.log(`✅ Provider deleted: ${args[2]}`);
+            return;
+        }
+
+        // alma providers <id> models
+        const providerId = sub;
         if (providerId && args[2] === 'models') {
             const models = await api('GET', `/api/providers/${providerId}/models`);
             if (Array.isArray(models)) {
