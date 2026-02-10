@@ -460,10 +460,14 @@ Voice replies are also sent automatically. Keep responses concise since the user
             } else if (delta.type === 'part_add' && delta.part?.type === 'tool-invocation') {
                 const toolName = delta.part.toolInvocation?.toolName || delta.part.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
+                debugLog('[MessageBridge] Tool detected via delta:', toolName);
                 // React with 🤔 on first tool call to indicate thinking/working
                 if (gen.toolStatus.length === 1 && gen.userMessageId) {
                     this.bot?.setReaction(gen.chatId, gen.userMessageId, '🤔').catch(() => {});
                 }
+            } else {
+                // Log unhandled delta types to debug tool detection issues
+                debugLog('[MessageBridge] Delta type:', delta.type, 'partType:', delta.partType, 'part?.type:', delta.part?.type);
             }
         }
         // No streaming edits — only send final message on generation_completed
@@ -480,9 +484,14 @@ Voice replies are also sent automatically. Keep responses concise since the user
             try {
                 const thread = databaseService.getThreadById(data.threadId);
                 if (!thread) return;
-                const mapping = channelMappingService.getActiveMapping('telegram');
-                if (!mapping || mapping.threadId !== data.threadId) return;
-                const chatId = parseInt(mapping.chatId);
+                // Find chatId by querying channel_mappings table directly
+                const sqlite = databaseService.getSqlite();
+                if (!sqlite) return;
+                const mappingRow = sqlite
+                    .prepare('SELECT external_chat_id FROM channel_mappings WHERE platform = ? AND thread_id = ? AND is_active = 1 LIMIT 1')
+                    .get('telegram', data.threadId) as { external_chat_id: string } | undefined;
+                if (!mappingRow) return;
+                const chatId = parseInt(mappingRow.external_chat_id);
                 const messages = databaseService.getMessages(data.threadId, 50);
                 const lastAssistant = [...messages].reverse().find((m: any) => {
                     const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
@@ -512,13 +521,37 @@ Voice replies are also sent automatically. Keep responses concise since the user
             return;
         }
 
-        // If there were tool calls in this round, don't finalize yet.
-        // Reset and wait for the next generation_completed (after tool execution).
+        // Check if this generation round involved tool calls.
+        // Method 1: delta-based tracking (from message_delta handler)
         if (gen.toolStatus.length > 0) {
-            debugLog('[MessageBridge] Tool calls detected, waiting for next completion. Tools:', gen.toolStatus.length);
-            gen.accumulatedText = ''; // Reset — the final text will come in next round
-            gen.toolStatus = []; // Reset tool tracking for next round
+            debugLog('[MessageBridge] Tool calls detected via deltas, waiting for next completion. Tools:', gen.toolStatus.length);
+            gen.accumulatedText = '';
+            gen.toolStatus = [];
             return;
+        }
+
+        // Method 2: If deltas missed tool calls, check the latest assistant message parts in DB.
+        // Only look at the LAST assistant message's parts to see if it ends with tool-invocation.
+        try {
+            const latestMsgs = databaseService.getMessages(data.threadId, 5);
+            const lastAsstMsg = [...latestMsgs].reverse().find((m: Record<string, unknown>) => {
+                const parsed = typeof m.message === 'string' ? JSON.parse(m.message as string) : m.message;
+                return (parsed as Record<string, unknown>).role === 'assistant';
+            });
+            if (lastAsstMsg) {
+                const parsed = typeof lastAsstMsg.message === 'string' ? JSON.parse(lastAsstMsg.message as string) : lastAsstMsg.message;
+                const parts = (parsed as Record<string, unknown>).parts as Array<Record<string, unknown>> | undefined;
+                // Check if the last part is a tool invocation (meaning tools are still pending)
+                const lastPart = parts?.[parts.length - 1];
+                if (lastPart?.type === 'tool-invocation') {
+                    debugLog('[MessageBridge] Tool calls detected via DB check, waiting for next completion');
+                    gen.accumulatedText = '';
+                    gen.toolStatus = [];
+                    return;
+                }
+            }
+        } catch {
+            // Ignore DB errors in tool detection
         }
 
         try {
@@ -629,6 +662,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
     }
 
     private cleanupGeneration(threadId: string): void {
+        debugLog('[MessageBridge] cleanupGeneration:', threadId, 'existed:', this.activeGenerations.has(threadId));
         const gen = this.activeGenerations.get(threadId);
         gen?.stopTyping?.();
         this.activeGenerations.delete(threadId);
