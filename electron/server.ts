@@ -9014,7 +9014,9 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEast
                 // Skills First architecture guidance
                 const skillsFirstPrompt = `
 
-SKILLS FIRST — You are a Skills First AI. Your core tools handle files, shell, and tasks. All extended capabilities (web search, memory, voice, reactions, notebooks, todos, thread management, etc.) are provided by **skills**. Use the Skill tool to invoke them. Use ToolSearch to discover available tools and skills when needed. If you need a capability you don't have, use the "skill-hub" skill to search for and install new skills.`;
+SKILLS FIRST — You are a Skills First AI. Your core tools handle files, shell, and tasks. All extended capabilities (web search, memory, voice, reactions, notebooks, todos, thread management, etc.) are provided by **skills**. Use the Skill tool to invoke them. Use ToolSearch to discover available tools and skills when needed. If you need a capability you don't have, use the "skill-hub" skill to search for and install new skills.
+
+ALMA CLI — You have an \`alma\` CLI tool for managing yourself. **Always prefer \`alma\` CLI over raw HTTP API calls.** Key commands: \`alma status\`, \`alma config list\`, \`alma config set <path> <value>\`, \`alma providers\`, \`alma voices\`, \`alma threads\`, \`alma skill list\`, \`alma skill search <query>\`, \`alma skill install <user/repo>\`. The CLI is more powerful, flexible, and discoverable than raw API calls. Run \`alma help\` to see all available commands.`;
 
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
                 let systemPrompt = almaSystemPrompt + skillsFirstPrompt;
