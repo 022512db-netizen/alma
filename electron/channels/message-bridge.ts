@@ -67,7 +67,8 @@ export class MessageBridge {
 
         this.bot = new TelegramBot(this.settings.botToken, {
             allowedUserIds: this.settings.allowedUserIds,
-            onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths) => this.handleMessage(chatId, userId, text, username, messageId, voiceFileId, imagePaths),
+            onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths) =>
+                this.handleMessage(chatId, userId, text, username, messageId, voiceFileId, imagePaths),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
         });
 
@@ -131,7 +132,15 @@ export class MessageBridge {
         this.reconnectTimer = setTimeout(() => this.connectWebSocket(), 3000);
     }
 
-    private async handleMessage(chatId: number, userId: number, text: string, username?: string, userMessageId?: number, voiceFileId?: string, imagePaths?: string[]): Promise<void> {
+    private async handleMessage(
+        chatId: number,
+        userId: number,
+        text: string,
+        username?: string,
+        userMessageId?: number,
+        voiceFileId?: string,
+        imagePaths?: string[]
+    ): Promise<void> {
         debugLog('[MessageBridge] handleMessage called', { chatId, userId, text, username, userMessageId, voiceFileId });
         try {
             // If voice message, transcribe first
@@ -462,7 +471,9 @@ Voice replies are also sent automatically. Keep responses concise since the user
 
     private async handleGenerationCompleted(data: { threadId: string }): Promise<void> {
         const gen = this.activeGenerations.get(data.threadId);
-        debugLog('[MessageBridge] handleGenerationCompleted called for:', data.threadId, 'gen exists:', !!gen, 'activeKeys:', [...this.activeGenerations.keys()]);
+        debugLog('[MessageBridge] handleGenerationCompleted called for:', data.threadId, 'gen exists:', !!gen, 'activeKeys:', [
+            ...this.activeGenerations.keys(),
+        ]);
         if (!gen) {
             // Fallback: gen was lost (race condition with tool continuations).
             // Try to recover by reading the latest assistant message from DB and sending it.
@@ -641,18 +652,72 @@ Voice replies are also sent automatically. Keep responses concise since the user
      */
     private async detectAndReact(chatId: number, messageId: number, text: string): Promise<void> {
         try {
-            // Use OpenAI API directly with gpt-4o-mini for lightweight emotion detection
-            const apiKey = this.getOpenAIApiKey();
-            if (!apiKey) return;
+            // Get the configured tool model and resolve provider API details dynamically
+            const toolModelResp = await fetch(`http://localhost:${this.port}/api/tool-model`);
+            if (!toolModelResp.ok) return;
+            const toolModelData = await toolModelResp.json();
+            const toolModel = toolModelData?.model;
+            if (!toolModel) return;
 
-            const chatResp = await fetch('https://api.openai.com/v1/chat/completions', {
+            // Parse providerId:modelId
+            const colonIdx = toolModel.indexOf(':');
+            if (colonIdx === -1) return;
+            const providerId = toolModel.substring(0, colonIdx);
+            const modelId = toolModel.substring(colonIdx + 1);
+
+            // Get provider config (apiKey, baseUrl, type)
+            const providersResp = await fetch(`http://localhost:${this.port}/api/providers`);
+            if (!providersResp.ok) return;
+            const providers = await providersResp.json();
+            const provider = providers.find((p: { id: string }) => p.id === providerId);
+            if (!provider?.apiKey) return;
+
+            // Determine base URL based on provider type
+            let baseUrl = provider.baseUrl?.replace(/\/+$/, '');
+            if (!baseUrl) {
+                if (provider.type === 'openai') baseUrl = 'https://api.openai.com/v1';
+                else if (provider.type === 'anthropic') baseUrl = 'https://api.anthropic.com/v1';
+                else return; // Unsupported provider type for reaction detection
+            }
+
+            // For Anthropic providers, use Messages API format
+            if (provider.type === 'anthropic') {
+                const chatResp = await fetch(`${baseUrl}/messages`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-api-key': provider.apiKey,
+                        'anthropic-version': '2023-06-01',
+                    },
+                    body: JSON.stringify({
+                        model: modelId,
+                        max_tokens: 10,
+                        system: 'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
+                        messages: [{ role: 'user', content: text }],
+                    }),
+                });
+                if (!chatResp.ok) {
+                    debugLog('[MessageBridge] detectAndReact Anthropic API error:', chatResp.status);
+                    return;
+                }
+                const result = await chatResp.json();
+                const emoji = result?.content?.[0]?.text?.trim();
+                if (emoji && emoji !== 'none' && emoji.length <= 4) {
+                    await this.bot?.setReaction(chatId, messageId, emoji);
+                    debugLog(`[MessageBridge] AI reaction: ${emoji} for message: ${text.substring(0, 50)}`);
+                }
+                return;
+            }
+
+            // OpenAI-compatible API (default)
+            const chatResp = await fetch(`${baseUrl}/chat/completions`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${apiKey}`,
+                    Authorization: `Bearer ${provider.apiKey}`,
                 },
                 body: JSON.stringify({
-                    model: 'gpt-4o-mini',
+                    model: modelId,
                     messages: [
                         {
                             role: 'system',
