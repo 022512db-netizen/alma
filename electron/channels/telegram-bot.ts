@@ -28,6 +28,12 @@ interface TelegramUpdate {
         document?: { file_id: string; file_unique_id: string; file_name?: string; mime_type?: string; file_size?: number };
         caption?: string;
         date: number;
+        reply_to_message?: {
+            message_id: number;
+            from?: { id: number; first_name?: string; username?: string; is_bot?: boolean };
+            text?: string;
+            caption?: string;
+        };
     };
     callback_query?: {
         id: string;
@@ -45,6 +51,7 @@ interface TelegramSendResult {
 
 export class TelegramBot {
     private token: string;
+    private botId: number | null = null;
     private offset = 0;
     private running = false;
     private abortController: AbortController | null = null;
@@ -84,6 +91,16 @@ export class TelegramBot {
     async start(): Promise<void> {
         if (this.running) return;
         this.running = true;
+        // Fetch bot's own ID for reply detection
+        try {
+            const me = await this.apiCall('getMe');
+            if (me.ok && me.result?.id) {
+                this.botId = me.result.id;
+                console.log(`[TelegramBot] Bot ID: ${this.botId}`);
+            }
+        } catch (err) {
+            console.error('[TelegramBot] Failed to get bot info:', err);
+        }
         console.log('[TelegramBot] Starting long polling...');
         this.pollLoop();
     }
@@ -140,10 +157,13 @@ export class TelegramBot {
             return;
         }
 
+        // Build reply context (used across all message types)
+        const replyContext = this.buildReplyContext(msg.reply_to_message);
+
         // Handle voice/audio messages
         const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
         if (voiceFileId) {
-            this.onMessage(chatId, userId, '', msg.from.username, msg.message_id, voiceFileId);
+            this.onMessage(chatId, userId, replyContext || '', msg.from.username, msg.message_id, voiceFileId);
             return;
         }
 
@@ -162,7 +182,8 @@ export class TelegramBot {
                     const localPath = `/tmp/alma-telegram-photo-${Date.now()}${ext}`;
                     
                     fs.writeFileSync(localPath, buffer);
-                    const caption = msg.caption?.trim() || 'User sent a photo';
+                    let caption = msg.caption?.trim() || 'User sent a photo';
+                    if (replyContext) caption = `${replyContext} ${caption}`;
                     this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, [localPath]);
                     return;
                 }
@@ -213,7 +234,11 @@ export class TelegramBot {
         }
 
         if (!msg.text) return;
-        const text = msg.text.trim();
+        let text = msg.text.trim();
+
+        if (replyContext) {
+            text = `${replyContext} ${text}`;
+        }
 
         // Check for commands
         if (text.startsWith('/')) {
@@ -371,6 +396,25 @@ export class TelegramBot {
 
     async sendRecordVoiceAction(chatId: number): Promise<void> {
         await this.apiCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+    }
+
+    /**
+     * Build a reply context prefix from a reply_to_message.
+     * Returns null if there's no reply or no quoted text.
+     */
+    private buildReplyContext(replyTo?: TelegramUpdate['message']['reply_to_message']): string | null {
+        if (!replyTo) return null;
+        const quotedText = (replyTo.text || replyTo.caption || '').trim();
+        if (!quotedText) return null;
+
+        const maxLen = 200;
+        const truncated = quotedText.length > maxLen ? quotedText.substring(0, maxLen) + '...' : quotedText;
+
+        const isBotMessage = replyTo.from?.id === this.botId;
+        if (isBotMessage) {
+            return `[Replying to your message: "${truncated}"]`;
+        }
+        return `[Replying to: "${truncated}"]`;
     }
 
     private sleep(ms: number): Promise<void> {
