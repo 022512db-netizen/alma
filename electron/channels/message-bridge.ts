@@ -457,7 +457,10 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 gen.accumulatedText += delta.text;
             } else if (delta.type === 'text-delta' && delta.textDelta) {
                 gen.accumulatedText += delta.textDelta;
-            } else if (delta.type === 'part_add' && (delta.part?.type === 'tool-invocation' || delta.part?.type?.startsWith?.('tool-'))) {
+            } else if (
+                delta.type === 'part_add' &&
+                (delta.part?.type === 'tool-invocation' || (delta.part?.type?.startsWith?.('tool-') && !delta.part?.type?.includes?.('result')))
+            ) {
                 const toolName = delta.part.toolInvocation?.toolName || delta.part.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
                 debugLog('[MessageBridge] Tool detected via delta:', toolName, 'partType:', delta.part?.type);
@@ -528,7 +531,9 @@ Voice replies are also sent automatically. Keep responses concise since the user
                             await this.bot?.sendMessage(parseInt(row.external_chat_id), '⚠️ 消息处理出现异常，请重试').catch(() => {});
                         }
                     }
-                } catch { /* last resort, ignore */ }
+                } catch {
+                    /* last resort, ignore */
+                }
             }
             return;
         }
@@ -536,10 +541,18 @@ Voice replies are also sent automatically. Keep responses concise since the user
         // Check if this generation round involved tool calls.
         // Method 1: delta-based tracking (from message_delta handler)
         if (gen.toolStatus.length > 0) {
-            debugLog('[MessageBridge] Tool calls detected via deltas, waiting for next completion. Tools:', gen.toolStatus.length);
-            gen.accumulatedText = '';
-            gen.toolStatus = [];
-            return;
+            // If we have accumulated text AND tool calls, the text is the final response
+            // after tool execution — proceed to send it instead of waiting
+            if (gen.accumulatedText.trim()) {
+                debugLog('[MessageBridge] Tool calls detected but also have text response, sending final text. Tools:', gen.toolStatus.length);
+                gen.toolStatus = [];
+                // Fall through to send the accumulated text
+            } else {
+                debugLog('[MessageBridge] Tool calls detected via deltas, waiting for next completion. Tools:', gen.toolStatus.length);
+                gen.accumulatedText = '';
+                gen.toolStatus = [];
+                return;
+            }
         }
 
         // Method 2: If deltas missed tool calls, check the latest assistant message parts in DB.
@@ -716,8 +729,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
 
             const result = await generateText({
                 model: aiModel,
-                system:
-                    'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
+                system: 'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
                 prompt: text,
                 maxTokens: 10,
             });
