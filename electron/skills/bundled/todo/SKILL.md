@@ -1,57 +1,79 @@
 ---
 name: todo
-description: Manage a structured task list for coding sessions. Track progress on complex multi-step tasks. Shows real-time progress to the user.
+description: Manage a structured task list using a Markdown file in the workspace. Track progress on complex multi-step tasks. File-based — just Read and Write the todo file.
 allowed-tools:
-  - Bash
+  - Read
+  - Write
 ---
 
 # Todo Skill
 
-Create and manage a structured task list for your current session.
+Manage tasks using a Markdown file at `.alma/todos.md` in the current workspace directory.
 
-## Write/Update Todos
+## File Format
 
-```bash
-curl -s -X POST http://localhost:23001/api/todos \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "todos": [
-      {"content": "Fix authentication bug", "activeForm": "Fixing authentication bug", "status": "in_progress"},
-      {"content": "Add unit tests", "activeForm": "Adding unit tests", "status": "pending"},
-      {"content": "Update documentation", "activeForm": "Updating documentation", "status": "pending"}
-    ]
-  }'
+```markdown
+# Todos
+
+- [x] Fix authentication bug
+- [ ] ~Add unit tests~ *(in progress)*
+- [ ] Update documentation
+- [ ] Write changelog
 ```
 
-## Read Current Todos
+### Status markers
+- `- [ ]` — pending
+- `- [ ] ~Task name~ *(in progress)*` — currently working on
+- `- [x]` — completed
 
-```bash
-curl -s http://localhost:23001/api/todos | jq '.todos'
-```
+## How to Use
 
-## Task States
+1. **Read** the file to see current tasks: `Read .alma/todos.md`
+2. **Write** the file to update tasks: `Write .alma/todos.md`
+3. Create the `.alma/` directory if it doesn't exist
 
-- **pending** — Not yet started
-- **in_progress** — Currently working on (limit to ONE at a time)
-- **completed** — Task finished successfully
+## Rules
+
+- Only ONE task should be *in progress* at a time
+- Mark tasks `[x]` IMMEDIATELY after finishing — don't batch
+- Keep the full list when updating (this is a replace, not append)
+- Add new tasks at the bottom
 
 ## When to Use
 
-1. Complex multi-step tasks (3+ steps)
-2. User provides multiple tasks
-3. User explicitly requests a todo list
-4. Non-trivial tasks requiring careful planning
+- Complex multi-step tasks (3+ steps)
+- User provides multiple related tasks
+- User explicitly asks for a task list
+- Non-trivial work requiring progress tracking
 
 ## When NOT to Use
 
-1. Single, straightforward tasks
-2. Trivial tasks completable in <3 steps
-3. Purely conversational or informational requests
+- Single, simple tasks
+- Quick conversational responses
+- Tasks completable in <3 steps
 
-## Important Rules
+## Example Session
 
-- Each todo needs both `content` (imperative: "Fix bug") and `activeForm` (continuous: "Fixing bug")
-- Exactly ONE task should be `in_progress` at any time
-- Mark tasks `completed` IMMEDIATELY after finishing — don't batch
-- ONLY mark completed when FULLY accomplished (no partial, no failing tests)
-- Every update sends the FULL list (this is a replace operation, not append)
+First, create the file:
+```
+Write .alma/todos.md
+
+# Todos
+
+- [ ] ~Refactor database layer~ *(in progress)*
+- [ ] Add migration support
+- [ ] Update API endpoints
+- [ ] Write tests
+```
+
+After completing first task:
+```
+Write .alma/todos.md
+
+# Todos
+
+- [x] Refactor database layer
+- [ ] ~Add migration support~ *(in progress)*
+- [ ] Update API endpoints
+- [ ] Write tests
+```
