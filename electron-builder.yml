@@ -30,6 +30,8 @@ extraResources:
     to: AppIcons
   - from: electron/skills/bundled
     to: bundled-skills
+  - from: bin/alma
+    to: cli/alma
 mac:
   extraResources:
     - from: vendor/bun/darwin-${arch}

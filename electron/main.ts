@@ -2625,6 +2625,51 @@ ipcMain.handle('plugin-input-box-cancel', () => {
     inputBoxWindow?.close();
 });
 
+/**
+ * Install alma CLI wrapper to /usr/local/bin/alma
+ * Uses the bundled Bun runtime so users don't need Node.js installed
+ */
+function installCliWrapper(): void {
+    if (!app.isPackaged) return; // Only for packaged app
+
+    try {
+        const cliSource = path.join(process.resourcesPath, 'cli', 'alma');
+        if (!fs.existsSync(cliSource)) {
+            console.log('[CLI] CLI script not found in resources, skipping wrapper install');
+            return;
+        }
+
+        const wrapperPath = '/usr/local/bin/alma';
+        const bunPath = process.platform === 'win32' ? path.join(process.resourcesPath, 'bun', 'bun.exe') : path.join(process.resourcesPath, 'bun', 'bun');
+
+        // Build wrapper script content
+        let wrapperContent: string;
+        if (process.platform === 'win32') {
+            wrapperContent = `@echo off\r\n"${bunPath}" "${cliSource}" %*\r\n`;
+        } else {
+            wrapperContent = `#!/bin/bash\nexec "${bunPath}" "${cliSource}" "$@"\n`;
+        }
+
+        // Check if wrapper already exists with same content
+        if (fs.existsSync(wrapperPath)) {
+            const existing = fs.readFileSync(wrapperPath, 'utf-8');
+            if (existing === wrapperContent) {
+                return; // Already up to date
+            }
+        }
+
+        // Try to write wrapper (may need elevated permissions)
+        fs.writeFileSync(wrapperPath, wrapperContent, { mode: 0o755 });
+        console.log('[CLI] Installed alma CLI wrapper to', wrapperPath);
+    } catch (error: unknown) {
+        // Permission denied is expected — user can manually install
+        const msg = error instanceof Error ? error.message : String(error);
+        if (!msg.includes('EACCES') && !msg.includes('EPERM')) {
+            console.warn('[CLI] Failed to install CLI wrapper:', msg);
+        }
+    }
+}
+
 app.whenReady().then(async () => {
     logStartup('app.whenReady() triggered');
 
@@ -2645,6 +2690,9 @@ app.whenReady().then(async () => {
     logStartup('Starting PATH fix...');
     ensurePathFixed();
     logStartup('PATH fix completed');
+
+    // Install CLI wrapper to /usr/local/bin/alma (packaged app only)
+    installCliWrapper();
 
     // Initialize sandbox runtime for secure bash command execution
     if (isSandboxSupported()) {
