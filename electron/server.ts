@@ -12113,6 +12113,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // Start background usage data migration if needed
                 this.startBackgroundUsageMigrationIfNeeded();
 
+                // Start heartbeat self-check
+                this.startHeartbeat();
+
                 // Start Telegram bot if enabled
                 this.initializeTelegramBot();
 
@@ -15887,6 +15890,48 @@ ${result.logs}
     // ========================================================================
     // Telegram Bot Integration
     // ========================================================================
+
+    private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
+
+    private startHeartbeat(): void {
+        const HEARTBEAT_INTERVAL = 30_000; // 30 seconds
+        let consecutiveFailures = 0;
+
+        this.heartbeatInterval = setInterval(async () => {
+            try {
+                const response = await fetch(`http://127.0.0.1:${this.port}/api/health`);
+                if (response.ok) {
+                    consecutiveFailures = 0;
+                } else {
+                    consecutiveFailures++;
+                    console.warn(`[Heartbeat] Health check failed (${consecutiveFailures}): status ${response.status}`);
+                }
+            } catch (error) {
+                consecutiveFailures++;
+                console.error(`[Heartbeat] Health check error (${consecutiveFailures}):`, error);
+            }
+
+            if (consecutiveFailures >= 3) {
+                console.error(`[Heartbeat] ${consecutiveFailures} consecutive failures! Attempting recovery...`);
+                try {
+                    // Try to restart the server
+                    if (this.server) {
+                        this.server.close();
+                    }
+                    this.server = createServer(this.app);
+                    this.server.listen(this.port, '127.0.0.1', () => {
+                        console.log(`[Heartbeat] Server recovered on port ${this.port}`);
+                        this.setupWebSocket();
+                        consecutiveFailures = 0;
+                    });
+                } catch (recoveryError) {
+                    console.error('[Heartbeat] Recovery failed, app may need manual restart:', recoveryError);
+                }
+            }
+        }, HEARTBEAT_INTERVAL);
+
+        console.log(`[Heartbeat] Started (every ${HEARTBEAT_INTERVAL / 1000}s)`);
+    }
 
     private initializeTelegramBot(): void {
         try {
