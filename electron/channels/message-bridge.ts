@@ -177,12 +177,19 @@ export class MessageBridge {
                 const busyThreadId = threadId;
                 debugLog('[MessageBridge] Thread busy, creating new thread. Busy thread:', busyThreadId);
 
+                // Collect ALL busy thread IDs for context
+                const allBusyThreadIds = [...this.activeGenerations.keys()];
+                debugLog('[MessageBridge] All busy threads:', allBusyThreadIds);
+
                 const newThread = databaseService.createThread(username ? `Telegram: ${username}` : 'Telegram Chat', defaultModel);
                 channelMappingService.setActiveThread('telegram', String(chatId), String(userId), newThread.id);
                 threadId = newThread.id;
 
-                // Tell the AI about the busy thread so it can use ReadThread to get context
-                text = `[System: Previous thread (${busyThreadId}) is still processing. Use ReadThread tool to get context if needed.]\n\n${text}`;
+                // Tell the AI about ALL busy threads so it can use ReadThread to get context
+                const busyInfo = allBusyThreadIds.length === 1
+                    ? `Previous thread (${allBusyThreadIds[0]}) is still processing.`
+                    : `${allBusyThreadIds.length} threads are still processing: ${allBusyThreadIds.join(', ')}.`;
+                text = `[System: ${busyInfo} Use ReadThread tool to get context from any of them if needed.]\n\n${text}`;
                 debugLog('[MessageBridge] New thread created:', threadId);
             }
 
