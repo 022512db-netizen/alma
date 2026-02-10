@@ -2717,7 +2717,7 @@ let isIntentionalQuit = false;
 // Auto-relaunch on crash (renderer/GPU process gone)
 app.on('render-process-gone', (_event, _webContents, details) => {
     console.error(`[CrashRecovery] Render process gone: ${details.reason}`);
-    if (!isIntentionalQuit && (details.reason === 'crashed' || details.reason === 'oom')) {
+    if (!isIntentionalQuit && details.reason !== 'clean-exit') {
         console.log('[CrashRecovery] Relaunching app...');
         app.relaunch();
         app.exit(0);
@@ -2726,8 +2726,8 @@ app.on('render-process-gone', (_event, _webContents, details) => {
 
 app.on('child-process-gone', (_event, details) => {
     console.error(`[CrashRecovery] Child process gone: ${details.type} reason=${details.reason}`);
-    if (!isIntentionalQuit && details.type === 'GPU' && (details.reason === 'crashed' || details.reason === 'launch-failed')) {
-        console.log('[CrashRecovery] GPU crash, relaunching app...');
+    if (!isIntentionalQuit && (details.reason === 'crashed' || details.reason === 'launch-failed' || details.reason === 'abnormal-exit')) {
+        console.log(`[CrashRecovery] ${details.type} process crash, relaunching app...`);
         app.relaunch();
         app.exit(0);
     }
