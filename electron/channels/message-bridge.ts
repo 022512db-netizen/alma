@@ -641,29 +641,33 @@ Voice replies are also sent automatically. Keep responses concise since the user
      */
     private async detectAndReact(chatId: number, messageId: number, text: string): Promise<void> {
         try {
-            // Get tool model for lightweight analysis
-            const resp = await fetch('http://localhost:23001/api/tool-model');
-            if (!resp.ok) return;
-            const toolModel = await resp.json();
-            if (!toolModel?.model) return;
+            // Use OpenAI API directly with gpt-4o-mini for lightweight emotion detection
+            const apiKey = this.getOpenAIApiKey();
+            if (!apiKey) return;
 
-            const chatResp = await fetch('http://localhost:23001/api/chat/completions', {
+            const chatResp = await fetch('https://api.openai.com/v1/chat/completions', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${apiKey}`,
+                },
                 body: JSON.stringify({
-                    model: toolModel.model,
+                    model: 'gpt-4o-mini',
                     messages: [
                         {
                             role: 'system',
                             content:
-                                'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢"',
+                                'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
                         },
                         { role: 'user', content: text },
                     ],
                     max_tokens: 10,
                 }),
             });
-            if (!chatResp.ok) return;
+            if (!chatResp.ok) {
+                debugLog('[MessageBridge] detectAndReact API error:', chatResp.status);
+                return;
+            }
             const chatResult = await chatResp.json();
             const emoji = chatResult?.choices?.[0]?.message?.content?.trim();
             if (emoji && emoji !== 'none' && emoji.length <= 4) {
