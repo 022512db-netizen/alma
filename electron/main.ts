@@ -569,6 +569,7 @@ function createTray() {
             label: 'Quit Alma',
             click: () => {
                 // Force quit - close all windows and quit app
+                isIntentionalQuit = true;
                 if (win && !win.isDestroyed()) {
                     win.destroy();
                 }
@@ -2067,10 +2068,7 @@ ipcMain.handle('snapshot-cleanup', async (_, workspaceRoot: string, keepCount?: 
 // Helper to sync all cookies from defaultSession to a target session
 const syncAllCookiesToToolSessions = async () => {
     try {
-        const targetSessions = [
-            session.fromPartition('persist:websearch'),
-            session.fromPartition('persist:webfetch'),
-        ];
+        const targetSessions = [session.fromPartition('persist:websearch'), session.fromPartition('persist:webfetch')];
 
         const cookies = await session.defaultSession.cookies.get({});
         if (cookies.length === 0) {
@@ -2082,7 +2080,7 @@ const syncAllCookiesToToolSessions = async () => {
             for (const targetSession of targetSessions) {
                 try {
                     const protocol = cookie.secure ? 'https' : 'http';
-                    const cookieDomain = cookie.domain?.startsWith('.') ? cookie.domain.substring(1) : (cookie.domain || '');
+                    const cookieDomain = cookie.domain?.startsWith('.') ? cookie.domain.substring(1) : cookie.domain || '';
                     if (!cookieDomain) continue;
                     const url = `${protocol}://${cookieDomain}${cookie.path || '/'}`;
 
@@ -2160,10 +2158,7 @@ ipcMain.handle('webfetch-open-debug-window', async (_, url?: string) => {
 // but the search/fetch tools use separate partitions. This syncs auth cookies after login.
 const syncGoogleCookiesToToolSessions = async () => {
     try {
-        const targetSessions = [
-            session.fromPartition('persist:websearch'),
-            session.fromPartition('persist:webfetch'),
-        ];
+        const targetSessions = [session.fromPartition('persist:websearch'), session.fromPartition('persist:webfetch')];
 
         // Get all Google cookies from defaultSession
         const cookies = await session.defaultSession.cookies.get({ domain: 'google.com' });
@@ -2175,7 +2170,7 @@ const syncGoogleCookiesToToolSessions = async () => {
         for (const cookie of cookies) {
             for (const targetSession of targetSessions) {
                 const protocol = cookie.secure ? 'https' : 'http';
-                const cookieDomain = cookie.domain?.startsWith('.') ? cookie.domain.substring(1) : (cookie.domain || 'google.com');
+                const cookieDomain = cookie.domain?.startsWith('.') ? cookie.domain.substring(1) : cookie.domain || 'google.com';
                 const url = `${protocol}://${cookieDomain}${cookie.path || '/'}`;
 
                 let sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict' = 'unspecified';
@@ -2716,8 +2711,31 @@ app.whenReady().then(async () => {
     });
 });
 
+// Track intentional quit vs crash
+let isIntentionalQuit = false;
+
+// Auto-relaunch on crash (renderer/GPU process gone)
+app.on('render-process-gone', (_event, _webContents, details) => {
+    console.error(`[CrashRecovery] Render process gone: ${details.reason}`);
+    if (!isIntentionalQuit && (details.reason === 'crashed' || details.reason === 'oom')) {
+        console.log('[CrashRecovery] Relaunching app...');
+        app.relaunch();
+        app.exit(0);
+    }
+});
+
+app.on('child-process-gone', (_event, details) => {
+    console.error(`[CrashRecovery] Child process gone: ${details.type} reason=${details.reason}`);
+    if (!isIntentionalQuit && details.type === 'GPU' && (details.reason === 'crashed' || details.reason === 'launch-failed')) {
+        console.log('[CrashRecovery] GPU crash, relaunching app...');
+        app.relaunch();
+        app.exit(0);
+    }
+});
+
 // Clean up on app quit
 app.on('before-quit', () => {
+    isIntentionalQuit = true;
     // Unregister all global shortcuts
     globalShortcut.unregisterAll();
 
