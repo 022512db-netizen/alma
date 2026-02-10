@@ -62,7 +62,8 @@ import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK } from './tools/pluginTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
-import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
+import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
+import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
 import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
@@ -1853,6 +1854,15 @@ export class APIServer {
         this.app.get('/api/usage/stats', this.getUsageStats.bind(this));
         this.app.get('/api/usage/migration-status', this.getUsageMigrationStatus.bind(this));
         this.app.post('/api/usage/start-migration', this.startUsageMigration.bind(this));
+
+        // Skills-first API routes (voice, reaction, todo, plan-mode)
+        this.app.post('/api/voice/send', this.sendVoiceApi.bind(this));
+        this.app.post('/api/reaction/set', this.setReactionApi.bind(this));
+        this.app.get('/api/todos', this.getTodosApi.bind(this));
+        this.app.post('/api/todos', this.writeTodosApi.bind(this));
+        this.app.get('/api/plan-mode', this.getPlanModeApi.bind(this));
+        this.app.post('/api/plan-mode/enter', this.enterPlanModeApi.bind(this));
+        this.app.post('/api/plan-mode/exit', this.exitPlanModeApi.bind(this));
 
         // 404 catch-all for unmatched routes (must be last)
         this.app.use('/api/{*path}', (req, res) => {
@@ -4548,7 +4558,8 @@ export class APIServer {
 
     // Removed provider-specific patching; normalization above is provider-agnostic.
 
-    private resolveToolSelection(toolKeys?: string[] | null, threadId?: string): Record<string, any> | undefined {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    private resolveToolSelection(toolKeys?: string[] | null, _threadId?: string): Record<string, any> | undefined {
         console.log('[Tools] resolveToolSelection called with toolKeys:', toolKeys);
 
         if (!Array.isArray(toolKeys) || toolKeys.length === 0) {
@@ -4636,16 +4647,7 @@ export class APIServer {
             return undefined;
         }
 
-        // Auto-inject Recall tool if:
-        // 1. Tools are enabled (toolEntries.length > 0)
-        // 2. Memory feature is enabled
-        // 3. Not in incognito mode (if threadId is provided)
-        // 4. Recall is not already in the list
-        const memorySettings = this.getMemorySettings();
-        const isIncognito = threadId ? databaseService.getThreadById(threadId)?.isIncognito : false;
-        if (memorySettings.enabled && !isIncognito && !toolKeys.includes('Recall')) {
-            toolEntries.push(['Recall', builtInTools.Recall]);
-        }
+        // Memory recall is now handled by the memory-management skill (no auto-inject needed)
 
         // Auto-inject ToolSearch tool if:
         // 1. Tools are enabled (toolEntries.length > 0)
@@ -4664,7 +4666,8 @@ export class APIServer {
      * Load ALL available tools (built-in + MCP + plugin) for use with activeTools filtering.
      * This enables ToolSearch to dynamically activate tools discovered during execution.
      */
-    private resolveAllAvailableTools(threadId?: string): Record<string, any> {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    private resolveAllAvailableTools(_threadId?: string): Record<string, any> {
         console.log('[Tools] resolveAllAvailableTools called');
 
         const toolEntries: [string, any][] = [];
@@ -4695,13 +4698,7 @@ export class APIServer {
             console.log('[Tools] Added plugin tools:', Object.keys(pluginToolSet));
         }
 
-        // Auto-inject Recall if memory is enabled and not incognito
-        const memorySettings = this.getMemorySettings();
-        const isIncognito = threadId ? databaseService.getThreadById(threadId)?.isIncognito : false;
-        const hasRecall = toolEntries.some(([key]) => key === 'Recall');
-        if (memorySettings.enabled && !isIncognito && !hasRecall) {
-            toolEntries.push(['Recall', builtInTools.Recall]);
-        }
+        // Memory recall is now a skill, no auto-injection needed
 
         const allTools = Object.fromEntries(toolEntries);
         console.log('[Tools] All available tools loaded:', Object.keys(allTools).length, 'tools');
@@ -8855,7 +8852,7 @@ ${memoryList}`;
                 if (!provider || provider.type !== 'acp') {
                     // Auto-inject artifact tools when artifact mode is enabled
                     if (threadForAnalysis?.enableArtifacts) {
-                        const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Recall', 'WebSearch', 'WebFetch', 'TodoWrite'];
+                        const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Skill'];
                         for (const tool of artifactTools) {
                             if (!effectiveToolKeys.includes(tool)) {
                                 effectiveToolKeys.push(tool);
@@ -9014,8 +9011,13 @@ IMPORTANT - Today's date is ${currentDate} (user's timezone: ${userTimezone}). T
 
 SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}`;
 
+                // Skills First architecture guidance
+                const skillsFirstPrompt = `
+
+SKILLS FIRST — You are a Skills First AI. Your core tools handle files, shell, and tasks. All extended capabilities (web search, memory, voice, reactions, notebooks, todos, thread management, etc.) are provided by **skills**. Use the Skill tool to invoke them. Use ToolSearch to discover available tools and skills when needed. If you need a capability you don't have, use the "skill-hub" skill to search for and install new skills.`;
+
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
-                let systemPrompt = almaSystemPrompt;
+                let systemPrompt = almaSystemPrompt + skillsFirstPrompt;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();
@@ -9172,12 +9174,8 @@ Common Strudel patterns:
 Always use \`strudel\` as the language identifier for music code blocks.`;
                 systemPrompt = `${systemPrompt}\n${liveCodingGuidance}`;
 
-                // Add Recall tool guidance if available
-                if (selectedTools && 'Recall' in selectedTools) {
-                    const recallGuidance = `
-MEMORY RETRIEVAL - You have access to a persistent memory system containing valuable context from past interactions, including user preferences, prior decisions, project details, and historical conversations. When the information provided in the current conversation is insufficient to fully address the user's request, proactively use the Recall tool to search your memory for relevant context. Do not ask the user for information that may already exist in memory—retrieve it yourself first.`;
-                    systemPrompt = `${systemPrompt}\n${recallGuidance}`;
-                }
+                // Memory recall guidance (now handled by memory-management skill)
+                // The skill is auto-selected when relevant via the skills system
 
                 // Add ToolSearch tool guidance if available
                 if (selectedTools && 'ToolSearch' in selectedTools) {
@@ -9264,56 +9262,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     }
                 }
 
-                // Add TodoWrite tool guidance if available
-                if (selectedTools && 'TodoWrite' in selectedTools) {
-                    const todoWriteGuidance = `
-TASK MANAGEMENT - You have access to the TodoWrite tool to help you manage and plan tasks. Use this tool VERY frequently to ensure that you are tracking your tasks and giving the user visibility into your progress.
-These tools are also EXTREMELY helpful for planning tasks, and for breaking down larger complex tasks into smaller steps. If you do not use this tool when planning, you may forget to do important tasks - and that is unacceptable.
-
-It is critical that you mark todos as completed as soon as you are done with a task. Do not batch up multiple tasks before marking them as completed.
-
-Examples:
-
-<example>
-user: Run the build and fix any type errors
-assistant: I'm going to use the TodoWrite tool to write the following items to the todo list:
-- Run the build
-- Fix any type errors
-
-I'm now going to run the build using Bash.
-
-Looks like I found 10 type errors. I'm going to use the TodoWrite tool to write 10 items to the todo list.
-
-marking the first todo as in_progress
-
-Let me start working on the first item...
-
-The first item has been fixed, let me mark the first todo as completed, and move on to the second item...
-..
-..
-</example>
-In the above example, the assistant completes all the tasks, including the 10 error fixes and running the build and fixing all errors.
-
-<example>
-user: Help me write a new feature that allows users to track their usage metrics and export them to various formats
-assistant: I'll help you implement a usage metrics tracking and export feature. Let me first use the TodoWrite tool to plan this task.
-Adding the following todos to the todo list:
-1. Research existing metrics tracking in the codebase
-2. Design the metrics collection system
-3. Implement core metrics tracking functionality
-4. Create export functionality for different formats
-
-Let me start by researching the existing codebase to understand what metrics we might already be tracking and how we can build on that.
-
-I'm going to search for any existing metrics or telemetry code in the project.
-
-I've found some existing telemetry code. Let me mark the first todo as in_progress and start designing our metrics tracking system based on what I've learned...
-
-[Assistant continues implementing the feature step by step, marking todos as in_progress and completed as they go]
-</example>`;
-                    systemPrompt = `${systemPrompt}\n${todoWriteGuidance}`;
-                    console.log('[TodoWrite] Injected task management guidance into system prompt');
-                }
+                // TodoWrite guidance is now part of the todo skill
 
                 // Inject Telegram-specific capabilities when message comes from Telegram
                 if (opts?.source === 'telegram') {
@@ -9603,10 +9552,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         if (typeof lastUserMsg.content === 'string') {
                             lastUserMsg.content = `${memoryContext}\n\n${lastUserMsg.content}`;
                         } else if (Array.isArray(lastUserMsg.content)) {
-                            lastUserMsg.content = [
-                                { type: 'text' as const, text: memoryContext },
-                                ...lastUserMsg.content,
-                            ];
+                            lastUserMsg.content = [{ type: 'text' as const, text: memoryContext }, ...lastUserMsg.content];
                         }
                         console.log('Prepended memory context to last user message');
                     }
@@ -15023,9 +14969,7 @@ ${result.logs}
     private getTerminalSessions(req: express.Request, res: express.Response) {
         try {
             const { workspaceId } = req.query;
-            const allSessions = workspaceId
-                ? terminalManager.getSessionsByWorkspace(workspaceId as string)
-                : terminalManager.getAllSessions();
+            const allSessions = workspaceId ? terminalManager.getSessionsByWorkspace(workspaceId as string) : terminalManager.getAllSessions();
             const sessions = allSessions.map(s => ({
                 id: s.id,
                 workspaceId: s.workspaceId,
@@ -16229,6 +16173,87 @@ ${result.logs}
     }
 
     // Export data for backup with selective options as ZIP
+    // ── Skills-first API endpoints ─────────────────────────────────
+
+    private async sendVoiceApi(req: express.Request, res: express.Response) {
+        try {
+            const { text } = req.body;
+            if (!text || typeof text !== 'string') {
+                return res.status(400).json({ success: false, error: 'Missing "text" field' });
+            }
+            const { invokePendingSendVoice } = await import('./tools/sendVoice');
+            const success = await invokePendingSendVoice(text);
+            return res.json({ success });
+        } catch (error) {
+            return res.status(500).json({ success: false, error: String(error) });
+        }
+    }
+
+    private async setReactionApi(req: express.Request, res: express.Response) {
+        try {
+            const { emoji } = req.body;
+            if (!emoji || typeof emoji !== 'string') {
+                return res.status(400).json({ success: false, error: 'Missing "emoji" field' });
+            }
+            const { invokePendingReaction } = await import('./tools/setReaction');
+            const success = await invokePendingReaction(emoji);
+            return res.json({ success, emoji });
+        } catch (error) {
+            return res.status(500).json({ success: false, error: String(error) });
+        }
+    }
+
+    private async getTodosApi(req: express.Request, res: express.Response) {
+        try {
+            const todos = getTodos();
+            return res.json({ todos });
+        } catch (error) {
+            return res.status(500).json({ error: String(error) });
+        }
+    }
+
+    private async writeTodosApi(req: express.Request, res: express.Response) {
+        try {
+            const { todos, threadId } = req.body;
+            if (!Array.isArray(todos)) {
+                return res.status(400).json({ error: 'Missing "todos" array' });
+            }
+            const stored = writeTodos(todos, threadId);
+            return res.json({ count: stored.length, todos: stored, savedAt: stored[0]?.updatedAt ?? new Date().toISOString() });
+        } catch (error) {
+            return res.status(500).json({ error: String(error) });
+        }
+    }
+
+    private async getPlanModeApi(_req: express.Request, res: express.Response) {
+        try {
+            const state = getPlanModeState();
+            return res.json(state);
+        } catch (error) {
+            return res.status(500).json({ error: String(error) });
+        }
+    }
+
+    private async enterPlanModeApi(_req: express.Request, res: express.Response) {
+        try {
+            const state = enterPlanMode();
+            return res.json({ ...state, message: 'Plan mode activated.' });
+        } catch (error) {
+            return res.status(500).json({ error: String(error) });
+        }
+    }
+
+    private async exitPlanModeApi(_req: express.Request, res: express.Response) {
+        try {
+            const state = exitPlanMode();
+            return res.json({ ...state, message: 'Plan mode exited.' });
+        } catch (error) {
+            return res.status(500).json({ error: String(error) });
+        }
+    }
+
+    // ── End Skills-first API endpoints ──────────────────────────────
+
     private async exportAllData(req: express.Request, res: express.Response) {
         try {
             // Parse include options from query params

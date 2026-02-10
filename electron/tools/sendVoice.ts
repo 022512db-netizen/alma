@@ -15,6 +15,13 @@ export function setPendingSendVoiceCallback(cb: ((text: string) => Promise<boole
     pendingSendVoiceCallback = cb;
 }
 
+export async function invokePendingSendVoice(text: string): Promise<boolean> {
+    if (pendingSendVoiceCallback) {
+        return pendingSendVoiceCallback(text);
+    }
+    return false;
+}
+
 export const sendVoiceTool = tool<z.infer<typeof sendVoiceInputSchema>, z.infer<typeof sendVoiceOutputSchema>>({
     description:
         'Send a voice message (TTS) to the user. Use this when the user sent you a voice message and you want to reply with voice too — but only when it feels natural. Short casual replies work great as voice. Long technical explanations are better as text. You decide.',

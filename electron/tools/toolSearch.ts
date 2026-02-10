@@ -40,26 +40,19 @@ const toolSearchOutputSchema = z.object({
     error: z.string().optional(),
 });
 
-// Built-in tool descriptions
+// Built-in tool descriptions (core tools only — extended capabilities are skills)
 const BUILTIN_TOOL_DESCRIPTIONS: Record<string, string> = {
-    Task: 'Launch sub-agents for complex multi-step tasks - useful for complex operations requiring multiple steps',
     Bash: 'Run shell commands - useful when user asks to run commands, scripts, or system operations',
-    Glob: 'Find files matching glob patterns - useful when user mentions file patterns or asks to find files',
-    Grep: 'Search file contents with ripgrep - useful when user asks to search for text in files',
-    Read: 'Read file contents - useful when user mentions specific files or asks about file content',
-    Edit: 'Modify files using structured patches - useful when user asks to modify or edit code/files',
-    Write: 'Create or overwrite files - useful when user asks to create new files',
-    NotebookEdit: 'Edit Jupyter notebook cells - useful when working with .ipynb files',
-    WebFetch: 'Fetch the raw contents of a URL - useful when user mentions URLs or asks to read web pages',
-    WebSearch: 'Search the web for information - useful when user asks questions that require up-to-date information or research',
-    TodoWrite: 'Manage TODO lists - useful when user asks to track tasks or create lists',
     BashOutput: 'Get output from running shell commands - useful for checking command results',
     KillShell: 'Terminate running shell commands - useful when user wants to stop a process',
-    EnterPlanMode: 'Switch to structured planning mode - useful for complex projects requiring planning',
-    ExitPlanMode: 'Return from planning mode - used after planning is complete',
-    Skill: 'Invoke saved skills or workflows - useful when user references predefined skills',
+    Read: 'Read file contents - useful when user mentions specific files or asks about file content',
+    Write: 'Create or overwrite files - useful when user asks to create new files',
+    Edit: 'Modify files using structured patches - useful when user asks to modify or edit code/files',
+    Glob: 'Find files matching glob patterns - useful when user mentions file patterns or asks to find files',
+    Grep: 'Search file contents with ripgrep - useful when user asks to search for text in files',
+    Task: 'Launch sub-agents for complex multi-step tasks - useful for complex operations requiring multiple steps',
+    Skill: 'Invoke skills for extended capabilities (web search, memory, voice, todos, notebooks, etc.)',
     SlashCommand: 'Execute custom slash commands - useful when user types slash commands',
-    Recall: 'Search and retrieve memories from past conversations - useful when user asks about previous discussions',
     ToolSearch: 'Search and discover available tools by name or description',
 };
 

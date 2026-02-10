@@ -6,59 +6,38 @@ import { grepTool } from './grep';
 import { readTool } from './read';
 import { editTool } from './edit';
 import { writeTool } from './write';
-import { notebookEditTool } from './notebookEdit';
-import { webFetchTool } from './webFetch';
-import { webSearchTool } from './webSearch';
-import { todoWriteTool } from './todoWrite';
 import { bashOutputTool } from './bashOutput';
 import { killShellTool } from './killShell';
-import { enterPlanModeTool } from './enterPlanMode';
-import { exitPlanModeTool } from './exitPlanMode';
 import { skillTool } from './skill';
 import { slashCommandTool } from './slashCommand';
-import { recallTool } from './recall';
-import { operateMemoryTool } from './operateMemory';
 import { toolSearchTool } from './toolSearch';
 import { attemptCompletionTool } from './attemptCompletion';
-import { readThreadTool } from './readThread';
-import { createThreadTool } from './createThread';
-import { deleteThreadTool } from './deleteThread';
-import { searchThreadTool } from './searchThread';
-import { setReactionTool } from './setReaction';
-import { sendVoiceTool } from './sendVoice';
 // Screenshot is now a skill (uses Bash + screencapture), not a built-in tool
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
 
+// Core built-in tools only — everything else is a skill
 const rawBuiltInTools = {
-    Task: taskTool,
-    TaskOutput: taskOutputTool,
+    // Shell execution
     Bash: bashTool,
-    Glob: globTool,
-    Grep: grepTool,
-    Read: readTool,
-    Edit: editTool,
-    Write: writeTool,
-    NotebookEdit: notebookEditTool,
-    WebFetch: webFetchTool,
-    WebSearch: webSearchTool,
-    TodoWrite: todoWriteTool,
     BashOutput: bashOutputTool,
     KillShell: killShellTool,
-    EnterPlanMode: enterPlanModeTool,
-    ExitPlanMode: exitPlanModeTool,
+    // File operations
+    Read: readTool,
+    Write: writeTool,
+    Edit: editTool,
+    // File search
+    Glob: globTool,
+    Grep: grepTool,
+    // Sub-tasks
+    Task: taskTool,
+    TaskOutput: taskOutputTool,
+    // Skills & tools
     Skill: skillTool,
-    SlashCommand: slashCommandTool,
-    Recall: recallTool,
-    OperateMemory: operateMemoryTool,
     ToolSearch: toolSearchTool,
+    // System
     AttemptCompletion: attemptCompletionTool,
-    ReadThread: readThreadTool,
-    CreateThread: createThreadTool,
-    DeleteThread: deleteThreadTool,
-    SearchThread: searchThreadTool,
-    SetReaction: setReactionTool,
-    SendVoice: sendVoiceTool,
+    SlashCommand: slashCommandTool,
 };
 
 // Wrap all built-in tools with plugin hook triggers

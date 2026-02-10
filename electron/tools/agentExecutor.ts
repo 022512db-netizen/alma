@@ -10,11 +10,11 @@ import { toolHooksContext } from './toolHooks';
 
 // Tool sets for different subagent types
 const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
-    'general-purpose': ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'TodoWrite'],
+    'general-purpose': ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill'],
     'statusline-setup': ['Read', 'Edit'],
-    Explore: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'WebFetch', 'WebSearch'],
-    Plan: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'TodoWrite'],
-    'alma-guide': ['Glob', 'Grep', 'Read', 'WebFetch', 'WebSearch'],
+    Explore: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill'],
+    Plan: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill'],
+    'alma-guide': ['Glob', 'Grep', 'Read', 'Skill'],
     'alma-operator': ['Bash', 'Read'],
 };
 

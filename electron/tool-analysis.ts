@@ -7,18 +7,16 @@ import { getAIModelByProviderId } from './ai-model';
 const isMacOS = process.platform === 'darwin';
 
 // Tool definitions for analysis prompt
+// NOTE: Only core built-in tools remain here. Migrated tools (WebFetch, WebSearch,
+// TodoWrite, NotebookEdit, EnterPlanMode, ExitPlanMode, Recall, OperateMemory,
+// thread tools, SendVoice, SetReaction) are now bundled skills invoked via Skill tool.
 const TOOL_DESCRIPTIONS = {
-    // Web & Research Tools
-    WebFetch: 'Fetch the raw contents of a URL - useful when user mentions URLs or asks to read web pages',
-    WebSearch: 'Search the web for information - useful when user asks questions that require up-to-date information or research',
-
     // Workspace & Files Tools
     Glob: 'Find files matching glob patterns - useful when user mentions file patterns or asks to find files',
     Grep: 'Search file contents with ripgrep - useful when user asks to search for text in files',
     Read: 'Read file contents - useful when user mentions specific files or asks about file content',
     Edit: 'Modify files using structured patches - useful when user asks to modify or edit code/files',
     Write: 'Create or overwrite files - useful when user asks to create new files',
-    NotebookEdit: 'Edit Jupyter notebook cells - useful when working with .ipynb files',
 
     // Shell & Processes Tools
     Bash: isMacOS
@@ -30,17 +28,8 @@ const TOOL_DESCRIPTIONS = {
     // Planning & Delegation Tools
     Task: 'Launch specialized sub-agents for complex tasks. Use for: (1) exploring codebases - finding files by patterns, searching code for keywords, answering questions about codebase structure; (2) researching complex questions requiring multiple search/read operations; (3) planning implementation strategies; (4) answering questions about Alma itself - how to use features, configure settings, etc. Available agents: general-purpose (multi-step research), Explore (fast codebase exploration), Plan (architecture design), alma-guide (Alma documentation and usage help). Do NOT use for simple file reads or specific class lookups - use Read/Glob directly instead.',
     TaskOutput: 'Get output from a running or completed Task - MUST be included whenever Task is selected, as it is required to retrieve task results',
-    TodoWrite:
-        'Track and manage task progress - MUST be selected for: (1) complex multi-step tasks requiring 3+ steps, (2) bug fixes or feature implementations involving multiple files, (3) user requests with multiple items (numbered lists, comma-separated tasks), (4) refactoring, optimization, or code changes across files, (5) build/test/fix cycles. Helps show progress to user and prevents missing steps.',
-    EnterPlanMode: 'Switch to structured planning mode - useful for complex projects requiring planning',
-    ExitPlanMode: 'Return from planning mode - used after planning is complete',
-    Skill: 'Invoke saved skills or workflows - useful when user references predefined skills',
+    Skill: 'Invoke saved skills or workflows - the primary way to access extended capabilities like web search, memory, voice, reactions, notebooks, todos, and more',
     SlashCommand: 'Execute custom slash commands - useful when user types slash commands',
-
-    // Memory Tools
-    Recall: 'Search and retrieve memories from past conversations - useful when user asks about previous discussions, wants to recall stored information, or when automatically retrieved memories are insufficient',
-    OperateMemory:
-        'Add or delete memories - useful when user explicitly asks to remember something ("remember that I...", "save this preference"), forget something ("forget that...", "delete the memory about..."), or correct stored information ("that\'s no longer true", "update my...")',
 
     // Tool Discovery
     ToolSearch:
@@ -275,15 +264,6 @@ Analyze this message and return the appropriate tools as JSON.`;
         const allTools = parsed.tools || [];
         const validBuiltInTools = allTools.filter((tool): tool is AnalyzableToolKey => tool in TOOL_DESCRIPTIONS);
         const validMcpTools = allTools.filter(tool => mcpToolIdSet.has(tool));
-
-        // Ensure WebSearch and WebFetch are always paired together
-        const hasWebSearch = validBuiltInTools.includes('WebSearch');
-        const hasWebFetch = validBuiltInTools.includes('WebFetch');
-        if (hasWebSearch && !hasWebFetch) {
-            validBuiltInTools.push('WebFetch');
-        } else if (hasWebFetch && !hasWebSearch) {
-            validBuiltInTools.push('WebSearch');
-        }
 
         // Ensure BashOutput always has Bash (BashOutput needs Bash to start background commands)
         const hasBashOutput = validBuiltInTools.includes('BashOutput');

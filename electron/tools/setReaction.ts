@@ -17,6 +17,13 @@ export function setPendingReactionCallback(cb: ((emoji: string) => Promise<boole
     pendingReactionCallback = cb;
 }
 
+export async function invokePendingReaction(emoji: string): Promise<boolean> {
+    if (pendingReactionCallback) {
+        return pendingReactionCallback(emoji);
+    }
+    return false;
+}
+
 export const setReactionTool = tool<z.infer<typeof setReactionInputSchema>, z.infer<typeof setReactionOutputSchema>>({
     description:
         "React to the user's message with an emoji. Use this when the user's message evokes a genuine emotional response — excitement, gratitude, humor, surprise, etc. Don't react to every message, only when it feels natural. This only works for Telegram messages.",
