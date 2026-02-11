@@ -379,11 +379,15 @@ export class MessageBridge {
             if (this.ws?.readyState === WebSocket.OPEN) {
                 // Add Telegram context hint so the AI knows the platform
                 const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
-                const platformHint = `[System: The user is chatting with you via Telegram (username: @${username || 'unknown'}). But remember — you live on the user's ${osName} computer, not inside Telegram. Telegram is just the communication channel. You have full access to the operating system: you can take screenshots, run commands, read/write files, browse the web, and do anything a desktop AI agent can do.
+                const isGroup = chatId < 0; // Telegram group chat IDs are negative
+                const groupHint = isGroup
+                    ? `\n\nGROUP CHAT RULES: This is a group chat. Multiple people are talking. Each message is prefixed with [From: name (@username)]. Address people by name. Be a good group participant — don't dominate the conversation. Only respond when directly addressed or when you can add genuine value. Keep responses shorter than in private chats. Different people may have different contexts and preferences — treat them individually.`
+                    : '';
+                const platformHint = `[System: The user is chatting with you via Telegram (username: @${username || 'unknown'})${isGroup ? ' in a GROUP CHAT' : ''}. But remember — you live on the user's ${osName} computer, not inside Telegram. Telegram is just the communication channel. You have full access to the operating system: you can take screenshots, run commands, read/write files, browse the web, and do anything a desktop AI agent can do.
 
 IMPORTANT — Image delivery to Telegram: Any absolute image file path (e.g. /tmp/screenshot.jpg) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo BEFORE your text message. This is already implemented and working. You DO have the ability to send images to Telegram. Just include the file path in your response text and it will be delivered as a photo. Do NOT tell the user you cannot send images — you CAN and it works.
 
-Voice replies are also sent automatically. Keep responses concise since the user is on mobile.]`;
+Voice replies are also sent automatically. Keep responses concise since the user is on mobile.${groupHint}]`;
                 let fullText = `${platformHint}\n\n${text}`;
                 // If user sent images, include file paths so AI can reference them for editing
                 if (imagePaths && imagePaths.length > 0) {

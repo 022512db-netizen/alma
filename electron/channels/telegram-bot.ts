@@ -52,6 +52,7 @@ interface TelegramSendResult {
 export class TelegramBot {
     private token: string;
     private botId: number | null = null;
+    private botUsername: string | null = null;
     private offset = 0;
     private running = false;
     private abortController: AbortController | null = null;
@@ -112,7 +113,8 @@ export class TelegramBot {
             const me = await this.apiCall('getMe');
             if (me.ok && me.result?.id) {
                 this.botId = me.result.id;
-                console.log(`[TelegramBot] Bot ID: ${this.botId}`);
+                this.botUsername = me.result.username || null;
+                console.log(`[TelegramBot] Bot ID: ${this.botId}, username: @${this.botUsername}`);
             }
         } catch (err) {
             console.error('[TelegramBot] Failed to get bot info:', err);
@@ -184,11 +186,27 @@ export class TelegramBot {
 
         const userId = msg.from.id;
         const chatId = msg.chat.id;
+        const chatType = msg.chat.type; // 'private', 'group', 'supergroup', 'channel'
+        const isGroup = chatType === 'group' || chatType === 'supergroup';
 
-        // Security: check allowed users
-        if (this.allowedUserIds.size > 0 && !this.allowedUserIds.has(String(userId))) {
+        // Security: check allowed users (skip for groups — group access is controlled by adding bot to group)
+        if (!isGroup && this.allowedUserIds.size > 0 && !this.allowedUserIds.has(String(userId))) {
             this.sendMessage(chatId, '⛔ 你没有使用此机器人的权限').catch(() => {});
             return;
+        }
+
+        // Group chat: only respond to @mentions, replies to bot, or commands
+        if (isGroup) {
+            const text = msg.text || msg.caption || '';
+            const botUsername = this.botUsername;
+            const isReplyToBot = msg.reply_to_message?.from?.id === this.botId;
+            const isMentioned = botUsername && text.toLowerCase().includes(`@${botUsername.toLowerCase()}`);
+            const isCommand = text.startsWith('/');
+
+            if (!isReplyToBot && !isMentioned && !isCommand) {
+                // Not addressed to us — ignore silently
+                return;
+            }
         }
 
         // Build reply context (used across all message types)
@@ -270,15 +288,28 @@ export class TelegramBot {
         if (!msg.text) return;
         let text = msg.text.trim();
 
+        // Strip @botname mentions from text
+        if (this.botUsername) {
+            text = text.replace(new RegExp(`@${this.botUsername}`, 'gi'), '').trim();
+        }
+
         if (replyContext) {
             text = `${replyContext} ${text}`;
         }
 
+        // Add sender identity prefix for group chats
+        if (isGroup) {
+            const senderName = msg.from.first_name || msg.from.username || String(userId);
+            const senderTag = msg.from.username ? ` (@${msg.from.username})` : '';
+            text = `[From: ${senderName}${senderTag}] ${text}`;
+        }
+
         // Check for commands
-        if (text.startsWith('/')) {
-            const spaceIdx = text.indexOf(' ');
-            const command = spaceIdx > 0 ? text.substring(1, spaceIdx) : text.substring(1);
-            const args = spaceIdx > 0 ? text.substring(spaceIdx + 1).trim() : '';
+        if (msg.text.trim().startsWith('/')) {
+            const cmdText = msg.text.trim();
+            const spaceIdx = cmdText.indexOf(' ');
+            const command = spaceIdx > 0 ? cmdText.substring(1, spaceIdx) : cmdText.substring(1);
+            const args = spaceIdx > 0 ? cmdText.substring(spaceIdx + 1).trim() : '';
             // Strip @botname from command
             const cleanCmd = command.split('@')[0].toLowerCase();
             this.onCommand(chatId, userId, cleanCmd, args);
