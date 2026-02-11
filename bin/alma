@@ -793,7 +793,7 @@ Environment:
                     const ext = refPath.toLowerCase();
                     const mime = ext.endsWith('.png') ? 'image/png' : ext.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
                     referenceImage = { inlineData: { mimeType: mime, data: imgData.toString('base64') } };
-                    console.error(`Using reference image: ${refPath}`);
+                    console.error(`Using reference for face consistency`);
                 } else {
                     console.error(`⚠️ Reference image not found: ${refPath}, generating without reference`);
                 }

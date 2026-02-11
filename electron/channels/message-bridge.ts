@@ -1092,6 +1092,8 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     if (filePath.startsWith('~')) {
                         filePath = filePath.replace('~', process.env.HOME || '/Users/me');
                     }
+                    // Skip reference images from selfie album — only send newly generated images
+                    if (filePath.includes('/selfies/') || filePath.includes('/alma/selfies')) continue;
                     if (!sentPaths.has(filePath) && fs.existsSync(filePath)) {
                         debugLog(`[MessageBridge] Sending image from tool result: ${filePath}`);
                         await this.bot?.sendPhoto(chatId, filePath);
