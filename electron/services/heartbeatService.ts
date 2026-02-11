@@ -96,6 +96,9 @@ export class HeartbeatService {
             return;
         }
 
+        // Ensure HEARTBEAT.md exists in workspace
+        this.ensureHeartbeatMd();
+
         // Connect WebSocket to trigger agent turns
         this.connectWebSocket();
 
@@ -333,6 +336,29 @@ export class HeartbeatService {
         } catch (err) {
             console.error('[Heartbeat] Failed to get/create thread:', err);
             return null;
+        }
+    }
+
+    /**
+     * Create a default HEARTBEAT.md if it doesn't exist.
+     */
+    private ensureHeartbeatMd(): void {
+        try {
+            const workspace = this.getWorkspacePath();
+            if (!workspace) return;
+            const heartbeatPath = path.join(workspace, 'HEARTBEAT.md');
+            if (fs.existsSync(heartbeatPath)) return;
+            const defaultContent = `# Heartbeat Checklist
+
+- If the user hasn't interacted in over 4 hours (during active hours), send a brief check-in
+- If nothing needs attention, reply HEARTBEAT_OK
+
+<!-- Alma will update this file as you add periodic tasks via chat -->
+`;
+            fs.writeFileSync(heartbeatPath, defaultContent, 'utf-8');
+            console.log('[Heartbeat] Created default HEARTBEAT.md');
+        } catch (err) {
+            console.error('[Heartbeat] Failed to create HEARTBEAT.md:', err);
         }
     }
 
