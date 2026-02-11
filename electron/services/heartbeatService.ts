@@ -316,7 +316,7 @@ export class HeartbeatService {
                         }
                         parts.push(lines.join('\n'));
                     }
-                    groupStatusText = `\n\n---\nGROUP CHAT STATUS:\n${parts.join('\n\n')}\n\nIf there are unresponded messages worth replying to, or the group has been quiet for a while and you want to engage, use the Telegram send tool to send a message to the group chat ID. Be natural — don't force it. If nothing needs attention, skip.`;
+                    groupStatusText = `\n\n---\nGROUP CHAT STATUS:\n${parts.join('\n\n')}\n\nACTIONS YOU CAN TAKE:\n1. If there are unresponded messages — reply to them using Bash: alma group send <chatId> "<message>"\n2. If the group has been quiet for >5 minutes — start a conversation, share something interesting, ask a question\n3. If someone said something you missed — respond now, it's not too late\n4. If someone shared opinions or feelings — show you noticed, react naturally\n\nBe proactive! You're a group member, not a passive observer. If there's ANY conversation worth joining, join it. Only skip if the group is genuinely idle with nothing to add.`;
                 }
             } catch (err) {
                 console.error('[Heartbeat] Failed to get group status:', err);
