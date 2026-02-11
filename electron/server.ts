@@ -105,6 +105,7 @@ import { themeManager } from './plugins/themeManager';
 import { MessageBridge } from './channels/message-bridge';
 import { HeartbeatService } from './services/heartbeatService';
 import { CronService } from './services/cronService';
+import { ThreadArchiver } from './services/threadArchiver';
 import { pluginHooks } from './plugins/hooks';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
 import { executeCommand } from './plugins/context';
@@ -1107,6 +1108,7 @@ export class APIServer {
     private messageBridge: MessageBridge | null = null;
     private heartbeatService: HeartbeatService | null = null;
     private cronService: CronService | null = null;
+    private threadArchiver: ThreadArchiver | null = null;
     private galleryCacheDir: string;
     private whisperModelsDir: string;
     private whisperDownloads = new Map<
@@ -1550,6 +1552,14 @@ export class APIServer {
         this.app.post('/api/threads', this.createThread.bind(this));
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
+        this.app.post('/api/threads/archive', (_req: Request, res: Response) => {
+            if (this.threadArchiver) {
+                this.threadArchiver.archiveAllThreads();
+                res.json({ message: 'Archive triggered' });
+            } else {
+                res.status(503).json({ error: 'Thread archiver not initialized' });
+            }
+        });
         this.app.post('/api/threads/:id/branch', this.branchThread.bind(this));
         this.app.post('/api/threads/:id/activate', this.activateThread.bind(this));
         this.app.post('/api/threads/:id/compact', this.compactThread.bind(this));
@@ -12239,6 +12249,13 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     console.error('[CronService] Init failed:', e);
                 }
 
+                // Start thread archiver
+                try {
+                    this.initializeThreadArchiver();
+                } catch (e) {
+                    console.error('[ThreadArchiver] Init failed:', e);
+                }
+
                 resolve(this.port);
             });
 
@@ -16146,6 +16163,26 @@ ${result.logs}
             this.cronService.start();
         } catch (err) {
             console.error('[CronService] Init error:', err);
+        }
+    }
+
+    private initializeThreadArchiver(): void {
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            const workspacePath = settings?.workspace?.path || path.join(os.homedir(), 'Library', 'Application Support', 'alma', 'workspaces', 'default');
+
+            this.threadArchiver = new ThreadArchiver(workspacePath);
+            this.threadArchiver.start();
+
+            // Do a full archive on first run if no archive state exists
+            const stateFile = path.join(workspacePath, 'threads', '.archive-state.json');
+            if (!fs.existsSync(stateFile)) {
+                console.log('[ThreadArchiver] First run — archiving all existing threads');
+                this.threadArchiver.archiveAllThreads();
+            }
+        } catch (err) {
+            console.error('[ThreadArchiver] Init error:', err);
         }
     }
 
