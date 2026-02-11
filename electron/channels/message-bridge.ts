@@ -39,6 +39,7 @@ interface ActiveGeneration {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     generationTimer?: any; // setInterval timer for idle timeout watchdog
     lastActivity?: number; // timestamp of last delta activity
+    earlySentText?: string; // text already sent as early acknowledgment before tool execution
 }
 
 interface TtsSettings {
@@ -336,6 +337,7 @@ export class MessageBridge {
                 stopTyping,
                 isVoiceInput,
                 generationTimer,
+                earlySentText: '',
             });
 
             // Get thread to find model
@@ -607,9 +609,18 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 const toolName = delta.part.toolInvocation?.toolName || delta.part.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
                 debugLog('[MessageBridge] Tool detected via delta:', toolName, 'partType:', delta.part?.type);
-                // React with 🤔 on first tool call to indicate thinking/working
-                if (gen.toolStatus.length === 1 && gen.userMessageId) {
-                    this.bot?.setReaction(gen.chatId, gen.userMessageId, '🤔').catch(() => {});
+                // On first tool call: react with 🤔 and send any accumulated text as early acknowledgment
+                if (gen.toolStatus.length === 1) {
+                    if (gen.userMessageId) {
+                        this.bot?.setReaction(gen.chatId, gen.userMessageId, '🤔').catch(() => {});
+                    }
+                    // Send accumulated text so far as early feedback (e.g. "好的，让我看看")
+                    const earlyText = gen.accumulatedText.trim();
+                    if (earlyText) {
+                        this.bot?.sendMessage(gen.chatId, earlyText).catch(() => {});
+                        gen.earlySentText = earlyText;
+                        debugLog('[MessageBridge] Sent early acknowledgment:', earlyText.substring(0, 80));
+                    }
                 }
             } else {
                 // Log unhandled delta types to debug tool detection issues
@@ -767,8 +778,21 @@ Voice replies are also sent automatically. Keep responses concise since the user
         await this.sendGeneratedImages(gen.chatId, threadId);
 
         if (gen.accumulatedText) {
+            // Strip early-sent acknowledgment text to avoid duplicate messages
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const earlySent = (gen as any).earlySentText || '';
+            let finalText = gen.accumulatedText;
+            if (earlySent && finalText.startsWith(earlySent)) {
+                finalText = finalText.substring(earlySent.length).trim();
+                debugLog('[MessageBridge] Stripped early-sent text, remaining:', finalText.length);
+            }
+            if (!finalText) {
+                // All text was already sent as early acknowledgment
+                debugLog('[MessageBridge] No remaining text after stripping early ack');
+                return;
+            }
             // Extract and send any image files mentioned in the response, remove paths from text
-            const cleanedText = await this.extractAndSendImages(gen.chatId, gen.accumulatedText);
+            const cleanedText = await this.extractAndSendImages(gen.chatId, finalText);
 
             // Determine if we should send voice reply based on tts.auto setting
             // Skip auto TTS if AI already sent voice via SendVoice tool
