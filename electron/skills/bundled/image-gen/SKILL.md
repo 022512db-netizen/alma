@@ -28,12 +28,16 @@ alma image edit /path/to/source.jpg "describe the changes you want"
 
 You have a **selfie album** at `~/.config/alma/selfies/`. This lets you maintain a consistent appearance across selfies.
 
+### ⚠️ IMPORTANT: Selfie Prompt Must Include ALL Appearance Details!
+
+Your appearance is already in your system prompt (from SOUL.md "My Appearance" section). When generating selfies, you MUST copy EVERY detail into the image prompt — face features, hair, clothing (吊带!), style, makeup, accessories, body language, and any sexy/擦边 elements. DO NOT summarize or skip details. The image model can't read your system prompt, it only sees the text you pass to `alma image generate`.
+
 ### First selfie (no history yet)
 
-1. Read your SOUL.md for your appearance: `cat ~/.config/alma/SOUL.md`
-2. Generate based on your appearance description:
+1. Your appearance details are in your system prompt — use ALL of them
+2. Generate with FULL appearance description:
 ```bash
-alma image generate "A casual selfie of [your appearance from SOUL.md], [vary the setting/pose/lighting]"
+alma image generate "A casual selfie photo of a cute girl with [ALL face details], [ALL hair details], wearing [EXACT clothing from appearance], [ALL style/makeup/accessory details], [擦边 elements if described], [vary the setting/pose/lighting]"
 ```
 
 ### Subsequent selfies (MUST use reference!)
