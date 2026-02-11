@@ -759,10 +759,9 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 // On first tool call: react with AI-picked emoji and send any accumulated text as early acknowledgment
                 if (gen.toolStatus.length === 1) {
                     if (gen.userMessageId) {
-                        // Fire async — don't block streaming
-                        this.pickAndSetToolReactionEmoji(gen.chatId, gen.userMessageId, toolName, gen.userMessageText || '', gen.accumulatedText).catch(
-                            () => {}
-                        );
+                        // Simple emoji reaction — AI-based selection disabled due to Electron network service crash
+                        // TODO: re-enable pickAndSetToolReactionEmoji after fixing Electron stability
+                        this.bot?.setReaction(gen.chatId, gen.userMessageId, '⚡').catch(() => {});
                     }
                     // Send accumulated text so far as early feedback (e.g. "好的，让我看看")
                     const earlyText = gen.accumulatedText.trim();
