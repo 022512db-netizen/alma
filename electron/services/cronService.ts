@@ -218,8 +218,9 @@ export class CronService {
             const job = this.getJob(jobId);
             if (!job) return;
 
-            // Small delay to ensure DB writes are flushed after generation_completed
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            // Wait for multi-step generation to fully complete and DB to flush
+            // generation_completed may fire between tool rounds before final text
+            await new Promise(resolve => setTimeout(resolve, 5000));
 
             const messages = databaseService.getMessagesByThreadId(threadId);
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
