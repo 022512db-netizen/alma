@@ -1,6 +1,6 @@
 ---
 name: skill-hub
-description: Search, install, and manage Alma skills. Discover new capabilities from the community and extend Alma's functionality.
+description: Search, install, and manage Alma skills from the skills.sh ecosystem. Use when the user needs a capability Alma doesn't have yet, or when you encounter a task you can't do with current skills.
 allowed-tools:
   - Bash
   - Read
@@ -11,67 +11,62 @@ allowed-tools:
 
 Discover, install, and manage skills to extend Alma's capabilities.
 
-## List Installed Skills
-
-```bash
-ls -1 ~/.config/alma/skills/
-# Or with details:
-for d in ~/.config/alma/skills/*/; do
-  name=$(grep '^name:' "$d/SKILL.md" 2>/dev/null | head -1 | sed 's/name: *//')
-  desc=$(grep '^description:' "$d/SKILL.md" 2>/dev/null | head -1 | sed 's/description: *//' | cut -c1-60)
-  echo "  $(basename "$d"): $name — $desc"
-done
-```
-
 ## Search for Skills
 
 ```bash
-# Search on GitHub for Alma skills
-curl -s "https://api.github.com/search/repositories?q=alma-skill+in:name,description&sort=stars" | \
-  jq '.items[:10] | .[] | {name, description, html_url, stars: .stargazers_count}'
+# Search the skills.sh ecosystem
+alma skill search <query>
+
+# Examples:
+alma skill search weather
+alma skill search email
+alma skill search calendar
 ```
 
-## Install a Skill from GitHub
+## Install a Skill
 
 ```bash
-# Clone a skill repository into the skills directory
-cd ~/.config/alma/skills
-git clone https://github.com/OWNER/REPO.git SKILL_NAME
+# Install from skills.sh
+alma skill install <user/repo>
 
-# Verify it has a valid SKILL.md
-cat ~/.config/alma/skills/SKILL_NAME/SKILL.md
+# Example:
+alma skill install openclaw/weather
 ```
 
-## Install a Skill from a Local Directory
+## List Installed Skills
 
 ```bash
-# Copy or symlink a local skill
-cp -r /path/to/skill ~/.config/alma/skills/my-skill
-# Or symlink for development:
-ln -s /path/to/skill ~/.config/alma/skills/my-skill
+alma skill list
 ```
 
 ## Uninstall a Skill
 
 ```bash
-# Remove the skill directory
-rm -rf ~/.config/alma/skills/SKILL_NAME
+alma skill uninstall <skill-name>
 ```
 
-## Update All Skills (Git-based)
+## Update Skills
 
 ```bash
-for d in ~/.config/alma/skills/*/; do
-  if [ -d "$d/.git" ]; then
-    echo "Updating $(basename "$d")..."
-    (cd "$d" && git pull --ff-only 2>&1)
-  fi
-done
+alma skill update
 ```
 
-## Create a New Skill
+## When to Use
 
-A skill is a directory with a `SKILL.md` file:
+- User asks you to do something you can't do with current tools/skills
+- You encounter a task that would benefit from a specialized skill
+- User explicitly asks to install or find new capabilities
+- **Be proactive**: if a task fails because you lack a capability, search for a skill before giving up
+
+## Self-Evolution Flow
+
+1. User asks: "帮我查一下天气"
+2. You don't have a weather skill → search: `alma skill search weather`
+3. Found one → install: `alma skill install openclaw/weather`
+4. Now use the new skill to complete the task
+5. Next time, the skill is already available
+
+## Create a Custom Skill
 
 ```bash
 mkdir -p ~/.config/alma/skills/my-skill
@@ -92,8 +87,7 @@ EOF
 
 ## Tips
 
-- Skills are stored in `~/.config/alma/skills/`
-- Each skill must have a `SKILL.md` with YAML frontmatter (name, description)
-- After installing/removing skills, they'll be picked up on next conversation
-- Git-based skills can be updated with `git pull`
-- You can also create project-local skills in `.alma/skills/` within any project
+- Skills from skills.sh are installed to `~/.agents/skills/` and symlinked to `~/.config/alma/skills/`
+- Project-local skills can live in `.alma/skills/` within any project directory
+- After installing a skill, it's available in the next conversation turn
+- **Don't give up on the first failure** — search for skills, install them, and try again
