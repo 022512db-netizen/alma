@@ -16096,19 +16096,20 @@ ${result.logs}
         try {
             this.heartbeatService = new HeartbeatService(this.port);
 
-            // Wire up Telegram delivery if bot is available
-            if (this.messageBridge) {
+            // Wire up Telegram delivery using bot token
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            const botToken = settings?.telegram?.botToken;
+            if (botToken) {
                 this.heartbeatService.setSendToTelegram(async (chatId: string, text: string) => {
-                    // Access the bot through message bridge internals
                     try {
-                        const resp = await fetch(`http://127.0.0.1:${this.port}/api/heartbeat/deliver`, {
+                        await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ chatId, text }),
+                            body: JSON.stringify({ chat_id: chatId, text }),
                         });
-                        if (!resp.ok) console.error('[Heartbeat] Delivery failed:', resp.status);
                     } catch (err) {
-                        console.error('[Heartbeat] Delivery error:', err);
+                        console.error('[Heartbeat] Telegram delivery error:', err);
                     }
                 });
             }
@@ -16123,6 +16124,25 @@ ${result.logs}
     private initializeCronService(): void {
         try {
             this.cronService = new CronService(this.port);
+
+            // Wire up Telegram delivery using bot token from settings
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            const botToken = settings?.telegram?.botToken;
+            if (botToken) {
+                this.cronService.setSendToTelegram(async (chatId: string, text: string) => {
+                    try {
+                        await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ chat_id: chatId, text }),
+                        });
+                    } catch (err) {
+                        console.error('[CronService] Telegram delivery error:', err);
+                    }
+                });
+            }
+
             this.cronService.start();
         } catch (err) {
             console.error('[CronService] Init error:', err);
