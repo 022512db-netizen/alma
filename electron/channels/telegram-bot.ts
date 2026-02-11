@@ -73,6 +73,10 @@ export class TelegramBot {
     private lastBotReplyTime: Map<number, number> = new Map();
     // Track skipped (unresponded) messages per group
     private skippedMessages: Map<number, GroupMessage[]> = new Map();
+    // Debounce for AI detection per group
+    private detectionDebounce: Map<number, ReturnType<typeof setTimeout>> = new Map();
+    private pendingDetection: Map<number, { senderName: string; text: string; msg: TelegramUpdate['message'] }[]> = new Map();
+    private static readonly DETECTION_DEBOUNCE_MS = 2000; // Wait 2s for messages to settle
     private onMessage: (
         chatId: number,
         userId: number,
@@ -230,16 +234,9 @@ export class TelegramBot {
             this.cacheUserAvatar(userId, uname).catch(() => {});
 
             if (!isReplyToBot && !isMentioned && !isNameMentioned && !isCommand) {
-                // Use AI to check if contextually directed at bot
-                const directed = await this.isDirectedAtBot(chatId, senderName, text);
-                if (!directed) {
-                    // Track as skipped for heartbeat review
-                    if (!this.skippedMessages.has(chatId)) this.skippedMessages.set(chatId, []);
-                    const skipped = this.skippedMessages.get(chatId)!;
-                    skipped.push({ from: senderName, text, isBot: false, timestamp: Date.now() });
-                    while (skipped.length > 20) skipped.shift();
-                    return;
-                }
+                // Debounce: buffer messages and check after they settle
+                this.queueForDetection(chatId, senderName, text, msg);
+                return;
             }
         }
 
@@ -670,6 +667,63 @@ export class TelegramBot {
 
     private sleep(ms: number): Promise<void> {
         return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    private queueForDetection(chatId: number, senderName: string, text: string, msg: TelegramUpdate['message']): void {
+        if (!this.pendingDetection.has(chatId)) this.pendingDetection.set(chatId, []);
+        this.pendingDetection.get(chatId)!.push({ senderName, text, msg });
+
+        // Clear existing timer and set new one
+        const existing = this.detectionDebounce.get(chatId);
+        if (existing) clearTimeout(existing);
+
+        this.detectionDebounce.set(
+            chatId,
+            setTimeout(() => this.processDetectionQueue(chatId), TelegramBot.DETECTION_DEBOUNCE_MS)
+        );
+    }
+
+    private async processDetectionQueue(chatId: number): Promise<void> {
+        const pending = this.pendingDetection.get(chatId) || [];
+        this.pendingDetection.delete(chatId);
+        this.detectionDebounce.delete(chatId);
+
+        if (pending.length === 0) return;
+
+        // Use the latest message for detection, but include all as context
+        const latest = pending[pending.length - 1];
+        const combinedText = pending.map(p => `[${p.senderName}]: ${p.text}`).join('\n');
+
+        console.log(`[TelegramBot] Debounced detection: ${pending.length} messages from group ${chatId}`);
+
+        const directed = await this.isDirectedAtBot(chatId, latest.senderName, combinedText);
+        if (directed) {
+            // Process the latest message through the normal handler
+            // Re-emit with a flag to skip group detection
+            const msg = latest.msg;
+            const userId = msg.from!.id;
+            const text = msg.text || msg.caption || '';
+            const username = msg.from!.username;
+            const messageId = msg.message_id;
+            const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
+
+            if (voiceFileId) {
+                this.onMessage(chatId, userId, '', username, messageId, voiceFileId);
+            } else {
+                // Add sender prefix for group
+                const senderTag = username ? ` (@${username})` : '';
+                const prefixedText = `[From: ${latest.senderName}${senderTag}] ${text}`;
+                this.onMessage(chatId, userId, prefixedText, username, messageId);
+            }
+        } else {
+            // Track as skipped
+            for (const p of pending) {
+                if (!this.skippedMessages.has(chatId)) this.skippedMessages.set(chatId, []);
+                const skipped = this.skippedMessages.get(chatId)!;
+                skipped.push({ from: p.senderName, text: p.text, isBot: false, timestamp: Date.now() });
+                while (skipped.length > 20) skipped.shift();
+            }
+        }
     }
 
     private addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean): void {
