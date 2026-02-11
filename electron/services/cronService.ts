@@ -252,17 +252,22 @@ export class CronService {
                 for (const row of rows) {
                     try {
                         const msg = JSON.parse(row.message);
+                        console.log(
+                            `[CronService] Row role=${msg.role}, parts=${JSON.stringify((msg.parts || []).map((p: { type: string; text?: string }) => ({ type: p.type, text: p.text?.substring(0, 30) })))}`
+                        );
                         if (msg.role === 'assistant') {
                             const textParts = (msg.parts || [])
-                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                                .filter((p: any) => p.type === 'text')
-                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                                .map((p: any) => p.text);
-                            responseText = textParts.join('\n').trim();
-                            if (responseText) break;
+                                .filter((p: { type: string }) => p.type === 'text')
+                                .map((p: { type: string; text?: string }) => p.text || '');
+                            const joined = textParts.join('\n').trim();
+                            console.log(`[CronService] textParts=${JSON.stringify(textParts)}, joined="${joined}"`);
+                            if (joined) {
+                                responseText = joined;
+                                break;
+                            }
                         }
-                    } catch {
-                        // ignore parse errors
+                    } catch (e) {
+                        console.error(`[CronService] Parse error:`, e);
                     }
                 }
             }

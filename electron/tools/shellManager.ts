@@ -1,9 +1,19 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { getWorkspaceRoot } from './utils';
 import { getShellInfo } from '../shellDetector';
 import { wrapCommandWithSandbox, annotateSandboxViolations, isSandboxSupported, isSandboxInitialized } from './sandboxRuntime';
+
+// Ensure ~/.local/bin is in PATH (where alma CLI wrapper lives)
+function getEnhancedEnv(): NodeJS.ProcessEnv {
+    const localBin = path.join(os.homedir(), '.local', 'bin');
+    const envPath = process.env.PATH || '';
+    const enhancedPath = envPath.includes(localBin) ? envPath : `${localBin}:${envPath}`;
+    return { ...process.env, PATH: enhancedPath };
+}
 
 const OUTPUT_LIMIT = 200_000;
 const backgroundShells = new Map<string, BackgroundShell>();
@@ -112,7 +122,7 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
 
     const child = spawn(shellInfo.path, [...shellInfo.args, effectiveCommand], {
         cwd: getWorkspaceRoot(),
-        env: { ...process.env },
+        env: getEnhancedEnv(),
     });
     const stdoutChunks: string[] = [];
     const stderrChunks: string[] = [];
@@ -187,7 +197,7 @@ export async function startBackgroundCommand(
 
     const child = spawn(shellInfo.path, [...shellInfo.args, effectiveCommand], {
         cwd: getWorkspaceRoot(),
-        env: { ...process.env },
+        env: getEnhancedEnv(),
     });
     const shell: BackgroundShell = {
         id: randomUUID(),
