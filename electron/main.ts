@@ -2787,10 +2787,18 @@ let isIntentionalQuit = false;
 // Auto-relaunch on crash (renderer/GPU process gone)
 app.on('render-process-gone', (_event, _webContents, details) => {
     console.error(`[CrashRecovery] Render process gone: ${details.reason}`);
-    if (!isIntentionalQuit && details.reason !== 'clean-exit') {
-        console.log('[CrashRecovery] Relaunching app...');
-        app.relaunch();
-        app.exit(0);
+    if (!isIntentionalQuit) {
+        // Always try to recreate window, even on clean-exit (network service crash causes clean-exit)
+        console.log('[CrashRecovery] Render process lost, recreating window in 2s...');
+        setTimeout(() => {
+            if (!isIntentionalQuit) {
+                createWindow().catch(err => {
+                    console.error('[CrashRecovery] Failed to recreate window, relaunching:', err);
+                    app.relaunch();
+                    app.exit(0);
+                });
+            }
+        }, 2000);
     }
 });
 
