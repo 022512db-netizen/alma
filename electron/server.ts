@@ -10523,7 +10523,10 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     let streamLoopIterationCount = 0;
 
                     // Wrap message stream with inactivity timeout to detect hung streams
-                    const timeoutWrappedStream = withInactivityTimeout(messageStream, STREAM_INACTIVITY_TIMEOUT_MS, abortController, `thread:${threadId}`);
+                    // Use longer timeout for image generation models (nano-banana etc.) since they have large gaps between chunks
+                    const isImageGenModel = modelId?.includes('nano-banana') || modelId?.includes('imagen');
+                    const streamTimeout = isImageGenModel ? STREAM_INACTIVITY_TIMEOUT_MS * 3 : STREAM_INACTIVITY_TIMEOUT_MS; // 180s for image gen, 60s for text
+                    const timeoutWrappedStream = withInactivityTimeout(messageStream, streamTimeout, abortController, `thread:${threadId}`);
 
                     // Watchdog timer: abort if total generation time exceeds limit
                     const watchdogTimer = setTimeout(() => {
