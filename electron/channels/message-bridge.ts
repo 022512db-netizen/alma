@@ -633,8 +633,9 @@ Voice replies are also sent automatically. Keep responses concise since the user
 
                     const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId());
 
-                    // Set as active
-                    channelMappingService.setActiveThread('telegram', String(chatId), mappingUserId, thread.id);
+                    // Set as active — use 'group' for group chats, otherwise the user id
+                    const cmdMappingUserId = String(userId);
+                    channelMappingService.setActiveThread('telegram', String(chatId), cmdMappingUserId, thread.id);
 
                     await this.bot?.sendMessage(chatId, `✅ 新对话已创建: "${title}"`);
                     break;
@@ -671,7 +672,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
                         break;
                     }
                     const mapping = mappings[num - 1];
-                    channelMappingService.setActiveThread('telegram', String(chatId), mappingUserId, mapping.threadId);
+                    channelMappingService.setActiveThread('telegram', String(chatId), String(userId), mapping.threadId);
                     const thread = databaseService.getThreadById(mapping.threadId);
                     await this.bot?.sendMessage(chatId, `✅ 已切换到: "${thread?.title || 'Untitled'}"`);
                     break;
