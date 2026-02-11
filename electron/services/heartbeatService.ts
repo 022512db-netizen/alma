@@ -238,6 +238,14 @@ export class HeartbeatService {
                 return;
             }
 
+            // If the heartbeat already handled things (e.g., sent group messages via alma group send),
+            // don't also spam the owner with a report. Only alert for truly important things.
+            const handledGroupChat = responseText.includes('alma group send') || responseText.includes('已经在群');
+            if (handledGroupChat) {
+                console.log('[Heartbeat] Handled group chat proactively, no alert needed');
+                return;
+            }
+
             // Something needs attention - deliver to Telegram
             if (this.sendToTelegram && this.config.targetChatId) {
                 const alertText = `💓 Heartbeat Alert:\n\n${responseText}`;
