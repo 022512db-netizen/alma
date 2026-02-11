@@ -1223,6 +1223,7 @@ Environment:
     // ── Group Chat History ─────────────────────────────────────────────
     if (cmd === 'group') {
         const fs = await import('fs');
+        const os = await import('os');
         const pathMod = await import('path');
         const logDir = pathMod.default.join(os.homedir(), '.config', 'alma', 'groups');
 

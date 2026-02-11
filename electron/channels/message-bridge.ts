@@ -1015,8 +1015,12 @@ Voice replies are also sent automatically. Keep responses concise since the user
         const gen = this.activeGenerations.get(data.threadId);
         if (!gen) return;
 
-        const errorMsg = data.error || 'Unknown error';
-        const text = gen.accumulatedText ? `${gen.accumulatedText}\n\n❌ 错误: ${errorMsg}` : `❌ 错误: ${errorMsg}`;
+        const rawError = data.error || 'Unknown error';
+        // Extract a short, user-friendly error message (no stack traces)
+        const firstLine = rawError.split('\n')[0].substring(0, 200);
+        const friendlyMsg = firstLine.includes('API') || firstLine.includes('Error') ? '出了点小问题，我重试一下~' : firstLine;
+        debugLog('[MessageBridge] Generation error:', rawError.substring(0, 500));
+        const text = gen.accumulatedText ? `${gen.accumulatedText}\n\n❌ ${friendlyMsg}` : `❌ ${friendlyMsg}`;
 
         await this.sendReply(gen, text).catch(() => {});
 
