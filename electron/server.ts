@@ -9228,6 +9228,7 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                 let selfiePrompt = '';
                 try {
                     const selfieDir = path.join(os.homedir(), '.config', 'alma', 'selfies');
+                    fs.mkdirSync(selfieDir, { recursive: true });
                     if (fs.existsSync(selfieDir)) {
                         const selfieFiles = fs.readdirSync(selfieDir).filter((f: string) => /\.(jpg|jpeg|png|gif)$/i.test(f));
                         if (selfieFiles.length > 0) {
