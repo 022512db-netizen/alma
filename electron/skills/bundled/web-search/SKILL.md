@@ -21,7 +21,7 @@ curl -s "https://api.duckduckgo.com/?q=QUERY&format=json&no_html=1" | jq '.Abstr
 
 ```bash
 # Get search results page and extract links
-curl -s "https://html.duckduckgo.com/html/?q=QUERY" | grep -oP 'href="https?://[^"]+' | head -10
+curl -s "https://html.duckduckgo.com/html/?q=QUERY" | grep -o 'href="https\{0,1\}://[^"]*' | head -10
 ```
 
 ## Google Search via SerpAPI (if API key available)
@@ -59,7 +59,7 @@ curl -sL "https://example.com/article" | head -200
 
 **"最近的 AI 新闻":**
 ```bash
-curl -s "https://html.duckduckgo.com/html/?q=latest+AI+news+2026" | grep -oP 'href="https?://[^"]+' | grep -v duckduckgo | head -5
+curl -s "https://html.duckduckgo.com/html/?q=latest+AI+news+2026" | grep -o 'href="https\{0,1\}://[^"]*' | grep -v duckduckgo | head -5
 ```
 
 **"Python 3.13 新特性":**
