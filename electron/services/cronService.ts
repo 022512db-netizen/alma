@@ -424,6 +424,7 @@ export class CronService {
                         parts: [{ type: 'text', text: messageText }],
                     },
                     source: 'cron',
+                    noTools: true,
                 },
             })
         );
@@ -467,11 +468,12 @@ export class CronService {
                         parts: [{ type: 'text', text: messageText }],
                     },
                     source: 'cron',
+                    noTools: true, // Cron jobs don't handle tool calls, skip skill analysis
                 },
             })
         );
 
-        console.log(`[CronService] Isolated job "${job.name}" triggered in thread ${threadId}`);
+        console.log(`[CronService] Isolated job "${job.name}" triggered in thread ${threadId} (noTools)`);
     }
 
     /**
