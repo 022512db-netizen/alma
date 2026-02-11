@@ -202,6 +202,12 @@ export class CronService {
             // Check if this is an isolated cron job generation
             for (const [, info] of this.activeIsolatedGenerations) {
                 if (info.threadId === msg.data?.threadId) {
+                    // Check if thread is still generating (multi-step with tool calls)
+                    const thread = databaseService.getThreadById(info.threadId);
+                    if (thread?.isGenerating) {
+                        console.log(`[CronService] Thread ${info.threadId} still generating, waiting for final completion`);
+                        return; // Don't process yet, wait for final generation_completed
+                    }
                     this.handleIsolatedJobResponse(info.jobId, info.threadId);
                     this.activeIsolatedGenerations.delete(info.jobId);
                     break;
@@ -218,10 +224,21 @@ export class CronService {
             const job = this.getJob(jobId);
             if (!job) return;
 
-            // Wait for multi-step generation to fully complete and DB to flush
-            await new Promise(resolve => setTimeout(resolve, 3000));
+            // Wait for generation to fully complete (multi-step with tool calls)
+            // Poll isGenerating flag until it's false, with a max wait of 60s
+            const maxWaitMs = 60_000;
+            const pollIntervalMs = 2000;
+            const startTime = Date.now();
+            while (Date.now() - startTime < maxWaitMs) {
+                await new Promise(resolve => setTimeout(resolve, pollIntervalMs));
+                const thread = databaseService.getThreadById(threadId);
+                if (!thread?.isGenerating) break;
+                console.log(`[CronService] Waiting for generation to complete on ${threadId}...`);
+            }
+            // Extra buffer for DB flush
+            await new Promise(resolve => setTimeout(resolve, 1000));
 
-            // Try reading directly from SQLite since databaseService may have caching issues
+            // Read directly from SQLite
             const sqlite = databaseService.getSqlite();
             let responseText = '';
             if (sqlite) {
@@ -229,6 +246,9 @@ export class CronService {
                     message: string;
                 }>;
                 console.log(`[CronService] Raw DB messages for ${threadId}: ${rows.length} rows`);
+                if (rows.length > 0) {
+                    console.log(`[CronService] First row sample: ${JSON.stringify(rows[0]).substring(0, 200)}`);
+                }
                 for (const row of rows) {
                     try {
                         const msg = JSON.parse(row.message);
