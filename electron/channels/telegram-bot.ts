@@ -232,6 +232,9 @@ export class TelegramBot {
             const isCommand = text.startsWith('/');
             const senderName = msg.from.first_name || msg.from.username || String(userId);
 
+            // Track group metadata (name, type, members)
+            this.updateGroupMeta(chatId, msg.chat.title || `Group ${chatId}`, chatType);
+
             // Always track group messages for context
             this.addToGroupHistory(chatId, senderName, text || '[media]', false);
 
@@ -879,6 +882,9 @@ export class TelegramBot {
         this.appendToGroupLog(chatId, from, text, isBot, now).catch(() => {});
     }
 
+    // In-memory cache of group metadata for README generation
+    private groupMeta = new Map<number, { title: string; type: string; members: Set<string>; lastActive: number }>();
+
     private async appendToGroupLog(chatId: number, from: string, text: string, isBot: boolean, timestamp: number): Promise<void> {
         try {
             const fsMod = await import('fs');
@@ -892,6 +898,112 @@ export class TelegramBot {
             const logFile = pathMod.default.join(logDir, `${chatId}_${date}.log`);
             const line = `[${time}] ${isBot ? '[Alma]' : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
             fsMod.appendFileSync(logFile, line, 'utf-8');
+
+            // Update group metadata and README
+            if (!isBot) {
+                const meta = this.groupMeta.get(chatId);
+                if (meta) {
+                    meta.members.add(from);
+                    meta.lastActive = timestamp;
+                }
+            }
+            this.debouncedUpdateGroupReadme();
+        } catch {
+            // ignore
+        }
+    }
+
+    /**
+     * Track group chat metadata when a message is received.
+     * Call this with the full chat object from Telegram.
+     */
+    updateGroupMeta(chatId: number, chatTitle: string, chatType: string): void {
+        if (!this.groupMeta.has(chatId)) {
+            this.groupMeta.set(chatId, { title: chatTitle, type: chatType, members: new Set(), lastActive: Date.now() });
+        } else {
+            const meta = this.groupMeta.get(chatId)!;
+            meta.title = chatTitle; // Update in case it changed
+            meta.type = chatType;
+        }
+    }
+
+    private groupReadmeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    private debouncedUpdateGroupReadme(): void {
+        if (this.groupReadmeTimer) return; // Already scheduled
+        this.groupReadmeTimer = setTimeout(() => {
+            this.groupReadmeTimer = null;
+            this.updateGroupReadme().catch(() => {});
+        }, 10_000); // Update at most every 10 seconds
+    }
+
+    private async updateGroupReadme(): Promise<void> {
+        try {
+            const fsMod = await import('fs');
+            const pathMod = await import('path');
+            const osMod = await import('os');
+            const groupsDir = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'groups');
+            if (!fsMod.existsSync(groupsDir)) fsMod.mkdirSync(groupsDir, { recursive: true });
+
+            const readmePath = pathMod.default.join(groupsDir, 'README.md');
+
+            // Also load existing README to preserve manually added notes
+            let existingNotes = '';
+            if (fsMod.existsSync(readmePath)) {
+                const content = fsMod.readFileSync(readmePath, 'utf-8');
+                const notesMatch = content.match(/## Notes\n([\s\S]*?)$/);
+                if (notesMatch) existingNotes = notesMatch[1].trim();
+            }
+
+            // Count log files per group for stats
+            const logFiles = fsMod.readdirSync(groupsDir).filter((f: string) => f.endsWith('.log'));
+            const logCountByGroup = new Map<string, number>();
+            for (const f of logFiles) {
+                const gid = f.split('_')[0];
+                logCountByGroup.set(gid, (logCountByGroup.get(gid) || 0) + 1);
+            }
+
+            const lines = ['# Telegram Groups', '', "Auto-generated directory of Alma's Telegram group chats.", ''];
+            lines.push('## Groups', '');
+
+            for (const [chatId, meta] of this.groupMeta) {
+                const logDays = logCountByGroup.get(String(chatId)) || 0;
+                const membersArr = [...meta.members].slice(0, 20);
+                const lastActiveStr = new Date(meta.lastActive).toISOString().replace('T', ' ').substring(0, 19);
+                lines.push(`### ${meta.title}`);
+                lines.push(`- **Chat ID:** \`${chatId}\``);
+                lines.push(`- **Type:** ${meta.type}`);
+                lines.push(`- **Known members:** ${membersArr.join(', ') || 'none yet'}`);
+                lines.push(`- **Log files:** ${logDays} day(s)`);
+                lines.push(`- **Last active:** ${lastActiveStr}`);
+                lines.push(`- **View history:** \`alma group history ${chatId}\``);
+                lines.push(`- **Search:** \`alma group search <keyword>\``);
+                lines.push('');
+            }
+
+            // Include groups from log files that aren't in groupMeta (from before this session)
+            for (const [gid] of logCountByGroup) {
+                if (!this.groupMeta.has(Number(gid))) {
+                    const logDays = logCountByGroup.get(gid) || 0;
+                    lines.push(`### Unknown Group`);
+                    lines.push(`- **Chat ID:** \`${gid}\``);
+                    lines.push(`- **Log files:** ${logDays} day(s)`);
+                    lines.push(`- **View history:** \`alma group history ${gid}\``);
+                    lines.push('');
+                }
+            }
+
+            lines.push('## File Format', '');
+            lines.push('Log files: `<chatId>_<YYYY-MM-DD>.log`');
+            lines.push('Each line: `[HH:MM:SS] [SenderName]: message text`');
+            lines.push('Bot messages: `[HH:MM:SS] [Alma]: message text`');
+            lines.push('');
+
+            if (existingNotes) {
+                lines.push('## Notes', existingNotes);
+            }
+
+            fsMod.writeFileSync(readmePath, lines.join('\n') + '\n', 'utf-8');
         } catch {
             // ignore
         }

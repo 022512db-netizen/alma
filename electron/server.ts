@@ -9475,11 +9475,15 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                 // Inject Telegram-specific capabilities when message comes from Telegram
                 if (opts?.source === 'telegram') {
-                    // Discover active Telegram groups from log files
+                    // Discover active Telegram groups from README.md or log files
                     let groupListInfo = '';
                     try {
                         const groupsDir = path.join(os.homedir(), '.config', 'alma', 'groups');
-                        if (fs.existsSync(groupsDir)) {
+                        const readmePath = path.join(groupsDir, 'README.md');
+                        if (fs.existsSync(readmePath)) {
+                            const readme = fs.readFileSync(readmePath, 'utf-8');
+                            groupListInfo = `\n\nTELEGRAM GROUPS DIRECTORY (auto-maintained at ~/.config/alma/groups/README.md):\n${readme}`;
+                        } else if (fs.existsSync(groupsDir)) {
                             const files = fs.readdirSync(groupsDir).filter(f => f.endsWith('.log'));
                             const groupIds = [...new Set(files.map(f => f.split('_')[0]))].filter(id => id.startsWith('-'));
                             if (groupIds.length > 0) {
