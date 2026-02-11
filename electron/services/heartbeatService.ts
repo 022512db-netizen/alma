@@ -404,13 +404,25 @@ export class HeartbeatService {
             const defaultModel = settings?.chat?.defaultModel;
 
             // Check if we have a stored heartbeat thread ID
+            const defaultWsId = this.getDefaultWorkspaceId();
             if (settings?.heartbeat?.threadId) {
                 const thread = databaseService.getThreadById(settings.heartbeat.threadId);
-                if (thread) return thread.id;
+                if (thread) {
+                    // Migrate to default workspace if stuck in temp workspace
+                    if (defaultWsId && thread.workspaceId !== defaultWsId) {
+                        try {
+                            const sqlite = databaseService.getSqlite();
+                            sqlite?.prepare('UPDATE chat_threads SET workspace_id = ? WHERE id = ?').run(defaultWsId, thread.id);
+                            console.log(`[Heartbeat] Migrated thread to default workspace: ${defaultWsId}`);
+                        } catch (e) {
+                            console.error('[Heartbeat] Failed to migrate thread workspace:', e);
+                        }
+                    }
+                    return thread.id;
+                }
             }
 
             // Create a new heartbeat thread with default workspace
-            const defaultWsId = this.getDefaultWorkspaceId();
             const thread = databaseService.createThread('💓 Heartbeat', defaultModel, defaultWsId);
 
             // Store the thread ID in settings
@@ -453,11 +465,15 @@ export class HeartbeatService {
      */
     private getWorkspacePath(): string | null {
         try {
-            const sqlite = databaseService.getSqlite();
-            if (!sqlite) return null;
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const row = sqlite.prepare('SELECT path FROM workspaces WHERE is_default = 1 LIMIT 1').get() as any;
-            return row?.path || null;
+            // Use the default workspace from settings, or fallback to getOrCreateDefaultWorkspace
+            const defaultWsId = this.getDefaultWorkspaceId();
+            if (defaultWsId) {
+                const workspace = databaseService.getWorkspaceById(defaultWsId);
+                if (workspace?.path) return workspace.path;
+            }
+            // Ultimate fallback
+            const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
+            return defaultWorkspace?.path || null;
         } catch {
             return null;
         }
