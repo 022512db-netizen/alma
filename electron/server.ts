@@ -7174,6 +7174,7 @@ export class APIServer {
                                 enabledMCPServerIds,
                                 source,
                                 noTools,
+                                ephemeralModel,
                             } = payload.data;
 
                             await this.generateChatResponse(threadId, model, userMessage, {
@@ -7185,6 +7186,7 @@ export class APIServer {
                                 sourceClient: ws,
                                 source,
                                 noTools,
+                                ephemeralModel,
                             });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
@@ -8418,6 +8420,7 @@ ${memoryList}`;
             sourceClient?: WebSocket;
             source?: string;
             noTools?: boolean;
+            ephemeralModel?: boolean;
         }
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
@@ -9698,8 +9701,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                 console.log('Model messages after conversion:', modelMessages.length, 'messages');
 
-                // Set thread as generating and update the model
-                databaseService.updateThread(threadId, { isGenerating: true, model });
+                // Set thread as generating and update the model (skip model persist for ephemeral switches like image gen)
+                databaseService.updateThread(threadId, { isGenerating: true, ...(opts?.ephemeralModel ? {} : { model }) });
                 this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model });
 
                 // Compute insertion options for the assistant message (parent/slot/depth)

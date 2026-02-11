@@ -439,7 +439,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
                                 },
                                 source: 'telegram',
                                 // Disable tools for image generation models — they should generate images directly
-                                ...(isImageGenMode ? { noTools: true } : {}),
+                                ...(isImageGenMode ? { noTools: true, ephemeralModel: true } : {}),
                             },
                         })
                     );
