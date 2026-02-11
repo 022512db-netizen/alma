@@ -36,7 +36,9 @@ You have a **selfie album** at `~/.config/alma/selfies/`. This lets you maintain
 alma image generate "A casual selfie of [your appearance from SOUL.md], [vary the setting/pose/lighting]"
 ```
 
-### Subsequent selfies (use reference for face consistency)
+### Subsequent selfies (MUST use reference!)
+
+**⚠️ CRITICAL: If you have ANY selfies in your album (count > 0), you MUST ALWAYS use --reference. NEVER generate a selfie without reference when you have existing ones. This is non-negotiable — without reference, your face will look completely different every time.**
 
 1. Get your latest selfie as reference:
 ```bash
