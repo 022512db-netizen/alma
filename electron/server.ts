@@ -16452,16 +16452,122 @@ ${result.logs}
 
     private async sendVoiceApi(req: express.Request, res: express.Response) {
         try {
-            const { text } = req.body;
+            const { text, chatId } = req.body;
             if (!text || typeof text !== 'string') {
                 return res.status(400).json({ success: false, error: 'Missing "text" field' });
             }
+
+            // Try the normal message-bridge callback first
             const { invokePendingSendVoice } = await import('./tools/sendVoice');
             const success = await invokePendingSendVoice(text);
-            return res.json({ success });
+            if (success) return res.json({ success: true });
+
+            // Fallback: generate TTS and send directly via Telegram Bot API
+            // This handles cron jobs and other contexts without active Telegram session
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            const botToken = settings?.telegram?.botToken;
+            const targetChatId = chatId || settings?.telegram?.chatId || settings?.heartbeat?.targetChatId;
+
+            if (!botToken || !targetChatId) {
+                return res.json({ success: false, error: 'No active Telegram context and no bot token configured' });
+            }
+
+            // Generate TTS audio
+            const audioBuffer = await this.generateTtsAudio(text, settings);
+            if (!audioBuffer) {
+                return res.json({ success: false, error: 'TTS generation failed' });
+            }
+
+            // Send as voice via Telegram Bot API
+            // Write OGG to temp file and use curl for multipart upload
+            const tmpVoice = `/tmp/alma-cron-voice-${Date.now()}.ogg`;
+            fs.writeFileSync(tmpVoice, audioBuffer);
+            const { execSync } = await import('node:child_process');
+            const curlResult = execSync(
+                `curl -s -X POST "https://api.telegram.org/bot${botToken}/sendVoice" -F "chat_id=${targetChatId}" -F "voice=@${tmpVoice}"`,
+                { encoding: 'utf-8' }
+            );
+            try {
+                fs.unlinkSync(tmpVoice);
+            } catch {
+                /* ignore */
+            }
+            const tgResult = JSON.parse(curlResult);
+            return res.json({ success: tgResult.ok === true });
         } catch (error) {
             return res.status(500).json({ success: false, error: String(error) });
         }
+    }
+
+    private async generateTtsAudio(text: string, settings: Record<string, unknown>): Promise<Buffer | null> {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const tts = settings?.tts as any;
+        const { execSync } = await import('node:child_process');
+        const id = Date.now();
+
+        try {
+            let mp3Buffer: Buffer | null = null;
+
+            // Try ElevenLabs first
+            if (tts?.provider === 'elevenlabs' && tts?.apiKey) {
+                try {
+                    const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${tts.voiceId || 'r6qgCCGI7RWKXCagm158'}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'xi-api-key': tts.apiKey },
+                        body: JSON.stringify({ text, model_id: tts.modelId || 'eleven_multilingual_v2' }),
+                    });
+                    if (resp.ok) {
+                        mp3Buffer = Buffer.from(await resp.arrayBuffer());
+                    }
+                } catch {
+                    // fall through to OpenAI
+                }
+            }
+
+            // Fallback to OpenAI TTS
+            if (!mp3Buffer) {
+                const openaiKey = this.getOpenAIApiKeyForTts();
+                if (!openaiKey) return null;
+                const resp = await fetch('https://api.openai.com/v1/audio/speech', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${openaiKey}` },
+                    body: JSON.stringify({ model: 'tts-1', voice: tts?.voiceId || 'alloy', input: text }),
+                });
+                if (!resp.ok) return null;
+                mp3Buffer = Buffer.from(await resp.arrayBuffer());
+            }
+
+            // Convert MP3 to OGG/Opus for Telegram
+            const tmpIn = `/tmp/alma-tts-cron-${id}.mp3`;
+            const tmpOut = `/tmp/alma-tts-cron-${id}.ogg`;
+            fs.writeFileSync(tmpIn, mp3Buffer);
+            execSync(`ffmpeg -y -i "${tmpIn}" -c:a libopus -b:a 64k "${tmpOut}" 2>/dev/null`);
+            const oggBuffer = fs.readFileSync(tmpOut);
+            // Cleanup
+            try {
+                fs.unlinkSync(tmpIn);
+                fs.unlinkSync(tmpOut);
+            } catch {
+                /* ignore */
+            }
+            return oggBuffer;
+        } catch (err) {
+            console.error('[TTS] Generation failed:', err);
+            return null;
+        }
+    }
+
+    private getOpenAIApiKeyForTts(): string | null {
+        const sqlite = databaseService.getSqlite();
+        if (!sqlite) return null;
+        const providers = sqlite.prepare('SELECT api_key, base_url FROM providers WHERE type = ?').all('openai') as Array<{
+            api_key: string;
+            base_url: string | null;
+        }>;
+        // Prefer providers without custom base URL (real OpenAI)
+        const real = providers.find(p => !p.base_url && p.api_key && !p.api_key.includes('dummy'));
+        return real?.api_key || providers[0]?.api_key || null;
     }
 
     private async setReactionApi(req: express.Request, res: express.Response) {
