@@ -315,7 +315,13 @@ export class MessageBridge {
                 const allBusyThreadIds = [...this.activeGenerations.keys()];
                 debugLog('[MessageBridge] All busy threads:', allBusyThreadIds);
 
-                const newThread = databaseService.createThread(username ? `Telegram: ${username}` : 'Telegram Chat', defaultModel, getDefaultWorkspaceId());
+                const newThread = databaseService.createThread(
+                    username ? `Telegram: ${username}` : 'Telegram Chat',
+                    defaultModel,
+                    getDefaultWorkspaceId(),
+                    undefined,
+                    busyThreadId
+                );
                 channelMappingService.setActiveThread('telegram', String(chatId), mappingUserId, newThread.id);
                 threadId = newThread.id;
 
@@ -631,13 +637,18 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
                     const defaultModel = settings?.chat?.defaultModel;
 
-                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId());
-
-                    // Set as active — use 'group' for group chats, otherwise the user id
+                    // Get current thread ID for parent linkage
                     const cmdMappingUserId = String(userId);
+                    const currentMapping = channelMappingService.getActiveMapping('telegram', String(chatId), cmdMappingUserId);
+                    const parentThreadId = currentMapping?.threadId;
+
+                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId(), undefined, parentThreadId);
+
+                    // Set as active
                     channelMappingService.setActiveThread('telegram', String(chatId), cmdMappingUserId, thread.id);
 
-                    await this.bot?.sendMessage(chatId, `✅ 新对话已创建: "${title}"`);
+                    const parentHint = parentThreadId ? ` (继承自 ${parentThreadId.slice(0, 8)}…)` : '';
+                    await this.bot?.sendMessage(chatId, `✅ 新对话已创建: "${title}"${parentHint}`);
                     break;
                 }
 

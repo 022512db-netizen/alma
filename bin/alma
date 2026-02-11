@@ -429,7 +429,8 @@ Environment:
         if (Array.isArray(threads)) {
             for (const t of threads) {
                 const date = t.updatedAt || t.createdAt || '';
-                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}`);
+                const parent = t.parentThreadId ? ` ← ${t.parentThreadId.slice(0, 8)}…` : '';
+                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}${parent}`);
             }
         } else {
             prettyPrint(threads);

@@ -55,6 +55,13 @@ export class ChannelMappingService {
     }
 
     /**
+     * Get the current active mapping for a chat/user.
+     */
+    getActiveMapping(platform: 'telegram' | 'discord', externalChatId: string, externalUserId: string): ChannelMapping | undefined {
+        return databaseService.getActiveChannelMapping(platform, externalChatId, externalUserId);
+    }
+
+    /**
      * Set the active thread for a chat/user.
      */
     setActiveThread(platform: 'telegram' | 'discord', externalChatId: string, externalUserId: string, threadId: string): void {

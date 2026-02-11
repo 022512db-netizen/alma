@@ -704,6 +704,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN tools_compact_view INTEGER');
         } catch {}
+        // Migration: Add parent_thread_id for thread lineage tracking
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN parent_thread_id TEXT');
+        } catch {}
         // Migration: Create preview_servers table for artifact workspace live preview
         try {
             this.sqlite.exec(`
@@ -1996,7 +2000,7 @@ export class DatabaseService {
         return { ...thread, messages };
     }
 
-    createThread(title: string, model?: string, workspaceId?: string, enableArtifacts?: boolean): ChatThread {
+    createThread(title: string, model?: string, workspaceId?: string, enableArtifacts?: boolean, parentThreadId?: string): ChatThread {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -2018,6 +2022,7 @@ export class DatabaseService {
             workspaceId: workspaceId || null,
             artifactWorkspaceId,
             enableArtifacts: enableArtifacts || false,
+            parentThreadId: parentThreadId || null,
             isGenerating: false,
             metadata: {},
             createdAt: now,

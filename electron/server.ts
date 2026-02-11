@@ -9286,8 +9286,18 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                     /* ignore */
                 }
 
+                // Parent thread context — allow AI to look up previous conversation
+                let parentThreadPrompt = '';
+                const currentThread = databaseService.getThreadById(threadId);
+                if (currentThread?.parentThreadId) {
+                    const parentThread = databaseService.getThreadById(currentThread.parentThreadId);
+                    const parentTitle = parentThread?.title || 'Unknown';
+                    parentThreadPrompt = `\n\nPARENT THREAD — This conversation was forked from thread "${parentTitle}" (${currentThread.parentThreadId}). If you need context from the previous conversation, use: \`alma thread messages ${currentThread.parentThreadId} --limit 20\` to read recent messages from the parent thread.`;
+                }
+
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
-                let systemPrompt = almaSystemPrompt + soulContext + fileMemoryContext + globalConfigPrompt + selfiePrompt + skillsFirstPrompt;
+                let systemPrompt =
+                    almaSystemPrompt + soulContext + fileMemoryContext + globalConfigPrompt + selfiePrompt + parentThreadPrompt + skillsFirstPrompt;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();

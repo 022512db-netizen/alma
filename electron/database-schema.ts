@@ -244,6 +244,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     isFavorited: integer('is_favorited', { mode: 'boolean' }).default(false),
     isIncognito: integer('is_incognito', { mode: 'boolean' }).default(false), // Incognito mode: disables all memory features
     enableArtifacts: integer('enable_artifacts', { mode: 'boolean' }).default(false), // Artifacts mode: enables rich content preview
+    parentThreadId: text('parent_thread_id'), // Thread this was forked/branched from (for context continuity)
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
     skillIds: text('skill_ids', { mode: 'json' }).$type<string[] | '__auto_skill__'>(), // Skill selection: array of skill IDs or '__auto_skill__'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -482,7 +483,9 @@ export const channelMappings = sqliteTable('channel_mappings', {
     platform: text('platform', { enum: ['telegram', 'discord'] }).notNull(),
     externalChatId: text('external_chat_id').notNull(),
     externalUserId: text('external_user_id').notNull(),
-    threadId: text('thread_id').notNull().references(() => chatThreads.id, { onDelete: 'cascade' }),
+    threadId: text('thread_id')
+        .notNull()
+        .references(() => chatThreads.id, { onDelete: 'cascade' }),
     isActive: integer('is_active', { mode: 'boolean' }).default(true),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
