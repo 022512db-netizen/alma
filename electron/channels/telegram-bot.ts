@@ -739,12 +739,12 @@ export class TelegramBot {
             const recentCtx = contextLines.join('\n');
 
             const prompt = recentCtx
-                ? `Recent group chat:\n${recentCtx}\n\nNew message from ${senderName}: "${text}"\n\nIs this message directed at Alma (the bot)? Consider: conversation flow, follow-up to bot's reply, asking for help/info that a bot would answer. Answer YES or NO only.`
-                : `In a group chat, someone wrote: "${text}"\n\nWith no prior context, is this likely directed at an AI assistant named Alma? Answer YES or NO only.`;
+                ? `Recent group chat:\n${recentCtx}\n\nNew message from ${senderName}: "${text}"\n\nShould Alma respond to this message? Consider: is it a follow-up to something Alma said? Is it a question Alma could help with? Is the person engaging with a topic Alma was part of? In a small group, Alma is an active participant — when in doubt, YES. Answer YES or NO only.`
+                : `In a small group chat (4 members), someone wrote: "${text}"\n\nAlma is an active group member. Should she respond? If it's a question, comment, or anything conversational — YES. Only NO for very private/irrelevant messages. Answer YES or NO only.`;
 
             const result = await generateText({
                 model: aiModel,
-                system: 'You determine if a group chat message is directed at an AI assistant named Alma. Answer ONLY "YES" or "NO". Be conservative — only YES if there are clear signals (follow-up to bot conversation, asking AI-type questions, using bot\'s name without @). Casual chatter between humans → NO.',
+                system: 'You determine if a group chat message is directed at or relevant to an AI assistant named Alma. Answer ONLY "YES" or "NO". Be INCLUSIVE — answer YES if:\n- Follow-up to Alma\'s reply (even without @mention)\n- Asking questions Alma could answer\n- Talking about topics Alma was involved in\n- Responding to something Alma said\n- General questions in a small group where Alma is expected to participate\n- Using Alma\'s name in any form\nOnly answer NO for purely private conversations between humans that clearly don\'t involve or interest Alma.',
                 prompt,
                 maxOutputTokens: 16,
             });
