@@ -218,6 +218,9 @@ export class CronService {
             const job = this.getJob(jobId);
             if (!job) return;
 
+            // Small delay to ensure DB writes are flushed after generation_completed
+            await new Promise(resolve => setTimeout(resolve, 1000));
+
             const messages = databaseService.getMessagesByThreadId(threadId);
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const lastAssistant = [...messages].reverse().find((m: any) => {
@@ -238,10 +241,14 @@ export class CronService {
             this.recordRun(jobId, responseText || '(no output)', null);
 
             // Deliver to Telegram if configured
+            console.log(
+                `[CronService] Delivery check: deliverTo=${job.payload.deliverTo}, hasSendFn=${!!this.sendToTelegram}, responseText=${responseText?.substring(0, 50)}`
+            );
             if (job.payload.deliverTo && this.sendToTelegram && responseText) {
                 const text = `⏰ Cron [${job.name}]:\n\n${responseText}`;
                 const truncated = text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
                 await this.sendToTelegram(job.payload.deliverTo, truncated);
+                console.log(`[CronService] Delivered to Telegram: ${job.payload.deliverTo}`);
             }
 
             // Delete temp thread for isolated jobs
