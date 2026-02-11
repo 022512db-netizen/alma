@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { databaseService } from '../database-sqlite';
 
-const ARCHIVE_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+const ARCHIVE_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes (fallback; real-time archiving happens on generation_completed)
 
 export class ThreadArchiver {
     private timer: ReturnType<typeof setInterval> | null = null;
@@ -75,7 +75,7 @@ export class ThreadArchiver {
             let archived = 0;
             for (const thread of threads) {
                 try {
-                    this.archiveThread(thread, sqlite);
+                    this.archiveThreadInternal(thread, sqlite);
                     archived++;
                 } catch (err) {
                     console.error(`[ThreadArchiver] Failed to archive thread ${thread.id}:`, err);
@@ -120,7 +120,7 @@ export class ThreadArchiver {
             let archived = 0;
             for (const thread of threads) {
                 try {
-                    this.archiveThread(thread, sqlite);
+                    this.archiveThreadInternal(thread, sqlite);
                     archived++;
                 } catch (err) {
                     console.error(`[ThreadArchiver] Failed to archive thread ${thread.id}:`, err);
@@ -135,8 +135,23 @@ export class ThreadArchiver {
         }
     }
 
+    /**
+     * Archive a single thread by ID (called after generation completes).
+     */
+    archiveThread(threadId: string): void {
+        const sqlite = databaseService.getSqlite();
+        if (!sqlite) return;
+
+        const thread = sqlite.prepare('SELECT id, title, model, created_at, updated_at FROM chat_threads WHERE id = ?').get(threadId) as
+            | { id: string; title: string; model: string; created_at: string; updated_at: string }
+            | undefined;
+
+        if (!thread || thread.title?.startsWith('⏰ Cron:')) return;
+        this.archiveThreadInternal(thread, sqlite);
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    private archiveThread(thread: { id: string; title: string; model: string; created_at: string; updated_at: string }, sqlite: any): void {
+    private archiveThreadInternal(thread: { id: string; title: string; model: string; created_at: string; updated_at: string }, sqlite: any): void {
         // Get messages
         const messages = sqlite
             .prepare(

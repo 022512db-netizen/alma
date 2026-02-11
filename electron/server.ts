@@ -10934,6 +10934,15 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
                     });
 
+                    // Archive the thread after generation completes
+                    if (this.threadArchiver) {
+                        try {
+                            this.threadArchiver.archiveThread(threadId);
+                        } catch {
+                            // ignore archive errors
+                        }
+                    }
+
                     // Trigger plugin hook for chat message received
                     if (totalUsage) {
                         const finalMessage = databaseService.getMessageById(messageStorageId);
