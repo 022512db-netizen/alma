@@ -8,6 +8,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { networkFetch } from '../network';
 
 export interface TelegramSettings {
     enabled: boolean;
@@ -96,7 +97,7 @@ export class TelegramBot {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private async apiCall(method: string, body?: Record<string, unknown>): Promise<any> {
-        const resp = await fetch(this.apiUrl(method), {
+        const resp = await networkFetch(this.apiUrl(method), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: body ? JSON.stringify(body) : undefined,
@@ -228,7 +229,7 @@ export class TelegramBot {
                 const fileUrl = await this.getFileUrl(fileId);
                 if (fileUrl) {
                     // Download the photo to /tmp
-                    const resp = await fetch(fileUrl);
+                    const resp = await networkFetch(fileUrl);
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
                     const localPath = `/tmp/alma-telegram-photo-${Date.now()}${ext}`;
@@ -257,7 +258,7 @@ export class TelegramBot {
             try {
                 const fileUrl = await this.getFileUrl(fileId);
                 if (fileUrl) {
-                    const resp = await fetch(fileUrl);
+                    const resp = await networkFetch(fileUrl);
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const localPath = `/tmp/alma-telegram-${Date.now()}-${fileName}`;
 
@@ -411,7 +412,7 @@ export class TelegramBot {
         formData.append('voice', new Blob([audioBuffer], { type: 'audio/ogg' }), 'voice.ogg');
         if (caption) formData.append('caption', caption);
 
-        const resp = await fetch(this.apiUrl('sendVoice'), {
+        const resp = await networkFetch(this.apiUrl('sendVoice'), {
             method: 'POST',
             body: formData,
         });
@@ -431,7 +432,7 @@ export class TelegramBot {
         formData.append('photo', new Blob([fileBuffer], { type: mimeType }), `photo${ext}`);
         if (caption) formData.append('caption', caption);
 
-        const resp = await fetch(this.apiUrl('sendPhoto'), {
+        const resp = await networkFetch(this.apiUrl('sendPhoto'), {
             method: 'POST',
             body: formData,
         });
@@ -447,7 +448,7 @@ export class TelegramBot {
         formData.append('document', new Blob([fileBuffer]), fileName);
         if (caption) formData.append('caption', caption);
 
-        const resp = await fetch(this.apiUrl('sendDocument'), {
+        const resp = await networkFetch(this.apiUrl('sendDocument'), {
             method: 'POST',
             body: formData,
         });
