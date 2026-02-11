@@ -30,7 +30,7 @@ const DEFAULT_HEARTBEAT_CONFIG: HeartbeatConfig = {
 };
 
 const DEFAULT_HEARTBEAT_PROMPT =
-    'Read HEARTBEAT.md if it exists (at ~/.config/alma/HEARTBEAT.md). Follow it strictly. Do not infer or repeat old tasks from prior chats.\n\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user\'s personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like "I replied to groups" or "HEARTBEAT.md not found" — those are internal and should be HEARTBEAT_OK.';
+    'Read HEARTBEAT.md if it exists (at ~/.config/alma/HEARTBEAT.md). Follow it strictly. Do not infer or repeat old tasks from prior chats.\n\nGLOBAL CONFIG (~/.config/alma/):\n- SOUL.md — your personality\n- MEMORY.md — long-term memory\n- HEARTBEAT.md — this heartbeat checklist\n- memory/ — daily notes (YYYY-MM-DD.md)\n- people/ — per-person profiles\n- groups/ — group chat logs\n- skills/ — personal skill overrides\n\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user\'s personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like "I replied to groups" or "HEARTBEAT.md not found" — those are internal and should be HEARTBEAT_OK.';
 
 export class HeartbeatService {
     private timer: ReturnType<typeof setInterval> | null = null;

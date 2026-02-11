@@ -9221,11 +9221,8 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                     console.error('[Memory] Failed to load file-based memory:', err instanceof Error ? err.message : err);
                 }
 
-                // Global config directory reference
-                const globalConfigPrompt = `\n\nGLOBAL CONFIG DIRECTORY — All your persistent files live at ~/.config/alma/:\n- SOUL.md — your personality and self-identity (editable)\n- MEMORY.md — long-term curated memory (editable)\n- HEARTBEAT.md — periodic heartbeat task checklist (editable)\n- memory/ — daily notes (memory/YYYY-MM-DD.md)\n- people/ — per-person profiles (people/<name>.md)\n- groups/ — group chat logs (groups/<chatId>_<date>.log)\n- skills/ — personal skills (override bundled ones)\nAll these files persist across sessions and threads. Read and write them freely.`;
-
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
-                let systemPrompt = almaSystemPrompt + soulContext + fileMemoryContext + globalConfigPrompt + skillsFirstPrompt;
+                let systemPrompt = almaSystemPrompt + soulContext + fileMemoryContext + skillsFirstPrompt;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();
