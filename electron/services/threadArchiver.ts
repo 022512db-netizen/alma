@@ -8,7 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import databaseService from '../database-sqlite';
+import { databaseService } from '../database-sqlite';
 
 const ARCHIVE_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 
