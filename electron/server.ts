@@ -69,6 +69,7 @@ import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
 import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
 import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
 import { setBashStreamingContextForThread, clearBashStreamingContextForThread, type BashStreamingContext } from './tools/bashStreamingContext';
+import { killAllForegroundProcesses } from './tools/shellManager';
 import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, ToolOutputStreamingDelta } from './streaming-delta-types';
 import { runWithWorkspaceAsync } from './tools/utils';
 import { getSnapshotService } from './snapshotService';
@@ -7545,6 +7546,9 @@ export class APIServer {
         if (abortController) {
             abortController.abort();
             this.activeGenerations.delete(threadId);
+
+            // Kill any running foreground bash processes
+            killAllForegroundProcesses();
 
             // Cancel any pending permission requests for this thread
             toolPermissionManager.cancelRequestsByThread(threadId);

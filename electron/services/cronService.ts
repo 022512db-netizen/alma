@@ -86,6 +86,20 @@ export class CronService {
         this.port = port;
     }
 
+    private getDefaultWorkspaceId(): string | undefined {
+        try {
+            const settingsResult = databaseService.getSettings();
+            if (settingsResult?.settingsData) {
+                const settings = JSON.parse(settingsResult.settingsData);
+                const id = settings?.general?.defaultWorkspaceId;
+                if (id && databaseService.getWorkspaceById(id)) return id;
+            }
+            return databaseService.getOrCreateDefaultWorkspace().id;
+        } catch {
+            return undefined;
+        }
+    }
+
     /**
      * Initialize the cron_jobs table if it doesn't exist.
      */
@@ -452,8 +466,8 @@ export class CronService {
             throw new Error('No model configured');
         }
 
-        // Create temporary thread
-        const thread = databaseService.createThread(`⏰ Cron: ${job.name}`, model);
+        // Create temporary thread with default workspace
+        const thread = databaseService.createThread(`⏰ Cron: ${job.name}`, model, this.getDefaultWorkspaceId());
         const threadId = thread.id;
 
         // Track for response handling

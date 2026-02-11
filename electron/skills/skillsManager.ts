@@ -515,7 +515,22 @@ class SkillsManager {
         const skill = this.skills.get(skillId);
         if (!skill) return null;
 
-        // Return the markdown content (with frontmatter stripped)
+        // Always read fresh from disk to avoid stale cache
+        try {
+            const skillPath = path.join(skill.path, 'SKILL.md');
+            if (fs.existsSync(skillPath)) {
+                const raw = fs.readFileSync(skillPath, 'utf-8');
+                // Strip YAML frontmatter
+                const fmMatch = raw.match(/^---\n[\s\S]*?\n---\n?([\s\S]*)$/);
+                const content = fmMatch ? fmMatch[1].trim() : raw.trim();
+                // Update cache too
+                skill.content = content;
+                return `# ${skill.name}\n\n${content}`;
+            }
+        } catch {
+            // Fall back to cached content
+        }
+
         return `# ${skill.name}\n\n${skill.content}`;
     }
 

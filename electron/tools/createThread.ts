@@ -27,7 +27,20 @@ export const createThreadTool = tool({
         'Create a new chat thread and optionally switch the user to it. Returns the new thread ID and title. When switch_to is true (default), the user will be moved to the new thread for subsequent messages.',
     inputSchema: zodSchema(createThreadInputSchema),
     execute: async ({ title, model, switch_to = true }) => {
-        const thread = databaseService.createThread(title, model);
+        // Respect default workspace setting
+        let workspaceId: string | undefined;
+        try {
+            const settingsResult = databaseService.getSettings();
+            if (settingsResult?.settingsData) {
+                const settings = JSON.parse(settingsResult.settingsData);
+                const id = settings?.general?.defaultWorkspaceId;
+                if (id && databaseService.getWorkspaceById(id)) workspaceId = id;
+            }
+            if (!workspaceId) workspaceId = databaseService.getOrCreateDefaultWorkspace().id;
+        } catch {
+            /* fallback to no workspace */
+        }
+        const thread = databaseService.createThread(title, model, workspaceId);
 
         // Notify frontend sidebar
         if (broadcastCallback) {

@@ -29,7 +29,7 @@ const DEFAULT_HEARTBEAT_CONFIG: HeartbeatConfig = {
 };
 
 const DEFAULT_HEARTBEAT_PROMPT =
-    'Read HEARTBEAT.md if it exists (in the workspace). Follow it strictly. Do not infer or repeat old tasks from prior chats. If nothing needs attention, reply HEARTBEAT_OK.';
+    'Read HEARTBEAT.md if it exists (in the workspace). Follow it strictly. Do not infer or repeat old tasks from prior chats.\n\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user\'s personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like "I replied to groups" or "HEARTBEAT.md not found" — those are internal and should be HEARTBEAT_OK.';
 
 export class HeartbeatService {
     private timer: ReturnType<typeof setInterval> | null = null;
@@ -41,6 +41,20 @@ export class HeartbeatService {
     // Callback to send messages to Telegram
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     // Callback to get group chat status from TelegramBot
+    private getDefaultWorkspaceId(): string | undefined {
+        try {
+            const settingsResult = databaseService.getSettings();
+            if (settingsResult?.settingsData) {
+                const settings = JSON.parse(settingsResult.settingsData);
+                const id = settings?.general?.defaultWorkspaceId;
+                if (id && databaseService.getWorkspaceById(id)) return id;
+            }
+            return databaseService.getOrCreateDefaultWorkspace().id;
+        } catch {
+            return undefined;
+        }
+    }
+
     private getGroupStatus:
         | (() => Array<{
               chatId: number;
@@ -238,11 +252,23 @@ export class HeartbeatService {
                 return;
             }
 
-            // If the heartbeat already handled things (e.g., sent group messages via alma group send),
-            // don't also spam the owner with a report. Only alert for truly important things.
-            const handledGroupChat = responseText.includes('alma group send') || responseText.includes('已经在群');
-            if (handledGroupChat) {
-                console.log('[Heartbeat] Handled group chat proactively, no alert needed');
+            // Filter out routine reports that don't need user attention.
+            // Only alert for things that truly require the user's action.
+            // If the heartbeat already handled things (sent group messages, checked status, etc.),
+            // there's no need to also spam the owner with a report.
+            const isRoutineReport =
+                responseText.includes('alma group send') ||
+                responseText.includes('已经在群') ||
+                responseText.includes('HEARTBEAT.md') ||
+                responseText.includes('没找到') ||
+                responseText.includes('没有需要') ||
+                responseText.includes('已经用 Bash') ||
+                responseText.includes('已经回') ||
+                responseText.includes('我回了') ||
+                responseText.includes('我刚在群') ||
+                /^[^]{0,50}(回了|发了|处理了|检查了)/m.test(responseText);
+            if (isRoutineReport) {
+                console.log('[Heartbeat] Routine report, suppressing alert:', responseText.substring(0, 100));
                 return;
             }
 
@@ -383,8 +409,9 @@ export class HeartbeatService {
                 if (thread) return thread.id;
             }
 
-            // Create a new heartbeat thread
-            const thread = databaseService.createThread('💓 Heartbeat', defaultModel);
+            // Create a new heartbeat thread with default workspace
+            const defaultWsId = this.getDefaultWorkspaceId();
+            const thread = databaseService.createThread('💓 Heartbeat', defaultModel, defaultWsId);
 
             // Store the thread ID in settings
             settings.heartbeat = settings.heartbeat || {};

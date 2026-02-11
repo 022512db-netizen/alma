@@ -16,6 +16,29 @@ import { setPendingSendVoiceCallback } from '../tools/sendVoice'; // kept for cl
 import { setPendingSwitchCallback } from '../tools/createThread';
 // Settings management now handled via self-management skill (not dedicated tools)
 
+/**
+ * Get the default workspace ID from settings, falling back to the built-in default workspace.
+ */
+function getDefaultWorkspaceId(): string | undefined {
+    try {
+        const settingsResult = databaseService.getSettings();
+        if (settingsResult?.settingsData) {
+            const settings = JSON.parse(settingsResult.settingsData);
+            const defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
+            if (defaultWorkspaceId) {
+                const workspace = databaseService.getWorkspaceById(defaultWorkspaceId);
+                if (workspace) return defaultWorkspaceId;
+            }
+        }
+        // Fallback: use the built-in default workspace
+        const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
+        return defaultWorkspace.id;
+    } catch (e) {
+        debugLog('[MessageBridge] Failed to get default workspace ID:', e);
+        return undefined;
+    }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function debugLog(msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
@@ -225,7 +248,7 @@ export class MessageBridge {
                 const allBusyThreadIds = [...this.activeGenerations.keys()];
                 debugLog('[MessageBridge] All busy threads:', allBusyThreadIds);
 
-                const newThread = databaseService.createThread(username ? `Telegram: ${username}` : 'Telegram Chat', defaultModel);
+                const newThread = databaseService.createThread(username ? `Telegram: ${username}` : 'Telegram Chat', defaultModel, getDefaultWorkspaceId());
                 channelMappingService.setActiveThread('telegram', String(chatId), mappingUserId, newThread.id);
                 threadId = newThread.id;
 
@@ -540,7 +563,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
                     const defaultModel = settings?.chat?.defaultModel;
 
-                    const thread = databaseService.createThread(title, defaultModel);
+                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId());
 
                     // Set as active
                     channelMappingService.setActiveThread('telegram', String(chatId), mappingUserId, thread.id);
@@ -842,6 +865,9 @@ Voice replies are also sent automatically. Keep responses concise since the user
         // Always check DB for generated image parts (e.g., nano-banana returns file parts alongside text)
         await this.sendGeneratedImages(gen.chatId, threadId);
 
+        // Also check tool results for image file paths (e.g., `alma image generate` outputs paths in tool results)
+        await this.sendImagesFromToolResults(gen.chatId, threadId);
+
         if (gen.accumulatedText) {
             // Strip early-sent acknowledgment text to avoid duplicate messages
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -959,6 +985,52 @@ Voice replies are also sent automatically. Keep responses concise since the user
         } catch (err) {
             debugLog('[MessageBridge] sendGeneratedImages error:', err);
             return false;
+        }
+    }
+
+    /**
+     * Scan tool results in the latest assistant message for image file paths and send them as photos.
+     * This catches cases where `alma image generate` outputs a path in tool result but the AI
+     * doesn't include it in its text reply.
+     */
+    private async sendImagesFromToolResults(chatId: number, threadId: string): Promise<void> {
+        try {
+            const fs = await import('fs');
+            const messages = databaseService.getMessagesByThreadId(threadId);
+            // Get the last assistant message
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const lastAsst = [...messages].reverse().find((m: any) => {
+                const parsed = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                return parsed.role === 'assistant';
+            });
+            if (!lastAsst) return;
+            const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
+            const parts = parsed.parts || [];
+            // Look for tool-result parts that contain image file paths
+            const imagePathRegex = /([/~][^\s`"'<>]+\.(?:jpg|jpeg|png|gif|webp|bmp))/gi;
+            const sentPaths = new Set<string>();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            for (const part of parts) {
+                // Check tool-result type parts (tool-Bash, tool-result, etc.)
+                const partType = part.type || '';
+                if (!partType.startsWith('tool-')) continue;
+                const text = typeof part.result === 'string' ? part.result : part.text || '';
+                if (!text) continue;
+                const matches = text.matchAll(imagePathRegex);
+                for (const match of matches) {
+                    let filePath = match[1];
+                    if (filePath.startsWith('~')) {
+                        filePath = filePath.replace('~', process.env.HOME || '/Users/me');
+                    }
+                    if (!sentPaths.has(filePath) && fs.existsSync(filePath)) {
+                        debugLog(`[MessageBridge] Sending image from tool result: ${filePath}`);
+                        await this.bot?.sendPhoto(chatId, filePath);
+                        sentPaths.add(filePath);
+                    }
+                }
+            }
+        } catch (err) {
+            debugLog('[MessageBridge] sendImagesFromToolResults error:', err);
         }
     }
 

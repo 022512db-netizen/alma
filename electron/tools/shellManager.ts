@@ -123,6 +123,30 @@ export interface RunCommandOptions {
     sandboxed?: boolean;
 }
 
+// Track active foreground processes so they can be killed on generation stop
+const activeForegroundProcesses = new Set<import('child_process').ChildProcess>();
+
+/**
+ * Kill all active foreground bash processes (called when generation is stopped).
+ */
+export function killAllForegroundProcesses(): void {
+    for (const child of activeForegroundProcesses) {
+        try {
+            child.kill('SIGTERM');
+            setTimeout(() => {
+                try {
+                    child.kill('SIGKILL');
+                } catch {
+                    /* ignore */
+                }
+            }, 3000);
+        } catch {
+            /* already dead */
+        }
+    }
+    activeForegroundProcesses.clear();
+}
+
 export async function runForegroundCommand(command: string, timeoutMs: number, onStream?: StreamCallback, options?: RunCommandOptions): Promise<RunResult> {
     const start = performance.now();
     const shellInfo = getShellInfo();
@@ -143,6 +167,7 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
         cwd: getWorkspaceRoot(),
         env: getEnhancedEnv(),
     });
+    activeForegroundProcesses.add(child);
     const stdoutChunks: string[] = [];
     const stderrChunks: string[] = [];
     let timedOut = false;
@@ -169,11 +194,13 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
             onStream?.({ stderr: text });
         });
         child.on('error', error => {
+            activeForegroundProcesses.delete(child);
             if (timeoutHandle) clearTimeout(timeoutHandle);
             if (forceKillTimeout) clearTimeout(forceKillTimeout);
             reject(error);
         });
         child.on('close', (code: number | null) => {
+            activeForegroundProcesses.delete(child);
             if (timeoutHandle) clearTimeout(timeoutHandle);
             if (forceKillTimeout) clearTimeout(forceKillTimeout);
 
