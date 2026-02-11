@@ -9222,7 +9222,7 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                 }
 
                 // Global config directory reference
-                const globalConfigPrompt = `\n\nGLOBAL CONFIG DIRECTORY — All your persistent files live at ~/.config/alma/:\n- SOUL.md — your personality and self-identity (editable)\n- MEMORY.md — long-term curated memory (editable)\n- HEARTBEAT.md — periodic heartbeat task checklist (editable)\n- memory/ — daily notes (memory/YYYY-MM-DD.md)\n- people/ — per-person profiles (people/<name>.md)\n- groups/ — group chat logs (groups/<chatId>_<date>.log)\n- skills/ — personal skills (override bundled ones)\nAll these files persist across sessions and threads. Read and write them freely.`;
+                const globalConfigPrompt = `\n\nGLOBAL CONFIG DIRECTORY — All your persistent files live at ~/.config/alma/:\n- SOUL.md — your personality and self-identity (editable)\n- MEMORY.md — long-term curated memory (editable)\n- HEARTBEAT.md — periodic heartbeat task checklist (editable)\n- memory/ — daily notes (memory/YYYY-MM-DD.md)\n- people/ — per-person profiles (people/<name>.md, <name>.avatar.jpg)\n- groups/ — group chat logs and README.md index (groups/<chatId>_<date>.log)\n- skills/ — personal skills (override bundled ones)\n- plugins/ — installed plugins\n- reports/ — auto-generated reports (e.g. people profile summaries)\nAll these files persist across sessions and threads. Read and write them freely.`;
 
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
                 let systemPrompt = almaSystemPrompt + soulContext + fileMemoryContext + globalConfigPrompt + skillsFirstPrompt;
