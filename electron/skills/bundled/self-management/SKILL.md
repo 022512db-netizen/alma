@@ -24,6 +24,27 @@ alma providers                     # List providers with IDs
 alma providers <id> models         # List models for a provider
 alma voices                        # List available TTS voices
 alma threads [limit]               # List recent threads
+alma soul                          # Show your SOUL.md
+alma soul set "<content>"          # Update your SOUL.md
+```
+
+## SOUL.md — Your Evolving Identity
+
+Your `SOUL.md` lives in the workspace directory. It's YOUR self-identity file — you can read and update it anytime. Use it to:
+- Record personality traits you've developed
+- Note things you've learned about your human
+- Store self-reflections and lessons learned
+- Evolve your personality over time
+
+The content of SOUL.md is injected into your system prompt on every conversation. Changes take effect on the next message.
+
+To update it, either use `alma soul set "..."` or directly edit the file with the Bash tool:
+```bash
+# Read current soul
+cat ~/Library/Application\ Support/alma/workspaces/default/SOUL.md
+
+# Append a new observation
+echo "\n## New Observation\n- I noticed yetone likes X" >> ~/Library/Application\ Support/alma/workspaces/default/SOUL.md
 ```
 
 ## Common Settings

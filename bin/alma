@@ -194,6 +194,10 @@ Usage:
   alma workspace list                  List workspaces
   alma workspace set <id> <path>       Update workspace path
 
+  alma soul                            Show SOUL.md content
+  alma soul edit                       Open SOUL.md path for editing
+  alma soul set <content>              Replace SOUL.md content
+
   alma version                         Show Alma version
   alma help                            Show this help
 
@@ -570,6 +574,36 @@ Environment:
 
         console.error('Usage: alma memory <list|search|add|delete|grep|stats|archive>');
         process.exit(1);
+    }
+
+    // ── Soul ──────────────────────────────────────────────
+    if (cmd === 'soul') {
+        const workspaces = await api('GET', '/api/workspaces');
+        const defaultWs = (workspaces || []).find(w => w.name === 'Default') || workspaces?.[0];
+        if (!defaultWs) { console.error('No workspace found'); process.exit(1); }
+        const soulPath = _path.join(defaultWs.path, 'SOUL.md');
+        const sub = args[1];
+        if (!sub || sub === 'show') {
+            try {
+                const content = _fs.readFileSync(soulPath, 'utf-8');
+                console.log(content);
+            } catch {
+                console.log('No SOUL.md found. Create one with: alma soul set "<content>"');
+            }
+        } else if (sub === 'edit') {
+            console.log(`SOUL.md path: ${soulPath}`);
+            console.log('Edit this file directly or use: alma soul set "<content>"');
+        } else if (sub === 'set') {
+            const content = args.slice(2).join(' ');
+            if (!content) { console.error('Usage: alma soul set <content>'); process.exit(1); }
+            _fs.mkdirSync(_path.dirname(soulPath), { recursive: true });
+            _fs.writeFileSync(soulPath, content, 'utf-8');
+            console.log('✅ SOUL.md updated');
+        } else {
+            console.error('Usage: alma soul [show|edit|set <content>]');
+            process.exit(1);
+        }
+        process.exit(0);
     }
 
     // ── Voices ──────────────────────────────────────────────
