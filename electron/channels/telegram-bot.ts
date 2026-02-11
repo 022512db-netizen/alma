@@ -142,6 +142,10 @@ export class TelegramBot {
             console.error('[TelegramBot] Failed to get bot info:', err);
         }
         console.log('[TelegramBot] Starting long polling...');
+        // Initialize group metadata from existing log files + Telegram API
+        this.initGroupMetaFromLogs().catch(err => {
+            console.error('[TelegramBot] Failed to init group meta:', err);
+        });
         this.pollLoop();
     }
 
@@ -967,6 +971,66 @@ export class TelegramBot {
             this.groupReadmeTimer = null;
             this.updateGroupReadme().catch(() => {});
         }, 10_000); // Update at most every 10 seconds
+    }
+
+    /**
+     * On startup, scan existing log files and fetch group info from Telegram API to initialize groupMeta.
+     */
+    private async initGroupMetaFromLogs(): Promise<void> {
+        try {
+            const fsMod = await import('fs');
+            const pathMod = await import('path');
+            const osMod = await import('os');
+            const groupsDir = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'groups');
+            if (!fsMod.existsSync(groupsDir)) return;
+
+            const files = fsMod.readdirSync(groupsDir).filter((f: string) => f.endsWith('.log'));
+            const groupIds = [...new Set(files.map((f: string) => f.split('_')[0]))].filter(id => id.startsWith('-'));
+
+            for (const gid of groupIds) {
+                const chatId = Number(gid);
+                // Extract members from log files
+                const members = new Set<string>();
+                let lastActive = 0;
+                for (const f of files.filter((f: string) => f.startsWith(gid + '_'))) {
+                    const content = fsMod.readFileSync(pathMod.default.join(groupsDir, f), 'utf-8');
+                    const matches = content.matchAll(/\[([^\]]+)\]:/g);
+                    for (const m of matches) {
+                        if (m[1] !== 'Alma') members.add(m[1]);
+                    }
+                    // Get last modified time
+                    const stat = fsMod.statSync(pathMod.default.join(groupsDir, f));
+                    if (stat.mtimeMs > lastActive) lastActive = stat.mtimeMs;
+                }
+
+                // Fetch group title from Telegram API
+                let title = `Group ${gid}`;
+                let chatType = 'supergroup';
+                try {
+                    const chatInfo = await this.apiCall('getChat', { chat_id: chatId });
+                    if (chatInfo.ok && chatInfo.result) {
+                        title = chatInfo.result.title || title;
+                        chatType = chatInfo.result.type || chatType;
+                    }
+                } catch {
+                    // ignore — bot might not be in this group anymore
+                }
+
+                this.groupMeta.set(chatId, {
+                    title,
+                    type: chatType,
+                    members,
+                    lastActive: lastActive || Date.now(),
+                });
+            }
+
+            if (groupIds.length > 0) {
+                console.log(`[TelegramBot] Initialized metadata for ${groupIds.length} groups`);
+                await this.updateGroupReadme();
+            }
+        } catch (err) {
+            console.error('[TelegramBot] initGroupMetaFromLogs error:', err);
+        }
     }
 
     private async updateGroupReadme(): Promise<void> {
