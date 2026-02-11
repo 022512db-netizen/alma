@@ -9138,11 +9138,11 @@ Be **proactive and autonomous**. Use your skills, tools, and creativity to accom
 
 SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, or if you develop a useful workflow, **create a skill for it**. Write a SKILL.md to \`~/.config/alma/skills/<name>/SKILL.md\` that teaches your future self how to do it. This way you get better over time. You can also search and install community skills via the skill-hub skill.`;
 
-                // Load SOUL.md from workspace for personality customization
+                // Load SOUL.md from app data dir (global, not per-workspace)
                 let soulContext = '';
                 try {
-                    const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
-                    const soulPath = path.join(defaultWorkspace.path, 'SOUL.md');
+                    const userDataPath = app?.getPath ? app.getPath('userData') : path.join(os.homedir(), 'Library', 'Application Support', 'alma');
+                    const soulPath = path.join(userDataPath, 'SOUL.md');
                     if (fs.existsSync(soulPath)) {
                         const soulContent = fs.readFileSync(soulPath, 'utf-8').trim();
                         if (soulContent) {

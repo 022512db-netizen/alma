@@ -578,10 +578,9 @@ Environment:
 
     // ── Soul ──────────────────────────────────────────────
     if (cmd === 'soul') {
-        const workspaces = await api('GET', '/api/workspaces');
-        const defaultWs = (workspaces || []).find(w => w.name === 'Default') || workspaces?.[0];
-        if (!defaultWs) { console.error('No workspace found'); process.exit(1); }
-        const soulPath = _path.join(defaultWs.path, 'SOUL.md');
+        // SOUL.md is global (in app data dir), not per-workspace
+        const almaDataDir = process.env.ALMA_DATA_DIR || _path.join(_os.homedir(), 'Library', 'Application Support', 'alma');
+        const soulPath = _path.join(almaDataDir, 'SOUL.md');
         const sub = args[1];
         if (!sub || sub === 'show') {
             try {

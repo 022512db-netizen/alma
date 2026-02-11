@@ -41,10 +41,10 @@ The content of SOUL.md is injected into your system prompt on every conversation
 To update it, either use `alma soul set "..."` or directly edit the file with the Bash tool:
 ```bash
 # Read current soul
-cat ~/Library/Application\ Support/alma/workspaces/default/SOUL.md
+cat ~/Library/Application\ Support/alma/SOUL.md
 
 # Append a new observation
-echo "\n## New Observation\n- I noticed yetone likes X" >> ~/Library/Application\ Support/alma/workspaces/default/SOUL.md
+echo "\n## New Observation\n- I noticed yetone likes X" >> ~/Library/Application\ Support/alma/SOUL.md
 ```
 
 ## Common Settings
