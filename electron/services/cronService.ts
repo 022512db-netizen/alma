@@ -637,6 +637,22 @@ export class CronService {
     removeJob(id: string): boolean {
         this.unscheduleJob(id);
 
+        // Cancel any in-progress isolated generation for this job
+        const activeGen = this.activeIsolatedGenerations.get(id);
+        if (activeGen) {
+            // Send stop_generation to abort the running generation
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                this.ws.send(
+                    JSON.stringify({
+                        type: 'stop_generation',
+                        data: { threadId: activeGen.threadId },
+                    })
+                );
+                console.log(`[CronService] Stopped active generation for deleted job "${id}" (thread: ${activeGen.threadId})`);
+            }
+            this.activeIsolatedGenerations.delete(id);
+        }
+
         const sqlite = databaseService.getSqlite();
         if (!sqlite) return false;
 
