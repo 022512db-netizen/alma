@@ -1301,7 +1301,34 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma group <list|history|search> [args]');
+        if (subcmd === 'send') {
+            const chatId = args[2];
+            const message = args.slice(3).join(' ');
+            if (!chatId || !message) {
+                console.error('Usage: alma group send <chatId> <message>');
+                process.exit(1);
+            }
+            const settings = await api('GET', '/api/settings');
+            const botToken = settings?.telegram?.botToken;
+            if (!botToken) {
+                console.error('Telegram bot not configured.');
+                process.exit(1);
+            }
+            const resp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: chatId, text: message }),
+            });
+            const result = await resp.json();
+            if (result.ok) {
+                console.log(`✅ Message sent to group ${chatId}`);
+            } else {
+                console.error('Failed:', result.description);
+            }
+            return;
+        }
+
+        console.error('Usage: alma group <list|history|search|send> [args]');
         process.exit(1);
     }
 
