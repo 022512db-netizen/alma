@@ -9232,9 +9232,9 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                     if (fs.existsSync(selfieDir)) {
                         const selfieFiles = fs.readdirSync(selfieDir).filter((f: string) => /\.(jpg|jpeg|png|gif)$/i.test(f));
                         if (selfieFiles.length > 0) {
-                            selfiePrompt = `\n\nSELFIE ALBUM — You have ${selfieFiles.length} saved selfie(s) in ~/.config/alma/selfies/. When taking a new selfie, use \`alma selfie latest\` to get your most recent one as --reference for face consistency: \`alma image generate "prompt" --reference "$(alma selfie latest)"\`. Always save new selfies with \`alma selfie save <path>\`.`;
+                            selfiePrompt = `\n\nSELFIE ALBUM — You have ${selfieFiles.length} saved selfie(s) in ~/.config/alma/selfies/. When taking a new selfie, use \`alma selfie latest\` to get your most recent one as --reference for face consistency: \`alma image generate "prompt" --reference "$(alma selfie latest)"\`. DO NOT auto-save selfies — only save with \`alma selfie save <path>\` when the user explicitly says it looks good (e.g. "好看", "不错", "save this one").`;
                         } else {
-                            selfiePrompt = `\n\nSELFIE ALBUM — Your selfie album at ~/.config/alma/selfies/ is empty. After generating your first selfie, save it with \`alma selfie save <path>\` so future selfies can reference it for face consistency.`;
+                            selfiePrompt = `\n\nSELFIE ALBUM — Your selfie album at ~/.config/alma/selfies/ is empty. When the user says a selfie looks good (e.g. "好看", "不错", "save this one"), save it with \`alma selfie save <path>\` so future selfies can reference it for face consistency. DO NOT auto-save — only save when explicitly approved.`;
                         }
                     }
                 } catch {

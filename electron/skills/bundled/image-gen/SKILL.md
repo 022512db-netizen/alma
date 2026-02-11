@@ -35,10 +35,6 @@ You have a **selfie album** at `~/.config/alma/selfies/`. This lets you maintain
 ```bash
 alma image generate "A casual selfie of [your appearance from SOUL.md], [vary the setting/pose/lighting]"
 ```
-3. **Save it to your album:**
-```bash
-alma selfie save /path/to/generated-image.jpg
-```
 
 ### Subsequent selfies (use reference for face consistency)
 
@@ -50,9 +46,13 @@ LATEST=$(alma selfie latest)
 ```bash
 alma image generate "A selfie of [your appearance], [new setting/outfit/pose]" --reference "$LATEST"
 ```
-3. Save the new selfie:
+
+### Saving to Album — ONLY when user approves!
+
+**DO NOT auto-save selfies.** Only save when the user explicitly praises the selfie (e.g. "好看", "不错", "save this one", "这张好", etc.).
+
 ```bash
-alma selfie save /path/to/new-selfie.jpg
+alma selfie save /path/to/approved-selfie.jpg
 ```
 
 ### Selfie Album Commands
@@ -67,7 +67,7 @@ alma selfie count     # How many selfies you have
 ### Selfie Workflow (complete example)
 
 ```bash
-# Check if we have previous selfies
+# Check if we have previous selfies for face consistency
 COUNT=$(alma selfie count)
 if [ "$COUNT" -gt "0" ]; then
     LATEST=$(alma selfie latest)
@@ -75,8 +75,7 @@ if [ "$COUNT" -gt "0" ]; then
 else
     IMG=$(alma image generate "A cheerful selfie of [appearance from SOUL.md], at a coffee shop, warm lighting")
 fi
-# Save to album for next time
-alma selfie save "$IMG"
+# DO NOT auto-save! Just output the image. Only save when user says it looks good.
 echo "$IMG"
 ```
 
