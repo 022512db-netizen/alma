@@ -483,10 +483,17 @@ export class TelegramBot {
                 .replace('@', '')
                 .toLowerCase()
                 .replace(/[^a-z0-9_-]/g, '_');
-            const profilePath = pathMod.default.join(profileDir, `${safeName}.md`);
 
-            // Only create if doesn't exist — never overwrite user/AI edits
+            // Case-insensitive profile file lookup (AI may create "Boey.md" but we generate "boey.md")
+            let profilePath = pathMod.default.join(profileDir, `${safeName}.md`);
             if (!fsMod.existsSync(profilePath)) {
+                const existingFiles = fsMod.readdirSync(profileDir);
+                const match = existingFiles.find((f: string) => f.toLowerCase() === `${safeName}.md` || f.toLowerCase() === `${displayName.toLowerCase()}.md`);
+                if (match) profilePath = pathMod.default.join(profileDir, match);
+            }
+
+            if (!fsMod.existsSync(profilePath)) {
+                // Create new profile with YAML frontmatter
                 const avatarPath = pathMod.default.join(profileDir, `${safeName}.avatar.jpg`);
                 const lines = [
                     '---',
@@ -503,6 +510,31 @@ export class TelegramBot {
                 ].filter(Boolean);
                 fsMod.writeFileSync(profilePath, lines.join('\n') + '\n', 'utf-8');
                 console.log(`[TelegramBot] Created profile for ${safeName} (telegram_id: ${userId})`);
+            } else {
+                // Existing profile — ensure telegram_id and username are present
+                const existing = fsMod.readFileSync(profilePath, 'utf-8');
+                if (!existing.includes('telegram_id:')) {
+                    // Prepend frontmatter to existing content
+                    const frontmatter = [
+                        '---',
+                        `telegram_id: ${userId}`,
+                        username ? `username: "@${username}"` : '',
+                        `display_name: "${displayName}"`,
+                        `first_seen: "unknown"`,
+                        '---',
+                        '',
+                    ]
+                        .filter(Boolean)
+                        .join('\n');
+                    fsMod.writeFileSync(profilePath, frontmatter + existing, 'utf-8');
+                    console.log(`[TelegramBot] Added telegram_id to existing profile: ${safeName}`);
+                } else if (username && !existing.includes(`username:`)) {
+                    // Add missing username to existing frontmatter
+                    const updated = existing.replace('---\n', `---\nusername: "@${username}"\n`);
+                    if (updated !== existing) {
+                        fsMod.writeFileSync(profilePath, updated, 'utf-8');
+                    }
+                }
             }
         } catch {
             // ignore
