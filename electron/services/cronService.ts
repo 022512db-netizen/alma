@@ -226,7 +226,7 @@ export class CronService {
 
             // Wait for generation to fully complete (multi-step with tool calls)
             // Poll isGenerating flag until it's false, with a max wait of 60s
-            const maxWaitMs = 60_000;
+            const maxWaitMs = 120_000; // 2 min max wait for tool-using generations
             const pollIntervalMs = 2000;
             const startTime = Date.now();
             while (Date.now() - startTime < maxWaitMs) {
@@ -429,7 +429,6 @@ export class CronService {
                         parts: [{ type: 'text', text: messageText }],
                     },
                     source: 'cron',
-                    noTools: true,
                 },
             })
         );
@@ -473,12 +472,11 @@ export class CronService {
                         parts: [{ type: 'text', text: messageText }],
                     },
                     source: 'cron',
-                    noTools: true, // Cron jobs don't handle tool calls, skip skill analysis
                 },
             })
         );
 
-        console.log(`[CronService] Isolated job "${job.name}" triggered in thread ${threadId} (noTools)`);
+        console.log(`[CronService] Isolated job "${job.name}" triggered in thread ${threadId}`);
     }
 
     /**
