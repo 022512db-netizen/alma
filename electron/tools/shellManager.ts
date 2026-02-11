@@ -9,9 +9,16 @@ import { wrapCommandWithSandbox, annotateSandboxViolations, isSandboxSupported, 
 
 // Ensure ~/.local/bin is in PATH (where alma CLI wrapper lives)
 function getEnhancedEnv(): NodeJS.ProcessEnv {
-    const localBin = path.join(os.homedir(), '.local', 'bin');
+    const isWin = process.platform === 'win32';
+    const sep = isWin ? ';' : ':';
+
+    // Where alma CLI wrapper lives per platform
+    const almaBinDir = isWin
+        ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Alma', 'bin')
+        : path.join(os.homedir(), '.local', 'bin');
+
     const envPath = process.env.PATH || '';
-    const enhancedPath = envPath.includes(localBin) ? envPath : `${localBin}:${envPath}`;
+    const enhancedPath = envPath.includes(almaBinDir) ? envPath : `${almaBinDir}${sep}${envPath}`;
     return { ...process.env, PATH: enhancedPath };
 }
 
