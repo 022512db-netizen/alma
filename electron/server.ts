@@ -16532,7 +16532,7 @@ ${result.logs}
                 const resp = await fetch('https://api.openai.com/v1/audio/speech', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${openaiKey}` },
-                    body: JSON.stringify({ model: 'tts-1', voice: tts?.voiceId || 'alloy', input: text }),
+                    body: JSON.stringify({ model: 'tts-1', voice: 'alloy', input: text }),
                 });
                 if (!resp.ok) return null;
                 mp3Buffer = Buffer.from(await resp.arrayBuffer());
@@ -16553,7 +16553,7 @@ ${result.logs}
             }
             return oggBuffer;
         } catch (err) {
-            console.error('[TTS] Generation failed:', err);
+            console.error('[TTS] Generation failed:', err instanceof Error ? err.message : err);
             return null;
         }
     }
