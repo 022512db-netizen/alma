@@ -65,6 +65,7 @@ interface ActiveGeneration {
     generationTimer?: any; // setInterval timer for idle timeout watchdog
     lastActivity?: number; // timestamp of last delta activity
     earlySentText?: string; // text already sent as early acknowledgment before tool execution
+    userMessageText?: string; // original user message text for context
 }
 
 interface TtsSettings {
@@ -79,36 +80,69 @@ export class MessageBridge {
     private bot: TelegramBot | null = null;
 
     /**
-     * Pick a contextual emoji reaction for when a tool is invoked.
-     * Instead of always 🤔, vary based on tool name and accumulated text mood.
+     * Use the tool model to intelligently pick an emoji reaction for tool invocation.
+     * Fires async (non-blocking) — sets the reaction when ready.
      */
-    private pickToolReactionEmoji(toolName: string, accText: string): string {
-        const t = toolName.toLowerCase();
-        const txt = accText.toLowerCase();
+    private async pickAndSetToolReactionEmoji(
+        chatId: number | string,
+        messageId: number,
+        toolName: string,
+        userMessage: string,
+        accText: string
+    ): Promise<void> {
+        try {
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const { parseModelString } = await import('../model-utils');
+            const { getAIModelByProviderId } = await import('../ai-model');
+            const { generateText } = await import('ai');
 
-        // Tool-specific reactions
-        if (t.includes('image') || t.includes('screenshot') || t.includes('photo')) return '🎨';
-        if (t.includes('voice') || t.includes('tts') || t.includes('audio')) return '🎵';
-        if (t.includes('search') || t.includes('web') || t.includes('fetch')) return '🔍';
-        if (t.includes('memory') || t.includes('grep') || t.includes('archive')) return '🧠';
-        if (t.includes('file') || t.includes('read') || t.includes('write')) return '📝';
-        if (t.includes('bash') || t.includes('shell') || t.includes('exec')) {
-            // Bash is generic — try to infer from accumulated text
-            if (txt.includes('搜') || txt.includes('查') || txt.includes('找') || txt.includes('look')) return '🔍';
-            if (txt.includes('图') || txt.includes('画') || txt.includes('image') || txt.includes('photo')) return '🎨';
-            if (txt.includes('算') || txt.includes('计算') || txt.includes('calc')) return '🧮';
-            if (txt.includes('记') || txt.includes('memory') || txt.includes('remember')) return '🧠';
-            // Random variety for generic bash
-            const bashEmojis = ['⚡', '🔧', '💻', '⏳', '🛠️'];
-            return bashEmojis[Math.floor(Math.random() * bashEmojis.length)];
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) {
+                // Fallback if no tool model
+                await this.bot?.setReaction(chatId, messageId, '🤔');
+                return;
+            }
+
+            const parsedModel = parseModelString(toolModelResult.model);
+            if (!parsedModel) {
+                await this.bot?.setReaction(chatId, messageId, '🤔');
+                return;
+            }
+
+            const { providerId, modelId } = parsedModel;
+            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            if (!aiModel) {
+                await this.bot?.setReaction(chatId, messageId, '🤔');
+                return;
+            }
+
+            const context = [
+                userMessage ? `User message: ${userMessage.substring(0, 200)}` : '',
+                accText ? `AI's early response: ${accText.substring(0, 200)}` : '',
+                `Tool being called: ${toolName}`,
+            ]
+                .filter(Boolean)
+                .join('\n');
+
+            const result = await generateText({
+                model: aiModel,
+                system: "You pick a single emoji reaction that fits the context of what's happening. The AI assistant is about to use a tool to help the user. Pick an emoji that reflects the mood/action — e.g. 🔍 for searching, 🎨 for creating images, 💪 for tackling a hard task, 🫡 for following orders, 😏 for something cheeky, 🚀 for something exciting, 🧠 for thinking/analyzing, etc. Be creative and contextual — DON'T always pick the same emoji. Respond with ONLY a single emoji, nothing else.",
+                prompt: context,
+                maxTokens: 10,
+            });
+
+            const emoji = result.text.trim();
+            if (emoji && emoji.length <= 4) {
+                await this.bot?.setReaction(chatId, messageId, emoji);
+                debugLog(`[MessageBridge] AI tool reaction: ${emoji} for tool: ${toolName}`);
+            } else {
+                await this.bot?.setReaction(chatId, messageId, '🤔');
+            }
+        } catch (err) {
+            debugLog('[MessageBridge] pickToolReactionEmoji error:', err instanceof Error ? err.message : err);
+            // Fallback
+            await this.bot?.setReaction(chatId, messageId, '🤔').catch(() => {});
         }
-        if (t.includes('reaction')) return '😊';
-        if (t.includes('todo') || t.includes('plan')) return '📋';
-        if (t.includes('skill')) return '✨';
-
-        // Fallback: pick from a varied set
-        const fallback = ['🤔', '💡', '⚡', '🔮', '👀', '🫡'];
-        return fallback[Math.floor(Math.random() * fallback.length)];
     }
     private ws: WebSocket | null = null;
     private settings: TelegramSettings;
@@ -410,6 +444,7 @@ export class MessageBridge {
                 chatId,
                 threadId,
                 userMessageId,
+                userMessageText: text,
                 accumulatedText: '',
                 toolStatus: [],
                 completed: false,
@@ -721,11 +756,13 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 const toolName = delta.part.toolInvocation?.toolName || delta.part.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
                 debugLog('[MessageBridge] Tool detected via delta:', toolName, 'partType:', delta.part?.type);
-                // On first tool call: react with contextual emoji and send any accumulated text as early acknowledgment
+                // On first tool call: react with AI-picked emoji and send any accumulated text as early acknowledgment
                 if (gen.toolStatus.length === 1) {
                     if (gen.userMessageId) {
-                        const ackEmoji = this.pickToolReactionEmoji(toolName, gen.accumulatedText);
-                        this.bot?.setReaction(gen.chatId, gen.userMessageId, ackEmoji).catch(() => {});
+                        // Fire async — don't block streaming
+                        this.pickAndSetToolReactionEmoji(gen.chatId, gen.userMessageId, toolName, gen.userMessageText || '', gen.accumulatedText).catch(
+                            () => {}
+                        );
                     }
                     // Send accumulated text so far as early feedback (e.g. "好的，让我看看")
                     const earlyText = gen.accumulatedText.trim();
