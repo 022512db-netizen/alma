@@ -8,6 +8,7 @@
  */
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { databaseService } from '../database-sqlite';
 import { WebSocket } from 'ws';
@@ -29,7 +30,7 @@ const DEFAULT_HEARTBEAT_CONFIG: HeartbeatConfig = {
 };
 
 const DEFAULT_HEARTBEAT_PROMPT =
-    'Read HEARTBEAT.md if it exists (in the workspace). Follow it strictly. Do not infer or repeat old tasks from prior chats.\n\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user\'s personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like "I replied to groups" or "HEARTBEAT.md not found" — those are internal and should be HEARTBEAT_OK.';
+    'Read HEARTBEAT.md if it exists (at ~/.config/alma/HEARTBEAT.md). Follow it strictly. Do not infer or repeat old tasks from prior chats.\n\nIMPORTANT: Reply HEARTBEAT_OK if nothing needs the user\'s personal attention — this includes cases where you handled things yourself (e.g., replied to group chats). Only reply with an alert (non-HEARTBEAT_OK) when the user personally needs to know or act on something. Do NOT report routine status like "I replied to groups" or "HEARTBEAT.md not found" — those are internal and should be HEARTBEAT_OK.';
 
 export class HeartbeatService {
     private timer: ReturnType<typeof setInterval> | null = null;
@@ -306,15 +307,12 @@ export class HeartbeatService {
         const threadId = this.getOrCreateHeartbeatThread();
         if (!threadId) return;
 
-        // Read HEARTBEAT.md content for context
+        // Read HEARTBEAT.md from global config directory (~/.config/alma/)
         let heartbeatMd = '';
         try {
-            const workspace = this.getWorkspacePath();
-            if (workspace) {
-                const heartbeatPath = path.join(workspace, 'HEARTBEAT.md');
-                if (fs.existsSync(heartbeatPath)) {
-                    heartbeatMd = fs.readFileSync(heartbeatPath, 'utf-8');
-                }
+            const heartbeatPath = path.join(this.getGlobalConfigDir(), 'HEARTBEAT.md');
+            if (fs.existsSync(heartbeatPath)) {
+                heartbeatMd = fs.readFileSync(heartbeatPath, 'utf-8');
             }
         } catch {
             // ignore
@@ -440,11 +438,17 @@ export class HeartbeatService {
     /**
      * Create a default HEARTBEAT.md if it doesn't exist.
      */
+    private getGlobalConfigDir(): string {
+        return path.join(os.homedir(), '.config', 'alma');
+    }
+
     private ensureHeartbeatMd(): void {
         try {
-            const workspace = this.getWorkspacePath();
-            if (!workspace) return;
-            const heartbeatPath = path.join(workspace, 'HEARTBEAT.md');
+            const configDir = this.getGlobalConfigDir();
+            if (!fs.existsSync(configDir)) {
+                fs.mkdirSync(configDir, { recursive: true });
+            }
+            const heartbeatPath = path.join(configDir, 'HEARTBEAT.md');
             if (fs.existsSync(heartbeatPath)) return;
             const defaultContent = `# Heartbeat Checklist
 
@@ -454,7 +458,7 @@ export class HeartbeatService {
 <!-- Alma will update this file as you add periodic tasks via chat -->
 `;
             fs.writeFileSync(heartbeatPath, defaultContent, 'utf-8');
-            console.log('[Heartbeat] Created default HEARTBEAT.md');
+            console.log('[Heartbeat] Created default HEARTBEAT.md at', heartbeatPath);
         } catch (err) {
             console.error('[Heartbeat] Failed to create HEARTBEAT.md:', err);
         }
