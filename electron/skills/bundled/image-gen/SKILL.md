@@ -92,3 +92,4 @@ echo "$IMG"
 - The command auto-selects the best available Gemini image model
 - **Always save selfies** to build up your album for better face consistency over time
 - The `--reference` flag works with `generate` to inject a reference image for the AI to maintain appearance
+- **NEVER assume the API is broken based on past errors.** API errors (rate limits, temporary failures) are transient. ALWAYS try the command — never tell the user "the API is down" or "the key is invalid" without actually running the command first. Each attempt is independent.
