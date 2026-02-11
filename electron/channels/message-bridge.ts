@@ -1058,11 +1058,11 @@ Voice replies are also sent automatically. Keep responses concise since the user
             const hasImages = imagePaths && imagePaths.length > 0;
             const prompt = hasImages
                 ? `User sent image(s) with text: "${text}"\nIs the user asking to generate, edit, modify, or transform an image? Answer YES or NO only.`
-                : `User text: "${text}"\nIs the user asking to generate, create, draw, or make an image/picture/photo? Answer YES or NO only.`;
+                : `User text: "${text}"\nIs the user asking to generate, create, draw, or make an image/picture/photo/selfie? This includes requests like "发自拍", "拍张照", "让我看看你", "send a selfie", "show me what you look like". Answer YES or NO only.`;
 
             const result = await generateText({
                 model: aiModel,
-                system: 'You determine whether a user request involves image generation or image editing. Answer ONLY "YES" or "NO". Examples: "画一只猫" → YES, "帮我把背景换成蓝色" → YES, "generate a logo" → YES, "今天天气怎样" → NO, "你好" → NO, "帮我写代码" → NO, "这张图片是什么" → NO, "给这张照片加个帽子" → YES, "把图片变成卡通风格" → YES',
+                system: 'You determine whether a user request involves image generation or image editing. Answer ONLY "YES" or "NO". Examples: "画一只猫" → YES, "帮我把背景换成蓝色" → YES, "generate a logo" → YES, "今天天气怎样" → NO, "你好" → NO, "帮我写代码" → NO, "这张图片是什么" → NO, "给这张照片加个帽子" → YES, "把图片变成卡通风格" → YES, "发自拍" → YES, "给我看看你" → YES, "拍张照" → YES, "send me a selfie" → YES',
                 prompt,
                 maxTokens: 5,
             });
