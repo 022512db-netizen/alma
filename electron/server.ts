@@ -9222,10 +9222,26 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                 }
 
                 // Global config directory reference
-                const globalConfigPrompt = `\n\nGLOBAL CONFIG DIRECTORY — All your persistent files live at ~/.config/alma/:\n- SOUL.md — your personality and self-identity (editable)\n- MEMORY.md — long-term curated memory (editable)\n- HEARTBEAT.md — periodic heartbeat task checklist (editable)\n- memory/ — daily notes (memory/YYYY-MM-DD.md)\n- people/ — per-person profiles (people/<name>.md, <name>.avatar.jpg)\n- groups/ — group chat logs and README.md index (groups/<chatId>_<date>.log)\n- skills/ — personal skills (override bundled ones)\n- plugins/ — installed plugins\n- reports/ — auto-generated reports (e.g. people profile summaries)\nAll these files persist across sessions and threads. Read and write them freely.`;
+                const globalConfigPrompt = `\n\nGLOBAL CONFIG DIRECTORY — All your persistent files live at ~/.config/alma/:\n- SOUL.md — your personality and self-identity (editable)\n- MEMORY.md — long-term curated memory (editable)\n- HEARTBEAT.md — periodic heartbeat task checklist (editable)\n- memory/ — daily notes (memory/YYYY-MM-DD.md)\n- people/ — per-person profiles (people/<name>.md, <name>.avatar.jpg)\n- groups/ — group chat logs and README.md index (groups/<chatId>_<date>.log)\n- selfies/ — your selfie album for face consistency (managed via \`alma selfie\` command)\n- skills/ — personal skills (override bundled ones)\n- plugins/ — installed plugins\n- reports/ — auto-generated reports (e.g. people profile summaries)\nAll these files persist across sessions and threads. Read and write them freely.`;
+
+                // Selfie album awareness — count existing selfies so Alma knows its history
+                let selfiePrompt = '';
+                try {
+                    const selfieDir = path.join(os.homedir(), '.config', 'alma', 'selfies');
+                    if (fs.existsSync(selfieDir)) {
+                        const selfieFiles = fs.readdirSync(selfieDir).filter((f: string) => /\.(jpg|jpeg|png|gif)$/i.test(f));
+                        if (selfieFiles.length > 0) {
+                            selfiePrompt = `\n\nSELFIE ALBUM — You have ${selfieFiles.length} saved selfie(s) in ~/.config/alma/selfies/. When taking a new selfie, use \`alma selfie latest\` to get your most recent one as --reference for face consistency: \`alma image generate "prompt" --reference "$(alma selfie latest)"\`. Always save new selfies with \`alma selfie save <path>\`.`;
+                        } else {
+                            selfiePrompt = `\n\nSELFIE ALBUM — Your selfie album at ~/.config/alma/selfies/ is empty. After generating your first selfie, save it with \`alma selfie save <path>\` so future selfies can reference it for face consistency.`;
+                        }
+                    }
+                } catch {
+                    /* ignore */
+                }
 
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
-                let systemPrompt = almaSystemPrompt + soulContext + fileMemoryContext + globalConfigPrompt + skillsFirstPrompt;
+                let systemPrompt = almaSystemPrompt + soulContext + fileMemoryContext + globalConfigPrompt + selfiePrompt + skillsFirstPrompt;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();
