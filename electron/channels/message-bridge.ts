@@ -1016,10 +1016,32 @@ Voice replies are also sent automatically. Keep responses concise since the user
         if (!gen) return;
 
         const rawError = data.error || 'Unknown error';
+        debugLog('[MessageBridge] Generation error:', rawError.substring(0, 500));
+
+        // Auto-recover from stale message ID errors by resetting the thread
+        const isStaleMessageError = rawError.includes('not found') && rawError.includes('msg_');
+        if (isStaleMessageError) {
+            debugLog('[MessageBridge] Stale message ID detected, resetting thread:', data.threadId);
+            try {
+                // Delete all messages in the corrupted thread
+                const { databaseService } = await import('../database-sqlite');
+                const messages = databaseService.getMessagesByThreadId(data.threadId);
+                for (const msg of messages) {
+                    databaseService.deleteMessage(msg.id);
+                }
+                debugLog(`[MessageBridge] Cleared ${messages.length} messages from thread ${data.threadId}`);
+                await this.bot?.sendMessage(gen.chatId, '🔄 对话记录已重置，请重新发送消息~');
+            } catch (err) {
+                debugLog('[MessageBridge] Thread reset failed:', err);
+                await this.bot?.sendMessage(gen.chatId, '❌ 出了点问题，请重新发消息试试');
+            }
+            this.cleanupGeneration(data.threadId);
+            return;
+        }
+
         // Extract a short, user-friendly error message (no stack traces)
         const firstLine = rawError.split('\n')[0].substring(0, 200);
         const friendlyMsg = firstLine.includes('API') || firstLine.includes('Error') ? '出了点小问题，我重试一下~' : firstLine;
-        debugLog('[MessageBridge] Generation error:', rawError.substring(0, 500));
         const text = gen.accumulatedText ? `${gen.accumulatedText}\n\n❌ ${friendlyMsg}` : `❌ ${friendlyMsg}`;
 
         await this.sendReply(gen, text).catch(() => {});
