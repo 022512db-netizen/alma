@@ -22,6 +22,7 @@ Requirements:
 4. Include specific technical details: file names, function names, variable names, error messages, paths
 5. Summarize tool call results - focus on what was accomplished, not the raw output
 6. Be concise but comprehensive - this summary will replace the original messages
+7. DO NOT preserve transient error states as facts (e.g. "API key is invalid", "service is down"). These are temporary and should NOT be carried forward. Only preserve the resolution if the error was actually fixed.
 
 Format your summary as structured markdown:
 
