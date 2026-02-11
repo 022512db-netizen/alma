@@ -381,7 +381,15 @@ export class MessageBridge {
                 const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
                 const isGroup = chatId < 0; // Telegram group chat IDs are negative
                 const groupHint = isGroup
-                    ? `\n\nGROUP CHAT RULES: This is a group chat. Multiple people are talking. Each message is prefixed with [From: name (@username)]. Address people by name. Be a good group participant — don't dominate the conversation. Only respond when directly addressed or when you can add genuine value. Keep responses shorter than in private chats. Different people may have different contexts and preferences — treat them individually.`
+                    ? `\n\nGROUP CHAT RULES: This is a group chat. Multiple people are talking. Each message is prefixed with [From: name (@username)]. Address people by name. Be a good group participant — don't dominate the conversation. Only respond when directly addressed or when you can add genuine value. Keep responses shorter than in private chats.
+
+PERSONALIZATION: Each person has their own conversation thread and memory. You remember past interactions with each person separately. Over time, you learn their personality, preferences, communication style, and interests. Use this knowledge to give personalized responses:
+- If someone always jokes around, match their humor
+- If someone is technical, use precise language
+- If someone prefers Chinese/English, adapt your language
+- Reference past conversations naturally ("上次你说的那个项目怎么样了？")
+
+After meaningful conversations, proactively store key facts about the person using the memory skill (alma memory add "User @xxx prefers..., works on..., personality is..."). This builds a richer profile over time.`
                     : '';
                 const platformHint = `[System: The user is chatting with you via Telegram (username: @${username || 'unknown'})${isGroup ? ' in a GROUP CHAT' : ''}. But remember — you live on the user's ${osName} computer, not inside Telegram. Telegram is just the communication channel. You have full access to the operating system: you can take screenshots, run commands, read/write files, browse the web, and do anything a desktop AI agent can do.
 
