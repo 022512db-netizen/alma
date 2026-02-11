@@ -9180,8 +9180,49 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                     console.error('[SOUL] Failed to load SOUL.md:', err instanceof Error ? err.message : err);
                 }
 
+                // Load file-based memory (MEMORY.md + today's daily note)
+                let fileMemoryContext = '';
+                try {
+                    const configDir = path.join(os.homedir(), '.config', 'alma');
+                    const memoryPath = path.join(configDir, 'MEMORY.md');
+                    const memoryDir = path.join(configDir, 'memory');
+                    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                    const yesterday = new Date(now.getTime() - 86400000);
+                    const yesterdayStr = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+
+                    const parts: string[] = [];
+
+                    // Load MEMORY.md (long-term)
+                    if (fs.existsSync(memoryPath)) {
+                        const content = fs.readFileSync(memoryPath, 'utf-8').trim();
+                        if ((content && !content.startsWith('# MEMORY.md')) || content.split('\n').length > 4) {
+                            parts.push(`## Long-term Memory (${memoryPath})\n${content}`);
+                        }
+                    }
+
+                    // Load today + yesterday daily notes
+                    for (const [label, dateStr] of [
+                        ['Today', today],
+                        ['Yesterday', yesterdayStr],
+                    ] as const) {
+                        const dailyPath = path.join(memoryDir, `${dateStr}.md`);
+                        if (fs.existsSync(dailyPath)) {
+                            const content = fs.readFileSync(dailyPath, 'utf-8').trim();
+                            if (content) {
+                                parts.push(`## ${label}'s Notes (${dateStr})\n${content}`);
+                            }
+                        }
+                    }
+
+                    if (parts.length > 0) {
+                        fileMemoryContext = `\n\nFILE-BASED MEMORY — Your persistent memory across sessions. Read these to remember context. Write to ~/.config/alma/memory/${today}.md for today's notes, and update ~/.config/alma/MEMORY.md for long-term memories.\n\n${parts.join('\n\n')}`;
+                    }
+                } catch (err) {
+                    console.error('[Memory] Failed to load file-based memory:', err instanceof Error ? err.message : err);
+                }
+
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
-                let systemPrompt = almaSystemPrompt + soulContext + skillsFirstPrompt;
+                let systemPrompt = almaSystemPrompt + soulContext + fileMemoryContext + skillsFirstPrompt;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();
