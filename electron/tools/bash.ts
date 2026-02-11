@@ -239,7 +239,10 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
             : undefined;
 
         try {
-            const result = await runForegroundCommand(command, timeout, onStream, { sandboxed });
+            const context = toolHooksContext.getContext();
+            const envExtra: Record<string, string> = {};
+            if (context?.threadId) envExtra.ALMA_THREAD_ID = context.threadId;
+            const result = await runForegroundCommand(command, timeout, onStream, { sandboxed, env: envExtra });
 
             // Flush any remaining buffered output
             if (throttleTimeout) {

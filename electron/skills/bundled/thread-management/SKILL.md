@@ -27,6 +27,9 @@ alma thread delete <thread-id>
 # Read thread messages
 alma thread messages <thread-id> [--limit 20]
 
+# Switch current chat to a different thread
+alma thread switch <thread-id>
+
 # Search across threads (via API)
 curl -s "http://localhost:23001/api/threads/search?q=QUERY&limit=10"
 ```
@@ -34,5 +37,6 @@ curl -s "http://localhost:23001/api/threads/search?q=QUERY&limit=10"
 ## Tips
 
 - Use `alma threads` for a quick overview
+- Use `alma thread switch <id>` to switch the current Telegram/Discord chat to a different thread (the ALMA_THREAD_ID env is automatically set)
 - When creating threads for the user, give them descriptive titles
 - Always confirm before deleting threads

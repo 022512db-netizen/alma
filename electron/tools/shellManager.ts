@@ -8,7 +8,7 @@ import { getShellInfo } from '../shellDetector';
 import { wrapCommandWithSandbox, annotateSandboxViolations, isSandboxSupported, isSandboxInitialized } from './sandboxRuntime';
 
 // Ensure alma CLI is in PATH
-function getEnhancedEnv(): NodeJS.ProcessEnv {
+function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
     const isWin = process.platform === 'win32';
     const sep = isWin ? ';' : ':';
 
@@ -31,6 +31,7 @@ function getEnhancedEnv(): NodeJS.ProcessEnv {
         PATH: enhancedPath,
         // Pass API port to alma CLI so it can find the server
         ...(process.env.API_SERVER_PORT ? { ALMA_API_URL: `http://localhost:${process.env.API_SERVER_PORT}` } : {}),
+        ...extra,
     };
 }
 
@@ -121,6 +122,7 @@ export type StreamCallback = (chunk: { stdout?: string; stderr?: string }) => vo
 
 export interface RunCommandOptions {
     sandboxed?: boolean;
+    env?: Record<string, string>;
 }
 
 // Track active foreground processes so they can be killed on generation stop
@@ -165,7 +167,7 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
 
     const child = spawn(shellInfo.path, [...shellInfo.args, effectiveCommand], {
         cwd: getWorkspaceRoot(),
-        env: getEnhancedEnv(),
+        env: getEnhancedEnv(options?.env),
     });
     activeForegroundProcesses.add(child);
     const stdoutChunks: string[] = [];

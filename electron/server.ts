@@ -104,6 +104,7 @@ import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
 import { MessageBridge } from './channels/message-bridge';
+import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { CronService } from './services/cronService';
 import { ThreadArchiver } from './services/threadArchiver';
@@ -1563,6 +1564,7 @@ export class APIServer {
         });
         this.app.post('/api/threads/:id/branch', this.branchThread.bind(this));
         this.app.post('/api/threads/:id/activate', this.activateThread.bind(this));
+        this.app.post('/api/threads/:id/switch', this.switchThread.bind(this));
         this.app.post('/api/threads/:id/compact', this.compactThread.bind(this));
 
         // Chat message routes
@@ -5760,6 +5762,49 @@ export class APIServer {
         } catch (error) {
             console.error('Error activating thread:', error);
             res.status(500).json({ error: 'Failed to activate thread' });
+        }
+    }
+
+    /**
+     * POST /api/threads/:id/switch
+     * Switch the channel mapping (Telegram/Discord) from sourceThreadId to targetThreadId.
+     * Body: { sourceThreadId } — the thread currently active in the channel.
+     */
+    private switchThread(req: express.Request, res: express.Response) {
+        try {
+            const targetThreadId = req.params.id;
+            const { sourceThreadId } = req.body || {};
+
+            const targetThread = databaseService.getThreadById(targetThreadId);
+            if (!targetThread) {
+                return res.status(404).json({ error: 'Target thread not found' });
+            }
+
+            if (!sourceThreadId) {
+                return res.status(400).json({ error: 'sourceThreadId is required' });
+            }
+
+            const mappings = databaseService.getChannelMappingsByThreadId(sourceThreadId);
+            if (mappings.length === 0) {
+                return res.status(404).json({ error: 'No channel mapping found for source thread' });
+            }
+
+            let switched = 0;
+            for (const mapping of mappings) {
+                if (mapping.isActive) {
+                    channelMappingService.setActiveThread(mapping.platform, mapping.externalChatId, mapping.externalUserId, targetThreadId);
+                    switched++;
+                }
+            }
+
+            res.json({
+                success: true,
+                switched,
+                targetThread: { id: targetThread.id, title: targetThread.title },
+            });
+        } catch (error) {
+            console.error('Error switching thread:', error);
+            res.status(500).json({ error: 'Failed to switch thread' });
         }
     }
 

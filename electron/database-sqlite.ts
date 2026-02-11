@@ -2692,17 +2692,25 @@ export class DatabaseService {
         // If no existing mapping, create one
         if (result.changes === 0) {
             const now = new Date().toISOString();
-            this.db.insert(channelMappings).values({
-                id: this.generateId(),
-                platform: platform as any,
-                externalChatId,
-                externalUserId,
-                threadId,
-                isActive: true,
-                createdAt: now,
-                updatedAt: now,
-            }).run();
+            this.db
+                .insert(channelMappings)
+                .values({
+                    id: this.generateId(),
+                    platform: platform as any,
+                    externalChatId,
+                    externalUserId,
+                    threadId,
+                    isActive: true,
+                    createdAt: now,
+                    updatedAt: now,
+                })
+                .run();
         }
+    }
+
+    getChannelMappingsByThreadId(threadId: string): ChannelMapping[] {
+        if (!this.db) throw new Error('Database not initialized');
+        return this.db.select().from(channelMappings).where(eq(channelMappings.threadId, threadId)).all();
     }
 
     getChannelMappingsForUser(platform: string, externalUserId: string): ChannelMapping[] {
@@ -2710,12 +2718,7 @@ export class DatabaseService {
         return this.db
             .select()
             .from(channelMappings)
-            .where(
-                and(
-                    eq(channelMappings.platform, platform as any),
-                    eq(channelMappings.externalUserId, externalUserId)
-                )
-            )
+            .where(and(eq(channelMappings.platform, platform as any), eq(channelMappings.externalUserId, externalUserId)))
             .orderBy(desc(channelMappings.updatedAt))
             .all();
     }

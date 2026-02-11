@@ -174,6 +174,7 @@ Usage:
   alma thread search <query>           Search threads
   alma thread compact <id>             Compact a thread's context
   alma thread messages <id> [limit]    Show messages in a thread
+  alma thread switch <id>              Switch current chat to a different thread
 
   alma memory list                     List all memories
   alma memory search <query>           Search memories
@@ -507,7 +508,32 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma thread <create|delete|search|compact|messages>');
+        if (subcmd === 'switch') {
+            const targetId = args[2];
+            if (!targetId) {
+                console.error('Usage: alma thread switch <target-thread-id> [--from <current-thread-id>]');
+                process.exit(1);
+            }
+            // Get source thread from --from flag or ALMA_THREAD_ID env
+            let sourceThreadId = process.env.ALMA_THREAD_ID;
+            const fromIdx = args.indexOf('--from');
+            if (fromIdx !== -1 && args[fromIdx + 1]) {
+                sourceThreadId = args[fromIdx + 1];
+            }
+            if (!sourceThreadId) {
+                console.error('Error: Cannot determine current thread. Use --from <thread-id> or ensure ALMA_THREAD_ID is set.');
+                process.exit(1);
+            }
+            const result = await api('POST', `/api/threads/${targetId}/switch`, { sourceThreadId });
+            if (result.success) {
+                console.log(`✅ 已切换到: "${result.targetThread?.title || targetId}" (${result.switched} mapping(s) updated)`);
+            } else {
+                console.error('❌ Switch failed:', JSON.stringify(result));
+            }
+            return;
+        }
+
+        console.error('Usage: alma thread <create|delete|search|compact|messages|switch>');
         process.exit(1);
     }
 
