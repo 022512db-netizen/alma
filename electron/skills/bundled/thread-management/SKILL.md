@@ -7,42 +7,28 @@ allowed-tools:
 
 # Thread Management Skill
 
-Manage Alma chat threads via the local API.
+Manage Alma chat threads via the `alma` CLI.
 
-## List Threads
-
-```bash
-alma threads 20
-# Or via API for more detail:
-curl -s http://localhost:23001/api/threads?limit=20 | jq '.[] | {id, title, model, updatedAt}'
-```
-
-## Create a New Thread
+## Commands
 
 ```bash
-curl -s -X POST http://localhost:23001/api/threads -H 'Content-Type: application/json' -d '{
-  "title": "Thread Title",
-  "model": "providerId:modelName"
-}'
-```
+# List recent threads (default 20)
+alma threads [limit]
 
-## Delete a Thread
+# Show thread details
+alma thread info <thread-id>
 
-```bash
-curl -s -X DELETE "http://localhost:23001/api/threads/THREAD_ID"
-```
+# Create a new thread
+alma thread create <title> [--model providerId:modelName]
 
-## Read Thread Messages
+# Delete a thread
+alma thread delete <thread-id>
 
-```bash
-curl -s "http://localhost:23001/api/threads/THREAD_ID/messages?limit=20" | jq '.[] | {role, text: (.parts[]? | select(.type=="text") | .text)[:200]}'
-```
+# Read thread messages
+alma thread messages <thread-id> [--limit 20]
 
-## Search Across Threads
-
-```bash
-# Full-text search (if FTS is enabled)
-curl -s "http://localhost:23001/api/threads/search?q=QUERY&limit=10" | jq '.[] | {threadId, title, snippet}'
+# Search across threads (via API)
+curl -s "http://localhost:23001/api/threads/search?q=QUERY&limit=10"
 ```
 
 ## Tips

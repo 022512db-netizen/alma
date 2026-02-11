@@ -11,44 +11,34 @@ allowed-tools:
 
 Alma has a built-in memory system with semantic search. Use the `alma` CLI to interact with it.
 
-## Store a Memory
+## Commands
 
 ```bash
-# Via the Alma API
-curl -s -X POST http://localhost:23001/api/memories -H 'Content-Type: application/json' -d '{
-  "content": "User prefers dark mode",
-  "metadata": {"source": "manual", "importance": 0.8, "durability": "permanent"}
-}'
-```
+# List all memories
+alma memory list
 
-## Search Memories
-
-```bash
 # Semantic search
-curl -s "http://localhost:23001/api/memories/search?q=user+preferences&limit=5" | jq '.[] | {content, score}'
-```
+alma memory search <query>
 
-## List Recent Memories
+# Add a memory
+alma memory add <content>
 
-```bash
-curl -s "http://localhost:23001/api/memories?limit=10" | jq '.[] | {id, content, createdAt}'
-```
+# Delete a memory
+alma memory delete <id>
 
-## Delete a Memory
-
-```bash
-curl -s -X DELETE "http://localhost:23001/api/memories/MEMORY_ID"
+# View memory stats
+alma memory stats
 ```
 
 ## When to Use
 
-- **User says "remember this"** → Store with `durability: "permanent"`
-- **User asks "do you remember..."** → Search memories
-- **User says "forget about..."** → Search and delete matching memories
-- **Time-sensitive info** (projects, deadlines) → Store with `durability: "temporary"`
+- **User says "remember this"** → `alma memory add "..."`
+- **User asks "do you remember..."** → `alma memory search "..."`
+- **User says "forget about..."** → Search, then `alma memory delete <id>`
+- **Time-sensitive info** (projects, deadlines) → Store with appropriate context
 
 ## Tips
 
 - Always confirm what you stored/deleted with the user
-- Use semantic search to find related memories before adding duplicates
-- Set appropriate importance (0-1) — preferences and identity are high, casual facts are lower
+- Use `alma memory search` to find related memories before adding duplicates
+- Memories are automatically injected into conversations via semantic search — you don't need to manually recall them every time
