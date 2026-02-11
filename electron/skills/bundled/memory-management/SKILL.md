@@ -1,6 +1,6 @@
 ---
 name: memory-management
-description: Manage Alma's memory — store, recall, and organize information the user wants remembered across conversations.
+description: Search and manage Alma's memory and conversation history. Use when the user asks about past conversations, personal facts, preferences, or anything that requires recalling information ("你知道我...吗", "我们之前聊过...", "你还记得...", "帮我找之前说的..."). Also used to store new memories and search through archived chat threads.
 allowed-tools:
   - Bash
   - Read
@@ -32,10 +32,19 @@ alma memory stats
 
 ## When to Use
 
+- **User asks anything about the past** ("你知道我喜欢什么吗", "我们之前讨论过什么", "上次说的那个方案是什么") → Search memories AND grep threads
 - **User says "remember this"** → `alma memory add "..."`
-- **User asks "do you remember..."** → `alma memory search "..."`
-- **User says "forget about..."** → Search, then `alma memory delete <id>`
+- **User asks "do you remember..."** → `alma memory search "..."` + `alma memory grep "..."`
+- **User says "forget about..."** → Search and delete matching memories
 - **Time-sensitive info** (projects, deadlines) → Store with appropriate context
+
+## Search Strategy
+
+When the user asks about past information, **always try both layers**:
+1. `alma memory search "<query>"` — semantic search for related concepts
+2. `alma memory grep "<keyword>"` — keyword search in conversation history
+
+If one layer returns nothing, try the other. They complement each other.
 
 ## Conversation History Search
 
