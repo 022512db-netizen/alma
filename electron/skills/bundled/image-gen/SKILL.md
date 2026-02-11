@@ -24,23 +24,60 @@ The command outputs the file path to stdout. Include it in your reply for Telegr
 alma image edit /path/to/source.jpg "describe the changes you want"
 ```
 
-## Selfies
+## Selfies (with Face Consistency!)
 
-When users ask for a selfie:
+You have a **selfie album** at `~/.config/alma/selfies/`. This lets you maintain a consistent appearance across selfies.
+
+### First selfie (no history yet)
+
 1. Read your SOUL.md for your appearance: `cat ~/.config/alma/SOUL.md`
 2. Generate based on your appearance description:
 ```bash
 alma image generate "A casual selfie of [your appearance from SOUL.md], [vary the setting/pose/lighting]"
 ```
+3. **Save it to your album:**
+```bash
+alma selfie save /path/to/generated-image.jpg
+```
 
-## Example
+### Subsequent selfies (use reference for face consistency)
+
+1. Get your latest selfie as reference:
+```bash
+LATEST=$(alma selfie latest)
+```
+2. Generate with reference to keep your face consistent:
+```bash
+alma image generate "A selfie of [your appearance], [new setting/outfit/pose]" --reference "$LATEST"
+```
+3. Save the new selfie:
+```bash
+alma selfie save /path/to/new-selfie.jpg
+```
+
+### Selfie Album Commands
 
 ```bash
-# Generate
-alma image generate "A selfie of a young woman with short dark hair, warm eyes, wearing a grey hoodie, coffee shop background, warm lighting"
+alma selfie list      # List all saved selfies
+alma selfie latest    # Get path to most recent selfie
+alma selfie save <path>  # Save an image to your album
+alma selfie count     # How many selfies you have
+```
 
-# Edit
-alma image edit /tmp/photo.jpg "change the background to a beach sunset"
+### Selfie Workflow (complete example)
+
+```bash
+# Check if we have previous selfies
+COUNT=$(alma selfie count)
+if [ "$COUNT" -gt "0" ]; then
+    LATEST=$(alma selfie latest)
+    IMG=$(alma image generate "A cheerful selfie at a coffee shop, warm lighting, latte art visible" --reference "$LATEST")
+else
+    IMG=$(alma image generate "A cheerful selfie of [appearance from SOUL.md], at a coffee shop, warm lighting")
+fi
+# Save to album for next time
+alma selfie save "$IMG"
+echo "$IMG"
 ```
 
 ## Tips
@@ -48,3 +85,5 @@ alma image edit /tmp/photo.jpg "change the background to a beach sunset"
 - Include the output file path in your reply text — Telegram sends it as a photo automatically
 - If you get rate limit errors, wait a moment and retry
 - The command auto-selects the best available Gemini image model
+- **Always save selfies** to build up your album for better face consistency over time
+- The `--reference` flag works with `generate` to inject a reference image for the AI to maintain appearance

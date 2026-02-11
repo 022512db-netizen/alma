@@ -680,12 +680,75 @@ Environment:
     }
 
     // ── Image Generate ──────────────────────────────────────
+    if (cmd === 'selfie') {
+        const selfieDir = _path.join(_os.homedir(), '.config', 'alma', 'selfies');
+        _fs.mkdirSync(selfieDir, { recursive: true });
+        const sub = args[1] || 'list';
+
+        if (sub === 'list' || sub === 'ls') {
+            const files = _fs.readdirSync(selfieDir)
+                .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
+                .sort();
+            if (files.length === 0) {
+                console.error('No selfies saved yet.');
+            } else {
+                for (const f of files) {
+                    console.log(_path.join(selfieDir, f));
+                }
+            }
+            process.exit(0);
+        }
+
+        if (sub === 'latest') {
+            const files = _fs.readdirSync(selfieDir)
+                .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
+                .sort();
+            if (files.length === 0) {
+                console.error('No selfies saved yet.');
+                process.exit(1);
+            }
+            console.log(_path.join(selfieDir, files[files.length - 1]));
+            process.exit(0);
+        }
+
+        if (sub === 'save') {
+            const srcPath = args[2];
+            if (!srcPath || !_fs.existsSync(srcPath)) {
+                console.error('Usage: alma selfie save <image-path>');
+                process.exit(1);
+            }
+            const ext = _path.extname(srcPath) || '.jpg';
+            const ts = new Date().toISOString().replace(/[:.]/g, '-');
+            const destPath = _path.join(selfieDir, `selfie-${ts}${ext}`);
+            _fs.copyFileSync(srcPath, destPath);
+            console.log(destPath);
+            process.exit(0);
+        }
+
+        if (sub === 'count') {
+            const files = _fs.readdirSync(selfieDir)
+                .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f));
+            console.log(String(files.length));
+            process.exit(0);
+        }
+
+        console.error('Usage: alma selfie <list|latest|save|count>');
+        process.exit(1);
+    }
+
     if (cmd === 'image') {
         const sub = args[1];
         if (sub === 'generate' || sub === 'gen' || sub === 'edit') {
-            const prompt = args.slice(2).join(' ');
+            // Filter out --reference and its value from prompt
+            const rawArgs = args.slice(2);
+            const filteredArgs = [];
+            for (let i = 0; i < rawArgs.length; i++) {
+                if (rawArgs[i] === '--reference') { i++; continue; } // skip flag + value
+                filteredArgs.push(rawArgs[i]);
+            }
+            const prompt = filteredArgs.join(' ');
             if (!prompt) {
-                console.error('Usage: alma image generate "<prompt>"');
+                console.error('Usage: alma image generate "<prompt>" [--reference <image-path>]');
                 process.exit(1);
             }
 
@@ -720,6 +783,22 @@ Environment:
                 /* use default */
             }
 
+            // Check for --reference flag (inject reference image for face consistency)
+            const refIdx = args.indexOf('--reference');
+            let referenceImage = null;
+            if (refIdx !== -1 && args[refIdx + 1]) {
+                const refPath = args[refIdx + 1];
+                if (_fs.existsSync(refPath)) {
+                    const imgData = _fs.readFileSync(refPath);
+                    const ext = refPath.toLowerCase();
+                    const mime = ext.endsWith('.png') ? 'image/png' : ext.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
+                    referenceImage = { inlineData: { mimeType: mime, data: imgData.toString('base64') } };
+                    console.error(`Using reference image: ${refPath}`);
+                } else {
+                    console.error(`⚠️ Reference image not found: ${refPath}, generating without reference`);
+                }
+            }
+
             // Build request
             const parts = [];
 
@@ -738,7 +817,14 @@ Environment:
                 parts.push({ inlineData: { mimeType: mime, data: base64 } });
                 parts.push({ text: editPrompt });
             } else {
-                parts.push({ text: prompt });
+                // For generate: if reference image provided, inject it before the text prompt
+                if (referenceImage) {
+                    parts.push(referenceImage);
+                    // Prepend face consistency instruction
+                    parts.push({ text: `Use the provided reference image to maintain the same face/appearance. Generate a NEW image with the same person but in a different pose/setting/outfit as described:\n\n${prompt}` });
+                } else {
+                    parts.push({ text: prompt });
+                }
             }
 
             console.error(`Generating with ${model}...`);
