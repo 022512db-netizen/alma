@@ -219,23 +219,32 @@ export class CronService {
             if (!job) return;
 
             // Wait for multi-step generation to fully complete and DB to flush
-            // generation_completed may fire between tool rounds before final text
-            await new Promise(resolve => setTimeout(resolve, 5000));
+            await new Promise(resolve => setTimeout(resolve, 3000));
 
-            const messages = databaseService.getMessagesByThreadId(threadId);
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const lastAssistant = [...messages].reverse().find((m: any) => {
-                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return msg.role === 'assistant';
-            });
-
+            // Try reading directly from SQLite since databaseService may have caching issues
+            const sqlite = databaseService.getSqlite();
             let responseText = '';
-            if (lastAssistant) {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const parsed = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : (lastAssistant as any).message;
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const textParts = (parsed.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                responseText = textParts.join('\n').trim();
+            if (sqlite) {
+                const rows = sqlite.prepare('SELECT message FROM chat_messages WHERE thread_id = ? ORDER BY created_at DESC').all(threadId) as Array<{
+                    message: string;
+                }>;
+                console.log(`[CronService] Raw DB messages for ${threadId}: ${rows.length} rows`);
+                for (const row of rows) {
+                    try {
+                        const msg = JSON.parse(row.message);
+                        if (msg.role === 'assistant') {
+                            const textParts = (msg.parts || [])
+                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                                .filter((p: any) => p.type === 'text')
+                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                                .map((p: any) => p.text);
+                            responseText = textParts.join('\n').trim();
+                            if (responseText) break;
+                        }
+                    } catch {
+                        // ignore parse errors
+                    }
+                }
             }
 
             // Update job run
