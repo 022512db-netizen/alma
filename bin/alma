@@ -1505,6 +1505,94 @@ Environment:
             return;
         }
 
+        if (subcmd === 'context') {
+            const chatId = args[2];
+            const limit = parseInt(args[3]) || 100;
+            if (!chatId) {
+                console.error('Usage: alma group context <chatId> [limit]');
+                process.exit(1);
+            }
+
+            // 1. Group info from Telegram API
+            const settings = await api('GET', '/api/settings');
+            const botToken = settings?.telegram?.botToken;
+            if (botToken) {
+                try {
+                    const chatResp = await fetch(`https://api.telegram.org/bot${botToken}/getChat`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ chat_id: chatId }),
+                    });
+                    const chatData = await chatResp.json();
+                    if (chatData.ok) {
+                        const c = chatData.result;
+                        console.log(`=== Group Info ===`);
+                        console.log(`Title: ${c.title || 'N/A'}`);
+                        console.log(`Type: ${c.type}`);
+                        console.log(`Description: ${c.description || 'N/A'}`);
+                        if (c.pinned_message) {
+                            const pin = c.pinned_message;
+                            const pinFrom = pin.from?.first_name || 'Unknown';
+                            console.log(`Pinned: [${pinFrom}] ${pin.text || pin.caption || '[media]'}`);
+                        }
+                        console.log('');
+                    }
+                } catch { /* ignore */ }
+
+                // 2. Member count + admin list
+                try {
+                    const countResp = await fetch(`https://api.telegram.org/bot${botToken}/getChatMemberCount`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ chat_id: chatId }),
+                    });
+                    const countData = await countResp.json();
+                    if (countData.ok) console.log(`Members: ${countData.result}`);
+
+                    const adminsResp = await fetch(`https://api.telegram.org/bot${botToken}/getChatAdministrators`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ chat_id: chatId }),
+                    });
+                    const adminsData = await adminsResp.json();
+                    if (adminsData.ok) {
+                        const admins = adminsData.result.map(a => {
+                            const name = a.user.first_name || a.user.username || a.user.id;
+                            const uname = a.user.username ? ` (@${a.user.username})` : '';
+                            const bot = a.user.is_bot ? ' [BOT]' : '';
+                            return `  ${a.status}: ${name}${uname}${bot}`;
+                        });
+                        console.log(`Admins:\n${admins.join('\n')}`);
+                    }
+                } catch { /* ignore */ }
+                console.log('');
+            }
+
+            // 3. Local log history
+            console.log(`=== Recent Messages (last ${limit}) ===`);
+            if (!fs.existsSync(logDir)) {
+                console.log('No local logs.');
+                return;
+            }
+            const files = fs
+                .readdirSync(logDir)
+                .filter(f => f.startsWith(chatId + '_') && f.endsWith('.log'))
+                .sort()
+                .reverse();
+            const lines = [];
+            for (const f of files) {
+                const content = fs.readFileSync(pathMod.default.join(logDir, f), 'utf-8');
+                const fileLines = content.split('\n').filter(l => l.trim());
+                lines.push(...fileLines.reverse());
+                if (lines.length >= limit) break;
+            }
+            lines
+                .reverse()
+                .slice(-limit)
+                .forEach(l => console.log(l));
+            return;
+        }
+
         if (subcmd === 'leave') {
             const chatId = args[2];
             if (!chatId) {
