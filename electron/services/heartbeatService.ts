@@ -430,14 +430,13 @@ export class HeartbeatService {
 
         const messageText = heartbeatMd ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${reflectionHint}` : `${prompt}${groupStatusText}${reflectionHint}`;
 
-        // Get the thread's model
-        const thread = databaseService.getThreadById(threadId);
-        const settingsRow = databaseService.getSettings();
-        const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-        const model = thread?.model || settings?.chat?.defaultModel;
+        // Use tool model for heartbeat (cheaper than main model)
+        const { getEffectiveToolModel } = await import('../tool-model');
+        const toolModelResult = await getEffectiveToolModel();
+        const model = toolModelResult.model;
 
         if (!model) {
-            console.warn('[Heartbeat] No model configured, skipping');
+            console.warn('[Heartbeat] No tool model configured, skipping');
             return;
         }
 
