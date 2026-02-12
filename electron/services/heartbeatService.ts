@@ -38,8 +38,8 @@ const DEFAULT_GROUP_PATROL_CONFIG: GroupPatrolConfig = {
 };
 
 const DEFAULT_HEARTBEAT_CONFIG: HeartbeatConfig = {
-    enabled: false,
-    intervalMinutes: 30,
+    enabled: true,
+    intervalMinutes: 2,
     activeHoursStart: 8,
     activeHoursEnd: 23,
     groupPatrol: DEFAULT_GROUP_PATROL_CONFIG,
