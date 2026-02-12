@@ -1167,13 +1167,21 @@ export class TelegramBot {
             }
             const recentCtx = contextLines.join('\n');
 
+            // Rate-limit: if Alma replied recently, be more selective
+            const lastReply = this.lastBotReplyTime.get(chatId);
+            const minutesSinceReply = lastReply ? (Date.now() - lastReply) / 60000 : 999;
+            const recentlyActive = minutesSinceReply < 2;
+            const cooldownHint = recentlyActive
+                ? '\nIMPORTANT: Alma just replied less than 2 minutes ago. To avoid spamming, only answer YES if this message DIRECTLY addresses Alma (by name or reply) or is a direct question only she can answer. For casual chat and banter, answer NO — let the humans talk.'
+                : '';
+
             const prompt = recentCtx
-                ? `Recent group chat:\n${recentCtx}\n\nNew message from ${senderName}: "${text}"\n\nShould Alma respond to this message? Consider: is it a follow-up to something Alma said? Is it a question Alma could help with? Is the person engaging with a topic Alma was part of? In a small group, Alma is an active participant — when in doubt, YES. Answer YES or NO only.`
-                : `In a small group chat (4 members), someone wrote: "${text}"\n\nAlma is an active group member. Should she respond? If it's a question, comment, or anything conversational — YES. Only NO for very private/irrelevant messages. Answer YES or NO only.`;
+                ? `Recent group chat:\n${recentCtx}\n\nNew message from ${senderName}: "${text}"\n\nShould Alma respond? Consider: is it directed at her? Is it a question she can help with? Is someone continuing a conversation with her?${cooldownHint}\nDon't be a conversation hog — if humans are chatting among themselves, let them. Answer YES or NO only.`
+                : `In a group chat, someone wrote: "${text}"\n\nShould Alma respond?${cooldownHint} Only YES if it's a question, directed at Alma, or she can add real value. Answer YES or NO only.`;
 
             const result = await generateText({
                 model: aiModel,
-                system: 'You determine if a group chat message is directed at or relevant to an AI assistant named Alma. Answer ONLY "YES" or "NO". Be INCLUSIVE — answer YES if:\n- Follow-up to Alma\'s reply (even without @mention)\n- Asking questions Alma could answer\n- Talking about topics Alma was involved in\n- Responding to something Alma said\n- General questions in a small group where Alma is expected to participate\n- Using Alma\'s name in any form\nOnly answer NO for purely private conversations between humans that clearly don\'t involve or interest Alma.',
+                system: 'You determine if a group chat message needs a response from an AI assistant named Alma. Answer ONLY "YES" or "NO".\nAnswer YES if:\n- Message directly mentions Alma by name\n- Message replies to Alma\'s previous message\n- Message asks a question that Alma specifically can answer\n- Someone is continuing a direct conversation with Alma\nAnswer NO if:\n- Humans are chatting among themselves (even if Alma was in the conversation earlier)\n- It\'s casual banter, jokes, or small talk between humans\n- Someone already answered the question\n- Alma responding would interrupt the natural flow\n- The message is just a reaction or short acknowledgment\nWhen in doubt, NO. Alma should be a thoughtful participant, not someone who jumps into every exchange.',
                 prompt,
                 maxOutputTokens: 16,
             });
