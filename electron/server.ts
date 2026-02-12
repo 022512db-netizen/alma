@@ -3501,6 +3501,72 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'cloudflare-ai-gateway': {
+                    if (!provider.baseURL) {
+                        return res
+                            .status(400)
+                            .json({ error: 'Gateway URL is required (e.g., https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/openai)' });
+                    }
+                    // Detect upstream provider from the gateway URL
+                    const cfUrl = provider.baseURL.toLowerCase();
+                    const isAnthropicGateway = cfUrl.includes('/anthropic');
+                    const isGoogleGateway = cfUrl.includes('/google');
+
+                    if (isAnthropicGateway) {
+                        // Anthropic via Cloudflare
+                        try {
+                            const response = await networkFetch(`${provider.baseURL}/models`, {
+                                headers: { 'x-api-key': provider.apiKey, 'anthropic-version': '2023-06-01' },
+                            });
+                            if (response.ok) {
+                                const data = await response.json();
+                                const modelIds = data.data?.map((m: { id: string }) => m.id) || [];
+                                modelsWithCapabilities = await Promise.all(
+                                    modelIds.map(async (id: string) => ({ id, name: id, capabilities: await getModelCapabilitiesForApi(id, 'anthropic') }))
+                                );
+                            }
+                        } catch {
+                            const fallback = ['claude-sonnet-4-20250514', 'claude-opus-4-20250918', 'claude-3-5-haiku-20241022'];
+                            modelsWithCapabilities = await Promise.all(
+                                fallback.map(async id => ({ id, name: id, capabilities: await getModelCapabilitiesForApi(id, 'anthropic') }))
+                            );
+                        }
+                    } else if (isGoogleGateway) {
+                        // Google via Cloudflare
+                        try {
+                            const response = await networkFetch(`${provider.baseURL}/models?key=${provider.apiKey}`);
+                            if (response.ok) {
+                                const data = await response.json();
+                                const modelIds = (data.models || []).map((m: { name: string }) => m.name.replace('models/', ''));
+                                modelsWithCapabilities = await Promise.all(
+                                    modelIds.map(async (id: string) => ({ id, name: id, capabilities: await getModelCapabilitiesForApi(id, 'google') }))
+                                );
+                            }
+                        } catch {
+                            modelsWithCapabilities = [];
+                        }
+                    } else {
+                        // OpenAI-compatible (default)
+                        try {
+                            const response = await networkFetch(`${provider.baseURL}/models`, {
+                                headers: { Authorization: `Bearer ${provider.apiKey}`, 'Content-Type': 'application/json' },
+                            });
+                            if (response.ok) {
+                                const data = await response.json();
+                                const modelIds = data.data?.map((m: { id: string }) => m.id) || [];
+                                modelsWithCapabilities = await Promise.all(
+                                    modelIds.map(async (id: string) => ({ id, name: id, capabilities: await getModelCapabilitiesForApi(id, 'openai') }))
+                                );
+                            }
+                        } catch {
+                            const fallback = ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo'];
+                            modelsWithCapabilities = await Promise.all(
+                                fallback.map(async id => ({ id, name: id, capabilities: await getModelCapabilitiesForApi(id, 'openai') }))
+                            );
+                        }
+                    }
+                    break;
+                }
                 case 'acp': {
                     // ACP providers discover models via initSession()
                     if (!provider.acpCommand) {
@@ -4218,6 +4284,34 @@ export class APIServer {
                     fetch: networkFetch,
                 });
                 model = zai(modelId);
+                break;
+            }
+            case 'cloudflare-ai-gateway': {
+                const cfGatewayUrl = provider.baseURL?.toLowerCase() || '';
+                if (cfGatewayUrl.includes('/anthropic')) {
+                    const anthropic = createAnthropic({
+                        apiKey: provider.apiKey,
+                        baseURL: provider.baseURL || undefined,
+                        fetch: networkFetch,
+                        headers: { 'anthropic-beta': 'interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14' },
+                    });
+                    model = anthropic(modelId);
+                } else if (cfGatewayUrl.includes('/google')) {
+                    const google = createGoogleGenerativeAI({
+                        apiKey: provider.apiKey,
+                        baseURL: provider.baseURL || undefined,
+                        fetch: networkFetch,
+                    });
+                    model = google(modelId);
+                } else {
+                    // OpenAI-compatible (default)
+                    const openai = createOpenAI({
+                        apiKey: provider.apiKey,
+                        baseURL: provider.baseURL || undefined,
+                        fetch: networkFetch,
+                    });
+                    model = openai(modelId);
+                }
                 break;
             }
             case 'custom': {
@@ -5111,6 +5205,9 @@ export class APIServer {
                 case 'custom':
                     baseUrl = provider.baseURL || '';
                     break;
+                case 'cloudflare-ai-gateway':
+                    baseUrl = provider.baseURL || '';
+                    break;
                 default:
                     baseUrl = provider.baseURL || 'https://api.openai.com/v1';
             }
@@ -5236,6 +5333,9 @@ export class APIServer {
                     baseUrl = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
                     break;
                 case 'custom':
+                    baseUrl = provider.baseURL || '';
+                    break;
+                case 'cloudflare-ai-gateway':
                     baseUrl = provider.baseURL || '';
                     break;
                 default:

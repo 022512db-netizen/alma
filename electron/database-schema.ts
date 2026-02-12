@@ -24,6 +24,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'acp',
     'claude-subscription',
     'zai-coding-plan',
+    'cloudflare-ai-gateway',
 ] as const;
 
 export type DatabaseProviderType = (typeof DATABASE_PROVIDER_TYPES)[number];
@@ -332,6 +333,7 @@ export const providers = sqliteTable('providers', {
             'acp',
             'claude-subscription',
             'zai-coding-plan',
+            'cloudflare-ai-gateway',
         ],
     }).notNull(),
     models: text('models', { mode: 'json' }).$type<string[]>().notNull(), // Enabled model IDs (references availableModels)
