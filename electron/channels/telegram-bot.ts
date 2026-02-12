@@ -1202,7 +1202,7 @@ neutral|5|普通闲聊`,
                 console.log(`[TelegramBot] Emotion for ${chatId}: ${mood} (${valence}/10) — ${reason}`);
             }
         } catch (err) {
-            console.error('[TelegramBot] analyzeContextEmotion error:', err instanceof Error ? err.message : err);
+            console.error('[TelegramBot] analyzeContextEmotion error:', err instanceof Error ? err.stack || err.message : err);
         }
     }
 
