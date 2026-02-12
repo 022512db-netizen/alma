@@ -937,7 +937,21 @@ Voice replies are also sent automatically. Keep responses concise since the user
     /**
      * Send a message, auto-replying to the user's message in group chats.
      */
+    /** Redact API keys and secrets from outgoing text */
+    private redactSecrets(text: string): string {
+        // Redact common API key patterns: sk-xxx, key-xxx, AIzaSyXxx, ghp_xxx, etc.
+        return text
+            .replace(/\b(sk-[a-zA-Z0-9]{20,})\b/g, m => m.substring(0, 5) + '...' + m.substring(m.length - 4))
+            .replace(/\b(AIzaSy[a-zA-Z0-9_-]{30,})\b/g, m => m.substring(0, 8) + '...' + m.substring(m.length - 4))
+            .replace(/\b(ghp_[a-zA-Z0-9]{30,})\b/g, m => m.substring(0, 6) + '...' + m.substring(m.length - 4))
+            .replace(/\b(key-[a-zA-Z0-9]{20,})\b/g, m => m.substring(0, 6) + '...' + m.substring(m.length - 4))
+            .replace(/\b(xai-[a-zA-Z0-9]{20,})\b/g, m => m.substring(0, 6) + '...' + m.substring(m.length - 4))
+            .replace(/\b(sk-ant-[a-zA-Z0-9-]{20,})\b/g, m => m.substring(0, 9) + '...' + m.substring(m.length - 4))
+            .replace(/\b(sk-proj-[a-zA-Z0-9-]{20,})\b/g, m => m.substring(0, 10) + '...' + m.substring(m.length - 4));
+    }
+
     private async sendReply(gen: ActiveGeneration, text: string): Promise<void> {
+        text = this.redactSecrets(text);
         const isGroup = gen.chatId < 0;
         const replyTo = isGroup ? gen.userMessageId : undefined;
 
