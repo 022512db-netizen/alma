@@ -842,6 +842,18 @@ export class TelegramBot {
         return this.sendMessage(chatId, text);
     }
 
+    async pinMessage(chatId: number, messageId: number, silent = true): Promise<boolean> {
+        const result = await this.apiCall('pinChatMessage', { chat_id: chatId, message_id: messageId, disable_notification: silent });
+        return !!result?.ok;
+    }
+
+    async unpinMessage(chatId: number, messageId?: number): Promise<boolean> {
+        const body: Record<string, unknown> = { chat_id: chatId };
+        if (messageId) body.message_id = messageId;
+        const result = await this.apiCall(messageId ? 'unpinChatMessage' : 'unpinAllChatMessages', body);
+        return !!result?.ok;
+    }
+
     async leaveGroup(chatId: number): Promise<boolean> {
         const result = await this.apiCall('leaveChat', { chat_id: chatId });
         if (result.ok) {

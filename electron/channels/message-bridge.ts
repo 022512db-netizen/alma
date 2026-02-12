@@ -220,6 +220,14 @@ export class MessageBridge {
         return this.bot?.leaveGroup(chatId) ?? false;
     }
 
+    async pinMessage(chatId: number, messageId: number, silent = true): Promise<boolean> {
+        return this.bot?.pinMessage(chatId, messageId, silent) ?? false;
+    }
+
+    async unpinMessage(chatId: number, messageId?: number): Promise<boolean> {
+        return this.bot?.unpinMessage(chatId, messageId) ?? false;
+    }
+
     getRecentGroupMessages(chatId: number, limit = 20) {
         return this.bot?.getRecentGroupMessages(chatId, limit) ?? [];
     }

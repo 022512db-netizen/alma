@@ -1505,6 +1505,35 @@ Environment:
             return;
         }
 
+        if (subcmd === 'pin') {
+            const chatId = args[2];
+            const messageId = args[3];
+            if (!chatId || !messageId) {
+                console.error('Usage: alma group pin <chatId> <messageId>');
+                process.exit(1);
+            }
+            try {
+                const res = await api('POST', `/api/groups/${chatId}/pin`, { messageId: Number(messageId) });
+                console.log(res?.success ? `✅ Message ${messageId} pinned` : `❌ Failed to pin: ${res?.error || 'unknown'}`);
+            } catch { console.error('❌ Failed. Is Alma running?'); }
+            return;
+        }
+
+        if (subcmd === 'unpin') {
+            const chatId = args[2];
+            const messageId = args[3]; // optional
+            if (!chatId) {
+                console.error('Usage: alma group unpin <chatId> [messageId]');
+                process.exit(1);
+            }
+            try {
+                const body = messageId ? { messageId: Number(messageId) } : {};
+                const res = await api('POST', `/api/groups/${chatId}/unpin`, body);
+                console.log(res?.success ? `✅ Unpinned${messageId ? ` message ${messageId}` : ' all'}` : `❌ Failed: ${res?.error || 'unknown'}`);
+            } catch { console.error('❌ Failed. Is Alma running?'); }
+            return;
+        }
+
         if (subcmd === 'context') {
             const chatId = args[2];
             const limit = parseInt(args[3]) || 100;
@@ -1612,7 +1641,7 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma group <list|history|search|send|leave> [args]');
+        console.error('Usage: alma group <list|history|search|context|send|pin|unpin|leave> [args]');
         process.exit(1);
     }
 
