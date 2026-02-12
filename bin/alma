@@ -195,6 +195,7 @@ Usage:
   alma heartbeat config                 Show heartbeat config
   alma heartbeat enable                 Enable heartbeat
   alma heartbeat disable                Disable heartbeat
+  alma heartbeat patrol <enable|disable|config>  Group chat proactive patrol
 
   alma cron list                        List cron jobs
   alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron)
@@ -214,6 +215,7 @@ Usage:
   alma soul                            Show SOUL.md content
   alma soul edit                       Open SOUL.md path for editing
   alma soul set <content>              Replace SOUL.md content
+  alma soul append-trait <desc>        Add an evolved personality trait
 
   alma version                         Show Alma version
   alma update [check|download|install]  Check/download/install updates
@@ -1005,8 +1007,42 @@ Environment:
             _fs.mkdirSync(_path.dirname(soulPath), { recursive: true });
             _fs.writeFileSync(soulPath, content, 'utf-8');
             console.log('✅ SOUL.md updated');
+        } else if (sub === 'append-trait') {
+            const trait = args.slice(2).join(' ');
+            if (!trait) {
+                console.error('Usage: alma soul append-trait "<trait description>"');
+                process.exit(1);
+            }
+            try {
+                let content = _fs.readFileSync(soulPath, 'utf-8');
+                const today = new Date().toISOString().slice(0, 10);
+                const entry = `- [${today}] ${trait}`;
+                // Find "## Evolved Traits" section
+                const marker = '## Evolved Traits';
+                const idx = content.indexOf(marker);
+                if (idx === -1) {
+                    // Add section at end
+                    content += `\n\n${marker}\n${entry}\n`;
+                } else {
+                    // Count existing entries to enforce max 15
+                    const after = content.slice(idx);
+                    const entries = after.split('\n').filter(l => l.startsWith('- ['));
+                    if (entries.length >= 15) {
+                        // Remove oldest entry
+                        const oldestLine = entries[0];
+                        content = content.replace(oldestLine + '\n', '');
+                    }
+                    // Append new entry at end of file (Evolved Traits is last section)
+                    content = content.trimEnd() + '\n' + entry + '\n';
+                }
+                _fs.writeFileSync(soulPath, content, 'utf-8');
+                console.log(`✅ Trait added: ${entry}`);
+            } catch (err) {
+                console.error('❌ Failed to append trait:', err.message || err);
+                process.exit(1);
+            }
         } else {
-            console.error('Usage: alma soul [show|edit|set <content>]');
+            console.error('Usage: alma soul [show|edit|set|append-trait <trait>]');
             process.exit(1);
         }
         process.exit(0);
@@ -1396,7 +1432,28 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma heartbeat <status|config|enable|disable>');
+        if (subcmd === 'patrol') {
+            const action = args[2];
+            if (action === 'enable') {
+                await api('PUT', '/api/heartbeat/config', { groupPatrol: { enabled: true } });
+                console.log('✅ Group patrol enabled');
+                return;
+            }
+            if (action === 'disable') {
+                await api('PUT', '/api/heartbeat/config', { groupPatrol: { enabled: false } });
+                console.log('✅ Group patrol disabled');
+                return;
+            }
+            if (action === 'config') {
+                const config = await api('GET', '/api/heartbeat/config');
+                prettyPrint(config.groupPatrol || { enabled: true, cooldownMinutes: 15, quietMinutes: 5, maxGroupsPerTick: 2 });
+                return;
+            }
+            console.error('Usage: alma heartbeat patrol <enable|disable|config>');
+            process.exit(1);
+        }
+
+        console.error('Usage: alma heartbeat <status|config|enable|disable|patrol>');
         process.exit(1);
     }
 

@@ -1100,8 +1100,12 @@ Voice replies are also sent automatically. Keep responses concise since the user
             if (!lastAsstMsg) return false;
             const parsed = typeof lastAsstMsg.message === 'string' ? JSON.parse(lastAsstMsg.message) : lastAsstMsg.message;
             const parts = parsed.parts || [];
+            // Find the LAST image file part (most likely the generated output, not the reference input)
+            // Also skip selfie reference images
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const firstImagePart = parts.find((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+            const imageParts = parts.filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+            // Pick the last image part — generated images come after reference images in the conversation flow
+            const firstImagePart = imageParts.length > 0 ? imageParts[imageParts.length - 1] : null;
             if (!firstImagePart) return false;
 
             const match = firstImagePart.url.match(/^data:[^;]+;base64,(.+)$/s);
@@ -1196,7 +1200,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 if (filePath.startsWith('~')) {
                     filePath = filePath.replace('~', process.env.HOME || '/Users/me');
                 }
-                if (!sent.has(filePath) && fs.existsSync(filePath)) {
+                if (!sent.has(filePath) && fs.existsSync(filePath) && !filePath.includes('/selfies/') && !filePath.includes('/alma/selfies')) {
                     paths.push({ filePath, fullMatch: match[0] });
                     sent.add(filePath);
                 }

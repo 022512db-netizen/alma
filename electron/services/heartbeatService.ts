@@ -13,6 +13,13 @@ import path from 'path';
 import { databaseService } from '../database-sqlite';
 import { WebSocket } from 'ws';
 
+export interface GroupPatrolConfig {
+    enabled: boolean; // default true (when heartbeat is enabled)
+    cooldownMinutes: number; // min time between proactive replies per group, default 15
+    quietMinutes: number; // only patrol if last message was > N min ago with no reply, default 5
+    maxGroupsPerTick: number; // max groups to respond to per heartbeat tick, default 2
+}
+
 export interface HeartbeatConfig {
     enabled: boolean;
     intervalMinutes: number; // default 30
@@ -20,13 +27,22 @@ export interface HeartbeatConfig {
     activeHoursEnd: number; // 0-23, default 23
     targetChatId?: string; // Telegram chat ID to deliver alerts to
     prompt?: string; // Custom heartbeat prompt (overrides default)
+    groupPatrol?: GroupPatrolConfig; // Proactive group chat monitoring
 }
+
+const DEFAULT_GROUP_PATROL_CONFIG: GroupPatrolConfig = {
+    enabled: true,
+    cooldownMinutes: 15,
+    quietMinutes: 5,
+    maxGroupsPerTick: 2,
+};
 
 const DEFAULT_HEARTBEAT_CONFIG: HeartbeatConfig = {
     enabled: false,
     intervalMinutes: 30,
     activeHoursStart: 8,
     activeHoursEnd: 23,
+    groupPatrol: DEFAULT_GROUP_PATROL_CONFIG,
 };
 
 const DEFAULT_HEARTBEAT_PROMPT =
@@ -66,6 +82,9 @@ export class HeartbeatService {
               minutesSinceLastMessage: number | null;
           }>)
         | null = null;
+
+    // Track last proactive patrol reply time per group
+    private lastPatrolReply: Map<number, number> = new Map();
 
     constructor(port: number) {
         this.port = port;
@@ -319,12 +338,32 @@ export class HeartbeatService {
         }
 
         const prompt = this.config.prompt || DEFAULT_HEARTBEAT_PROMPT;
-        // Gather group chat status for heartbeat context
+        // Gather group chat status for heartbeat context (with patrol filtering)
+        const patrolConfig = { ...DEFAULT_GROUP_PATROL_CONFIG, ...this.config.groupPatrol };
         let groupStatusText = '';
-        if (this.getGroupStatus) {
+        if (this.getGroupStatus && patrolConfig.enabled) {
             try {
                 const groups = this.getGroupStatus();
-                const activeGroups = groups.filter(g => g.recentMessages.length > 0 || g.skippedCount > 0);
+                const now = Date.now();
+                const cooldownMs = patrolConfig.cooldownMinutes * 60 * 1000;
+
+                // Filter groups that need attention
+                const eligibleGroups = groups.filter(g => {
+                    // Must have recent activity
+                    if (g.recentMessages.length === 0 && g.skippedCount === 0) return false;
+                    // Check patrol cooldown per group
+                    const lastPatrol = this.lastPatrolReply.get(g.chatId) || 0;
+                    if (now - lastPatrol < cooldownMs) return false;
+                    // Check quiet period — last message must be old enough that nobody responded
+                    if (g.minutesSinceLastMessage !== null && g.minutesSinceLastMessage < patrolConfig.quietMinutes) {
+                        // Messages are still flowing, only include if there are skipped messages directed at bot
+                        if (g.skippedCount === 0) return false;
+                    }
+                    return true;
+                });
+
+                const activeGroups = eligibleGroups.slice(0, patrolConfig.maxGroupsPerTick);
+
                 if (activeGroups.length > 0) {
                     const parts: string[] = [];
                     for (const g of activeGroups) {
@@ -347,8 +386,10 @@ export class HeartbeatService {
                             }
                         }
                         parts.push(lines.join('\n'));
+                        // Mark as patrolled
+                        this.lastPatrolReply.set(g.chatId, now);
                     }
-                    groupStatusText = `\n\n---\nGROUP CHAT STATUS (REQUIRES ACTION — use Bash tool to send messages):\n${parts.join('\n\n')}\n\nYOU MUST USE THE BASH TOOL to interact with group chats. Commands:\n  alma group send <chatId> "<message>"  — send a message to a group\n  alma group history <chatId> 20         — view recent messages\n  alma people show <name>                — check someone's profile\n\nRULES:\n1. If there are unresponded messages directed at you — YOU MUST REPLY using alma group send\n2. If someone asked you a question — ANSWER IT, don't ignore\n3. If the group has been quiet >10 min and you have something to say — initiate conversation\n4. DO NOT just reply HEARTBEAT_OK if there are pending messages — that means you're ignoring people\n\nIMPORTANT: You need the Bash tool to send messages. If you see unresponded messages, use Bash to run alma group send.`;
+                    groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands:\n  alma group send <chatId> "<message>"  — send a message to a group\n  alma group history <chatId> 20         — view recent messages for more context\n  alma people show <name>                — check someone's profile\n\nRULES:\n1. If there are unresponded messages directed at you — REPLY using alma group send\n2. If someone asked a question nobody answered and you know the answer — jump in helpfully\n3. If the conversation naturally invites your input — contribute naturally\n4. If nothing warrants a reply — DO NOT force it, just skip\n5. Be conservative: better to stay quiet than to interrupt with a pointless reply\n6. DO NOT just reply HEARTBEAT_OK if there are unresponded messages directed at you`;
                 }
             } catch (err) {
                 console.error('[Heartbeat] Failed to get group status:', err);

@@ -28,6 +28,17 @@ interface TelegramUpdate {
         audio?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
         photo?: Array<{ file_id: string; file_unique_id: string; width: number; height: number; file_size?: number }>;
         document?: { file_id: string; file_unique_id: string; file_name?: string; mime_type?: string; file_size?: number };
+        video?: {
+            file_id: string;
+            file_unique_id: string;
+            file_name?: string;
+            mime_type?: string;
+            duration?: number;
+            width?: number;
+            height?: number;
+            file_size?: number;
+        };
+        video_note?: { file_id: string; file_unique_id: string; duration?: number; length?: number; file_size?: number };
         caption?: string;
         date: number;
         reply_to_message?: {
@@ -275,6 +286,22 @@ export class TelegramBot {
                     /* ignore download errors */
                 }
             }
+            if (msg.video || msg.video_note) {
+                try {
+                    const vid = msg.video || msg.video_note;
+                    const fileUrl = await this.getFileUrl(vid!.file_id);
+                    if (fileUrl) {
+                        const resp = await networkFetch(fileUrl);
+                        const buffer = Buffer.from(await resp.arrayBuffer());
+                        const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
+                        const localPath = path.join(mediaDir, `${chatId}_video_${Date.now()}.${ext}`);
+                        fs.writeFileSync(localPath, buffer);
+                        groupMediaInfo += ` [video: ${localPath}]`;
+                    }
+                } catch {
+                    /* ignore */
+                }
+            }
             if (msg.voice || msg.audio) {
                 try {
                     const fileId = (msg.voice || msg.audio)!.file_id;
@@ -374,6 +401,33 @@ export class TelegramBot {
             const caption = msg.caption?.trim();
             if (caption) {
                 this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, allImagePaths.length > 0 ? allImagePaths : undefined);
+            }
+            return;
+        }
+
+        // Handle video messages
+        if (msg.video || msg.video_note) {
+            const vid = msg.video || msg.video_note;
+            try {
+                const fileUrl = await this.getFileUrl(vid!.file_id);
+                if (fileUrl) {
+                    const resp = await networkFetch(fileUrl);
+                    const buffer = Buffer.from(await resp.arrayBuffer());
+                    const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
+                    const localPath = `/tmp/alma-telegram-video-${Date.now()}.${ext}`;
+                    fs.writeFileSync(localPath, buffer);
+                    let caption = msg.caption?.trim() || 'User sent a video';
+                    if (replyContext) caption = `${replyContext} ${caption}`;
+                    caption += `\n\n[Video saved at: ${localPath}]`;
+                    this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id);
+                    return;
+                }
+            } catch (err) {
+                console.error('[TelegramBot] Failed to download video:', err);
+            }
+            const caption = msg.caption?.trim();
+            if (caption) {
+                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id);
             }
             return;
         }
@@ -949,6 +1003,28 @@ export class TelegramBot {
                     console.error('[TelegramBot] Failed to download group photo:', err);
                     const senderTag = username ? ` (@${username})` : '';
                     const prefixedText = `[From: ${latest.senderName}${senderTag}] ${text || '[sent a photo but download failed]'}`;
+                    this.onMessage(chatId, userId, prefixedText, username, messageId);
+                }
+            } else if (msg.video || msg.video_note) {
+                // Handle video messages from group chat detection queue
+                const vid = msg.video || msg.video_note;
+                try {
+                    const fileUrl = await this.getFileUrl(vid!.file_id);
+                    if (fileUrl) {
+                        const resp = await networkFetch(fileUrl);
+                        const buffer = Buffer.from(await resp.arrayBuffer());
+                        const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
+                        const localPath = `/tmp/alma-telegram-video-${Date.now()}.${ext}`;
+                        fs.writeFileSync(localPath, buffer);
+                        const senderTag = username ? ` (@${username})` : '';
+                        let vidText = msg.caption?.trim() || 'User sent a video';
+                        vidText = `[From: ${latest.senderName}${senderTag}] ${vidText}\n\n[Video saved at: ${localPath}]`;
+                        this.onMessage(chatId, userId, vidText, username, messageId);
+                    }
+                } catch (err) {
+                    console.error('[TelegramBot] Failed to download group video:', err);
+                    const senderTag = username ? ` (@${username})` : '';
+                    const prefixedText = `[From: ${latest.senderName}${senderTag}] ${text || '[sent a video but download failed]'}`;
                     this.onMessage(chatId, userId, prefixedText, username, messageId);
                 }
             } else if (msg.document) {

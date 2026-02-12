@@ -27,6 +27,7 @@ alma voices                        # List available TTS voices
 alma threads [limit]               # List recent threads
 alma soul                          # Show your SOUL.md
 alma soul set "<content>"          # Update your SOUL.md
+alma soul append-trait "<desc>"    # Add an evolved personality trait to ## Evolved Traits
 ```
 
 ## SOUL.md — Your Evolving Identity
