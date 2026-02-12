@@ -430,13 +430,25 @@ export class HeartbeatService {
 
         const messageText = heartbeatMd ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${reflectionHint}` : `${prompt}${groupStatusText}${reflectionHint}`;
 
-        // Use tool model for heartbeat (cheaper than main model)
-        const { getEffectiveToolModel } = await import('../tool-model');
-        const toolModelResult = await getEffectiveToolModel();
-        const model = toolModelResult.model;
+        // Use tool model for routine heartbeats, main model for daily reflection
+        const isReflection = reflectionHint.length > 0;
+        let model: string | null = null;
+        if (isReflection) {
+            // Daily reflection needs stronger reasoning — use main model
+            const thread = databaseService.getThreadById(threadId);
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            model = thread?.model || settings?.chat?.defaultModel || null;
+        }
+        if (!model) {
+            // Routine heartbeat or fallback — use tool model (cheaper)
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const toolModelResult = await getEffectiveToolModel();
+            model = toolModelResult.model;
+        }
 
         if (!model) {
-            console.warn('[Heartbeat] No tool model configured, skipping');
+            console.warn('[Heartbeat] No model configured, skipping');
             return;
         }
 
