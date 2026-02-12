@@ -8,6 +8,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import { networkFetch } from '../network';
 
 export interface TelegramSettings {
@@ -240,7 +241,9 @@ export class TelegramBot {
             this.updateGroupMeta(chatId, msg.chat.title || `Group ${chatId}`, chatType);
 
             // Always track group messages for context
-            // Download group photos to /tmp so Alma can see them when triggered later
+            // Download group photos and documents to persistent storage so Alma can access them later
+            const mediaDir = path.join(os.homedir(), '.config', 'alma', 'groups', 'media');
+            if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
             let groupMediaInfo = '';
             if (msg.photo && msg.photo.length > 0) {
                 try {
@@ -249,12 +252,43 @@ export class TelegramBot {
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
                         const buffer = Buffer.from(await resp.arrayBuffer());
-                        const localPath = `/tmp/alma-group-photo-${Date.now()}.jpg`;
+                        const localPath = path.join(mediaDir, `${chatId}_photo_${Date.now()}.jpg`);
                         fs.writeFileSync(localPath, buffer);
                         groupMediaInfo = ` [image: ${localPath}]`;
                     }
                 } catch {
                     /* ignore download errors for background group photos */
+                }
+            }
+            if (msg.document) {
+                try {
+                    const fileUrl = await this.getFileUrl(msg.document.file_id);
+                    if (fileUrl) {
+                        const resp = await networkFetch(fileUrl);
+                        const buffer = Buffer.from(await resp.arrayBuffer());
+                        const fileName = msg.document.file_name || `file_${Date.now()}`;
+                        const localPath = path.join(mediaDir, `${chatId}_doc_${Date.now()}_${fileName}`);
+                        fs.writeFileSync(localPath, buffer);
+                        groupMediaInfo += ` [file: ${localPath}]`;
+                    }
+                } catch {
+                    /* ignore download errors */
+                }
+            }
+            if (msg.voice || msg.audio) {
+                try {
+                    const fileId = (msg.voice || msg.audio)!.file_id;
+                    const fileUrl = await this.getFileUrl(fileId);
+                    if (fileUrl) {
+                        const resp = await networkFetch(fileUrl);
+                        const buffer = Buffer.from(await resp.arrayBuffer());
+                        const ext = msg.voice ? 'ogg' : 'mp3';
+                        const localPath = path.join(mediaDir, `${chatId}_audio_${Date.now()}.${ext}`);
+                        fs.writeFileSync(localPath, buffer);
+                        groupMediaInfo += ` [audio: ${localPath}]`;
+                    }
+                } catch {
+                    /* ignore */
                 }
             }
             this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot);
