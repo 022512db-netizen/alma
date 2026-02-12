@@ -9504,7 +9504,7 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                     const emotionDir = path.join(os.homedir(), '.config', 'alma', 'emotions');
                     const basePath = path.join(emotionDir, 'base.md');
                     const BASE_EMOTION_MAX_AGE = 6 * 60 * 60 * 1000; // 6 hours
-                    const CONTEXT_EMOTION_MAX_AGE = 60 * 60 * 1000; // 1 hour
+                    const CONTEXT_EMOTION_MAX_AGE = 2 * 60 * 60 * 1000; // 2 hours
 
                     let baseEmotion = { mood: 'neutral', energy: 5, valence: 5, body: '', updated: '' };
                     if (fs.existsSync(basePath)) {
@@ -9547,7 +9547,7 @@ HOW TO USE:
 - Let your emotion naturally color your responses — don't announce it unless asked.
 - UPDATE your context emotion when the conversation shifts your mood! Use: alma emotion set-context [chatId] [mood] [valence] [trigger]
 - UPDATE base emotion when something significant happens to your overall mood: alma emotion set-base [mood] [energy] [valence] [description]
-- EXPIRY: Base emotion decays to neutral over 6 hours. Context emotion decays over 1 hour. Both linearly approach valence=5 (neutral) as they age. Keep them fresh!
+- EXPIRY: Base emotion decays to neutral over 6 hours. Context emotion decays over 2 hours. Both linearly approach valence=5 (neutral) as they age. Keep them fresh!
 - When someone asks how you feel, synthesize from your blended state — be genuine, not robotic about it.`;
                 } catch {
                     // Emotion system is optional — ignore errors
