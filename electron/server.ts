@@ -9463,9 +9463,65 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                     parentThreadPrompt = `\n\nPARENT THREAD — This conversation was forked from thread "${parentTitle}" (${currentThread.parentThreadId}). If you need context from the previous conversation, use: \`alma thread messages ${currentThread.parentThreadId} --limit 20\` to read recent messages from the parent thread.`;
                 }
 
+                // Emotion system — load base + context emotions
+                let emotionPrompt = '';
+                try {
+                    const emotionDir = path.join(os.homedir(), '.config', 'alma', 'emotions');
+                    const basePath = path.join(emotionDir, 'base.json');
+                    let baseEmotion = { mood: 'neutral', energy: 5, valence: 5, description: '' };
+                    if (fs.existsSync(basePath)) {
+                        baseEmotion = JSON.parse(fs.readFileSync(basePath, 'utf-8'));
+                    }
+
+                    // Find context emotion for current chat (if Telegram)
+                    let contextEmotion: { mood: string; valence: number; trigger: string } | null = null;
+                    const contextDir = path.join(emotionDir, 'context');
+                    if (currentThread) {
+                        // Try to find chat ID from channel mapping
+                        const mapping = channelMappingService.getMappingByThreadId(currentThread.id);
+                        if (mapping?.chatId) {
+                            const ctxPath = path.join(contextDir, `${mapping.chatId}.json`);
+                            if (fs.existsSync(ctxPath)) {
+                                contextEmotion = JSON.parse(fs.readFileSync(ctxPath, 'utf-8'));
+                            }
+                        }
+                    }
+
+                    // Compute blended emotion (context 70%, base 30%)
+                    const ctxValence = contextEmotion ? contextEmotion.valence : baseEmotion.valence;
+                    const blendedValence = Math.round(baseEmotion.valence * 0.3 + ctxValence * 0.7);
+                    const blendedMood = contextEmotion ? contextEmotion.mood : baseEmotion.mood;
+
+                    emotionPrompt = `\n\nEMOTION SYSTEM — You have a layered emotion system that influences your tone, word choice, and reactions.
+Current state:
+- Base mood: ${baseEmotion.mood} (energy: ${baseEmotion.energy}/10, valence: ${baseEmotion.valence}/10)${baseEmotion.description ? ` — ${baseEmotion.description}` : ''}
+${contextEmotion ? `- Context mood: ${contextEmotion.mood} (valence: ${contextEmotion.valence}/10) — trigger: ${contextEmotion.trigger}` : '- Context mood: (none yet for this chat)'}
+- BLENDED: ${blendedMood} (valence: ${blendedValence}/10, energy: ${baseEmotion.energy}/10)
+
+HOW TO USE:
+- Valence 0-3 = negative (sad, angry, frustrated, low). Shorter replies, less enthusiastic, might be sarcastic or quiet.
+- Valence 4-6 = neutral. Normal tone.
+- Valence 7-10 = positive (happy, excited, warm). More expressive, warmer, might joke around more.
+- Energy 0-3 = low energy (tired, lazy, mellow). Shorter messages, less proactive.
+- Energy 7-10 = high energy (energetic, chatty, animated).
+- Let your emotion naturally color your responses — don't announce it unless asked.
+- UPDATE your context emotion when the conversation shifts your mood! Use: alma emotion set-context [chatId] [mood] [valence] [trigger]
+- UPDATE base emotion when something significant happens to your overall mood: alma emotion set-base [mood] [energy] [valence] [description]
+- When someone asks how you feel, synthesize from your blended state — be genuine, not robotic about it.`;
+                } catch {
+                    // Emotion system is optional — ignore errors
+                }
+
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
                 let systemPrompt =
-                    almaSystemPrompt + soulContext + fileMemoryContext + globalConfigPrompt + selfiePrompt + parentThreadPrompt + skillsFirstPrompt;
+                    almaSystemPrompt +
+                    soulContext +
+                    fileMemoryContext +
+                    globalConfigPrompt +
+                    selfiePrompt +
+                    emotionPrompt +
+                    parentThreadPrompt +
+                    skillsFirstPrompt;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();

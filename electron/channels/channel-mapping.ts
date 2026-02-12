@@ -69,6 +69,18 @@ export class ChannelMappingService {
     }
 
     /**
+     * Find the channel mapping for a given thread ID (reverse lookup).
+     */
+    getMappingByThreadId(threadId: string): { platform: string; chatId: string; userId: string } | undefined {
+        const db = databaseService.getSqlite();
+        const row = db
+            .prepare('SELECT platform, external_chat_id, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
+            .get(threadId) as { platform: string; external_chat_id: string; external_user_id: string } | undefined;
+        if (!row) return undefined;
+        return { platform: row.platform, chatId: row.external_chat_id, userId: row.external_user_id };
+    }
+
+    /**
      * Get all mappings for a user to list their threads.
      */
     getUserMappings(platform: 'telegram' | 'discord', externalUserId: string): ChannelMapping[] {

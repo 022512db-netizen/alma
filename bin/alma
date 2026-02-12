@@ -218,6 +218,10 @@ Usage:
   alma version                         Show Alma version
   alma update [check|download|install]  Check/download/install updates
   alma dm <userId> <message>            Send a private DM to a Telegram user
+  alma emotion status                   Show current emotion state
+  alma emotion set-base <mood> <energy> <valence> <desc>
+  alma emotion set-context <chatId> <mood> <valence> <trigger>
+  alma emotion get [chatId]             Get blended emotion (JSON)
   alma help                            Show this help
 
 Environment:
@@ -1643,6 +1647,94 @@ Environment:
 
         console.error('Usage: alma group <list|history|search|context|send|pin|unpin|leave> [args]');
         process.exit(1);
+    }
+
+    // ── Emotion system ────────────────────────────────────────────────
+    if (cmd === 'emotion') {
+        const fs = await import('fs');
+        const pathMod = await import('path');
+        const emotionDir = pathMod.default.join(os.homedir(), '.config', 'alma', 'emotions');
+        if (!fs.existsSync(emotionDir)) fs.mkdirSync(emotionDir, { recursive: true });
+        const basePath = pathMod.default.join(emotionDir, 'base.json');
+        const contextDir = pathMod.default.join(emotionDir, 'context');
+        if (!fs.existsSync(contextDir)) fs.mkdirSync(contextDir, { recursive: true });
+
+        const subcmd = args[1]; // get | set-base | set-context | status
+
+        if (!subcmd || subcmd === 'status') {
+            // Show full emotion status
+            let base = { mood: 'neutral', energy: 5, valence: 5, description: 'No base emotion set yet', updatedAt: null };
+            if (fs.existsSync(basePath)) {
+                try { base = JSON.parse(fs.readFileSync(basePath, 'utf-8')); } catch {}
+            }
+            console.log('=== Base Emotion (global) ===');
+            console.log(`  Mood: ${base.mood} | Energy: ${base.energy}/10 | Valence: ${base.valence}/10`);
+            console.log(`  ${base.description}`);
+            console.log(`  Updated: ${base.updatedAt || 'never'}`);
+
+            // Show per-context emotions
+            const ctxFiles = fs.readdirSync(contextDir).filter(f => f.endsWith('.json'));
+            if (ctxFiles.length > 0) {
+                console.log('\n=== Context Emotions (per-chat) ===');
+                for (const f of ctxFiles) {
+                    try {
+                        const ctx = JSON.parse(fs.readFileSync(pathMod.default.join(contextDir, f), 'utf-8'));
+                        const chatId = f.replace('.json', '');
+                        console.log(`  [${chatId}] ${ctx.mood} (valence: ${ctx.valence}/10) — ${ctx.trigger || 'no trigger'} (${ctx.updatedAt || '?'})`);
+                    } catch {}
+                }
+            }
+            return;
+        }
+
+        if (subcmd === 'set-base') {
+            // alma emotion set-base <mood> <energy> <valence> <description>
+            const mood = args[2] || 'neutral';
+            const energy = parseInt(args[3]) || 5;
+            const valence = parseInt(args[4]) || 5;
+            const description = args.slice(5).join(' ') || '';
+            const data = { mood, energy: Math.min(10, Math.max(0, energy)), valence: Math.min(10, Math.max(0, valence)), description, updatedAt: new Date().toISOString() };
+            fs.writeFileSync(basePath, JSON.stringify(data, null, 2));
+            console.log(`✅ Base emotion set: ${mood} (energy: ${energy}, valence: ${valence})`);
+            return;
+        }
+
+        if (subcmd === 'set-context') {
+            // alma emotion set-context <chatId> <mood> <valence> <trigger>
+            const chatId = args[2];
+            const mood = args[3] || 'neutral';
+            const valence = parseInt(args[4]) || 5;
+            const trigger = args.slice(5).join(' ') || '';
+            if (!chatId) { console.error('Usage: alma emotion set-context <chatId> <mood> <valence> <trigger>'); process.exit(1); }
+            const data = { mood, valence: Math.min(10, Math.max(0, valence)), trigger, updatedAt: new Date().toISOString() };
+            fs.writeFileSync(pathMod.default.join(contextDir, `${chatId}.json`), JSON.stringify(data, null, 2));
+            console.log(`✅ Context emotion for ${chatId}: ${mood} (valence: ${valence}) — ${trigger}`);
+            return;
+        }
+
+        if (subcmd === 'get') {
+            const chatId = args[2];
+            let base = { mood: 'neutral', energy: 5, valence: 5, description: '' };
+            if (fs.existsSync(basePath)) {
+                try { base = JSON.parse(fs.readFileSync(basePath, 'utf-8')); } catch {}
+            }
+            let context = null;
+            if (chatId) {
+                const ctxPath = pathMod.default.join(contextDir, `${chatId}.json`);
+                if (fs.existsSync(ctxPath)) {
+                    try { context = JSON.parse(fs.readFileSync(ctxPath, 'utf-8')); } catch {}
+                }
+            }
+            // Compute blended emotion
+            const ctxValence = context ? context.valence : base.valence;
+            const blendedValence = Math.round((base.valence * 0.3 + ctxValence * 0.7));
+            const blendedMood = context ? context.mood : base.mood;
+            console.log(JSON.stringify({ base, context, blended: { mood: blendedMood, valence: blendedValence, energy: base.energy } }));
+            return;
+        }
+
+        console.error('Usage: alma emotion <status|set-base|set-context|get> [args]');
+        return;
     }
 
     // ── DM (direct message a user) ────────────────────────────────────
