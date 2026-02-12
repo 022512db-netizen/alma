@@ -368,10 +368,7 @@ export class HeartbeatService {
      * Execute a heartbeat tick - trigger an agent turn.
      */
     private async tick(): Promise<void> {
-        if (!this.isActiveHour()) {
-            console.log('[Heartbeat] Outside active hours, skipping');
-            return;
-        }
+        // No active hours restriction — heartbeat runs 24/7
 
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
             console.log('[Heartbeat] WebSocket not connected, skipping');
