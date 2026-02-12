@@ -20,8 +20,8 @@ interface TelegramUpdate {
     update_id: number;
     message?: {
         message_id: number;
-        from?: { id: number; first_name?: string; username?: string };
-        chat: { id: number; type: string };
+        from?: { id: number; first_name?: string; username?: string; is_bot?: boolean };
+        chat: { id: number; type: string; title?: string };
         text?: string;
         voice?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
         audio?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
@@ -392,7 +392,8 @@ export class TelegramBot {
         if (isGroup) {
             const senderName = msg.from.first_name || msg.from.username || String(userId);
             const senderTag = msg.from.username ? ` (@${msg.from.username})` : '';
-            text = `[From: ${senderName}${senderTag}] ${text}`;
+            const botTag = msg.from.is_bot ? ' [BOT]' : '';
+            text = `[From: ${senderName}${senderTag}${botTag}] ${text}`;
         }
 
         // Check for commands
