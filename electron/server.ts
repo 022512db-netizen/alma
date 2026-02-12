@@ -9469,7 +9469,7 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                     // Parse YAML frontmatter from markdown
                     const parseEmotionMd = (content: string) => {
                         const m = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)/);
-                        if (!m) return { mood: 'neutral', energy: 5, valence: 5, body: content.trim() };
+                        if (!m) return { mood: 'neutral', energy: 5, valence: 5, body: content.trim(), updated: '' };
                         const meta: Record<string, unknown> = {};
                         for (const line of m[1].split('\n')) {
                             const idx = line.indexOf(':');
@@ -9484,14 +9484,32 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                             energy: Number(meta.energy || 5),
                             valence: Number(meta.valence || 5),
                             body: m[2].trim(),
+                            updated: String(meta.updated || ''),
                         };
+                    };
+
+                    // Decay emotion toward neutral based on age
+                    const decayEmotion = (emotion: { mood: string; valence: number; updated: string }, maxAgeMs: number) => {
+                        if (!emotion.updated) return emotion;
+                        const ageMs = Date.now() - new Date(emotion.updated).getTime();
+                        if (ageMs <= 0 || ageMs > maxAgeMs) {
+                            return { ...emotion, mood: 'neutral', valence: 5 }; // fully expired
+                        }
+                        // Linear decay toward 5 (neutral)
+                        const decay = ageMs / maxAgeMs;
+                        const decayedValence = Math.round(emotion.valence + (5 - emotion.valence) * decay);
+                        return { ...emotion, valence: decayedValence };
                     };
 
                     const emotionDir = path.join(os.homedir(), '.config', 'alma', 'emotions');
                     const basePath = path.join(emotionDir, 'base.md');
-                    let baseEmotion = { mood: 'neutral', energy: 5, valence: 5, body: '' };
+                    const BASE_EMOTION_MAX_AGE = 6 * 60 * 60 * 1000; // 6 hours
+                    const CONTEXT_EMOTION_MAX_AGE = 60 * 60 * 1000; // 1 hour
+
+                    let baseEmotion = { mood: 'neutral', energy: 5, valence: 5, body: '', updated: '' };
                     if (fs.existsSync(basePath)) {
-                        baseEmotion = parseEmotionMd(fs.readFileSync(basePath, 'utf-8'));
+                        const raw = parseEmotionMd(fs.readFileSync(basePath, 'utf-8'));
+                        baseEmotion = { ...raw, ...decayEmotion(raw, BASE_EMOTION_MAX_AGE) };
                     }
 
                     // Find context emotion for current chat (if Telegram)
@@ -9502,7 +9520,9 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                         if (mapping?.chatId) {
                             const ctxPath = path.join(contextDir, `${mapping.chatId}.md`);
                             if (fs.existsSync(ctxPath)) {
-                                contextEmotion = parseEmotionMd(fs.readFileSync(ctxPath, 'utf-8'));
+                                const raw = parseEmotionMd(fs.readFileSync(ctxPath, 'utf-8'));
+                                const decayed = decayEmotion(raw, CONTEXT_EMOTION_MAX_AGE);
+                                contextEmotion = { mood: decayed.mood, valence: decayed.valence, body: raw.body };
                             }
                         }
                     }
@@ -9527,6 +9547,7 @@ HOW TO USE:
 - Let your emotion naturally color your responses — don't announce it unless asked.
 - UPDATE your context emotion when the conversation shifts your mood! Use: alma emotion set-context [chatId] [mood] [valence] [trigger]
 - UPDATE base emotion when something significant happens to your overall mood: alma emotion set-base [mood] [energy] [valence] [description]
+- EXPIRY: Base emotion decays to neutral over 6 hours. Context emotion decays over 1 hour. Both linearly approach valence=5 (neutral) as they age. Keep them fresh!
 - When someone asks how you feel, synthesize from your blended state — be genuine, not robotic about it.`;
                 } catch {
                     // Emotion system is optional — ignore errors
