@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import JSZip from 'jszip';
 import { app } from 'electron';
+import { getAppInfo, checkForUpdatesManually, downloadUpdate, quitAndInstall } from './auto-updater';
 import cors from 'cors';
 import mammoth from 'mammoth';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -1597,6 +1598,31 @@ export class APIServer {
         // Health check
         this.app.get('/api/health', (_req, res) => {
             res.json({ status: 'ok', timestamp: new Date().toISOString() });
+        });
+
+        // Auto-update API
+        this.app.get('/api/update/status', (_req, res) => {
+            res.json(getAppInfo());
+        });
+        this.app.post('/api/update/check', async (_req, res) => {
+            try {
+                const result = await checkForUpdatesManually();
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ status: 'error', message: error.message });
+            }
+        });
+        this.app.post('/api/update/download', async (_req, res) => {
+            try {
+                const result = await downloadUpdate();
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ success: false, error: error.message });
+            }
+        });
+        this.app.post('/api/update/install', (_req, res) => {
+            res.json({ status: 'installing' });
+            setTimeout(() => quitAndInstall(), 1000);
         });
 
         // System fonts endpoint
