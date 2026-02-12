@@ -242,6 +242,8 @@ export class HeartbeatService {
     private lastAlertCount = 0;
     // Daily reflection: only trigger once per day
     private didReflectToday = false;
+    // Base emotion refresh: every 3 hours
+    private lastBaseEmotionRefresh = 0;
 
     /**
      * Handle WebSocket messages - watch for heartbeat generation completion.
@@ -451,6 +453,14 @@ export class HeartbeatService {
             }
         }
 
+        // Base emotion refresh every 3 hours
+        let emotionRefreshHint = '';
+        const THREE_HOURS = 3 * 60 * 60 * 1000;
+        if (Date.now() - this.lastBaseEmotionRefresh >= THREE_HOURS) {
+            this.lastBaseEmotionRefresh = Date.now();
+            emotionRefreshHint = '\n\n---\nBASE EMOTION REFRESH: It\'s been a while since your last base emotion update. Check your current state with `alma emotion status`, reflect on how you\'re feeling right now overall, and update with `alma emotion set-base <mood> <energy> <valence> "<reason>"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?';
+        }
+
         // Daily self-reflection trigger (once per day, around 23:30)
         let reflectionHint = '';
         const now = new Date();
@@ -465,7 +475,7 @@ export class HeartbeatService {
             this.didReflectToday = false;
         }
 
-        const messageText = heartbeatMd ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${reflectionHint}` : `${prompt}${groupStatusText}${reflectionHint}`;
+        const messageText = heartbeatMd ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}` : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}`;
 
         // Use tool model for routine heartbeats, main model for daily reflection
         const isReflection = reflectionHint.length > 0;
