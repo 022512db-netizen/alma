@@ -1602,7 +1602,7 @@ Environment:
             try {
                 const res = await api('POST', `/api/groups/${chatId}/leave`);
                 if (res?.success) {
-                    console.log(`✅ Left group ${chatId}`);
+                    console.log(`✅ Left group ${chatId} (chat history preserved, use "alma group history ${chatId}" to review)`);
                 } else {
                     console.error('Failed to leave group:', res?.error || 'unknown error');
                 }

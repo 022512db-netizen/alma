@@ -845,9 +845,15 @@ export class TelegramBot {
     async leaveGroup(chatId: number): Promise<boolean> {
         const result = await this.apiCall('leaveChat', { chat_id: chatId });
         if (result.ok) {
-            this.groupMeta.delete(chatId);
-            this.groupHistory.delete(chatId);
-            console.log(`[TelegramBot] Left group ${chatId}`);
+            // Log the leave event — do NOT delete history or meta
+            this.addToGroupHistory(chatId, 'Alma', '[LEFT GROUP]', true);
+            // Mark as left in README by updating meta title
+            const meta = this.groupMeta.get(chatId);
+            if (meta) {
+                meta.title = `${meta.title} [LEFT]`;
+            }
+            this.debouncedUpdateGroupReadme();
+            console.log(`[TelegramBot] Left group ${chatId} (history preserved)`);
         }
         return !!result.ok;
     }
