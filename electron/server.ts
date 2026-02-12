@@ -1666,6 +1666,48 @@ export class APIServer {
             }
         });
 
+        this.app.post('/api/groups/:chatId/send-photo', async (req, res) => {
+            try {
+                const chatId = Number(req.params.chatId);
+                const { filePath, caption } = req.body;
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
+                const messageId = await this.messageBridge.sendGroupPhoto(chatId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/groups/:chatId/send-document', async (req, res) => {
+            try {
+                const chatId = Number(req.params.chatId);
+                const { filePath, caption } = req.body;
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
+                const messageId = await this.messageBridge.sendGroupDocument(chatId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/groups/:chatId/send-video', async (req, res) => {
+            try {
+                const chatId = Number(req.params.chatId);
+                const { filePath, caption } = req.body;
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
+                const messageId = await this.messageBridge.sendGroupVideo(chatId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         this.app.post('/api/groups/:chatId/leave', async (req, res) => {
             try {
                 const chatId = Number(req.params.chatId);

@@ -1578,6 +1578,48 @@ Environment:
             return;
         }
 
+        if (subcmd === 'send-photo') {
+            const chatId = args[2];
+            const filePath = args[3];
+            const caption = args.slice(4).join(' ') || undefined;
+            if (!chatId || !filePath) {
+                console.error('Usage: alma group send-photo <chatId> <filePath> [caption]');
+                process.exit(1);
+            }
+            const result = await api('POST', `/api/groups/${chatId}/send-photo`, { filePath, caption });
+            if (result?.ok) console.log(`✅ Photo sent to group ${chatId}`);
+            else console.error('Failed:', result?.error || 'unknown');
+            return;
+        }
+
+        if (subcmd === 'send-document') {
+            const chatId = args[2];
+            const filePath = args[3];
+            const caption = args.slice(4).join(' ') || undefined;
+            if (!chatId || !filePath) {
+                console.error('Usage: alma group send-document <chatId> <filePath> [caption]');
+                process.exit(1);
+            }
+            const result = await api('POST', `/api/groups/${chatId}/send-document`, { filePath, caption });
+            if (result?.ok) console.log(`✅ Document sent to group ${chatId}`);
+            else console.error('Failed:', result?.error || 'unknown');
+            return;
+        }
+
+        if (subcmd === 'send-video') {
+            const chatId = args[2];
+            const filePath = args[3];
+            const caption = args.slice(4).join(' ') || undefined;
+            if (!chatId || !filePath) {
+                console.error('Usage: alma group send-video <chatId> <filePath> [caption]');
+                process.exit(1);
+            }
+            const result = await api('POST', `/api/groups/${chatId}/send-video`, { filePath, caption });
+            if (result?.ok) console.log(`✅ Video sent to group ${chatId}`);
+            else console.error('Failed:', result?.error || 'unknown');
+            return;
+        }
+
         if (subcmd === 'pin') {
             const chatId = args[2];
             const messageId = args[3];

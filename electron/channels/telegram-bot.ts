@@ -1074,7 +1074,7 @@ export class TelegramBot {
         }
     }
 
-    private addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean, username?: string, isBotUser?: boolean): void {
+    addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean, username?: string, isBotUser?: boolean): void {
         if (!this.groupHistory.has(chatId)) {
             this.groupHistory.set(chatId, []);
         }

@@ -218,8 +218,35 @@ export class MessageBridge {
 
     async sendGroupMessage(chatId: number, text: string): Promise<number | null> {
         if (!this.bot) return null;
-        // sendMessage already updates groupHistory + lastBotReplyTime internally
         return this.bot.sendMessage(chatId, text);
+    }
+
+    async sendGroupPhoto(chatId: number, photoPath: string, caption?: string): Promise<number | null> {
+        if (!this.bot) return null;
+        const msgId = await this.bot.sendPhoto(chatId, photoPath, caption);
+        this.bot.addToGroupHistory(chatId, 'Alma', caption || '[photo]', true);
+        return msgId;
+    }
+
+    async sendGroupDocument(chatId: number, filePath: string, caption?: string): Promise<number | null> {
+        if (!this.bot) return null;
+        const msgId = await this.bot.sendDocument(chatId, filePath, caption);
+        this.bot.addToGroupHistory(chatId, 'Alma', caption || '[document]', true);
+        return msgId;
+    }
+
+    async sendGroupVoice(chatId: number, audioBuffer: Buffer, caption?: string): Promise<number | null> {
+        if (!this.bot) return null;
+        const msgId = await this.bot.sendVoice(chatId, audioBuffer, caption);
+        this.bot.addToGroupHistory(chatId, 'Alma', caption || '[voice]', true);
+        return msgId;
+    }
+
+    async sendGroupVideo(chatId: number, filePath: string, caption?: string): Promise<number | null> {
+        if (!this.bot) return null;
+        const msgId = await this.bot.sendVideo(chatId, filePath, caption);
+        this.bot.addToGroupHistory(chatId, 'Alma', caption || '[video]', true);
+        return msgId;
     }
 
     async leaveGroup(chatId: number): Promise<boolean> {
