@@ -130,29 +130,11 @@ export class TelegramBot {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private async apiCall(method: string, body?: Record<string, unknown>): Promise<any> {
-        if (method === 'getUpdates') {
-            // Long polling: bypass networkFetch's 30s timeout — Telegram's server waits up to 30s,
-            // so we need a client timeout of at least 60s to avoid false timeouts
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(new Error('Request timeout')), 65000);
-            // Chain external abort (for stop())
-            this.abortController?.signal?.addEventListener('abort', () => controller.abort(), { once: true });
-            try {
-                const resp = await fetch(this.apiUrl(method), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
-                    signal: controller.signal,
-                });
-                return resp.json();
-            } finally {
-                clearTimeout(timeoutId);
-            }
-        }
         const resp = await networkFetch(this.apiUrl(method), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: body ? JSON.stringify(body) : undefined,
+            signal: method === 'getUpdates' ? this.abortController?.signal : undefined,
         });
         return resp.json();
     }
@@ -198,7 +180,7 @@ export class TelegramBot {
                 this.abortController = new AbortController();
                 const result = await this.apiCall('getUpdates', {
                     offset: this.offset,
-                    timeout: 30,
+                    timeout: 15, // 15s server-side wait, fits within networkFetch's 30s client timeout
                     allowed_updates: ['message', 'callback_query'],
                 });
 
@@ -228,7 +210,7 @@ export class TelegramBot {
                 }
                 this.consecutiveErrors++;
                 const backoff = Math.min(5000 * Math.pow(2, this.consecutiveErrors - 1), 60000);
-                console.error(`[TelegramBot] Poll error (attempt ${this.consecutiveErrors}):`, err);
+                console.error(`[TelegramBot] Poll error (attempt ${this.consecutiveErrors}):`, err, (err as Error)?.cause || '');
                 console.log(`[TelegramBot] Retrying in ${backoff}ms...`);
                 await this.sleep(backoff);
             }
@@ -1329,8 +1311,46 @@ neutral|5|普通闲聊`,
                 });
             }
 
+            // Restore recent group history and lastBotReplyTime from today's log files
+            const today = new Date().toISOString().split('T')[0];
+            for (const gid of groupIds) {
+                const chatId = Number(gid);
+                const todayLog = pathMod.default.join(groupsDir, `${gid}_${today}.log`);
+                if (!fsMod.existsSync(todayLog)) continue;
+
+                const content = fsMod.readFileSync(todayLog, 'utf-8');
+                const lines = content.split('\n').filter((l: string) => l.trim());
+                // Take last 30 lines for recent history
+                const recentLines = lines.slice(-30);
+                const history: Array<{ from: string; text: string; isBot: boolean; timestamp: number }> = [];
+                let lastBotReply = 0;
+
+                for (const line of recentLines) {
+                    // Format: [HH:MM] [Name]: text  or  [HH:MM] [Alma]: text
+                    const match = line.match(/^\[(\d{2}:\d{2})\]\s*\[([^\]]+)\]:\s*(.*)/);
+                    if (!match) continue;
+                    const [, time, from, text] = match;
+                    const isBot = from === 'Alma';
+                    // Reconstruct approximate timestamp from today + time
+                    const [h, m] = time.split(':').map(Number);
+                    const ts = new Date();
+                    ts.setHours(h, m, 0, 0);
+                    const timestamp = ts.getTime();
+
+                    history.push({ from, text: text.substring(0, 300), isBot, timestamp });
+                    if (isBot && timestamp > lastBotReply) lastBotReply = timestamp;
+                }
+
+                if (history.length > 0) {
+                    this.groupHistory.set(chatId, history);
+                }
+                if (lastBotReply > 0) {
+                    this.lastBotReplyTime.set(chatId, lastBotReply);
+                }
+            }
+
             if (groupIds.length > 0) {
-                console.log(`[TelegramBot] Initialized metadata for ${groupIds.length} groups`);
+                console.log(`[TelegramBot] Initialized metadata for ${groupIds.length} groups (with history recovery)`);
                 await this.updateGroupReadme();
             }
         } catch (err) {
