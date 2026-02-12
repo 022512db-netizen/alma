@@ -240,7 +240,24 @@ export class TelegramBot {
             this.updateGroupMeta(chatId, msg.chat.title || `Group ${chatId}`, chatType);
 
             // Always track group messages for context
-            this.addToGroupHistory(chatId, senderName, text || '[media]', false);
+            // Download group photos to /tmp so Alma can see them when triggered later
+            let groupMediaInfo = '';
+            if (msg.photo && msg.photo.length > 0) {
+                try {
+                    const largestPhoto = msg.photo[msg.photo.length - 1];
+                    const fileUrl = await this.getFileUrl(largestPhoto.file_id);
+                    if (fileUrl) {
+                        const resp = await networkFetch(fileUrl);
+                        const buffer = Buffer.from(await resp.arrayBuffer());
+                        const localPath = `/tmp/alma-group-photo-${Date.now()}.jpg`;
+                        fs.writeFileSync(localPath, buffer);
+                        groupMediaInfo = ` [image: ${localPath}]`;
+                    }
+                } catch {
+                    /* ignore download errors for background group photos */
+                }
+            }
+            this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false);
 
             // Cache avatar + ensure profile exists (non-blocking)
             const uname = msg.from.username || senderName;
