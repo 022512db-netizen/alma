@@ -495,6 +495,12 @@ CRITICAL — DISTINGUISH PEOPLE:
 - If Pipi asked a question and yetone comments, don't mix up who asked the original question
 - When in doubt about who said what, look back at the [From: ...] prefixes
 
+MEMORY & CONTINUITY:
+- The RECENT GROUP CHAT HISTORY section below contains ALL recent messages (including ones you didn't reply to). READ IT before every response.
+- If someone references something said earlier, CHECK THE HISTORY — the answer is usually there.
+- If the history isn't enough, use: alma group history ${chatId} 50 — to get more context from log files.
+- NEVER say you don't know what was discussed if you haven't checked the history first.
+
 BEHAVIOR:
 - Address people by name when replying
 - Be a good group participant — don't dominate the conversation
@@ -548,13 +554,16 @@ IMPORTANT — Image delivery to Telegram: Any absolute image file path (e.g. /tm
 
 Voice replies are also sent automatically. Keep responses concise since the user is on mobile.${groupHint}${peopleContext}]`;
 
-                // Inject recent group chat history as context
+                // Inject recent group chat history as context — critical for continuity
                 let groupChatContext = '';
                 if (isGroupChat && this.bot) {
-                    const recentMsgs = this.bot.getRecentGroupMessages(chatId, 15);
+                    const recentMsgs = this.bot.getRecentGroupMessages(chatId, 30);
                     if (recentMsgs.length > 0) {
-                        const lines = recentMsgs.map(m => `${m.isBot ? '[Alma]' : `[${m.from}]`}: ${m.text.substring(0, 200)}`);
-                        groupChatContext = `\n\n[Recent group chat context (last ${recentMsgs.length} messages):\n${lines.join('\n')}\n]`;
+                        const lines = recentMsgs.map(m => {
+                            const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
+                            return `[${ts}] ${m.isBot ? '[Alma]' : `[${m.from}]`}: ${m.text.substring(0, 300)}`;
+                        });
+                        groupChatContext = `\n\n⚠️ RECENT GROUP CHAT HISTORY (READ THIS CAREFULLY — this is what happened in the group recently, including messages you did NOT reply to. Use this to understand the full conversation context):\n${lines.join('\n')}\n---END HISTORY---`;
                     }
                 }
 

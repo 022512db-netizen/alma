@@ -69,8 +69,8 @@ export class TelegramBot {
     private allowedUserIds: Set<string>;
     // Recent message history per group chat for context-aware response detection
     private groupHistory: Map<number, GroupMessage[]> = new Map();
-    private static readonly GROUP_HISTORY_MAX = 20;
-    private static readonly GROUP_HISTORY_TTL_MS = 30 * 60 * 1000; // 30 minutes
+    private static readonly GROUP_HISTORY_MAX = 50;
+    private static readonly GROUP_HISTORY_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
     // Track last bot reply time per group for "cold chat" detection
     private lastBotReplyTime: Map<number, number> = new Map();
     // Track skipped (unresponded) messages per group
