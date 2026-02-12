@@ -808,6 +808,16 @@ export class TelegramBot {
         return this.sendMessage(chatId, text);
     }
 
+    async leaveGroup(chatId: number): Promise<boolean> {
+        const result = await this.apiCall('leaveChat', { chat_id: chatId });
+        if (result.ok) {
+            this.groupMeta.delete(chatId);
+            this.groupHistory.delete(chatId);
+            console.log(`[TelegramBot] Left group ${chatId}`);
+        }
+        return !!result.ok;
+    }
+
     private sleep(ms: number): Promise<void> {
         return new Promise(resolve => setTimeout(resolve, ms));
     }

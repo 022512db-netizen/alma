@@ -216,6 +216,10 @@ export class MessageBridge {
         return this.bot?.getGroupChatStatus() ?? [];
     }
 
+    async leaveGroup(chatId: number): Promise<boolean> {
+        return this.bot?.leaveGroup(chatId) ?? false;
+    }
+
     getRecentGroupMessages(chatId: number, limit = 20) {
         return this.bot?.getRecentGroupMessages(chatId, limit) ?? [];
     }

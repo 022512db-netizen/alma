@@ -1504,7 +1504,26 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma group <list|history|search|send> [args]');
+        if (subcmd === 'leave') {
+            const chatId = args[2];
+            if (!chatId) {
+                console.error('Usage: alma group leave <chatId>');
+                process.exit(1);
+            }
+            try {
+                const res = await api('POST', `/api/groups/${chatId}/leave`);
+                if (res?.success) {
+                    console.log(`✅ Left group ${chatId}`);
+                } else {
+                    console.error('Failed to leave group:', res?.error || 'unknown error');
+                }
+            } catch (e) {
+                console.error('❌ Failed to leave group. Is Alma running?');
+            }
+            return;
+        }
+
+        console.error('Usage: alma group <list|history|search|send|leave> [args]');
         process.exit(1);
     }
 
