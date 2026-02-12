@@ -651,6 +651,23 @@ export class TelegramBot {
         return result.ok && result.result ? result.result.message_id : null;
     }
 
+    async sendVideo(chatId: number, filePath: string, caption?: string): Promise<number | null> {
+        const fileBuffer = fs.readFileSync(filePath);
+        const fileName = path.basename(filePath);
+        const formData = new FormData();
+        formData.append('chat_id', String(chatId));
+        formData.append('video', new Blob([fileBuffer]), fileName);
+        if (caption) formData.append('caption', caption);
+        formData.append('supports_streaming', 'true');
+
+        const resp = await networkFetch(this.apiUrl('sendVideo'), {
+            method: 'POST',
+            body: formData,
+        });
+        const result = (await resp.json()) as TelegramSendResult;
+        return result.ok && result.result ? result.result.message_id : null;
+    }
+
     async sendRecordVoiceAction(chatId: number): Promise<void> {
         await this.apiCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
     }

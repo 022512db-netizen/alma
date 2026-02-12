@@ -1195,7 +1195,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
         try {
             const fs = await import('fs');
             // Match file paths for common document types (not images — those are handled by extractAndSendImages)
-            const filePathRegex = /[`]?([/~][^\s`"'<>]+\.(?:csv|xlsx|xls|pdf|doc|docx|txt|json|zip|tar|gz|mp3|mp4|mov|avi|pptx|ppt))[`]?/gi;
+            const filePathRegex = /[`]?([/~][^\s`"'<>]+\.(?:csv|xlsx|xls|pdf|doc|docx|txt|json|zip|tar|gz|mp3|mp4|mov|avi|mkv|webm|pptx|ppt))[`]?/gi;
             const matches = [...text.matchAll(filePathRegex)];
             const sent = new Set<string>();
             const sentFullMatches: string[] = [];
@@ -1207,8 +1207,15 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     filePath = filePath.replace('~', process.env.HOME || '/Users/me');
                 }
                 if (!sent.has(filePath) && fs.existsSync(filePath)) {
-                    debugLog(`[MessageBridge] Sending file: ${filePath}`);
-                    await this.bot?.sendDocument(chatId, filePath);
+                    const ext = filePath.split('.').pop()?.toLowerCase() || '';
+                    const videoExts = ['mp4', 'mov', 'avi', 'mkv', 'webm'];
+                    if (videoExts.includes(ext)) {
+                        debugLog(`[MessageBridge] Sending video: ${filePath}`);
+                        await this.bot?.sendVideo(chatId, filePath);
+                    } else {
+                        debugLog(`[MessageBridge] Sending file: ${filePath}`);
+                        await this.bot?.sendDocument(chatId, filePath);
+                    }
                     sent.add(filePath);
                     sentFullMatches.push(match[0]);
                 }
