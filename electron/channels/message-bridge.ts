@@ -578,7 +578,37 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     }
                 }
 
-                let fullText = `${platformHint}${groupChatContext}\n\n${text}`;
+                // Auto-inject sender's people profile for personalized responses
+                let senderProfileContext = '';
+                if (username || text.match(/\[From: ([^\]]+)]/)) {
+                    try {
+                        const fs = await import('fs');
+                        const pathMod = await import('path');
+                        const osMod = await import('os');
+                        const peopleDir = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'people');
+                        // Extract sender name from text like "[From: Boey (@boey)]"
+                        const fromMatch = text.match(/\[From:\s*([^(@\]]+)/);
+                        const senderName = fromMatch ? fromMatch[1].trim() : username || '';
+                        // Try to find profile by name or username
+                        if (fs.existsSync(peopleDir)) {
+                            const files = fs.readdirSync(peopleDir).filter((f: string) => f.endsWith('.md'));
+                            for (const file of files) {
+                                const name = file.replace('.md', '');
+                                if (name.toLowerCase() === senderName.toLowerCase() || name.toLowerCase() === username?.toLowerCase()) {
+                                    const content = fs.readFileSync(pathMod.default.join(peopleDir, file), 'utf-8').trim();
+                                    if (content && content.length < 500) {
+                                        senderProfileContext = `\n\n[SENDER PROFILE — ${name}]:\n${content}\n[/SENDER PROFILE]`;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    } catch {
+                        // ignore profile loading errors
+                    }
+                }
+
+                let fullText = `${platformHint}${groupChatContext}${senderProfileContext}\n\n${text}`;
                 // If user sent images, include file paths so AI can reference them for editing
                 if (imagePaths && imagePaths.length > 0) {
                     const pathsInfo = imagePaths.map(p => `\`${p}\``).join(', ');

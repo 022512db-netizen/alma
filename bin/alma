@@ -1129,7 +1129,7 @@ Environment:
         const { execSync } = await import('child_process');
         const os = await import('os');
         const path = await import('path');
-        const skillsDir = path.join(os.homedir(), '.config', 'alma', 'skills');
+        const skillsDir = path.join(_os.homedir(), '.config', 'alma', 'skills');
 
         // If source looks like owner/repo@skill (skills.sh format), use skills CLI
         if (source.includes('@') || source.match(/^[\w-]+\/[\w-]+$/)) {
@@ -1188,7 +1188,7 @@ Environment:
         const os = await import('os');
         const path = await import('path');
         const fs = await import('fs');
-        const skillPath = path.join(os.homedir(), '.config', 'alma', 'skills', args[2]);
+        const skillPath = path.join(_os.homedir(), '.config', 'alma', 'skills', args[2]);
         if (fs.existsSync(skillPath)) {
             fs.rmSync(skillPath, { recursive: true });
             console.log(`✅ Uninstalled: ${args[2]}`);
@@ -1710,7 +1710,7 @@ Environment:
     if (cmd === 'emotion') {
         const fs = await import('fs');
         const pathMod = await import('path');
-        const emotionDir = pathMod.default.join(os.homedir(), '.config', 'alma', 'emotions');
+        const emotionDir = pathMod.default.join(_os.homedir(), '.config', 'alma', 'emotions');
         if (!fs.existsSync(emotionDir)) fs.mkdirSync(emotionDir, { recursive: true });
         const basePath = pathMod.default.join(emotionDir, 'base.md');
         const contextDir = pathMod.default.join(emotionDir, 'context');
