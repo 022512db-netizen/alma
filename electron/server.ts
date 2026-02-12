@@ -1652,6 +1652,20 @@ export class APIServer {
         });
 
         // Leave group
+        this.app.post('/api/groups/:chatId/send', async (req, res) => {
+            try {
+                const chatId = Number(req.params.chatId);
+                const { message } = req.body;
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!message) return res.status(400).json({ error: 'Message required' });
+                if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
+                const messageId = await this.messageBridge.sendGroupMessage(chatId, message);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         this.app.post('/api/groups/:chatId/leave', async (req, res) => {
             try {
                 const chatId = Number(req.params.chatId);

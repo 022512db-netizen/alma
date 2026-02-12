@@ -1547,22 +1547,33 @@ Environment:
                 console.error('Usage: alma group send <chatId> <message>');
                 process.exit(1);
             }
-            const settings = await api('GET', '/api/settings');
-            const botToken = settings?.telegram?.botToken;
-            if (!botToken) {
-                console.error('Telegram bot not configured.');
-                process.exit(1);
-            }
-            const resp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chat_id: chatId, text: message }),
-            });
-            const result = await resp.json();
-            if (result.ok) {
-                console.log(`✅ Message sent to group ${chatId}`);
-            } else {
-                console.error('Failed:', result.description);
+            // Send via Alma API so that lastBotReplyTime and groupHistory are updated
+            try {
+                const result = await api('POST', `/api/groups/${chatId}/send`, { message });
+                if (result?.ok || result?.messageId) {
+                    console.log(`✅ Message sent to group ${chatId}`);
+                } else {
+                    console.error('Failed:', result?.error || result?.description || 'unknown error');
+                }
+            } catch {
+                // Fallback: direct Telegram API (in case /api/groups/:chatId/send doesn't exist yet)
+                const settings = await api('GET', '/api/settings');
+                const botToken = settings?.telegram?.botToken;
+                if (!botToken) {
+                    console.error('Telegram bot not configured.');
+                    process.exit(1);
+                }
+                const resp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, text: message }),
+                });
+                const result = await resp.json();
+                if (result.ok) {
+                    console.log(`✅ Message sent to group ${chatId} (direct)`);
+                } else {
+                    console.error('Failed:', result.description);
+                }
             }
             return;
         }

@@ -216,6 +216,12 @@ export class MessageBridge {
         return this.bot?.getGroupChatStatus() ?? [];
     }
 
+    async sendGroupMessage(chatId: number, text: string): Promise<number | null> {
+        if (!this.bot) return null;
+        // sendMessage already updates groupHistory + lastBotReplyTime internally
+        return this.bot.sendMessage(chatId, text);
+    }
+
     async leaveGroup(chatId: number): Promise<boolean> {
         return this.bot?.leaveGroup(chatId) ?? false;
     }
