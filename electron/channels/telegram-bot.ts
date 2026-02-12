@@ -85,6 +85,14 @@ export class TelegramBot {
     private static readonly GROUP_HISTORY_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
     // Track last bot reply time per group for "cold chat" detection
     private lastBotReplyTime: Map<number, number> = new Map();
+    // State file path for persistence
+    private static readonly STATE_FILE = (() => {
+        const os = require('os');
+        const path = require('path');
+        return path.join(os.homedir(), '.config', 'alma', 'groups', 'state.json');
+    })();
+    // Debounce state persistence writes
+    private stateSaveTimer: ReturnType<typeof setTimeout> | null = null;
     // Track skipped (unresponded) messages per group
     private skippedMessages: Map<number, GroupMessage[]> = new Map();
     // Debounce for AI detection per group
@@ -122,6 +130,62 @@ export class TelegramBot {
         this.allowedUserIds = new Set(opts.allowedUserIds || []);
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
+        this.loadState();
+    }
+
+    /** Load persisted state (groupHistory + lastBotReplyTime) from disk */
+    private loadState(): void {
+        try {
+            const fs = require('fs');
+            if (!fs.existsSync(TelegramBot.STATE_FILE)) return;
+            const raw = JSON.parse(fs.readFileSync(TelegramBot.STATE_FILE, 'utf-8'));
+            const now = Date.now();
+
+            // Restore lastBotReplyTime
+            if (raw.lastBotReplyTime) {
+                for (const [k, v] of Object.entries(raw.lastBotReplyTime)) {
+                    this.lastBotReplyTime.set(Number(k), v as number);
+                }
+            }
+
+            // Restore groupHistory (filter by TTL)
+            if (raw.groupHistory) {
+                for (const [k, msgs] of Object.entries(raw.groupHistory)) {
+                    const valid = (msgs as GroupMessage[]).filter(m => now - m.timestamp < TelegramBot.GROUP_HISTORY_TTL_MS);
+                    if (valid.length > 0) {
+                        this.groupHistory.set(Number(k), valid);
+                    }
+                }
+            }
+
+            console.log(`[TelegramBot] Loaded state: ${this.lastBotReplyTime.size} reply times, ${this.groupHistory.size} group histories`);
+        } catch (err) {
+            console.error('[TelegramBot] Failed to load state:', err);
+        }
+    }
+
+    /** Persist state to disk (debounced) */
+    private saveState(): void {
+        if (this.stateSaveTimer) clearTimeout(this.stateSaveTimer);
+        this.stateSaveTimer = setTimeout(() => {
+            try {
+                const fs = require('fs');
+                const path = require('path');
+                const dir = path.dirname(TelegramBot.STATE_FILE);
+                if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+                const state = {
+                    lastBotReplyTime: Object.fromEntries(this.lastBotReplyTime),
+                    groupHistory: Object.fromEntries(
+                        [...this.groupHistory.entries()].map(([k, v]) => [k, v.slice(-30)]) // Keep last 30
+                    ),
+                    savedAt: new Date().toISOString(),
+                };
+                fs.writeFileSync(TelegramBot.STATE_FILE, JSON.stringify(state, null, 2));
+            } catch (err) {
+                console.error('[TelegramBot] Failed to save state:', err);
+            }
+        }, 2000); // Debounce 2s
     }
 
     private apiUrl(method: string): string {
@@ -511,6 +575,7 @@ export class TelegramBot {
             // Track bot replies in group history for context-aware detection
             this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true);
             this.lastBotReplyTime.set(chatId, Date.now());
+            this.saveState();
             return result.result.message_id;
         }
 
@@ -1100,6 +1165,7 @@ export class TelegramBot {
 
         // Persist to log file for CLI access
         this.appendToGroupLog(chatId, from, text, isBot, now).catch(() => {});
+        this.saveState();
     }
 
     // In-memory cache of group metadata for README generation
@@ -1312,43 +1378,7 @@ neutral|5|普通闲聊`,
                 });
             }
 
-            // Restore recent group history and lastBotReplyTime from today's log files
-            const today = new Date().toISOString().split('T')[0];
-            for (const gid of groupIds) {
-                const chatId = Number(gid);
-                const todayLog = pathMod.default.join(groupsDir, `${gid}_${today}.log`);
-                if (!fsMod.existsSync(todayLog)) continue;
-
-                const content = fsMod.readFileSync(todayLog, 'utf-8');
-                const lines = content.split('\n').filter((l: string) => l.trim());
-                // Take last 30 lines for recent history
-                const recentLines = lines.slice(-30);
-                const history: Array<{ from: string; text: string; isBot: boolean; timestamp: number }> = [];
-                let lastBotReply = 0;
-
-                for (const line of recentLines) {
-                    // Format: [HH:MM] [Name]: text  or  [HH:MM] [Alma]: text
-                    const match = line.match(/^\[(\d{2}:\d{2})\]\s*\[([^\]]+)\]:\s*(.*)/);
-                    if (!match) continue;
-                    const [, time, from, text] = match;
-                    const isBot = from === 'Alma';
-                    // Reconstruct approximate timestamp from today + time
-                    const [h, m] = time.split(':').map(Number);
-                    const ts = new Date();
-                    ts.setHours(h, m, 0, 0);
-                    const timestamp = ts.getTime();
-
-                    history.push({ from, text: text.substring(0, 300), isBot, timestamp });
-                    if (isBot && timestamp > lastBotReply) lastBotReply = timestamp;
-                }
-
-                if (history.length > 0) {
-                    this.groupHistory.set(chatId, history);
-                }
-                if (lastBotReply > 0) {
-                    this.lastBotReplyTime.set(chatId, lastBotReply);
-                }
-            }
+            // groupHistory + lastBotReplyTime are now persisted via state.json (loaded in constructor)
 
             if (groupIds.length > 0) {
                 console.log(`[TelegramBot] Initialized metadata for ${groupIds.length} groups (with history recovery)`);
