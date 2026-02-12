@@ -234,6 +234,9 @@ export class HeartbeatService {
 
     // Track the threadId of the current heartbeat generation
     private activeHeartbeatThreadId: string | null = null;
+    // Dedup: track last alert text to avoid spamming the same error
+    private lastAlertText: string | null = null;
+    private lastAlertCount = 0;
 
     /**
      * Handle WebSocket messages - watch for heartbeat generation completion.
@@ -290,6 +293,19 @@ export class HeartbeatService {
             if (isRoutineReport) {
                 console.log('[Heartbeat] Routine report, suppressing alert:', responseText.substring(0, 100));
                 return;
+            }
+
+            // Dedup: don't send the same alert repeatedly
+            const alertKey = responseText.substring(0, 200);
+            if (alertKey === this.lastAlertText) {
+                this.lastAlertCount++;
+                if (this.lastAlertCount >= 3) {
+                    console.log(`[Heartbeat] Suppressing duplicate alert (${this.lastAlertCount}x):`, alertKey.substring(0, 80));
+                    return;
+                }
+            } else {
+                this.lastAlertText = alertKey;
+                this.lastAlertCount = 1;
             }
 
             // Something needs attention - deliver to Telegram
