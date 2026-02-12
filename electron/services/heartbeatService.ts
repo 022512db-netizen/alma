@@ -28,6 +28,7 @@ export interface HeartbeatConfig {
     targetChatId?: string; // Telegram chat ID to deliver alerts to
     prompt?: string; // Custom heartbeat prompt (overrides default)
     groupPatrol?: GroupPatrolConfig; // Proactive group chat monitoring
+    baseEmotionRefreshHours?: number; // How often to refresh base emotion, default 3
 }
 
 const DEFAULT_GROUP_PATROL_CONFIG: GroupPatrolConfig = {
@@ -453,9 +454,10 @@ export class HeartbeatService {
             }
         }
 
-        // Base emotion refresh every 3 hours
+        // Base emotion refresh (configurable, default 3 hours)
         let emotionRefreshHint = '';
-        const THREE_HOURS = 3 * 60 * 60 * 1000;
+        const refreshHours = this.config.baseEmotionRefreshHours ?? 3;
+        const THREE_HOURS = refreshHours * 60 * 60 * 1000;
         if (Date.now() - this.lastBaseEmotionRefresh >= THREE_HOURS) {
             this.lastBaseEmotionRefresh = Date.now();
             emotionRefreshHint = '\n\n---\nBASE EMOTION REFRESH: It\'s been a while since your last base emotion update. Check your current state with `alma emotion status`, reflect on how you\'re feeling right now overall, and update with `alma emotion set-base <mood> <energy> <valence> "<reason>"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?';
