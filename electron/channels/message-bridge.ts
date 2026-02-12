@@ -523,7 +523,9 @@ PEOPLE PROFILES: Each person has a profile file at ~/.config/alma/people/<name>.
 - alma people append <name> <content> — add to profile
 - alma people list — see all known people
 Each person also has an avatar at ~/.config/alma/people/<name>.avatar.jpg. When building someone's personality profile, READ THEIR AVATAR IMAGE to infer visual style, personality clues, and self-expression.
-After learning something meaningful about someone (name, preferences, personality, relationship), IMMEDIATELY update their profile. This is your structured per-person memory — more reliable than vector search.`
+After learning something meaningful about someone (name, preferences, personality, relationship), IMMEDIATELY update their profile. This is your structured per-person memory — more reliable than vector search.
+
+PROFILING MINDSET: Be curious about every person in the group! Mentally note: their name, gender, location, job, personality, language, interests, relationship to others. Update their profile whenever you learn something new. Read their avatar to get visual clues. If someone is new or you haven't profiled them yet, run "alma people show <name>" to check, and flesh out their profile based on what they say and how they say it. Think of it like meeting someone at a party — you naturally observe and remember things about them.`
                     : '';
 
                 // Load people profile summaries for group chat context (lazy — only metadata)

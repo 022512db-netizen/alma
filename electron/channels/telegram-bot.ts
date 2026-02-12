@@ -1055,13 +1055,47 @@ export class TelegramBot {
      * Track group chat metadata when a message is received.
      * Call this with the full chat object from Telegram.
      */
+    private profiledGroups = new Set<number>();
+
     updateGroupMeta(chatId: number, chatTitle: string, chatType: string): void {
-        if (!this.groupMeta.has(chatId)) {
+        const isNew = !this.groupMeta.has(chatId);
+        if (isNew) {
             this.groupMeta.set(chatId, { title: chatTitle, type: chatType, members: new Map(), lastActive: Date.now() });
+            // Auto-profile group members on first encounter
+            this.autoProfileGroupMembers(chatId).catch(() => {});
         } else {
             const meta = this.groupMeta.get(chatId)!;
-            meta.title = chatTitle; // Update in case it changed
+            meta.title = chatTitle;
             meta.type = chatType;
+            // Profile members periodically (once per session per group)
+            if (!this.profiledGroups.has(chatId)) {
+                this.autoProfileGroupMembers(chatId).catch(() => {});
+            }
+        }
+    }
+
+    /** Fetch group admins from Telegram API and ensure profiles exist for each */
+    private async autoProfileGroupMembers(chatId: number): Promise<void> {
+        this.profiledGroups.add(chatId);
+        try {
+            const adminsResult = await this.apiCall('getChatAdministrators', { chat_id: chatId });
+            if (!adminsResult?.ok || !adminsResult.result) return;
+            const meta = this.groupMeta.get(chatId);
+            for (const admin of adminsResult.result) {
+                const user = admin.user;
+                if (user.is_bot && user.id === this.botId) continue; // Skip self
+                const name = user.first_name || user.username || String(user.id);
+                if (meta) {
+                    meta.members.set(name, { username: user.username, isBot: user.is_bot || false });
+                }
+                // Create/update profile for each member
+                this.ensureUserProfile(user.id, name, user.username).catch(() => {});
+                if (user.username) this.cacheUserAvatar(user.id, user.username).catch(() => {});
+            }
+            console.log(`[TelegramBot] Auto-profiled ${adminsResult.result.length} admins for group ${chatId}`);
+            this.debouncedUpdateGroupReadme();
+        } catch (err) {
+            console.error('[TelegramBot] autoProfileGroupMembers error:', err instanceof Error ? err.message : err);
         }
     }
 
