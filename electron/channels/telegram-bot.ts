@@ -293,6 +293,9 @@ export class TelegramBot {
             }
             this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot);
 
+            // Debounced emotion analysis (non-blocking)
+            this.debouncedEmotionAnalysis(chatId);
+
             // Cache avatar + ensure profile exists (non-blocking)
             const uname = msg.from.username || senderName;
             this.ensureUserProfile(userId, senderName, msg.from.username).catch(() => {});
@@ -1055,6 +1058,78 @@ export class TelegramBot {
      * Track group chat metadata when a message is received.
      * Call this with the full chat object from Telegram.
      */
+    private emotionDebounce = new Map<number, ReturnType<typeof setTimeout>>();
+    private static readonly EMOTION_DEBOUNCE_MS = 5000; // Analyze emotion every 5s at most
+
+    private debouncedEmotionAnalysis(chatId: number): void {
+        const existing = this.emotionDebounce.get(chatId);
+        if (existing) clearTimeout(existing);
+        this.emotionDebounce.set(
+            chatId,
+            setTimeout(() => {
+                this.emotionDebounce.delete(chatId);
+                this.analyzeContextEmotion(chatId).catch(() => {});
+            }, TelegramBot.EMOTION_DEBOUNCE_MS)
+        );
+    }
+
+    private async analyzeContextEmotion(chatId: number): Promise<void> {
+        try {
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const { generateText } = await import('ai');
+            const { parseModelString, getAIModelByProviderId } = await import('../model-utils');
+
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) return;
+            const parsed = parseModelString(toolModelResult.model);
+            if (!parsed) return;
+            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            if (!aiModel) return;
+
+            // Get recent messages for analysis
+            const history = this.groupHistory.get(chatId) || [];
+            const recent = history.slice(-10);
+            if (recent.length === 0) return;
+
+            const chatLines = recent.map(m => `${m.isBot ? '[Alma]' : `[${m.from}]`}: ${m.text.substring(0, 150)}`).join('\n');
+
+            const result = await generateText({
+                model: aiModel,
+                system: `You analyze chat conversation sentiment FROM ALMA'S PERSPECTIVE. Alma is an AI participant in this chat. Based on the recent messages, determine how Alma should feel right now.
+Output EXACTLY one line in this format: mood|valence|reason
+- mood: one word (happy, excited, amused, content, neutral, bored, annoyed, sad, upset, angry)
+- valence: 0-10 (0=very negative, 5=neutral, 10=very positive)
+- reason: brief reason in Chinese (under 20 chars)
+Examples:
+happy|8|大家聊得很开心
+annoyed|3|有人在骂我
+amused|7|话题很有趣
+neutral|5|普通闲聊`,
+                prompt: chatLines,
+                maxOutputTokens: 50,
+            });
+
+            const line = result.text.trim().split('\n')[0];
+            const parts = line.split('|');
+            if (parts.length >= 3) {
+                const mood = parts[0].trim();
+                const valence = Math.min(10, Math.max(0, parseInt(parts[1]) || 5));
+                const reason = parts.slice(2).join('|').trim();
+
+                // Write to markdown file
+                const fsMod = await import('fs');
+                const contextDir = path.join(os.homedir(), '.config', 'alma', 'emotions', 'context');
+                if (!fsMod.existsSync(contextDir)) fsMod.mkdirSync(contextDir, { recursive: true });
+                const ctxPath = path.join(contextDir, `${chatId}.md`);
+                const content = `---\nmood: ${mood}\nvalence: ${valence}\nupdated: ${new Date().toISOString()}\n---\n\n${reason}\n`;
+                fsMod.writeFileSync(ctxPath, content);
+                console.log(`[TelegramBot] Emotion for ${chatId}: ${mood} (${valence}/10) — ${reason}`);
+            }
+        } catch (err) {
+            console.error('[TelegramBot] analyzeContextEmotion error:', err instanceof Error ? err.message : err);
+        }
+    }
+
     private profiledGroups = new Set<number>();
 
     updateGroupMeta(chatId: number, chatTitle: string, chatType: string): void {
