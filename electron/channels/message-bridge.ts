@@ -420,7 +420,8 @@ export class MessageBridge {
                             .map((p: any) => p.text);
                         const recovered = textParts.join('\n').trim();
                         if (recovered && recovered !== gen.accumulatedText?.trim()) {
-                            const cleanedText = await this.extractAndSendImages(chatId, recovered);
+                            let cleanedText = await this.extractAndSendImages(chatId, recovered);
+                            cleanedText = await this.extractAndSendFiles(chatId, cleanedText);
                             if (cleanedText) {
                                 const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
                                 await this.bot?.sendMessage(chatId, truncated).catch(() => {});
@@ -823,7 +824,8 @@ Voice replies are also sent automatically. Keep responses concise since the user
                     const text = textParts.join('\n').trim();
                     if (text) {
                         debugLog('[MessageBridge] Fallback: sending recovered text, len:', text.length);
-                        const cleanedText = await this.extractAndSendImages(chatId, text);
+                        let cleanedText = await this.extractAndSendImages(chatId, text);
+                        cleanedText = await this.extractAndSendFiles(chatId, cleanedText);
                         const shouldSendVoice = this.shouldSendVoiceReply(true);
                         if (shouldSendVoice) {
                             try {
@@ -1308,7 +1310,8 @@ Voice replies are also sent automatically. Keep responses concise since the user
                         .map((p: any) => p.text);
                     const recovered = textParts.join('\n').trim();
                     if (recovered) {
-                        const cleanedText = await this.extractAndSendImages(gen.chatId, recovered);
+                        let cleanedText = await this.extractAndSendImages(gen.chatId, recovered);
+                        cleanedText = await this.extractAndSendFiles(gen.chatId, cleanedText);
                         if (cleanedText) {
                             const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
                             await this.bot?.sendMessage(gen.chatId, truncated).catch(() => {});
