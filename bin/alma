@@ -1462,7 +1462,7 @@ Environment:
         const fs = await import('fs');
         const os = await import('os');
         const pathMod = await import('path');
-        const logDir = pathMod.default.join(os.homedir(), '.config', 'alma', 'groups');
+        const logDir = pathMod.default.join(_os.homedir(), '.config', 'alma', 'groups');
 
         const subcmd = args[1]; // list | history | search
 
@@ -1849,7 +1849,7 @@ Environment:
     if (cmd === 'people') {
         const fs = await import('fs');
         const pathMod = await import('path');
-        const profileDir = pathMod.default.join(os.homedir(), '.config', 'alma', 'people');
+        const profileDir = pathMod.default.join(_os.homedir(), '.config', 'alma', 'people');
         if (!fs.existsSync(profileDir)) fs.mkdirSync(profileDir, { recursive: true });
 
         const subcmd = args[1]; // list | show | set | delete

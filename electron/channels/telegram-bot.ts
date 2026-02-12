@@ -130,11 +130,29 @@ export class TelegramBot {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private async apiCall(method: string, body?: Record<string, unknown>): Promise<any> {
+        if (method === 'getUpdates') {
+            // Long polling: bypass networkFetch's 30s timeout — Telegram's server waits up to 30s,
+            // so we need a client timeout of at least 60s to avoid false timeouts
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(new Error('Request timeout')), 65000);
+            // Chain external abort (for stop())
+            this.abortController?.signal?.addEventListener('abort', () => controller.abort(), { once: true });
+            try {
+                const resp = await fetch(this.apiUrl(method), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                    signal: controller.signal,
+                });
+                return resp.json();
+            } finally {
+                clearTimeout(timeoutId);
+            }
+        }
         const resp = await networkFetch(this.apiUrl(method), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: body ? JSON.stringify(body) : undefined,
-            signal: method === 'getUpdates' ? this.abortController?.signal : undefined,
         });
         return resp.json();
     }
