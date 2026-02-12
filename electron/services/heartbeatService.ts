@@ -234,6 +234,9 @@ export class HeartbeatService {
 
     // Track the threadId of the current heartbeat generation
     private activeHeartbeatThreadId: string | null = null;
+    // Track whether current heartbeat used tool model (for fallback)
+    private usedToolModel = false;
+    private lastHeartbeatMessage = '';
     // Dedup: track last alert text to avoid spamming the same error
     private lastAlertText: string | null = null;
     private lastAlertCount = 0;
@@ -275,6 +278,43 @@ export class HeartbeatService {
             if (responseText.includes('HEARTBEAT_OK')) {
                 console.log('[Heartbeat] OK - nothing needs attention');
                 return;
+            }
+
+            // Detect tool model failure — signs it couldn't handle the task
+            const toolModelFailed = this.usedToolModel && (
+                responseText.length === 0 ||
+                responseText.includes('I cannot') ||
+                responseText.includes('I\'m not able') ||
+                responseText.includes('error') ||
+                responseText.includes('Error') ||
+                // Tool model didn't call any tools when patrol context was present
+                (this.lastHeartbeatMessage.includes('GROUP CHAT PATROL') &&
+                    !responseText.includes('alma group') &&
+                    !responseText.includes('HEARTBEAT_OK'))
+            );
+
+            if (toolModelFailed) {
+                console.log('[Heartbeat] Tool model may have failed, retrying with main model...');
+                // Retry with main model
+                const thread = databaseService.getThreadById(threadId);
+                const settingsRow = databaseService.getSettings();
+                const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                const mainModel = thread?.model || settings?.chat?.defaultModel;
+                if (mainModel && this.ws?.readyState === WebSocket.OPEN) {
+                    this.usedToolModel = false;
+                    this.activeHeartbeatThreadId = threadId;
+                    this.ws.send(JSON.stringify({
+                        type: 'generate_response',
+                        data: {
+                            threadId,
+                            model: mainModel,
+                            userMessage: { role: 'user', parts: [{ type: 'text', text: this.lastHeartbeatMessage }] },
+                            source: 'heartbeat',
+                        },
+                    }));
+                    console.log(`[Heartbeat] Retrying with main model: ${mainModel}`);
+                    return;
+                }
             }
 
             // Filter out routine reports that don't need user attention.
@@ -453,6 +493,8 @@ export class HeartbeatService {
         }
 
         this.activeHeartbeatThreadId = threadId;
+        this.usedToolModel = !isReflection;
+        this.lastHeartbeatMessage = messageText;
 
         try {
             this.ws.send(
@@ -469,7 +511,7 @@ export class HeartbeatService {
                     },
                 })
             );
-            console.log(`[Heartbeat] Triggered agent turn in thread ${threadId}`);
+            console.log(`[Heartbeat] Triggered agent turn in thread ${threadId} (model: ${isReflection ? 'main' : 'tool'})`);
         } catch (err) {
             console.error('[Heartbeat] Failed to trigger agent turn:', err);
             this.activeHeartbeatThreadId = null;
