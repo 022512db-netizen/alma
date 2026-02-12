@@ -257,7 +257,7 @@ export class TelegramBot {
                     /* ignore download errors for background group photos */
                 }
             }
-            this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false);
+            this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot);
 
             // Cache avatar + ensure profile exists (non-blocking)
             const uname = msg.from.username || senderName;
@@ -933,7 +933,7 @@ export class TelegramBot {
         }
     }
 
-    private addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean): void {
+    private addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean, username?: string, isBotUser?: boolean): void {
         if (!this.groupHistory.has(chatId)) {
             this.groupHistory.set(chatId, []);
         }
@@ -949,12 +949,20 @@ export class TelegramBot {
             history.shift();
         }
 
+        // Track member info
+        if (!isBot && from !== 'Alma') {
+            const meta = this.groupMeta.get(chatId);
+            if (meta) {
+                meta.members.set(from, { username, isBot: isBotUser || false });
+            }
+        }
+
         // Persist to log file for CLI access
         this.appendToGroupLog(chatId, from, text, isBot, now).catch(() => {});
     }
 
     // In-memory cache of group metadata for README generation
-    private groupMeta = new Map<number, { title: string; type: string; members: Set<string>; lastActive: number }>();
+    private groupMeta = new Map<number, { title: string; type: string; members: Map<string, { username?: string; isBot: boolean }>; lastActive: number }>();
 
     private async appendToGroupLog(chatId: number, from: string, text: string, isBot: boolean, timestamp: number): Promise<void> {
         try {
@@ -970,13 +978,10 @@ export class TelegramBot {
             const line = `[${time}] ${isBot ? '[Alma]' : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
             fsMod.appendFileSync(logFile, line, 'utf-8');
 
-            // Update group metadata and README
-            if (!isBot) {
-                const meta = this.groupMeta.get(chatId);
-                if (meta) {
-                    meta.members.add(from);
-                    meta.lastActive = timestamp;
-                }
+            // Update group metadata
+            const meta = this.groupMeta.get(chatId);
+            if (meta) {
+                meta.lastActive = timestamp;
             }
             this.debouncedUpdateGroupReadme();
         } catch {
@@ -990,7 +995,7 @@ export class TelegramBot {
      */
     updateGroupMeta(chatId: number, chatTitle: string, chatType: string): void {
         if (!this.groupMeta.has(chatId)) {
-            this.groupMeta.set(chatId, { title: chatTitle, type: chatType, members: new Set(), lastActive: Date.now() });
+            this.groupMeta.set(chatId, { title: chatTitle, type: chatType, members: new Map(), lastActive: Date.now() });
         } else {
             const meta = this.groupMeta.get(chatId)!;
             meta.title = chatTitle; // Update in case it changed
@@ -1025,13 +1030,13 @@ export class TelegramBot {
             for (const gid of groupIds) {
                 const chatId = Number(gid);
                 // Extract members from log files
-                const members = new Set<string>();
+                const members = new Map<string, { username?: string; isBot: boolean }>();
                 let lastActive = 0;
                 for (const f of files.filter((f: string) => f.startsWith(gid + '_'))) {
                     const content = fsMod.readFileSync(pathMod.default.join(groupsDir, f), 'utf-8');
                     const matches = content.matchAll(/\[([^\]]+)\]:/g);
                     for (const m of matches) {
-                        if (m[1] !== 'Alma') members.add(m[1]);
+                        if (m[1] !== 'Alma' && !members.has(m[1])) members.set(m[1], { isBot: false });
                     }
                     // Get last modified time
                     const stat = fsMod.statSync(pathMod.default.join(groupsDir, f));
@@ -1099,7 +1104,11 @@ export class TelegramBot {
 
             for (const [chatId, meta] of this.groupMeta) {
                 const logDays = logCountByGroup.get(String(chatId)) || 0;
-                const membersArr = [...meta.members].slice(0, 20);
+                const membersArr = [...meta.members.entries()].slice(0, 20).map(([name, info]) => {
+                    const tag = info.username ? `@${info.username}` : '';
+                    const bot = info.isBot ? ' 🤖' : '';
+                    return tag ? `${name} (${tag}${bot})` : `${name}${bot}`;
+                });
                 const lastActiveStr = new Date(meta.lastActive).toISOString().replace('T', ' ').substring(0, 19);
                 lines.push(`### ${meta.title}`);
                 lines.push(`- **Chat ID:** \`${chatId}\``);
