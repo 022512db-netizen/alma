@@ -956,7 +956,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
             await this.bot?.sendMessage(gen.chatId, segments[i], undefined, msgReplyTo);
             if (i < segments.length - 1) {
                 // Small delay between segments (300-800ms, varies for naturalness)
-                await new Promise(resolve => setTimeout(resolve, 300 + Math.random() * 500));
+                await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 2500));
             }
         }
     }
