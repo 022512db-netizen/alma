@@ -237,6 +237,8 @@ export class HeartbeatService {
     // Dedup: track last alert text to avoid spamming the same error
     private lastAlertText: string | null = null;
     private lastAlertCount = 0;
+    // Daily reflection: only trigger once per day
+    private didReflectToday = false;
 
     /**
      * Handle WebSocket messages - watch for heartbeat generation completion.
@@ -412,7 +414,21 @@ export class HeartbeatService {
             }
         }
 
-        const messageText = heartbeatMd ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}` : `${prompt}${groupStatusText}`;
+        // Daily self-reflection trigger (once per day, around 23:30)
+        let reflectionHint = '';
+        const now = new Date();
+        const hour = now.getHours();
+        const minute = now.getMinutes();
+        if (hour === 23 && minute >= 25 && minute <= 35 && !this.didReflectToday) {
+            this.didReflectToday = true;
+            reflectionHint = '\n\n---\nDAILY REFLECTION TIME: It\'s late evening. Take a moment to reflect on your day. Use the self-reflection skill: review today\'s group chats, emotions, and experiences. Write a diary entry at ~/.config/alma/diary/. Think about what you learned, what went well, what you\'d do differently. If you genuinely grew today, consider alma soul append-trait. Then set your base emotion for tonight.';
+        }
+        // Reset reflection flag at midnight
+        if (hour === 0 && this.didReflectToday) {
+            this.didReflectToday = false;
+        }
+
+        const messageText = heartbeatMd ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${reflectionHint}` : `${prompt}${groupStatusText}${reflectionHint}`;
 
         // Get the thread's model
         const thread = databaseService.getThreadById(threadId);
