@@ -941,26 +941,27 @@ Voice replies are also sent automatically. Keep responses concise since the user
         const isGroup = gen.chatId < 0;
         const replyTo = isGroup ? gen.userMessageId : undefined;
 
-        // Split into multiple messages at double-newlines to mimic natural chat behavior
-        const segments = text
-            .split(/\n\n+/)
-            .map(s => s.trim())
-            .filter(s => s.length > 0);
-        if (segments.length <= 1) {
-            // Single segment or no splits — send as-is
-            await this.bot?.sendMessage(gen.chatId, text, undefined, replyTo);
-            return;
-        }
-
-        // Send segments with small delays to feel more natural
-        for (let i = 0; i < segments.length; i++) {
-            const msgReplyTo = i === 0 ? replyTo : undefined; // Only reply-quote on first segment
-            await this.bot?.sendMessage(gen.chatId, segments[i], undefined, msgReplyTo);
-            if (i < segments.length - 1) {
-                // Small delay between segments (300-800ms, varies for naturalness)
-                await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 2500));
+        // Only split long messages (>200 chars) at double-newlines, max 3 segments to avoid spam
+        if (text.length > 200) {
+            const rawSegments = text
+                .split(/\n\n+/)
+                .map(s => s.trim())
+                .filter(s => s.length > 0);
+            // If splits into 2-3 reasonable segments, send separately
+            if (rawSegments.length >= 2 && rawSegments.length <= 3) {
+                for (let i = 0; i < rawSegments.length; i++) {
+                    const msgReplyTo = i === 0 ? replyTo : undefined;
+                    await this.bot?.sendMessage(gen.chatId, rawSegments[i], undefined, msgReplyTo);
+                    if (i < rawSegments.length - 1) {
+                        await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 1500));
+                    }
+                }
+                return;
             }
         }
+
+        // Default: send as single message
+        await this.bot?.sendMessage(gen.chatId, text, undefined, replyTo);
     }
 
     private async deliverResponse(gen: ActiveGeneration, threadId: string): Promise<void> {
