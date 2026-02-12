@@ -400,6 +400,15 @@ const PREDEFINED_PROVIDERS = [
         models: [],
         isACP: true,
     },
+    {
+        id: 'cloudflare-ai-gateway',
+        name: 'Cloudflare AI Gateway',
+        type: 'cloudflare-ai-gateway' as const,
+        description: 'Proxy AI providers through Cloudflare AI Gateway for caching, rate limiting & analytics',
+        baseURL: '',
+        models: [],
+        requiresBaseURL: true,
+    },
 ] as const;
 
 const PREDEFINED_PROVIDER_ORDER = PREDEFINED_PROVIDERS.reduce<Record<string, number>>((acc, provider, index) => {
@@ -417,6 +426,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
     azure: { url: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI', label: 'Azure OpenAI Portal' },
     'zai-coding-plan': { url: 'https://z.ai/manage-apikey/apikey-list', label: 'Z.AI API Keys' },
+    'cloudflare-ai-gateway': { url: 'https://dash.cloudflare.com/?to=/:account/ai/ai-gateway/general', label: 'Cloudflare AI Gateway' },
 };
 
 // Virtualized models list component for better performance
@@ -600,7 +610,18 @@ function ModelCombobox({ models, value, onChange, placeholder }: ModelComboboxPr
 }
 
 // OpenAI-compatible provider types that support proxy endpoints
-const OPENAI_COMPATIBLE_PROVIDER_TYPES = ['openai', 'openrouter', 'aihubmix', 'deepseek', 'azure', 'moonshot', 'zai-coding-plan', 'custom', 'plugin'] as const;
+const OPENAI_COMPATIBLE_PROVIDER_TYPES = [
+    'openai',
+    'openrouter',
+    'aihubmix',
+    'deepseek',
+    'azure',
+    'moonshot',
+    'zai-coding-plan',
+    'custom',
+    'cloudflare-ai-gateway',
+    'plugin',
+] as const;
 
 // Proxy Endpoints Section Component for OpenAI-compatible Providers
 interface ProxyEndpointsSectionProps {
@@ -891,7 +912,18 @@ export function NewProvidersSettings() {
         () =>
             providers.filter(
                 p =>
-                    ['anthropic', 'openrouter', 'moonshot', 'aihubmix', 'openai', 'deepseek', 'azure', 'zai-coding-plan', 'custom'].includes(p.type) &&
+                    [
+                        'anthropic',
+                        'openrouter',
+                        'moonshot',
+                        'aihubmix',
+                        'openai',
+                        'deepseek',
+                        'azure',
+                        'zai-coding-plan',
+                        'custom',
+                        'cloudflare-ai-gateway',
+                    ].includes(p.type) &&
                     p.enabled &&
                     p.apiKey
             ),
