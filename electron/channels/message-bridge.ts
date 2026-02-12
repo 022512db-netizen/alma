@@ -985,7 +985,9 @@ Voice replies are also sent automatically. Keep responses concise since the user
                 return;
             }
             // Extract and send any image files mentioned in the response, remove paths from text
-            const cleanedText = await this.extractAndSendImages(gen.chatId, finalText);
+            let cleanedText = await this.extractAndSendImages(gen.chatId, finalText);
+            // Also extract and send non-image files (csv, pdf, xlsx, etc.)
+            cleanedText = await this.extractAndSendFiles(gen.chatId, cleanedText);
 
             // Determine if we should send voice reply based on tts.auto setting
             // Skip auto TTS if AI already sent voice via SendVoice tool
@@ -1183,6 +1185,40 @@ Voice replies are also sent automatically. Keep responses concise since the user
             return cleanedText;
         } catch (err) {
             debugLog('[MessageBridge] extractAndSendImages error:', err instanceof Error ? err.message : err);
+            return text;
+        }
+    }
+
+    private async extractAndSendFiles(chatId: number, text: string): Promise<string> {
+        try {
+            const fs = await import('fs');
+            // Match file paths for common document types (not images — those are handled by extractAndSendImages)
+            const filePathRegex = /[`]?([/~][^\s`"'<>]+\.(?:csv|xlsx|xls|pdf|doc|docx|txt|json|zip|tar|gz|mp3|mp4|mov|avi|pptx|ppt))[`]?/gi;
+            const matches = [...text.matchAll(filePathRegex)];
+            const sent = new Set<string>();
+            const sentFullMatches: string[] = [];
+            let cleanedText = text;
+
+            for (const match of matches) {
+                let filePath = match[1];
+                if (filePath.startsWith('~')) {
+                    filePath = filePath.replace('~', process.env.HOME || '/Users/me');
+                }
+                if (!sent.has(filePath) && fs.existsSync(filePath)) {
+                    debugLog(`[MessageBridge] Sending file: ${filePath}`);
+                    await this.bot?.sendDocument(chatId, filePath);
+                    sent.add(filePath);
+                    sentFullMatches.push(match[0]);
+                }
+            }
+
+            for (const fm of sentFullMatches) {
+                cleanedText = cleanedText.replace(fm, '');
+            }
+            cleanedText = cleanedText.replace(/\n{3,}/g, '\n\n').trim();
+            return cleanedText;
+        } catch (err) {
+            debugLog('[MessageBridge] extractAndSendFiles error:', err instanceof Error ? err.message : err);
             return text;
         }
     }
