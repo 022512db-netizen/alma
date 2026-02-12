@@ -6747,12 +6747,11 @@ export class APIServer {
                 const targetTimestamp = message.timestamp;
                 const messagesToDelete = allMessages.filter((m: ChatMessage) => m.timestamp > targetTimestamp);
 
-                // Delete each message
+                // Delete each message (batch — no individual broadcasts to avoid UI thrashing)
                 for (const msgToDelete of messagesToDelete) {
                     const success = databaseService.deleteMessage(msgToDelete.id);
                     if (success) {
                         deletedMessageIds.push(msgToDelete.id);
-                        this.broadcastThreadSync('message_deleted', { id: msgToDelete.id, threadId: message.threadId });
                     }
                 }
             }
