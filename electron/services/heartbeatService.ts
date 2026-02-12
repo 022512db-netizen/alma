@@ -364,6 +364,19 @@ export class HeartbeatService {
             }
         } catch (err) {
             console.error('[Heartbeat] Failed to process response:', err);
+        } finally {
+            // Clean up thread messages to prevent context pollution
+            // Each heartbeat should start fresh — old context causes repeat loops
+            try {
+                const allMessages = databaseService.getMessagesByThreadId(threadId);
+                if (allMessages.length > 0) {
+                    const db = databaseService.getSqlite();
+                    db.prepare('DELETE FROM chat_messages WHERE thread_id = ?').run(threadId);
+                    console.log(`[Heartbeat] Cleared ${allMessages.length} messages from heartbeat thread`);
+                }
+            } catch (cleanupErr) {
+                console.error('[Heartbeat] Failed to clean up thread:', cleanupErr);
+            }
         }
     }
 
