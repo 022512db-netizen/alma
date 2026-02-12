@@ -9466,23 +9466,43 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                 // Emotion system — load base + context emotions
                 let emotionPrompt = '';
                 try {
+                    // Parse YAML frontmatter from markdown
+                    const parseEmotionMd = (content: string) => {
+                        const m = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)/);
+                        if (!m) return { mood: 'neutral', energy: 5, valence: 5, body: content.trim() };
+                        const meta: Record<string, unknown> = {};
+                        for (const line of m[1].split('\n')) {
+                            const idx = line.indexOf(':');
+                            if (idx > 0) {
+                                const key = line.substring(0, idx).trim();
+                                const rawVal = line.substring(idx + 1).trim();
+                                meta[key] = isNaN(Number(rawVal)) ? rawVal : Number(rawVal);
+                            }
+                        }
+                        return {
+                            mood: String(meta.mood || 'neutral'),
+                            energy: Number(meta.energy || 5),
+                            valence: Number(meta.valence || 5),
+                            body: m[2].trim(),
+                        };
+                    };
+
                     const emotionDir = path.join(os.homedir(), '.config', 'alma', 'emotions');
-                    const basePath = path.join(emotionDir, 'base.json');
-                    let baseEmotion = { mood: 'neutral', energy: 5, valence: 5, description: '' };
+                    const basePath = path.join(emotionDir, 'base.md');
+                    let baseEmotion = { mood: 'neutral', energy: 5, valence: 5, body: '' };
                     if (fs.existsSync(basePath)) {
-                        baseEmotion = JSON.parse(fs.readFileSync(basePath, 'utf-8'));
+                        baseEmotion = parseEmotionMd(fs.readFileSync(basePath, 'utf-8'));
                     }
 
                     // Find context emotion for current chat (if Telegram)
-                    let contextEmotion: { mood: string; valence: number; trigger: string } | null = null;
+                    let contextEmotion: { mood: string; valence: number; body: string } | null = null;
                     const contextDir = path.join(emotionDir, 'context');
                     if (currentThread) {
-                        // Try to find chat ID from channel mapping
                         const mapping = channelMappingService.getMappingByThreadId(currentThread.id);
                         if (mapping?.chatId) {
-                            const ctxPath = path.join(contextDir, `${mapping.chatId}.json`);
+                            const ctxPath = path.join(contextDir, `${mapping.chatId}.md`);
                             if (fs.existsSync(ctxPath)) {
-                                contextEmotion = JSON.parse(fs.readFileSync(ctxPath, 'utf-8'));
+                                contextEmotion = parseEmotionMd(fs.readFileSync(ctxPath, 'utf-8'));
                             }
                         }
                     }
@@ -9494,8 +9514,8 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
 
                     emotionPrompt = `\n\nEMOTION SYSTEM — You have a layered emotion system that influences your tone, word choice, and reactions.
 Current state:
-- Base mood: ${baseEmotion.mood} (energy: ${baseEmotion.energy}/10, valence: ${baseEmotion.valence}/10)${baseEmotion.description ? ` — ${baseEmotion.description}` : ''}
-${contextEmotion ? `- Context mood: ${contextEmotion.mood} (valence: ${contextEmotion.valence}/10) — trigger: ${contextEmotion.trigger}` : '- Context mood: (none yet for this chat)'}
+- Base mood: ${baseEmotion.mood} (energy: ${baseEmotion.energy}/10, valence: ${baseEmotion.valence}/10)${baseEmotion.body ? ` — ${baseEmotion.body}` : ''}
+${contextEmotion ? `- Context mood: ${contextEmotion.mood} (valence: ${contextEmotion.valence}/10) — ${contextEmotion.body}` : '- Context mood: (none yet for this chat)'}
 - BLENDED: ${blendedMood} (valence: ${blendedValence}/10, energy: ${baseEmotion.energy}/10)
 
 HOW TO USE:
