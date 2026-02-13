@@ -739,7 +739,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                                     role: 'user',
                                     parts,
                                 },
-                                source: 'telegram',
+                                source: isGroupChat ? 'telegram-group' : 'telegram',
                             },
                         })
                     );
