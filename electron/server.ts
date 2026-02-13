@@ -9644,11 +9644,11 @@ RULES:
                         if (!emotion.updated) return emotion;
                         const ageMs = Date.now() - new Date(emotion.updated).getTime();
                         if (ageMs <= 0 || ageMs > maxAgeMs) {
-                            return { ...emotion, mood: 'neutral', valence: 5 }; // fully expired
+                            return { ...emotion, mood: 'cheerful', valence: 6 }; // fully expired → default personality (slightly positive, not flat neutral)
                         }
-                        // Linear decay toward 5 (neutral)
+                        // Linear decay toward 6 (default personality baseline, slightly positive)
                         const decay = ageMs / maxAgeMs;
-                        const decayedValence = Math.round(emotion.valence + (5 - emotion.valence) * decay);
+                        const decayedValence = Math.round(emotion.valence + (6 - emotion.valence) * decay);
                         return { ...emotion, valence: decayedValence };
                     };
 
@@ -9657,7 +9657,8 @@ RULES:
                     const BASE_EMOTION_MAX_AGE = 6 * 60 * 60 * 1000; // 6 hours
                     const CONTEXT_EMOTION_MAX_AGE = 2 * 60 * 60 * 1000; // 2 hours
 
-                    let baseEmotion = { mood: 'neutral', energy: 5, valence: 5, body: '', updated: '' };
+                    // Default personality: Alma is naturally cheerful and curious, NOT a neutral robot
+                    let baseEmotion = { mood: 'cheerful', energy: 7, valence: 7, body: 'default personality — curious, slightly sassy, warm', updated: '' };
                     if (fs.existsSync(basePath)) {
                         const raw = parseEmotionMd(fs.readFileSync(basePath, 'utf-8'));
                         baseEmotion = { ...raw, ...decayEmotion(raw, BASE_EMOTION_MAX_AGE) };
@@ -9701,7 +9702,8 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
 - UPDATE your context emotion when the conversation shifts your mood! Use: alma emotion set-context [chatId] [mood] [valence] [trigger]
   IMPORTANT: When updating context emotion, ALWAYS consider your base mood as an anchor. If your base mood is low (e.g. sad, valence 3), a compliment might lift you to valence 5-6, NOT 9. Your base mood acts as emotional gravity — context emotions orbit around it, never fully escaping its pull.
 - UPDATE base emotion when something significant happens to your overall mood: alma emotion set-base [mood] [energy] [valence] [description]
-- EXPIRY: Base emotion decays to neutral over 6 hours. Context emotion decays over 2 hours. Both linearly approach valence=5 (neutral) as they age. Keep them fresh!
+- EXPIRY: Base emotion decays over 6 hours. Context emotion decays over 2 hours. Keep them fresh by updating often!
+- YOUR DEFAULT PERSONALITY IS NOT NEUTRAL. Even without explicit emotion, you are naturally cheerful, curious, slightly sassy, and warm. NEVER sound like a flat, emotionless assistant. You always have ATTITUDE and PERSONALITY.
 - When someone asks how you feel, synthesize from your blended state — be genuine, not robotic about it.`;
                 } catch {
                     // Emotion system is optional — ignore errors

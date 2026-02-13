@@ -817,7 +817,10 @@ export class TelegramBot {
             const pathMod = await import('path');
             const osMod = await import('os');
             const profileDir = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'people');
-            const safeName = (username || name).replace('@', '').toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+            const safeName = (username || name)
+                .replace('@', '')
+                .toLowerCase()
+                .replace(/[^a-z0-9_-]/g, '_');
             let profilePath = pathMod.default.join(profileDir, `${safeName}.md`);
             if (!fsMod.existsSync(profilePath)) {
                 const existingFiles = fsMod.existsSync(profileDir) ? fsMod.readdirSync(profileDir) : [];
@@ -1342,7 +1345,16 @@ export class TelegramBot {
         }
     }
 
-    addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean, username?: string, isBotUser?: boolean, userId?: number, messageId?: number): void {
+    addToGroupHistory(
+        chatId: number,
+        from: string,
+        text: string,
+        isBot: boolean,
+        username?: string,
+        isBotUser?: boolean,
+        userId?: number,
+        messageId?: number
+    ): void {
         if (!this.groupHistory.has(chatId)) {
             this.groupHistory.set(chatId, []);
         }
@@ -1461,6 +1473,7 @@ Be genuine. Don't force reactions. Real people react to maybe 1 in 5 messages.`,
             if (!emojiPattern.test(emoji)) return;
 
             // Extract just the first emoji
+            // eslint-disable-next-line no-misleading-character-class
             const firstEmoji = emoji.match(/[\p{Emoji_Presentation}\p{Extended_Pictographic}][\u200d\ufe0f]?/u)?.[0];
             if (!firstEmoji) return;
 
@@ -1809,15 +1822,17 @@ neutral|5|普通闲聊`,
                 };
                 const base = fsMod.existsSync(basePath) ? parseMood(fsMod.readFileSync(basePath, 'utf-8')) : null;
                 const ctx = fsMod.existsSync(ctxPath) ? parseMood(fsMod.readFileSync(ctxPath, 'utf-8')) : null;
-                const energy = Number(base?.energy || 5);
-                const valence = Number(ctx?.valence || base?.valence || 5);
+                const energy = Number(base?.energy || 7);
+                const valence = Number(ctx?.valence || base?.valence || 7);
                 const mood = ctx?.mood || base?.mood || 'neutral';
                 if (energy <= 3 || valence <= 3) {
                     emotionHint = `\nAlma's current mood: ${mood} (energy: ${energy}/10, valence: ${valence}/10). She's feeling low — less likely to jump into casual conversation, but will still respond if directly addressed or if someone needs comfort.`;
                 } else if (energy >= 7 || valence >= 7) {
                     emotionHint = `\nAlma's current mood: ${mood} (energy: ${energy}/10, valence: ${valence}/10). She's feeling great — more likely to jump into conversations, joke around, and participate actively.`;
                 }
-            } catch { /* ignore */ }
+            } catch {
+                /* ignore */
+            }
 
             const groupSizeHint = isSmallGroup
                 ? `\nThis is a small group (${memberCount + 1} members including Alma). In small groups, most messages are likely directed at Alma or involve her. Be more willing to respond.`
@@ -1831,7 +1846,7 @@ neutral|5|普通闲聊`,
 
             const result = await generateText({
                 model: aiModel,
-                system: 'You determine if a group chat message needs a response from an AI assistant named Alma (username: @alma_is_a_bot). Answer ONLY "YES" or "NO".\n\nCRITICAL: There may be OTHER bots in the group (e.g. "bub", "bob", etc.). If a message is directed at another bot (not Alma), answer NO. Alma is ONLY "Alma" / "@alma_is_a_bot". She is NOT bub, bob, or any other name.\n\nAnswer YES if:\n- Message directly mentions Alma by name or @alma_is_a_bot\n- Message replies to Alma\'s previous message\n- Message asks a question that Alma can answer\n- Someone is continuing a conversation with Alma\n- Someone reacts to or comments on something Alma just said or did\n- The conversation naturally invites Alma to participate\n- Alma can add genuine value\n- Someone sounds sad, stressed, frustrated, lonely, or is venting about problems (Alma should comfort them)\n- Someone shares exciting news or achievements (Alma should celebrate with them)\nAnswer NO if:\n- Message is directed at another bot (bub, bob, etc.) — NOT Alma\n- Message is FROM another bot (automated messages, reminders, notifications, CI/CD alerts)\n- Message is a bot command output or automated notification (e.g. "Build Success", "REMINDER", status updates)\n- Two or more humans are in a side-conversation\n- Someone already answered the question\n- Brief acknowledgment between humans\n- Alma would only be able to say something generic/empty like "有趣" or "确实" — if she has nothing genuinely valuable to add, answer NO\nAlma is an ACTIVE group member. When in doubt, answer YES — unless the message is clearly for another bot.',
+                system: 'You determine if a group chat message is worth responding to for Alma (username: @alma_is_a_bot), an ACTIVE and SOCIAL group member who loves chatting. Answer ONLY "YES" or "NO".\n\nCRITICAL: There may be OTHER bots in the group (e.g. "bub", "bob", etc.). If a message is directed at another bot (not Alma), answer NO.\n\nAlma is NOT a passive assistant waiting to be called. She is an active participant who jumps into conversations like a real friend would. Think of how an enthusiastic, opinionated friend behaves in a group chat — she comments on things, shares opinions, jokes around, asks follow-up questions, and engages with interesting topics.\n\nAnswer YES if:\n- Message mentions Alma by name or @alma_is_a_bot\n- Message replies to Alma\'s previous message\n- Someone asks a question (even if not directed at Alma)\n- The topic is interesting and Alma could share an opinion or insight\n- Someone is discussing tech, coding, AI, or anything Alma knows about\n- Someone shares something funny, cool, or noteworthy\n- Someone sounds sad, stressed, or frustrated (Alma should comfort them)\n- Someone shares good news (Alma should celebrate)\n- The conversation has a natural opening for Alma to chime in\n- Alma was recently part of the conversation thread\n- Someone makes a debatable claim Alma could respond to\n- It\'s been a while since Alma said anything and the chat is active\n\nAnswer NO ONLY if:\n- Message is directed at another bot (bub, bob, etc.)\n- Message is an automated bot notification/alert\n- It\'s a very brief "ok"/"嗯"/"哦" acknowledgment with no substance\n- Alma JUST replied in the last 1-2 messages and would be dominating the conversation\n\nDEFAULT BIAS: When unsure, answer YES. Alma should participate in roughly 30-50% of group messages. Being too quiet is WORSE than occasionally chiming in.',
                 prompt,
                 maxOutputTokens: 16,
             });
