@@ -7351,6 +7351,28 @@ export class APIServer {
     }
 
     // WebSocket broadcast methods
+    // Thread IDs mapped to channels (Telegram/Discord) — cached for broadcast filtering
+    private _channelThreadIds: Set<string> | null = null;
+    private _channelThreadIdsCacheTime = 0;
+
+    private getChannelThreadIds(): Set<string> {
+        const now = Date.now();
+        if (this._channelThreadIds && now - this._channelThreadIdsCacheTime < 10_000) return this._channelThreadIds;
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (sqlite) {
+                this._channelThreadIds = new Set(
+                    (sqlite.prepare('SELECT thread_id FROM channel_mappings WHERE is_active = 1').all() as Array<{ thread_id: string }>).map(r => r.thread_id)
+                );
+                this._channelThreadIdsCacheTime = now;
+                return this._channelThreadIds;
+            }
+        } catch {
+            /* ignore */
+        }
+        return new Set();
+    }
+
     private broadcastThreadSync(
         type: string,
         data: any,
@@ -7359,6 +7381,10 @@ export class APIServer {
             exclude?: WebSocket;
         }
     ) {
+        // Filter out channel-mapped threads from thread_created/thread_updated broadcasts to UI
+        if ((type === 'thread_created' || type === 'thread_updated') && data?.id) {
+            if (this.getChannelThreadIds().has(data.id)) return;
+        }
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
         const target = options?.target;
 
