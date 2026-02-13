@@ -470,6 +470,28 @@ export class TelegramBot {
         const allImagePaths: string[] = [];
         if (replyPhotoPath) allImagePaths.push(replyPhotoPath);
 
+        // Log private chat media messages (voice, photo, video, etc.)
+        if (!isGroup) {
+            const senderName = msg.from.first_name || msg.from.username || String(userId);
+            const mediaType = msg.voice
+                ? '[voice]'
+                : msg.audio
+                  ? '[audio]'
+                  : msg.photo
+                    ? '[photo]'
+                    : msg.video
+                      ? '[video]'
+                      : msg.document
+                        ? '[document]'
+                        : msg.sticker
+                          ? '[sticker]'
+                          : null;
+            if (mediaType) {
+                const caption = msg.caption || '';
+                this.appendToChatLog(chatId, senderName, `${mediaType} ${caption}`.trim(), false, Date.now(), msg.message_id).catch(() => {});
+            }
+        }
+
         // Handle voice/audio messages
         const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
         if (voiceFileId) {
@@ -619,6 +641,9 @@ export class TelegramBot {
             // Add message ID for private chats too (so AI can reference specific messages)
             if (!isGroup) {
                 text = `[msg:${msg.message_id}] ${text}`;
+                // Log private chat messages for retrieval
+                const senderName = msg.from.first_name || msg.from.username || String(userId);
+                this.appendToChatLog(chatId, senderName, msg.text || msg.caption || '[media]', false, Date.now(), msg.message_id).catch(() => {});
             }
             this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, allImagePaths.length > 0 ? allImagePaths : undefined);
         }
@@ -633,6 +658,10 @@ export class TelegramBot {
         if (result.ok && result.result) {
             // Track bot replies in group history for context-aware detection
             this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, true, undefined, result.result.message_id);
+            // Log Alma replies in private chats
+            if (chatId > 0) {
+                this.appendToChatLog(chatId, 'Alma', text.substring(0, 500), true, Date.now(), result.result.message_id).catch(() => {});
+            }
             this.lastBotReplyTime.set(chatId, Date.now());
             this.saveState();
             return result.result.message_id;
@@ -1410,6 +1439,29 @@ export class TelegramBot {
                 meta.lastActive = timestamp;
             }
             this.debouncedUpdateGroupReadme();
+        } catch {
+            // ignore
+        }
+    }
+
+    /**
+     * Append a message to the private chat log file (~/.config/alma/chats/<chatId>_<date>.log).
+     * Mirrors appendToGroupLog but for 1:1 private chats — enables Alma to search/retrieve DM history.
+     */
+    private async appendToChatLog(chatId: number, from: string, text: string, isBot: boolean, timestamp: number, messageId?: number): Promise<void> {
+        try {
+            const fsMod = await import('fs');
+            const pathMod = await import('path');
+            const osMod = await import('os');
+            const logDir = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'chats');
+            if (!fsMod.existsSync(logDir)) fsMod.mkdirSync(logDir, { recursive: true });
+
+            const date = new Date(timestamp).toISOString().split('T')[0];
+            const time = new Date(timestamp).toISOString().split('T')[1].substring(0, 8);
+            const logFile = pathMod.default.join(logDir, `${chatId}_${date}.log`);
+            const msgTag = messageId ? ` [msg:${messageId}]` : '';
+            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
+            fsMod.appendFileSync(logFile, line, 'utf-8');
         } catch {
             // ignore
         }
