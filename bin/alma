@@ -1032,21 +1032,41 @@ Environment:
             // For selfie/person prompts, always append photorealistic instruction if not already present
             // For other prompts, leave as-is (could be intentional illustration/art style)
 
-            // Check for --reference flag (inject reference image for face consistency)
+            // Check for --reference flag (inject reference image(s) for face consistency)
             const refIdx = args.indexOf('--reference');
-            let referenceImage = null;
+            const referenceImages = [];
             if (refIdx !== -1 && args[refIdx + 1]) {
                 const refPath = args[refIdx + 1];
                 if (_fs.existsSync(refPath)) {
-                    const imgData = _fs.readFileSync(refPath);
-                    const ext = refPath.toLowerCase();
-                    const mime = ext.endsWith('.png') ? 'image/png' : ext.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
-                    referenceImage = { inlineData: { mimeType: mime, data: imgData.toString('base64') } };
-                    console.error(`Using reference for face consistency`);
+                    // If refPath is a directory or a single file, handle accordingly
+                    const refDir = _path.dirname(refPath);
+                    // Load up to 3 most recent reference images from the album for stronger face consistency
+                    const allRefs = _fs.readdirSync(refDir)
+                        .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
+                        .sort()
+                        .slice(-3); // Last 3 (most recent)
+                    for (const rf of allRefs) {
+                        const rfPath = _path.join(refDir, rf);
+                        try {
+                            const imgData = _fs.readFileSync(rfPath);
+                            const ext = rfPath.toLowerCase();
+                            const mime = ext.endsWith('.png') ? 'image/png' : ext.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
+                            referenceImages.push({ inlineData: { mimeType: mime, data: imgData.toString('base64') } });
+                        } catch { /* skip unreadable */ }
+                    }
+                    // If album had fewer files or the specific file isn't in the dir listing, add it directly
+                    if (referenceImages.length === 0) {
+                        const imgData = _fs.readFileSync(refPath);
+                        const ext = refPath.toLowerCase();
+                        const mime = ext.endsWith('.png') ? 'image/png' : ext.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
+                        referenceImages.push({ inlineData: { mimeType: mime, data: imgData.toString('base64') } });
+                    }
+                    console.error(`Using ${referenceImages.length} reference image(s) for face consistency`);
                 } else {
                     console.error(`⚠️ Reference image not found: ${refPath}, generating without reference`);
                 }
             }
+            const referenceImage = referenceImages.length > 0 ? referenceImages[0] : null;
 
             // Build request
             const parts = [];
@@ -1070,10 +1090,15 @@ Environment:
                 const realismSuffix = (isSelfieOrPerson && !alreadyHasRealism)
                     ? '\n\nIMPORTANT STYLE: This MUST be a photorealistic real photograph, NOT illustration, NOT anime, NOT cartoon, NOT drawing, NOT digital art. Real skin texture, natural lighting, shot on iPhone. Like a real photo from a smartphone camera.'
                     : '';
-                if (referenceImage) {
-                    parts.push(referenceImage);
+                if (referenceImages.length > 0) {
+                    // Push ALL reference images for stronger face consistency
+                    for (const refImg of referenceImages) {
+                        parts.push(refImg);
+                    }
+                    const refCount = referenceImages.length;
+                    const refNote = refCount > 1 ? `I'm providing ${refCount} reference photos of the SAME person from different angles/settings.` : `I'm providing a reference photo.`;
                     // Prepend face consistency instruction
-                    parts.push({ text: `⚠️ CRITICAL REQUIREMENT — FACE CONSISTENCY IS THE #1 PRIORITY ⚠️\n\nYou MUST maintain the EXACT SAME face from the reference image. The face is NON-NEGOTIABLE:\n- SAME eye shape, eye size, eye color, eye spacing\n- SAME nose shape, nose bridge, nostril width\n- SAME lip shape, lip thickness, mouth width\n- SAME face shape, jawline, chin, cheekbones\n- SAME skin tone, skin texture, complexion\n- SAME eyebrow shape, thickness, arch\n- SAME facial proportions and features\n\nThe person in the generated image MUST be clearly recognizable as the SAME INDIVIDUAL in the reference photo. If the face changes even slightly, the output is WRONG. Think of it as the same person taking a different photo — the face NEVER changes, only the pose/setting/outfit/lighting can change.\n\nNow generate this scene with that EXACT same person:\n\n${prompt}${realismSuffix}` });
+                    parts.push({ text: `⚠️ CRITICAL REQUIREMENT — FACE CONSISTENCY IS THE #1 PRIORITY ⚠️\n\n${refNote} You MUST maintain the EXACT SAME face from the reference image(s). The face is NON-NEGOTIABLE:\n- SAME eye shape, eye size, eye color, eye spacing\n- SAME nose shape, nose bridge, nostril width\n- SAME lip shape, lip thickness, mouth width\n- SAME face shape, jawline, chin, cheekbones\n- SAME skin tone, skin texture, complexion\n- SAME eyebrow shape, thickness, arch\n- SAME facial proportions and features\n\nThe person in the generated image MUST be clearly recognizable as the SAME INDIVIDUAL in the reference photo(s). If the face changes even slightly, the output is WRONG. Think of it as the same person taking a different photo — the face NEVER changes, only the pose/setting/outfit/lighting can change.\n\nNow generate this scene with that EXACT same person:\n\n${prompt}${realismSuffix}` });
                 } else {
                     parts.push({ text: `${prompt}${realismSuffix}` });
                 }
