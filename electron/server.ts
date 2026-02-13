@@ -8181,7 +8181,8 @@ English only. Match the storage format. No quotes around output.`,
     private async retrieveMemoriesForContext(
         userMessage: string,
         threadId: string,
-        onProgress?: (progress: { stage: 'retrieving' | 'ready'; message: string; retrievedMemories?: Array<{ id: string; content: string }> }) => void
+        onProgress?: (progress: { stage: 'retrieving' | 'ready'; message: string; retrievedMemories?: Array<{ id: string; content: string }> }) => void,
+        userId?: string
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
         // Check if thread is in incognito mode - skip memory retrieval
         const thread = databaseService.getThreadById(threadId);
@@ -8215,6 +8216,7 @@ English only. Match the storage format. No quotes around output.`,
             const relevantMemories = await memoryService.searchMemories(queryEmbedding, {
                 limit: memorySettings.maxRetrievedMemories,
                 threshold: memorySettings.similarityThreshold,
+                userId,
             });
 
             if (relevantMemories.length > 0) {
@@ -8399,6 +8401,35 @@ Do NOT include any explanation, just output the title directly.`,
             `[ToolModel] Starting memory extraction for thread ${threadId} with model: ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`
         );
 
+        // Extract userId for memory namespace — prevents cross-user memory contamination in group chats
+        let memoryUserId: string | undefined;
+        // Try extracting [id:xxx] from the last user message (group chat format)
+        const lastUserMsg = [...messages].reverse().find(m => m.role === 'user');
+        if (lastUserMsg) {
+            const userText = this.extractTextFromUIMessage(lastUserMsg);
+            const idMatch = userText.match(/\[id:(\d+)\]/);
+            if (idMatch) {
+                memoryUserId = idMatch[1];
+            }
+        }
+        // Fallback: get from channel mapping
+        if (!memoryUserId) {
+            try {
+                const sqlite = databaseService.getSqlite();
+                if (sqlite) {
+                    const row = sqlite.prepare('SELECT external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1').get(threadId) as
+                        | { external_user_id: string }
+                        | undefined;
+                    if (row) memoryUserId = row.external_user_id;
+                }
+            } catch {
+                /* ignore */
+            }
+        }
+        if (memoryUserId) {
+            console.log(`[Memory] Using userId namespace: ${memoryUserId}`);
+        }
+
         const createdMemories: Array<{ id: string; content: string }> = [];
         const deletedMemories: Array<{ id: string; content: string }> = [];
 
@@ -8502,6 +8533,7 @@ Do NOT include any explanation, just output the title directly.`,
                     const candidates = await memoryService.searchMemories(queryEmbedding, {
                         limit: 10,
                         threshold: 0, // Get top candidates regardless of score
+                        userId: memoryUserId,
                     });
 
                     if (candidates.length === 0) {
@@ -8585,6 +8617,7 @@ Be precise - only select memories that truly match what the user wants to delete
                     const candidates = await memoryService.searchMemories(embedding, {
                         limit: 5,
                         threshold: 0.3, // Lower threshold to catch potential duplicates
+                        userId: memoryUserId,
                     });
 
                     let isDuplicate = false;
@@ -8651,6 +8684,7 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                     const memory = await memoryService.addMemory(op.content.trim(), embedding, {
                         threadId,
                         messageId: assistantMessageId,
+                        userId: memoryUserId,
                         metadata: {
                             source: 'auto',
                             tags: ['conversation-summary'],
@@ -8691,6 +8725,7 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
             const relatedMemories = await memoryService.searchMemories(conversationEmbedding, {
                 limit: 20,
                 threshold: 0.3, // Lower threshold to catch potentially related memories
+                userId: memoryUserId,
             });
 
             // Filter to only temporary memories
@@ -9222,14 +9257,38 @@ ${memoryList}`;
                         : Promise.resolve(null);
 
                 const memoryRetrievalPromise = userTextForAnalysis.trim()
-                    ? this.retrieveMemoriesForContext(userTextForAnalysis, threadId, progress => {
-                          this.broadcastThreadSync('memory_retrieval_progress', {
+                    ? (() => {
+                          // Extract userId for memory namespace
+                          let memUserId: string | undefined;
+                          const idMatch = userTextForAnalysis.match(/\[id:(\d+)\]/);
+                          if (idMatch) memUserId = idMatch[1];
+                          if (!memUserId) {
+                              try {
+                                  const sq = databaseService.getSqlite();
+                                  if (sq) {
+                                      const r = sq
+                                          .prepare('SELECT external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
+                                          .get(threadId) as { external_user_id: string } | undefined;
+                                      if (r) memUserId = r.external_user_id;
+                                  }
+                              } catch {
+                                  /* ignore */
+                              }
+                          }
+                          return this.retrieveMemoriesForContext(
+                              userTextForAnalysis,
                               threadId,
-                              stage: progress.stage,
-                              message: progress.message,
-                              retrievedMemories: progress.retrievedMemories,
-                          });
-                      })
+                              progress => {
+                                  this.broadcastThreadSync('memory_retrieval_progress', {
+                                      threadId,
+                                      stage: progress.stage,
+                                      message: progress.message,
+                                      retrievedMemories: progress.retrievedMemories,
+                                  });
+                              },
+                              memUserId
+                          );
+                      })()
                     : Promise.resolve({ context: '', usedMemories: [] as Array<{ id: string; content: string }> });
 
                 const skillAnalysisPromise =

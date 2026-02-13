@@ -92,11 +92,13 @@ export interface MemorySearchOptions {
     threshold?: number; // Minimum similarity threshold (0-1)
     threadId?: string; // Filter by thread
     tags?: string[]; // Filter by tags
+    userId?: string; // Filter by user namespace (for per-user memory isolation)
 }
 
 export interface AddMemoryOptions {
     threadId?: string;
     messageId?: string;
+    userId?: string; // Per-user namespace to prevent cross-user memory contamination
     metadata?: Partial<MemoryMetadata>;
 }
 
@@ -219,6 +221,18 @@ export class MemoryService {
         this.sqlite.exec(createVectorTable);
         this.sqlite.exec(createMetadataTable);
         createIndexes.forEach(index => this.sqlite!.exec(index));
+
+        // Migration: add user_id column if missing
+        try {
+            const cols = this.sqlite.prepare('PRAGMA table_info(memories)').all() as Array<{ name: string }>;
+            if (!cols.some(c => c.name === 'user_id')) {
+                this.sqlite.exec('ALTER TABLE memories ADD COLUMN user_id TEXT');
+                this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_memories_user_id ON memories(user_id)');
+                console.log('[MemoryService] Migrated: added user_id column to memories');
+            }
+        } catch (e) {
+            console.error('[MemoryService] Migration error:', e);
+        }
 
         console.log('Memory tables created');
     }
@@ -474,6 +488,7 @@ export class MemoryService {
             metadata,
             threadId: options?.threadId || null,
             messageId: options?.messageId || null,
+            userId: options?.userId || null,
             createdAt: now,
             updatedAt: now,
         };
@@ -539,6 +554,11 @@ export class MemoryService {
 
         // Apply additional filters
         let filtered = memoriesData;
+
+        if (options?.userId) {
+            // Include memories for this specific user + global memories (userId is null)
+            filtered = filtered.filter(m => !m.userId || m.userId === options.userId);
+        }
 
         if (options?.threadId) {
             filtered = filtered.filter(m => m.threadId === options.threadId);

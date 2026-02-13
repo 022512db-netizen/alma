@@ -503,6 +503,7 @@ export const memories = sqliteTable('memories', {
     metadata: text('metadata', { mode: 'json' }).$type<MemoryMetadata>().notNull(),
     threadId: text('thread_id').references(() => chatThreads.id, { onDelete: 'set null' }), // Optional thread reference
     messageId: text('message_id'), // Optional message reference
+    userId: text('user_id'), // Namespace for per-user memories (prevents cross-user contamination in group chats)
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
