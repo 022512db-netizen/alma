@@ -8402,28 +8402,31 @@ Do NOT include any explanation, just output the title directly.`,
         );
 
         // Extract userId for memory namespace — prevents cross-user memory contamination in group chats
+        // Format: "platform:userId" (e.g. "telegram:403000703") to avoid cross-platform ID collisions
         let memoryUserId: string | undefined;
-        // Try extracting [id:xxx] from the last user message (group chat format)
+        let memoryPlatform: string | undefined;
+        // Get platform + userId from channel mapping
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (sqlite) {
+                const row = sqlite
+                    .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
+                    .get(threadId) as { platform: string; external_user_id: string } | undefined;
+                if (row) {
+                    memoryPlatform = row.platform;
+                    memoryUserId = `${row.platform}:${row.external_user_id}`;
+                }
+            }
+        } catch {
+            /* ignore */
+        }
+        // Override with specific user from group chat message [id:xxx]
         const lastUserMsg = [...messages].reverse().find(m => m.role === 'user');
         if (lastUserMsg) {
             const userText = this.extractTextFromUIMessage(lastUserMsg);
             const idMatch = userText.match(/\[id:(\d+)\]/);
             if (idMatch) {
-                memoryUserId = idMatch[1];
-            }
-        }
-        // Fallback: get from channel mapping
-        if (!memoryUserId) {
-            try {
-                const sqlite = databaseService.getSqlite();
-                if (sqlite) {
-                    const row = sqlite.prepare('SELECT external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1').get(threadId) as
-                        | { external_user_id: string }
-                        | undefined;
-                    if (row) memoryUserId = row.external_user_id;
-                }
-            } catch {
-                /* ignore */
+                memoryUserId = `${memoryPlatform || 'telegram'}:${idMatch[1]}`;
             }
         }
         if (memoryUserId) {
@@ -9258,23 +9261,25 @@ ${memoryList}`;
 
                 const memoryRetrievalPromise = userTextForAnalysis.trim()
                     ? (() => {
-                          // Extract userId for memory namespace
+                          // Extract userId for memory namespace (platform:userId format)
                           let memUserId: string | undefined;
-                          const idMatch = userTextForAnalysis.match(/\[id:(\d+)\]/);
-                          if (idMatch) memUserId = idMatch[1];
-                          if (!memUserId) {
-                              try {
-                                  const sq = databaseService.getSqlite();
-                                  if (sq) {
-                                      const r = sq
-                                          .prepare('SELECT external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
-                                          .get(threadId) as { external_user_id: string } | undefined;
-                                      if (r) memUserId = r.external_user_id;
+                          let memPlatform: string | undefined;
+                          try {
+                              const sq = databaseService.getSqlite();
+                              if (sq) {
+                                  const r = sq
+                                      .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1')
+                                      .get(threadId) as { platform: string; external_user_id: string } | undefined;
+                                  if (r) {
+                                      memPlatform = r.platform;
+                                      memUserId = `${r.platform}:${r.external_user_id}`;
                                   }
-                              } catch {
-                                  /* ignore */
                               }
+                          } catch {
+                              /* ignore */
                           }
+                          const idMatch = userTextForAnalysis.match(/\[id:(\d+)\]/);
+                          if (idMatch) memUserId = `${memPlatform || 'telegram'}:${idMatch[1]}`;
                           return this.retrieveMemoriesForContext(
                               userTextForAnalysis,
                               threadId,
