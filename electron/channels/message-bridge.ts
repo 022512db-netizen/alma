@@ -597,7 +597,9 @@ PROFILING MINDSET: Be curious about every person in the group! Mentally note: th
 
 IMPORTANT — Image delivery to Telegram: Any absolute image file path (e.g. /tmp/screenshot.jpg) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo BEFORE your text message. This is already implemented and working. You DO have the ability to send images to Telegram. Just include the file path in your response text and it will be delivered as a photo. Do NOT tell the user you cannot send images — you CAN and it works.
 
-Voice replies are also sent automatically. Keep responses concise since the user is on mobile.${groupHint}${peopleContext}]`;
+Voice replies are also sent automatically. Keep responses concise since the user is on mobile.
+
+CRITICAL — TEXT FORMATTING: You are on Telegram. DO NOT use Markdown formatting (no **bold**, no *italic*, no \`code\`, no \`\`\`code blocks\`\`\`, no [links](url), no # headers, no - bullet lists). Telegram does NOT render Markdown. Use plain text only. If you need emphasis, use CAPS or emoji. This is a chat, not a document.${groupHint}${peopleContext}]`;
 
                 // Inject recent group chat history as context — critical for continuity
                 let groupChatContext = '';

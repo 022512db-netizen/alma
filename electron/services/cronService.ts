@@ -294,7 +294,7 @@ export class CronService {
                 `[CronService] Delivery check: deliverTo=${job.payload.deliverTo}, hasSendFn=${!!this.sendToTelegram}, responseText=${responseText?.substring(0, 50)}`
             );
             if (job.payload.deliverTo && this.sendToTelegram && responseText) {
-                const text = `⏰ Cron [${job.name}]:\n\n${responseText}`;
+                const text = responseText;
                 const truncated = text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
                 await this.sendToTelegram(job.payload.deliverTo, truncated);
                 console.log(`[CronService] Delivered to Telegram: ${job.payload.deliverTo}`);
@@ -473,7 +473,10 @@ export class CronService {
         // Track for response handling
         this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id });
 
-        const messageText = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
+        const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
+        const messageText = job.payload.deliverTo
+            ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to Telegram chat ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary, no "行", no "我去做了", no explanation of what you're doing. If you need to run commands, do so silently and output only the result.]`
+            : rawMessage;
 
         this.ws.send(
             JSON.stringify({
