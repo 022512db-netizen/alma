@@ -1192,6 +1192,11 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 debugLog('[MessageBridge] No remaining text after stripping early ack');
                 return;
             }
+            // Suppress HEARTBEAT_OK that AI may accidentally output in normal chats
+            if (finalText.trim() === 'HEARTBEAT_OK') {
+                debugLog('[MessageBridge] Suppressing HEARTBEAT_OK in normal chat');
+                return;
+            }
             // Files are now sent explicitly by Alma via `alma send` skill — no more regex extraction
             const cleanedText = finalText;
 
