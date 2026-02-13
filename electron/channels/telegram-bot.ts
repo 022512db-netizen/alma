@@ -1897,8 +1897,14 @@ neutral|5|普通闲聊`,
             const memberCount = meta?.members?.size ?? 0;
             const isSmallGroup = memberCount > 0 && memberCount <= 5;
 
+            // Check if Alma was the last speaker before current message — high chance this is a reply to Alma
+            const lastNonCurrentMsg = history.length > 0 ? history[history.length - 1] : null;
+            const almaWasLastSpeaker = lastNonCurrentMsg?.isBot === true;
+
             const cooldownHint = recentlyActive
-                ? '\nNote: Alma replied recently (<2min). Avoid replying to unrelated messages to prevent spamming, but still respond if the conversation involves Alma or she can add value.'
+                ? almaWasLastSpeaker
+                    ? '\nNote: Alma replied recently and was the LAST speaker before this message. This person is very likely responding to Alma — lean YES unless it is completely unrelated.'
+                    : '\nNote: Alma replied recently (<2min). Avoid replying to unrelated messages to prevent spamming, but still respond if the conversation involves Alma or she can add value.'
                 : '';
 
             // Inject current emotion into decision
