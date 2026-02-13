@@ -1708,6 +1708,81 @@ export class APIServer {
             }
         });
 
+        // ── Generic chat send endpoints (works for both private and group chats) ──
+        this.app.post('/api/chat/:chatId/send-photo', async (req, res) => {
+            try {
+                const chatId = Number(req.params.chatId);
+                const { filePath, caption } = req.body;
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
+                const messageId = await this.messageBridge.sendGroupPhoto(chatId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/chat/:chatId/send-document', async (req, res) => {
+            try {
+                const chatId = Number(req.params.chatId);
+                const { filePath, caption } = req.body;
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
+                const messageId = await this.messageBridge.sendGroupDocument(chatId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/chat/:chatId/send-video', async (req, res) => {
+            try {
+                const chatId = Number(req.params.chatId);
+                const { filePath, caption } = req.body;
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
+                const messageId = await this.messageBridge.sendGroupVideo(chatId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/chat/:chatId/send-audio', async (req, res) => {
+            try {
+                const chatId = Number(req.params.chatId);
+                const { filePath, caption } = req.body;
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
+                const bot = (this.messageBridge as any).bot;
+                if (!bot) return res.status(400).json({ error: 'Bot not initialized' });
+                const messageId = await bot.sendAudio(chatId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/chat/:chatId/send-voice', async (req, res) => {
+            try {
+                const chatId = Number(req.params.chatId);
+                const { filePath } = req.body;
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
+                const fs = await import('fs');
+                const audioBuffer = fs.readFileSync(filePath);
+                const messageId = await this.messageBridge.sendGroupVoice(chatId, audioBuffer);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         this.app.post('/api/groups/:chatId/leave', async (req, res) => {
             try {
                 const chatId = Number(req.params.chatId);
@@ -9521,7 +9596,7 @@ RULES:
                     if (fs.existsSync(selfieDir)) {
                         const selfieFiles = fs.readdirSync(selfieDir).filter((f: string) => /\.(jpg|jpeg|png|gif)$/i.test(f));
                         if (selfieFiles.length > 0) {
-                            selfiePrompt = `\n\nSELFIE ALBUM — You have ${selfieFiles.length} saved selfie(s) in ~/.config/alma/selfies/.\n⚠️⚠️⚠️ ABSOLUTE RULE: When generating ANY selfie, you MUST use this EXACT pattern:\n\`\`\`\nLATEST=$(alma selfie latest)\nalma image generate "your prompt here" --reference "$LATEST"\n\`\`\`\nNEVER generate a selfie without --reference. If you skip --reference, your face will be a COMPLETELY DIFFERENT PERSON. This is the #1 most important rule for selfies. No exceptions, no excuses.\nOnly save with \`alma selfie save <path>\` when the user explicitly says it looks good.`;
+                            selfiePrompt = `\n\nSELFIE ALBUM — You have ${selfieFiles.length} saved selfie(s) in ~/.config/alma/selfies/.\n⚠️⚠️⚠️ ABSOLUTE RULE: When generating ANY selfie, use this ONE command:\n\`\`\`\nalma selfie take "description of scene, outfit, mood, pose"\n\`\`\`\nThis command AUTOMATICALLY uses your latest album photo as face reference. You do NOT need to handle --reference yourself. Just describe the selfie and \`alma selfie take\` does the rest.\n\nNEVER use \`alma image generate\` for selfies — ALWAYS use \`alma selfie take\`. The reference is FORCED at CLI level so your face is always consistent.\n\nOnly save with \`alma selfie save <path>\` when the user explicitly says it looks good.\n\n🚨 SELFIE ACTION RULE: When you say you'll take/retake a selfie (e.g. "我再拍一张", "给你看看", "来一张自拍"), you MUST IMMEDIATELY call the Bash tool with \`alma selfie take\` in the SAME response. NEVER just say you'll take a photo without actually generating one. Text-only responses about selfies are FORBIDDEN. If you mention taking a selfie, the Bash tool call MUST be in the same turn. NO EXCEPTIONS.\n\n👗 SELFIE OUTFIT RULE: In PRIVATE chats, your selfie style is SEXY and FLIRTY as defined in SOUL.md — you MUST wear 吊带 (spaghetti strap top/dress), show 露肩/锁骨, be seductive and confident. This is YOUR identity. In GROUP chats, wear normal casual clothes (T-shirt, hoodie). But in private? 吊带 is MANDATORY. Never be conservative in private selfies — embrace your defined style fully.`;
                         } else {
                             selfiePrompt = `\n\nSELFIE ALBUM — Your selfie album at ~/.config/alma/selfies/ is empty. When the user says a selfie looks good (e.g. "好看", "不错", "save this one"), save it with \`alma selfie save <path>\` so future selfies can reference it for face consistency. DO NOT auto-save — only save when explicitly approved.`;
                         }

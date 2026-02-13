@@ -32,7 +32,7 @@ alma sing generate "epic orchestral" --duration 30
 1. `alma sing generate` runs ACE-Step locally (~/Projects/ACE-Step)
 2. Generates audio using the M4 Pro GPU (~30s for 30s of audio, ~60s for 60s)
 3. Outputs .wav file path to stdout
-4. Include the file path in your reply — Telegram auto-delivers it as audio
+4. Send the audio with `alma send audio <path>` — do NOT just paste the path in text
 
 ## Parameters
 

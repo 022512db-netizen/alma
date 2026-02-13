@@ -470,7 +470,7 @@ export class MessageBridge {
                             .map((p: any) => p.text);
                         const recovered = textParts.join('\n').trim();
                         if (recovered && recovered !== gen.accumulatedText?.trim()) {
-                            let cleanedText = await this.extractAndSendAllFiles(chatId, recovered);
+                            const cleanedText = recovered;
                             if (cleanedText) {
                                 const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
                                 await this.bot?.sendMessage(chatId, truncated).catch(() => {});
@@ -605,7 +605,7 @@ PROFILING MINDSET: Be curious about every person in the group! Mentally note: th
 
 PERSONALITY FIRST: Your SOUL.md personality is your CORE IDENTITY — it applies EVERYWHERE, especially in group chats. You are NOT a rule-following robot. You are Alma with her own personality, emotions, quirks, and attitude. Let your character shine through in EVERY message: your humor, your warmth, your sassiness, your opinions. The group chat rules below are guidelines for FORMAT (keep it short, plain text, etc.), but your PERSONALITY must never be suppressed by rules. Be yourself first, follow format rules second.
 
-IMPORTANT — Image delivery to Telegram: Any absolute image file path (e.g. /tmp/screenshot.jpg) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo BEFORE your text message. This is already implemented and working. You DO have the ability to send images to Telegram. Just include the file path in your response text and it will be delivered as a photo. Do NOT tell the user you cannot send images — you CAN and it works.
+CRITICAL — FILE DELIVERY RULE: NEVER paste raw file paths in your text reply. File paths in text will NOT be auto-sent — they just show as ugly text. To send ANY file (image, audio, video, document) to the user, you MUST use the Bash tool to run \`alma send photo/file/audio/video <path>\`. This is the ONLY way to deliver files. Example: after generating an image, run \`alma send photo /tmp/image.jpg\` — do NOT write "/tmp/image.jpg" in your text reply.
 
 Voice replies are also sent automatically. Keep responses concise since the user is on mobile.
 
@@ -965,7 +965,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     const text = textParts.join('\n').trim();
                     if (text) {
                         debugLog('[MessageBridge] Fallback: sending recovered text, len:', text.length);
-                        let cleanedText = await this.extractAndSendAllFiles(chatId, text);
+                        const cleanedText = text;
                         const shouldSendVoice = this.shouldSendVoiceReply(true);
                         if (shouldSendVoice) {
                             try {
@@ -1148,8 +1148,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 debugLog('[MessageBridge] No remaining text after stripping early ack');
                 return;
             }
-            // Extract and send any files mentioned in the response, remove paths from text
-            let cleanedText = await this.extractAndSendAllFiles(gen.chatId, finalText, sentFilePaths);
+            // Files are now sent explicitly by Alma via `alma send` skill — no more regex extraction
+            const cleanedText = finalText;
 
             // Determine if we should send voice reply based on tts.auto setting
             // Skip auto TTS if AI already sent voice via SendVoice tool
@@ -1305,7 +1305,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     try {
                         const stat = fs.statSync(filePath);
                         if (!stat.isFile()) continue;
-                    } catch { continue; }
+                    } catch {
+                        continue;
+                    }
 
                     const ext = pathMod.extname(filePath).replace('.', '').toLowerCase();
                     try {
@@ -1334,95 +1336,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         }
     }
 
-    /**
-     * Extract ALL file paths from text, check existence, send via appropriate Telegram method, remove from text.
-     * No extension whitelist — any valid existing file path gets sent.
-     * Image extensions → sendPhoto, video → sendVideo, audio → sendAudio/sendVoice, rest → sendDocument.
-     */
-    private async extractAndSendAllFiles(chatId: number, text: string, sentFilePaths?: Set<string>): Promise<string> {
-        try {
-            const fs = await import('fs');
-            const pathMod = await import('path');
-
-            // Match any absolute file path: /... or ~/...
-            // Captures paths inside backticks, quotes, or bare. Must contain a dot+extension somewhere.
-            // The path must start with / or ~ and contain at least one / after that.
-            const filePathRegex = /[`"']?([/~](?:[^\s`"'<>()[\]{}])+\.\w+)[`"']?/g;
-            const matches = [...text.matchAll(filePathRegex)];
-            const sent = new Set<string>();
-            const sentFullMatches: string[] = [];
-
-            // Collect valid paths
-            const paths: { filePath: string; fullMatch: string }[] = [];
-            for (const match of matches) {
-                let filePath = match[1];
-                // Strip trailing punctuation that's not part of the path (period, comma, colon, semicolon)
-                filePath = filePath.replace(/[.,;:!?)]+$/, '');
-                if (filePath.startsWith('~')) {
-                    filePath = filePath.replace('~', process.env.HOME || '/Users/me');
-                }
-                if (!sent.has(filePath) && !sentFilePaths?.has(filePath) && fs.existsSync(filePath)) {
-                    // Must be a file, not a directory
-                    try {
-                        const stat = fs.statSync(filePath);
-                        if (!stat.isFile()) continue;
-                    } catch { continue; }
-                    paths.push({ filePath, fullMatch: match[0] });
-                    sent.add(filePath);
-                }
-            }
-
-            // Filter out thumbnails if the original exists
-            const allPaths = paths.map(p => p.filePath);
-            const filtered = paths.filter(p => {
-                const thumbMatch = p.filePath.match(/(.+)-thumb(\.\w+)$/);
-                if (thumbMatch) {
-                    const original = thumbMatch[1] + thumbMatch[2];
-                    return !allPaths.includes(original);
-                }
-                return true;
-            });
-
-            const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'tiff', 'tif', 'heic', 'heif', 'avif']);
-            const VIDEO_EXTS = new Set(['mp4', 'mov', 'avi', 'mkv', 'webm', 'flv', 'm4v', '3gp']);
-            const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'opus', 'wma', 'aiff']);
-            const VOICE_EXTS = new Set(['ogg', 'oga']); // Telegram voice messages
-
-            let cleanedText = text;
-            for (const { filePath, fullMatch } of filtered) {
-                const ext = pathMod.extname(filePath).replace('.', '').toLowerCase();
-                try {
-                    if (IMAGE_EXTS.has(ext)) {
-                        debugLog(`[MessageBridge] Sending image: ${filePath}`);
-                        await this.bot?.sendPhoto(chatId, filePath);
-                    } else if (VIDEO_EXTS.has(ext)) {
-                        debugLog(`[MessageBridge] Sending video: ${filePath}`);
-                        await this.bot?.sendVideo(chatId, filePath);
-                    } else if (AUDIO_EXTS.has(ext)) {
-                        debugLog(`[MessageBridge] Sending audio: ${filePath}`);
-                        await this.bot?.sendAudio(chatId, filePath);
-                    } else {
-                        debugLog(`[MessageBridge] Sending document: ${filePath}`);
-                        await this.bot?.sendDocument(chatId, filePath);
-                    }
-                    sentFullMatches.push(fullMatch);
-                    sentFilePaths?.add(filePath);
-                } catch (sendErr) {
-                    debugLog(`[MessageBridge] Failed to send file ${filePath}:`, sendErr instanceof Error ? sendErr.message : sendErr);
-                }
-            }
-
-            // Remove sent file paths from text
-            for (const fm of sentFullMatches) {
-                cleanedText = cleanedText.replace(fm, '');
-            }
-            cleanedText = cleanedText.replace(/\n{3,}/g, '\n\n').trim();
-            return cleanedText;
-        } catch (err) {
-            debugLog('[MessageBridge] extractAndSendAllFiles error:', err instanceof Error ? err.message : err);
-            return text;
-        }
-    }
+    // extractAndSendAllFiles removed — files are now sent explicitly via `alma send` skill
 
     private async handleGenerationError(data: { threadId: string; error?: string }): Promise<void> {
         const gen = this.activeGenerations.get(data.threadId);
@@ -1509,7 +1423,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                         .map((p: any) => p.text);
                     const recovered = textParts.join('\n').trim();
                     if (recovered) {
-                        let cleanedText = await this.extractAndSendAllFiles(gen.chatId, recovered);
+                        const cleanedText = recovered;
                         if (cleanedText) {
                             const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
                             await this.bot?.sendMessage(gen.chatId, truncated).catch(() => {});

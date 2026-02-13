@@ -241,7 +241,17 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         try {
             const context = toolHooksContext.getContext();
             const envExtra: Record<string, string> = {};
-            if (context?.threadId) envExtra.ALMA_THREAD_ID = context.threadId;
+            if (context?.threadId) {
+                envExtra.ALMA_THREAD_ID = context.threadId;
+                // Inject chat ID so skills can send files/photos to the current chat
+                try {
+                    const { channelMappingService } = await import('../channels/channel-mapping');
+                    const mapping = channelMappingService.getMappingByThreadId(context.threadId);
+                    if (mapping?.chatId) envExtra.ALMA_CHAT_ID = mapping.chatId;
+                } catch {
+                    /* ignore mapping lookup errors */
+                }
+            }
             const result = await runForegroundCommand(command, timeout, onStream, { sandboxed, env: envExtra });
 
             // Flush any remaining buffered output

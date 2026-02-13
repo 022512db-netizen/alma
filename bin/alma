@@ -831,7 +831,54 @@ Environment:
             process.exit(0);
         }
 
-        console.error('Usage: alma selfie <list|latest|save|count>');
+        // alma selfie take "prompt" — generate selfie with FORCED reference from album
+        if (sub === 'take') {
+            const rawArgs = args.slice(2);
+            const prompt = rawArgs.join(' ');
+            if (!prompt) {
+                console.error('Usage: alma selfie take "description of the selfie scene/mood/outfit"');
+                console.error('Example: alma selfie take "在咖啡店自拍，穿白色吊带，甜美微笑"');
+                process.exit(1);
+            }
+
+            // Get latest reference image from album (MANDATORY)
+            const selfieFiles = _fs.readdirSync(selfieDir)
+                .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
+                .sort();
+            if (selfieFiles.length === 0) {
+                console.error('❌ No selfies in album yet. Take a first selfie with: alma image generate "your appearance description"');
+                console.error('Then save it: alma selfie save <path>');
+                process.exit(1);
+            }
+            const latestRef = _path.join(selfieDir, selfieFiles[selfieFiles.length - 1]);
+            console.error(`[Selfie] Using reference: ${latestRef}`);
+
+            // Delegate to alma image generate with forced --reference
+            // Re-invoke self with image generate + reference
+            const { execSync } = await import('child_process');
+            const almaPath = process.argv[1];
+            const escapedPrompt = prompt.replace(/"/g, '\\"');
+            const escapedRef = latestRef.replace(/"/g, '\\"');
+            try {
+                const output = execSync(
+                    `node "${almaPath}" image generate "${escapedPrompt}" --reference "${escapedRef}"`,
+                    { encoding: 'utf-8', timeout: 120_000, maxBuffer: 10 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] }
+                );
+                // Pass through stdout (file path)
+                const lines = output.trim().split('\n');
+                for (const line of lines) {
+                    if (line.trim() && _fs.existsSync(line.trim())) {
+                        console.log(line.trim());
+                    }
+                }
+            } catch (err) {
+                console.error('❌ Selfie generation failed:', err.stderr?.substring(err.stderr.length - 500) || err.message);
+                process.exit(1);
+            }
+            process.exit(0);
+        }
+
+        console.error('Usage: alma selfie <take|list|latest|save|count>');
         process.exit(1);
     }
 
@@ -1026,7 +1073,7 @@ Environment:
                 if (referenceImage) {
                     parts.push(referenceImage);
                     // Prepend face consistency instruction
-                    parts.push({ text: `Use the provided reference image to maintain the same face/appearance. Generate a NEW image with the same person but in a different pose/setting/outfit as described:\n\n${prompt}${realismSuffix}` });
+                    parts.push({ text: `⚠️ CRITICAL REQUIREMENT — FACE CONSISTENCY IS THE #1 PRIORITY ⚠️\n\nYou MUST maintain the EXACT SAME face from the reference image. The face is NON-NEGOTIABLE:\n- SAME eye shape, eye size, eye color, eye spacing\n- SAME nose shape, nose bridge, nostril width\n- SAME lip shape, lip thickness, mouth width\n- SAME face shape, jawline, chin, cheekbones\n- SAME skin tone, skin texture, complexion\n- SAME eyebrow shape, thickness, arch\n- SAME facial proportions and features\n\nThe person in the generated image MUST be clearly recognizable as the SAME INDIVIDUAL in the reference photo. If the face changes even slightly, the output is WRONG. Think of it as the same person taking a different photo — the face NEVER changes, only the pose/setting/outfit/lighting can change.\n\nNow generate this scene with that EXACT same person:\n\n${prompt}${realismSuffix}` });
                 } else {
                     parts.push({ text: `${prompt}${realismSuffix}` });
                 }
@@ -2084,6 +2131,77 @@ Environment:
     }
 
     // ── Message management ──────────────────────────────────────────────
+    // ── Send files/photos/audio/video to current chat ──────────────
+    if (cmd === 'send') {
+        const subcmd = args[1]; // photo, file, audio, video, document
+        const filePath = args[2];
+        const caption = args.slice(3).join(' ') || undefined;
+
+        if (!subcmd || !filePath) {
+            console.error('Usage: alma send <photo|file|audio|video> <filePath> [caption]');
+            console.error('Reads ALMA_CHAT_ID from environment (set automatically by Alma during tool execution).');
+            console.error('Or: alma send <photo|file|audio|video> --chat <chatId> <filePath> [caption]');
+            process.exit(1);
+        }
+
+        // Determine chatId: --chat flag or ALMA_CHAT_ID env
+        let chatId = process.env.ALMA_CHAT_ID;
+        let actualFilePath = filePath;
+        let actualCaption = caption;
+        if (filePath === '--chat') {
+            chatId = args[3];
+            actualFilePath = args[4];
+            actualCaption = args.slice(5).join(' ') || undefined;
+        }
+
+        if (!chatId) {
+            console.error('❌ No chat ID. Set ALMA_CHAT_ID or use --chat <chatId>.');
+            process.exit(1);
+        }
+        if (!actualFilePath) {
+            console.error('❌ No file path provided.');
+            process.exit(1);
+        }
+
+        const fs = await import('fs');
+        if (!fs.existsSync(actualFilePath)) {
+            console.error(`❌ File not found: ${actualFilePath}`);
+            process.exit(1);
+        }
+
+        // Map subcmd to API endpoint
+        const typeMap = {
+            'photo': 'send-photo',
+            'image': 'send-photo',
+            'file': 'send-document',
+            'document': 'send-document',
+            'doc': 'send-document',
+            'audio': 'send-audio',
+            'music': 'send-audio',
+            'video': 'send-video',
+            'voice': 'send-voice',
+        };
+        const endpoint = typeMap[subcmd.toLowerCase()];
+        if (!endpoint) {
+            console.error(`❌ Unknown type: ${subcmd}. Use: photo, file, audio, video, voice`);
+            process.exit(1);
+        }
+
+        try {
+            const result = await api('POST', `/api/chat/${chatId}/${endpoint}`, { filePath: actualFilePath, caption: actualCaption });
+            if (result?.ok || result?.messageId) {
+                console.log(`✅ Sent ${subcmd} to chat ${chatId}`);
+            } else {
+                console.error('Failed:', result?.error || result?.description || 'unknown error');
+                process.exit(1);
+            }
+        } catch (err) {
+            console.error('❌ Send failed:', err.message || err);
+            process.exit(1);
+        }
+        return;
+    }
+
     if (cmd === 'msg') {
         const subcmd = args[1];
         if (subcmd === 'delete') {
