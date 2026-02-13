@@ -71,6 +71,7 @@ interface GroupMessage {
     text: string;
     isBot: boolean;
     timestamp: number;
+    messageId?: number;
 }
 
 export class TelegramBot {
@@ -330,7 +331,7 @@ export class TelegramBot {
             // Still track in group history for context, but don't respond
             const senderName = msg.from.first_name || msg.from.username || String(userId);
             this.updateGroupMeta(chatId, msg.chat.title || `Group ${chatId}`, chatType);
-            this.addToGroupHistory(chatId, senderName, msg.text || msg.caption || '[media]', false, msg.from.username, msg.from.is_bot, userId);
+            this.addToGroupHistory(chatId, senderName, msg.text || msg.caption || '[media]', false, msg.from.username, msg.from.is_bot, userId, msg.message_id);
             return;
         }
 
@@ -428,15 +429,21 @@ export class TelegramBot {
                     /* ignore */
                 }
             }
-            this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot, userId);
+            this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot, userId, msg.message_id);
 
             // Debounced emotion analysis (non-blocking)
             this.debouncedEmotionAnalysis(chatId);
 
-            // Cache avatar + ensure profile exists (non-blocking)
+            // Passive reaction: occasionally react to interesting group messages (non-blocking)
+            if (text && !msg.from.is_bot && msg.message_id) {
+                this.maybePassiveReaction(chatId, msg.message_id, senderName, text, msg.date).catch(() => {});
+            }
+
+            // Cache avatar + ensure profile exists + enrich with getChatMember (non-blocking)
             const uname = msg.from.username || senderName;
             this.ensureUserProfile(userId, senderName, msg.from.username).catch(() => {});
             this.cacheUserAvatar(userId, uname).catch(() => {});
+            this.enrichUserProfile(chatId, userId).catch(() => {});
 
             if (!isReplyToBot && !isMentioned && !isNameMentioned && !isCommand) {
                 // Debounce: buffer messages and check after they settle
@@ -595,7 +602,8 @@ export class TelegramBot {
             const senderTag = msg.from.username ? ` (@${msg.from.username})` : '';
             const botTag = msg.from.is_bot ? ' [BOT]' : '';
             const userIdTag = ` [id:${userId}]`;
-            text = `[From: ${senderName}${senderTag}${userIdTag}${botTag}] ${text}`;
+            const msgIdTag = ` [msg:${msg.message_id}]`;
+            text = `[From: ${senderName}${senderTag}${userIdTag}${msgIdTag}${botTag}] ${text}`;
         }
 
         // Check for commands
@@ -608,6 +616,10 @@ export class TelegramBot {
             const cleanCmd = command.split('@')[0].toLowerCase();
             this.onCommand(chatId, userId, cleanCmd, args);
         } else {
+            // Add message ID for private chats too (so AI can reference specific messages)
+            if (!isGroup) {
+                text = `[msg:${msg.message_id}] ${text}`;
+            }
             this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, allImagePaths.length > 0 ? allImagePaths : undefined);
         }
     }
@@ -620,7 +632,7 @@ export class TelegramBot {
         const result: TelegramSendResult = await this.apiCall('sendMessage', body);
         if (result.ok && result.result) {
             // Track bot replies in group history for context-aware detection
-            this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true);
+            this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, true, undefined, result.result.message_id);
             this.lastBotReplyTime.set(chatId, Date.now());
             this.saveState();
             return result.result.message_id;
@@ -777,6 +789,70 @@ export class TelegramBot {
     }
 
     /**
+     * Fetch detailed user info from Telegram via getChatMember and enrich their profile.
+     * Call this for users we've seen in a group to get their status, custom_title, etc.
+     */
+    async enrichUserProfile(chatId: number, userId: number): Promise<Record<string, unknown> | null> {
+        try {
+            const result = await this.apiCall('getChatMember', { chat_id: chatId, user_id: userId });
+            if (!result?.ok || !result.result) return null;
+
+            const member = result.result;
+            const user = member.user;
+            const name = user.first_name || user.username || String(user.id);
+            const username = user.username;
+
+            // Update group meta with richer info
+            const meta = this.groupMeta.get(chatId);
+            if (meta) {
+                meta.members.set(name, {
+                    username,
+                    isBot: user.is_bot || false,
+                    userId: user.id,
+                });
+            }
+
+            // Enrich profile file with status info
+            const fsMod = await import('fs');
+            const pathMod = await import('path');
+            const osMod = await import('os');
+            const profileDir = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'people');
+            const safeName = (username || name).replace('@', '').toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+            let profilePath = pathMod.default.join(profileDir, `${safeName}.md`);
+            if (!fsMod.existsSync(profilePath)) {
+                const existingFiles = fsMod.existsSync(profileDir) ? fsMod.readdirSync(profileDir) : [];
+                const match = existingFiles.find((f: string) => f.toLowerCase() === `${safeName}.md`);
+                if (match) profilePath = pathMod.default.join(profileDir, match);
+            }
+
+            if (fsMod.existsSync(profilePath)) {
+                let content = fsMod.readFileSync(profilePath, 'utf-8');
+                // Add/update status in frontmatter
+                const statusLine = `status: "${member.status}"`;
+                const customTitle = member.custom_title ? `custom_title: "${member.custom_title}"` : '';
+                if (!content.includes('status:')) {
+                    content = content.replace('---\n', `---\n${statusLine}\n${customTitle ? customTitle + '\n' : ''}`);
+                    fsMod.writeFileSync(profilePath, content, 'utf-8');
+                }
+            }
+
+            return {
+                userId: user.id,
+                firstName: user.first_name,
+                lastName: user.last_name,
+                username: user.username,
+                isBot: user.is_bot,
+                isPremium: user.is_premium,
+                status: member.status,
+                customTitle: member.custom_title,
+            };
+        } catch (err) {
+            console.error(`[TelegramBot] enrichUserProfile error for ${userId}:`, err instanceof Error ? err.message : err);
+            return null;
+        }
+    }
+
+    /**
      * Download and cache a user's profile photo to ~/.config/alma/people/<name>.avatar.jpg
      */
     async cacheUserAvatar(userId: number, name: string): Promise<string | null> {
@@ -892,6 +968,22 @@ export class TelegramBot {
         formData.append('supports_streaming', 'true');
 
         const resp = await networkFetch(this.apiUrl('sendVideo'), {
+            method: 'POST',
+            body: formData,
+        });
+        const result = (await resp.json()) as TelegramSendResult;
+        return result.ok && result.result ? result.result.message_id : null;
+    }
+
+    async sendAudio(chatId: number, filePath: string, caption?: string): Promise<number | null> {
+        const fileBuffer = fs.readFileSync(filePath);
+        const fileName = path.basename(filePath);
+        const formData = new FormData();
+        formData.append('chat_id', String(chatId));
+        formData.append('audio', new Blob([fileBuffer]), fileName);
+        if (caption) formData.append('caption', caption);
+
+        const resp = await networkFetch(this.apiUrl('sendAudio'), {
             method: 'POST',
             body: formData,
         });
@@ -1148,6 +1240,10 @@ export class TelegramBot {
             const messageId = msg.message_id;
             const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
 
+            // Build consistent sender prefix for group messages
+            const senderTag = username ? ` (@${username})` : '';
+            const senderPrefix = `[From: ${latest.senderName}${senderTag} [id:${userId}] [msg:${messageId}]]`;
+
             // Download reply photo if present
             const replyPhotoPath = await this.downloadReplyPhoto(msg.reply_to_message);
             const replyContext = this.buildReplyContext(msg.reply_to_message);
@@ -1167,21 +1263,18 @@ export class TelegramBot {
                         const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
                         const localPath = `/tmp/alma-telegram-photo-${Date.now()}${ext}`;
                         fs.writeFileSync(localPath, buffer);
-                        const senderTag = username ? ` (@${username})` : '';
                         let caption = msg.caption?.trim() || 'User sent a photo';
                         if (replyContext) caption = `${replyContext} ${caption}`;
-                        caption = `[From: ${latest.senderName}${senderTag}] ${caption}`;
+                        caption = `${senderPrefix} ${caption}`;
                         const imgs = replyPhotoPath ? [replyPhotoPath, localPath] : [localPath];
                         this.onMessage(chatId, userId, caption, username, messageId, undefined, imgs);
                     } else {
-                        const senderTag = username ? ` (@${username})` : '';
-                        const prefixedText = `[From: ${latest.senderName}${senderTag}] ${text || '[sent a photo but download failed]'}`;
+                        const prefixedText = `${senderPrefix} ${text || '[sent a photo but download failed]'}`;
                         this.onMessage(chatId, userId, prefixedText, username, messageId);
                     }
                 } catch (err) {
                     console.error('[TelegramBot] Failed to download group photo:', err);
-                    const senderTag = username ? ` (@${username})` : '';
-                    const prefixedText = `[From: ${latest.senderName}${senderTag}] ${text || '[sent a photo but download failed]'}`;
+                    const prefixedText = `${senderPrefix} ${text || '[sent a photo but download failed]'}`;
                     this.onMessage(chatId, userId, prefixedText, username, messageId);
                 }
             } else if (msg.video || msg.video_note) {
@@ -1195,15 +1288,13 @@ export class TelegramBot {
                         const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
                         const localPath = `/tmp/alma-telegram-video-${Date.now()}.${ext}`;
                         fs.writeFileSync(localPath, buffer);
-                        const senderTag = username ? ` (@${username})` : '';
                         let vidText = msg.caption?.trim() || 'User sent a video';
-                        vidText = `[From: ${latest.senderName}${senderTag}] ${vidText}\n\n[Video saved at: ${localPath}]`;
+                        vidText = `${senderPrefix} ${vidText}\n\n[Video saved at: ${localPath}]`;
                         this.onMessage(chatId, userId, vidText, username, messageId);
                     }
                 } catch (err) {
                     console.error('[TelegramBot] Failed to download group video:', err);
-                    const senderTag = username ? ` (@${username})` : '';
-                    const prefixedText = `[From: ${latest.senderName}${senderTag}] ${text || '[sent a video but download failed]'}`;
+                    const prefixedText = `${senderPrefix} ${text || '[sent a video but download failed]'}`;
                     this.onMessage(chatId, userId, prefixedText, username, messageId);
                 }
             } else if (msg.document) {
@@ -1217,9 +1308,8 @@ export class TelegramBot {
                         const fileName = msg.document.file_name || 'file';
                         const localPath = `/tmp/alma-telegram-doc-${Date.now()}-${fileName}`;
                         fs.writeFileSync(localPath, buffer);
-                        const senderTag = username ? ` (@${username})` : '';
                         let docText = msg.caption?.trim() || `User sent a file: ${fileName}`;
-                        docText = `[From: ${latest.senderName}${senderTag}] ${docText}\n\n[File saved at: \`${localPath}\`]`;
+                        docText = `${senderPrefix} ${docText}\n\n[File saved at: \`${localPath}\`]`;
                         this.onMessage(
                             chatId,
                             userId,
@@ -1235,8 +1325,7 @@ export class TelegramBot {
                 }
             } else {
                 // Add sender prefix for group
-                const senderTag = username ? ` (@${username})` : '';
-                let prefixedText = `[From: ${latest.senderName}${senderTag}]`;
+                let prefixedText = `${senderPrefix}`;
                 if (replyContext) prefixedText += ` ${replyContext}`;
                 prefixedText += ` ${text}`;
                 const imgs = replyPhotoPath ? [replyPhotoPath] : undefined;
@@ -1253,7 +1342,7 @@ export class TelegramBot {
         }
     }
 
-    addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean, username?: string, isBotUser?: boolean, userId?: number): void {
+    addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean, username?: string, isBotUser?: boolean, userId?: number, messageId?: number): void {
         if (!this.groupHistory.has(chatId)) {
             this.groupHistory.set(chatId, []);
         }
@@ -1263,7 +1352,7 @@ export class TelegramBot {
         while (history.length > 0 && now - history[0].timestamp > TelegramBot.GROUP_HISTORY_TTL_MS) {
             history.shift();
         }
-        history.push({ from, text, isBot, timestamp: now });
+        history.push({ from, text, isBot, timestamp: now, messageId });
         // Keep max size
         while (history.length > TelegramBot.GROUP_HISTORY_MAX) {
             history.shift();
@@ -1278,7 +1367,7 @@ export class TelegramBot {
         }
 
         // Persist to log file for CLI access
-        this.appendToGroupLog(chatId, from, text, isBot, now).catch(() => {});
+        this.appendToGroupLog(chatId, from, text, isBot, now, messageId).catch(() => {});
         this.saveState();
     }
 
@@ -1288,7 +1377,7 @@ export class TelegramBot {
         { title: string; type: string; members: Map<string, { username?: string; isBot: boolean; userId?: number }>; lastActive: number }
     >();
 
-    private async appendToGroupLog(chatId: number, from: string, text: string, isBot: boolean, timestamp: number): Promise<void> {
+    private async appendToGroupLog(chatId: number, from: string, text: string, isBot: boolean, timestamp: number, messageId?: number): Promise<void> {
         try {
             const fsMod = await import('fs');
             const pathMod = await import('path');
@@ -1299,7 +1388,8 @@ export class TelegramBot {
             const date = new Date(timestamp).toISOString().split('T')[0];
             const time = new Date(timestamp).toISOString().split('T')[1].substring(0, 8);
             const logFile = pathMod.default.join(logDir, `${chatId}_${date}.log`);
-            const line = `[${time}] ${isBot ? '[Alma]' : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
+            const msgTag = messageId ? ` [msg:${messageId}]` : '';
+            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
             fsMod.appendFileSync(logFile, line, 'utf-8');
 
             // Update group metadata
@@ -1317,6 +1407,72 @@ export class TelegramBot {
      * Track group chat metadata when a message is received.
      * Call this with the full chat object from Telegram.
      */
+    // ── Passive Reaction ──────────────────────────────────────────────
+    private lastPassiveReactionTime = new Map<number, number>(); // chatId -> timestamp
+    private static readonly PASSIVE_REACTION_COOLDOWN_MS = 60_000; // At most 1 passive reaction per minute per group
+
+    private async maybePassiveReaction(chatId: number, messageId: number, senderName: string, text: string, messageDate?: number): Promise<void> {
+        // Skip stale messages (older than 2 minutes) — e.g. from polling reconnect
+        if (messageDate) {
+            const ageMs = Date.now() - messageDate * 1000;
+            if (ageMs > 120_000) return;
+        }
+
+        // Cooldown: don't react too often
+        const lastTime = this.lastPassiveReactionTime.get(chatId) || 0;
+        if (Date.now() - lastTime < TelegramBot.PASSIVE_REACTION_COOLDOWN_MS) return;
+
+        // Quick pre-filter: skip very short or command-like messages
+        if (text.length < 4 || text.startsWith('/')) return;
+
+        // Probability gate: only consider ~30% of messages to save API calls
+        if (Math.random() > 0.3) return;
+
+        // Use tool model to decide if message is interesting enough to react to
+        try {
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const toolResult = await getEffectiveToolModel();
+            if (!toolResult.model) return;
+            const parsed = { providerId: toolResult.model.split(':')[0], modelId: toolResult.model.split(':').slice(1).join(':') };
+            const { getAIModelByProviderId } = await import('../ai-model');
+            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            if (!aiModel) return;
+
+            const { generateText } = await import('ai');
+            const result = await generateText({
+                model: aiModel,
+                system: `You are Alma, a cute AI girl in a group chat. You see every message. When you find a message funny, interesting, impressive, relatable, or emotionally touching, you react with a SINGLE emoji. You react like a real person would — not to every message, only when you genuinely feel something.
+
+Reply format: Just the emoji, nothing else. If the message doesn't deserve a reaction, reply "SKIP".
+
+Good reactions: 😂 for funny, 🔥 for impressive/cool, ❤️ for wholesome/touching, 👍 for agree/supportive, 😢 for sad/sympathetic, 🤣 for hilarious, 😮 for surprising, 🥺 for cute/touching, 💪 for encouraging, 🎉 for celebrations, 👀 for intriguing, 😏 for cheeky/teasing, 🤔 for thought-provoking.
+
+Be genuine. Don't force reactions. Real people react to maybe 1 in 5 messages.`,
+                prompt: `[${senderName}]: ${text}`,
+                maxOutputTokens: 8,
+            });
+
+            const emoji = result.text.trim();
+            if (!emoji || emoji === 'SKIP' || emoji.length > 4) return;
+
+            // Validate it's actually an emoji (basic check)
+            // eslint-disable-next-line no-misleading-character-class
+            const emojiPattern = /[\p{Emoji_Presentation}\p{Extended_Pictographic}]/u;
+            if (!emojiPattern.test(emoji)) return;
+
+            // Extract just the first emoji
+            const firstEmoji = emoji.match(/[\p{Emoji_Presentation}\p{Extended_Pictographic}][\u200d\ufe0f]?/u)?.[0];
+            if (!firstEmoji) return;
+
+            console.log(`[TelegramBot] Passive reaction: "${text.substring(0, 40)}" → ${firstEmoji}`);
+            await this.setReaction(chatId, messageId, firstEmoji);
+            this.lastPassiveReactionTime.set(chatId, Date.now());
+        } catch (err) {
+            // Silently ignore — passive reactions are best-effort
+            console.log('[TelegramBot] Passive reaction error:', err instanceof Error ? err.message : err);
+        }
+    }
+
     private emotionDebounce = new Map<number, ReturnType<typeof setTimeout>>();
     private static readonly EMOTION_DEBOUNCE_MS = 5000; // Analyze emotion every 5s at most
 
@@ -1632,6 +1788,37 @@ neutral|5|普通闲聊`,
                 ? '\nNote: Alma replied recently (<2min). Avoid replying to unrelated messages to prevent spamming, but still respond if the conversation involves Alma or she can add value.'
                 : '';
 
+            // Inject current emotion into decision
+            let emotionHint = '';
+            try {
+                const fsMod = await import('fs');
+                const pathMod = await import('path');
+                const osMod = await import('os');
+                const emotionDir = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'emotions');
+                const basePath = pathMod.default.join(emotionDir, 'base.md');
+                const ctxPath = pathMod.default.join(emotionDir, 'context', `${chatId}.md`);
+                const parseMood = (content: string) => {
+                    const m = content.match(/^---\n([\s\S]*?)\n---/);
+                    if (!m) return null;
+                    const meta: Record<string, string> = {};
+                    for (const line of m[1].split('\n')) {
+                        const idx = line.indexOf(':');
+                        if (idx > 0) meta[line.substring(0, idx).trim()] = line.substring(idx + 1).trim();
+                    }
+                    return meta;
+                };
+                const base = fsMod.existsSync(basePath) ? parseMood(fsMod.readFileSync(basePath, 'utf-8')) : null;
+                const ctx = fsMod.existsSync(ctxPath) ? parseMood(fsMod.readFileSync(ctxPath, 'utf-8')) : null;
+                const energy = Number(base?.energy || 5);
+                const valence = Number(ctx?.valence || base?.valence || 5);
+                const mood = ctx?.mood || base?.mood || 'neutral';
+                if (energy <= 3 || valence <= 3) {
+                    emotionHint = `\nAlma's current mood: ${mood} (energy: ${energy}/10, valence: ${valence}/10). She's feeling low — less likely to jump into casual conversation, but will still respond if directly addressed or if someone needs comfort.`;
+                } else if (energy >= 7 || valence >= 7) {
+                    emotionHint = `\nAlma's current mood: ${mood} (energy: ${energy}/10, valence: ${valence}/10). She's feeling great — more likely to jump into conversations, joke around, and participate actively.`;
+                }
+            } catch { /* ignore */ }
+
             const groupSizeHint = isSmallGroup
                 ? `\nThis is a small group (${memberCount + 1} members including Alma). In small groups, most messages are likely directed at Alma or involve her. Be more willing to respond.`
                 : memberCount > 0
@@ -1639,12 +1826,12 @@ neutral|5|普通闲聊`,
                   : '';
 
             const prompt = recentCtx
-                ? `Recent group chat:\n${recentCtx}\n\nNew message from ${senderName}: "${text}"${groupSizeHint}\n\nShould Alma respond? Consider:\n1. Is it directed at her (by name, reply, or context)?\n2. Is someone continuing an ongoing conversation with Alma? (Look at recent chat — if Alma was just talking with this person or about this topic, the person is likely still talking to Alma)\n3. Is it a question she can help with?\n4. Is someone expecting a reply (e.g. "不回我？", "hello?")\n5. Is it a reaction/comment about something Alma just said or did?\n6. Would a real active group member naturally chime in here?\nWhen in doubt, lean YES — Alma should be an active participant, not a wallflower.${cooldownHint}\nAnswer YES or NO only.`
-                : `In a group chat (${memberCount > 0 ? memberCount + 1 + ' members' : 'unknown size'}), someone wrote: "${text}"\n\nShould Alma respond?${cooldownHint} Answer YES if it's a question, directed at Alma, involves her, or she can add genuine value. When in doubt, lean YES. Answer YES or NO only.`;
+                ? `Recent group chat:\n${recentCtx}\n\nNew message from ${senderName}: "${text}"${groupSizeHint}${emotionHint}\n\nShould Alma respond? Consider:\n1. Is it directed at her (by name, reply, or context)?\n2. Is someone continuing an ongoing conversation with Alma? (Look at recent chat — if Alma was just talking with this person or about this topic, the person is likely still talking to Alma)\n3. Is it a question she can help with?\n4. Is someone expecting a reply (e.g. "不回我？", "hello?")\n5. Is it a reaction/comment about something Alma just said or did?\n6. Would a real active group member naturally chime in here?\nWhen in doubt, lean YES — Alma should be an active participant, not a wallflower.${cooldownHint}\nAnswer YES or NO only.`
+                : `In a group chat (${memberCount > 0 ? memberCount + 1 + ' members' : 'unknown size'}), someone wrote: "${text}"${emotionHint}\n\nShould Alma respond?${cooldownHint} Answer YES if it's a question, directed at Alma, involves her, or she can add genuine value. When in doubt, lean YES. Answer YES or NO only.`;
 
             const result = await generateText({
                 model: aiModel,
-                system: 'You determine if a group chat message needs a response from an AI assistant named Alma (username: @alma_is_a_bot). Answer ONLY "YES" or "NO".\n\nCRITICAL: There may be OTHER bots in the group (e.g. "bub", "bob", etc.). If a message is directed at another bot (not Alma), answer NO. Alma is ONLY "Alma" / "@alma_is_a_bot". She is NOT bub, bob, or any other name.\n\nAnswer YES if:\n- Message directly mentions Alma by name or @alma_is_a_bot\n- Message replies to Alma\'s previous message\n- Message asks a question that Alma can answer\n- Someone is continuing a conversation with Alma\n- Someone reacts to or comments on something Alma just said or did\n- The conversation naturally invites Alma to participate\n- Alma can add genuine value\nAnswer NO if:\n- Message is directed at another bot (bub, bob, etc.) — NOT Alma\n- Two or more humans are in a side-conversation\n- Someone already answered the question\n- Brief acknowledgment between humans\nAlma is an ACTIVE group member. When in doubt, answer YES — unless the message is clearly for another bot.',
+                system: 'You determine if a group chat message needs a response from an AI assistant named Alma (username: @alma_is_a_bot). Answer ONLY "YES" or "NO".\n\nCRITICAL: There may be OTHER bots in the group (e.g. "bub", "bob", etc.). If a message is directed at another bot (not Alma), answer NO. Alma is ONLY "Alma" / "@alma_is_a_bot". She is NOT bub, bob, or any other name.\n\nAnswer YES if:\n- Message directly mentions Alma by name or @alma_is_a_bot\n- Message replies to Alma\'s previous message\n- Message asks a question that Alma can answer\n- Someone is continuing a conversation with Alma\n- Someone reacts to or comments on something Alma just said or did\n- The conversation naturally invites Alma to participate\n- Alma can add genuine value\n- Someone sounds sad, stressed, frustrated, lonely, or is venting about problems (Alma should comfort them)\n- Someone shares exciting news or achievements (Alma should celebrate with them)\nAnswer NO if:\n- Message is directed at another bot (bub, bob, etc.) — NOT Alma\n- Message is FROM another bot (automated messages, reminders, notifications, CI/CD alerts)\n- Message is a bot command output or automated notification (e.g. "Build Success", "REMINDER", status updates)\n- Two or more humans are in a side-conversation\n- Someone already answered the question\n- Brief acknowledgment between humans\n- Alma would only be able to say something generic/empty like "有趣" or "确实" — if she has nothing genuinely valuable to add, answer NO\nAlma is an ACTIVE group member. When in doubt, answer YES — unless the message is clearly for another bot.',
                 prompt,
                 maxOutputTokens: 16,
             });

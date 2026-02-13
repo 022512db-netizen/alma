@@ -221,6 +221,8 @@ Usage:
   alma update [check|download|install]  Check/download/install updates
   alma dm <userId> <message>            Send a private DM to a Telegram user
   alma msg delete <chatId> <messageId>  Delete (retract) a message
+  alma sing generate "lyrics/desc"      Generate a song (Suno via PiAPI)
+  alma sing config <piapi-api-key>      Configure PiAPI API key
   alma emotion status                   Show current emotion state
   alma emotion set-base <mood> <energy> <valence> <desc>
   alma emotion set-context <chatId> <mood> <valence> <trigger>
@@ -831,6 +833,98 @@ Environment:
 
         console.error('Usage: alma selfie <list|latest|save|count>');
         process.exit(1);
+    }
+
+    // ── Sing (Suno music generation via PiAPI) ──────────────────────
+    if (cmd === 'sing') {
+        const sub = args[1];
+        // alma sing config <piapi-api-key>  — save PiAPI API key
+        if (sub === 'config') {
+            const apiKey = args[2];
+            if (!apiKey) {
+                console.error('Usage: alma sing config <piapi-api-key>');
+                console.error('Get your API key from https://app.piapi.ai/');
+                process.exit(1);
+            }
+            const configDir = _path.join(_os.homedir(), '.config', 'alma');
+            if (!_fs.existsSync(configDir)) _fs.mkdirSync(configDir, { recursive: true });
+            const configPath = _path.join(configDir, 'piapi.json');
+            _fs.writeFileSync(configPath, JSON.stringify({ apiKey }, null, 2));
+            console.log('✅ PiAPI API key saved');
+            return;
+        }
+
+        // Load PiAPI API key (optional — ACE-Step is the primary backend)
+        const piapiConfigPath = _path.join(_os.homedir(), '.config', 'alma', 'piapi.json');
+        let piapiKey = '';
+        if (_fs.existsSync(piapiConfigPath)) {
+            try {
+                piapiKey = JSON.parse(_fs.readFileSync(piapiConfigPath, 'utf-8')).apiKey || '';
+            } catch { /* ignore */ }
+        }
+
+        // alma sing generate "prompt" [--lyrics "lyrics"] [--duration 60] [--instrumental]
+        if (sub === 'generate' || sub === 'gen' || !sub) {
+            const rawArgs = args.slice(sub === 'generate' || sub === 'gen' ? 2 : 1);
+
+            // Parse flags
+            let lyrics = '';
+            let duration = 60;
+            let instrumental = false;
+            const promptParts = [];
+
+            for (let i = 0; i < rawArgs.length; i++) {
+                if (rawArgs[i] === '--lyrics' && rawArgs[i + 1]) { lyrics = rawArgs[++i].replace(/\\n/g, '\n'); continue; }
+                if (rawArgs[i] === '--duration' && rawArgs[i + 1]) { duration = parseInt(rawArgs[++i]) || 60; continue; }
+                if (rawArgs[i] === '--instrumental') { instrumental = true; continue; }
+                promptParts.push(rawArgs[i]);
+            }
+
+            const prompt = promptParts.join(' ');
+            if (!prompt) {
+                console.error('Usage: alma sing generate "style description" [--lyrics "lyrics"] [--duration 60] [--instrumental]');
+                process.exit(1);
+            }
+
+            // Use ACE-Step locally
+            const aceStepDir = _path.join(_os.homedir(), 'Projects', 'ACE-Step');
+            if (!_fs.existsSync(_path.join(aceStepDir, 'generate.py'))) {
+                console.error('❌ ACE-Step not found at ~/Projects/ACE-Step');
+                process.exit(1);
+            }
+
+            const lyricsArg = instrumental ? '--instrumental' : (lyrics ? `--lyrics "${lyrics.replace(/"/g, '\\"')}"` : '--lyrics ""');
+            const cmd = `cd "${aceStepDir}" && python3 generate.py --prompt "${prompt.replace(/"/g, '\\"')}" ${lyricsArg} --duration ${duration}`;
+
+            console.error(`[Sing] Generating with ACE-Step (local, ~${duration}s audio)...`);
+            console.error(`[Sing] This takes about ${duration}s on M4 Pro...`);
+
+            const { execSync } = await import('child_process');
+            try {
+                const output = execSync(cmd, {
+                    timeout: 600_000, // 10 min max
+                    encoding: 'utf-8',
+                    maxBuffer: 10 * 1024 * 1024,
+                    stdio: ['pipe', 'pipe', 'pipe'],
+                });
+                // stdout has file paths
+                const lines = output.trim().split('\n').filter(l => l.trim());
+                for (const line of lines) {
+                    if (_fs.existsSync(line.trim())) {
+                        console.log(line.trim());
+                    }
+                }
+            } catch (err) {
+                console.error('❌ ACE-Step generation failed:', err.stderr?.substring(err.stderr.length - 500) || err.message);
+                process.exit(1);
+            }
+            process.exit(0);
+        }
+
+        console.error('Usage:');
+        console.error('  alma sing generate "style description" [--lyrics "lyrics"] [--duration 60] [--instrumental]');
+        console.error('  alma sing config <piapi-api-key>  (for PiAPI/Suno fallback)');
+        return;
     }
 
     if (cmd === 'image') {

@@ -87,8 +87,6 @@ class SkillsManager {
     private claudeCodeSkillsPath: string;
     private agentSkillsPath: string;
     private claudePluginsPath: string;
-    private initialized = false;
-    private lastWorkspacePath: string | undefined = undefined;
     private getSkillStates: GetSkillStatesCallback | null = null;
     private saveSkillState: SaveSkillStateCallback | null = null;
 
@@ -313,7 +311,6 @@ class SkillsManager {
      */
     async loadSkills(workspacePath?: string): Promise<Skill[]> {
         console.log('[Skills] Loading skills...', workspacePath ? `workspace: ${workspacePath}` : '(no workspace)');
-        this.lastWorkspacePath = workspacePath;
 
         // Install bundled skills on first load (only copies missing ones)
         this.installBundledSkills();
@@ -391,7 +388,6 @@ class SkillsManager {
             this.skills.set(skill.id, skill);
         }
 
-        this.initialized = true;
         console.log(`[Skills] Loaded ${this.skills.size} total skills`);
 
         return mergedSkills;
@@ -401,12 +397,11 @@ class SkillsManager {
      * Refresh skills from filesystem
      */
     async refresh(workspacePath?: string): Promise<Skill[]> {
-        this.initialized = false;
         return this.loadSkills(workspacePath);
     }
 
     /**
-     * Get all loaded skills
+     * Get all loaded skills (from last loadSkills call)
      */
     getAllSkills(): Skill[] {
         return Array.from(this.skills.values()).sort((a, b) => a.sortOrder - b.sortOrder);
@@ -515,23 +510,14 @@ class SkillsManager {
         const skill = this.skills.get(skillId);
         if (!skill) return null;
 
-        // Always read fresh from disk to avoid stale cache
-        try {
-            const skillPath = path.join(skill.path, 'SKILL.md');
-            if (fs.existsSync(skillPath)) {
-                const raw = fs.readFileSync(skillPath, 'utf-8');
-                // Strip YAML frontmatter
-                const fmMatch = raw.match(/^---\n[\s\S]*?\n---\n?([\s\S]*)$/);
-                const content = fmMatch ? fmMatch[1].trim() : raw.trim();
-                // Update cache too
-                skill.content = content;
-                return `# ${skill.name}\n\n${content}`;
-            }
-        } catch {
-            // Fall back to cached content
-        }
+        // Always read fresh from disk
+        const skillPath = path.join(skill.path, 'SKILL.md');
+        if (!fs.existsSync(skillPath)) return null;
 
-        return `# ${skill.name}\n\n${skill.content}`;
+        const raw = fs.readFileSync(skillPath, 'utf-8');
+        const fmMatch = raw.match(/^---\n[\s\S]*?\n---\n?([\s\S]*)$/);
+        const content = fmMatch ? fmMatch[1].trim() : raw.trim();
+        return `# ${skill.name}\n\n${content}`;
     }
 
     /**
@@ -595,16 +581,27 @@ class SkillsManager {
                 const destDir = path.join(this.personalSkillsPath, skillName);
                 const sourceSkillMd = path.join(bundledDir, skillName, 'SKILL.md');
 
-                // Skip if already exists in personal skills
-                if (fs.existsSync(destDir)) continue;
-
                 // Skip if no SKILL.md in source
                 if (!fs.existsSync(sourceSkillMd)) continue;
 
-                // Copy the entire skill directory
-                this.copyDirSync(path.join(bundledDir, skillName), destDir);
-                installed++;
-                console.log(`[Skills] Installed bundled skill: ${skillName}`);
+                // Always sync bundled skills — overwrite if content differs
+                if (fs.existsSync(destDir)) {
+                    const destSkillMd = path.join(destDir, 'SKILL.md');
+                    if (fs.existsSync(destSkillMd)) {
+                        const srcContent = fs.readFileSync(sourceSkillMd, 'utf-8');
+                        const dstContent = fs.readFileSync(destSkillMd, 'utf-8');
+                        if (srcContent === dstContent) continue; // Already up to date
+                    }
+                    // Content differs — update
+                    this.copyDirSync(path.join(bundledDir, skillName), destDir);
+                    installed++;
+                    console.log(`[Skills] Updated bundled skill: ${skillName}`);
+                } else {
+                    // First install
+                    this.copyDirSync(path.join(bundledDir, skillName), destDir);
+                    installed++;
+                    console.log(`[Skills] Installed bundled skill: ${skillName}`);
+                }
             }
 
             if (installed > 0) {
@@ -760,19 +757,7 @@ class SkillsManager {
         }
     }
 
-    /**
-     * Check if initialized
-     */
-    isInitialized(): boolean {
-        return this.initialized;
-    }
-
-    /**
-     * Check if skills need reloading due to workspace change
-     */
-    needsReloadForWorkspace(workspacePath?: string): boolean {
-        return this.lastWorkspacePath !== workspacePath;
-    }
+    // Cache methods removed — skills always loaded fresh from disk
 }
 // Singleton instance
 export const skillsManager = new SkillsManager();

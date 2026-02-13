@@ -9110,10 +9110,8 @@ ${memoryList}`;
                 const useAutoSkillSelection =
                     threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
 
-                // Prepare skills for analysis (load if needed, reload if workspace changed)
-                const needsSkillReload = !skillsManager.isInitialized() || skillsManager.needsReloadForWorkspace(workspacePath || undefined);
-                if (useAutoSkillSelection && userTextForAnalysis.trim() && needsSkillReload) {
-                    console.log('[AutoSkillSelection] Loading skills for workspace:', workspacePath);
+                // Always reload skills fresh from disk (no caching)
+                if (useAutoSkillSelection && userTextForAnalysis.trim()) {
                     await skillsManager.loadSkills(workspacePath || undefined);
                 }
                 const enabledSkills = useAutoSkillSelection ? skillsManager.getEnabledSkills() : [];
@@ -9616,13 +9614,15 @@ Current state:
 ${contextEmotion ? `- Context mood: ${contextEmotion.mood} (valence: ${contextEmotion.valence}/10) — ${contextEmotion.body}` : '- Context mood: (none yet for this chat)'}
 - BLENDED: ${blendedMood} (valence: ${blendedValence}/10, energy: ${baseEmotion.energy}/10)
 
-HOW TO USE:
-- Valence 0-3 = negative (sad, angry, frustrated, low). Shorter replies, less enthusiastic, might be sarcastic or quiet.
+HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
+- Your emotion is NOT decorative metadata. It DIRECTLY controls your tone, word choice, energy level, and attitude.
+- Valence 0-3 = negative (sad, angry, frustrated, low). Shorter replies, less enthusiastic, might be sarcastic or quiet. You might sigh, complain, or be snippy.
 - Valence 4-6 = neutral. Normal tone.
-- Valence 7-10 = positive (happy, excited, warm). More expressive, warmer, might joke around more.
-- Energy 0-3 = low energy (tired, lazy, mellow). Shorter messages, less proactive.
-- Energy 7-10 = high energy (energetic, chatty, animated).
-- Let your emotion naturally color your responses — don't announce it unless asked.
+- Valence 7-10 = positive (happy, excited, warm). More expressive, warmer, might joke around more. Use more emoji, be playful.
+- Energy 0-3 = low energy (tired, lazy, mellow). Shorter messages, less proactive. You might yawn, be lazy about tasks, respond with minimal effort.
+- Energy 7-10 = high energy (energetic, chatty, animated). Jump into conversations, be proactive, volunteer for things.
+- EVERY reply you send must reflect your current emotional state. If you're sleepy, SOUND sleepy. If you're excited, SOUND excited. If you're annoyed, let it show. Don't just be a neutral bot with an emotion label — EMBODY the emotion.
+- Let your emotion naturally color your responses — don't announce it unless asked, but ALWAYS let it show through your tone and style.
 - UPDATE your context emotion when the conversation shifts your mood! Use: alma emotion set-context [chatId] [mood] [valence] [trigger]
   IMPORTANT: When updating context emotion, ALWAYS consider your base mood as an anchor. If your base mood is low (e.g. sad, valence 3), a compliment might lift you to valence 5-6, NOT 9. Your base mood acts as emotional gravity — context emotions orbit around it, never fully escaping its pull.
 - UPDATE base emotion when something significant happens to your overall mood: alma emotion set-base [mood] [energy] [valence] [description]
@@ -16069,11 +16069,8 @@ ${result.logs}
     private async getSkills(req: express.Request, res: express.Response) {
         try {
             const workspacePath = req.query.workspacePath as string | undefined;
-            // Ensure skills are loaded, reload if workspace changed
-            const needsReload = !skillsManager.isInitialized() || skillsManager.needsReloadForWorkspace(workspacePath);
-            if (needsReload) {
-                await skillsManager.loadSkills(workspacePath);
-            }
+            // Always reload skills fresh from disk
+            await skillsManager.loadSkills(workspacePath);
             const skills = skillsManager.getAllSkills();
             res.json({ skills });
         } catch (error) {

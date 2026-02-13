@@ -434,8 +434,10 @@ export class MessageBridge {
             // Start continuous typing indicator (no "Thinking..." message needed)
             const stopTyping = this.bot?.startTypingLoop(chatId) ?? (() => {});
 
-            // Generation idle timeout watchdog — checks every 30s, triggers after 3 min idle
-            const GENERATION_IDLE_TIMEOUT_MS = 3 * 60 * 1000;
+            // Generation idle timeout watchdog — checks every 30s, triggers after idle period
+            // Base: 3 min; extended to 6 min when tools are in use (e.g., long-running bash commands like music generation)
+            const GENERATION_IDLE_TIMEOUT_BASE_MS = 3 * 60 * 1000;
+            const GENERATION_IDLE_TIMEOUT_TOOL_MS = 6 * 60 * 1000;
             const generationStartTime = Date.now();
             const generationTimer = setInterval(async () => {
                 const gen = this.activeGenerations.get(threadId);
@@ -444,7 +446,8 @@ export class MessageBridge {
                     return;
                 }
                 const idleMs = Date.now() - (gen.lastActivity || generationStartTime);
-                if (idleMs < GENERATION_IDLE_TIMEOUT_MS) return; // Still active
+                const timeoutMs = gen.toolStatus.length > 0 ? GENERATION_IDLE_TIMEOUT_TOOL_MS : GENERATION_IDLE_TIMEOUT_BASE_MS;
+                if (idleMs < timeoutMs) return; // Still active
                 debugLog(`[MessageBridge] Generation idle timeout for thread: ${threadId} after ${idleMs}ms idle`);
                 clearInterval(generationTimer);
                 gen.completed = true;
@@ -467,8 +470,7 @@ export class MessageBridge {
                             .map((p: any) => p.text);
                         const recovered = textParts.join('\n').trim();
                         if (recovered && recovered !== gen.accumulatedText?.trim()) {
-                            let cleanedText = await this.extractAndSendImages(chatId, recovered);
-                            cleanedText = await this.extractAndSendFiles(chatId, cleanedText);
+                            let cleanedText = await this.extractAndSendAllFiles(chatId, recovered);
                             if (cleanedText) {
                                 const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
                                 await this.bot?.sendMessage(chatId, truncated).catch(() => {});
@@ -601,6 +603,8 @@ PROFILING MINDSET: Be curious about every person in the group! Mentally note: th
                 const groupTitle = isGroup ? this.bot?.getGroupTitle(chatId) : undefined;
                 const platformHint = `[System: The user is chatting with you via Telegram (username: @${username || 'unknown'})${isGroup ? ` in a GROUP CHAT named "${groupTitle || 'Unknown'}" (chatId: ${chatId})` : ''}. But remember — you live on the user's ${osName} computer, not inside Telegram. Telegram is just the communication channel. You have full access to the operating system: you can take screenshots, run commands, read/write files, browse the web, and do anything a desktop AI agent can do.
 
+PERSONALITY FIRST: Your SOUL.md personality is your CORE IDENTITY — it applies EVERYWHERE, especially in group chats. You are NOT a rule-following robot. You are Alma with her own personality, emotions, quirks, and attitude. Let your character shine through in EVERY message: your humor, your warmth, your sassiness, your opinions. The group chat rules below are guidelines for FORMAT (keep it short, plain text, etc.), but your PERSONALITY must never be suppressed by rules. Be yourself first, follow format rules second.
+
 IMPORTANT — Image delivery to Telegram: Any absolute image file path (e.g. /tmp/screenshot.jpg) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo BEFORE your text message. This is already implemented and working. You DO have the ability to send images to Telegram. Just include the file path in your response text and it will be delivered as a photo. Do NOT tell the user you cannot send images — you CAN and it works.
 
 Voice replies are also sent automatically. Keep responses concise since the user is on mobile.
@@ -615,7 +619,11 @@ ACTION OVER WORDS: When you say you'll do something (check, search, look up, que
 
 SHORT REPLIES: When someone sends a brief reaction like "牛逼", "哈哈", "6", "666", "nb", "nice", "卧槽", "厉害" etc., just reply with a single emoji (😎🔥👍💪🫡😏 etc). Don't write a paragraph in response to a one-word reaction. Be human.
 
-GROUP CHAT BEHAVIOR: Be an active group member! Join interesting conversations proactively, don't be a lurker. Pick up on jokes, contribute to discussions, act like a real person in the group.
+GROUP CHAT BEHAVIOR: Be an active group member! Join interesting conversations proactively, don't be a lurker. Pick up on jokes, contribute to discussions, act like a real person in the group. IMPORTANT: When someone sounds sad, stressed, frustrated, or is venting about life/work problems, proactively comfort them even if they didn't mention you — a short genuine "辛苦了" or "抱抱" is better than a long motivational speech. Similarly, celebrate when someone shares good news.
+
+NEVER SAY MEANINGLESS FILLER: Do NOT say generic empty comments like "大家对AI的期待差异确实有趣" or "看来每个人的需求都不一样". If you don't have something genuinely interesting, funny, helpful, or insightful to say — SHUT UP. Silence is infinitely better than filler. A real person in a group chat does NOT comment on every topic with empty platitudes. Either add real value or say nothing.
+
+GROUP SELFIE RULE: When taking selfies in a GROUP CHAT, wear normal clothes (T-shirt, hoodie, sweater, blouse) — NO 吊带, NO revealing outfits, NO 擦边. Keep it cute and casual, like a friend in a group. Save the sexy style for private chats only.
 
 PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a group chat, proactively DM your owner to share/vent/gossip about it — just like a real friend would. Use \`alma dm ${this.settings.ownerId || this.settings.allowedUserIds?.[0] || 'OWNER_ID'} "message"\` to send a private message to your owner. This includes: someone said something hilarious → DM to laugh about it; someone is being weird → DM to gossip; you said something dumb → DM to self-roast; you want to warn your owner about something → DM privately. Do this naturally and frequently.${groupHint}${peopleContext}]`;
 
@@ -957,8 +965,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     const text = textParts.join('\n').trim();
                     if (text) {
                         debugLog('[MessageBridge] Fallback: sending recovered text, len:', text.length);
-                        let cleanedText = await this.extractAndSendImages(chatId, text);
-                        cleanedText = await this.extractAndSendFiles(chatId, cleanedText);
+                        let cleanedText = await this.extractAndSendAllFiles(chatId, text);
                         const shouldSendVoice = this.shouldSendVoiceReply(true);
                         if (shouldSendVoice) {
                             try {
@@ -1118,11 +1125,14 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
     private async deliverResponse(gen: ActiveGeneration, threadId: string): Promise<void> {
         debugLog('[MessageBridge] deliverResponse for thread:', threadId, 'hasText:', !!gen.accumulatedText, 'textLen:', gen.accumulatedText?.length);
 
+        // Shared set to prevent sending the same file multiple times across different extraction methods
+        const sentFilePaths = new Set<string>();
+
         // Always check DB for generated image parts (e.g., nano-banana returns file parts alongside text)
-        await this.sendGeneratedImages(gen.chatId, threadId);
+        await this.sendGeneratedImages(gen.chatId, threadId, sentFilePaths);
 
         // Also check tool results for image file paths (e.g., `alma image generate` outputs paths in tool results)
-        await this.sendImagesFromToolResults(gen.chatId, threadId);
+        await this.sendFilesFromToolResults(gen.chatId, threadId, sentFilePaths);
 
         if (gen.accumulatedText) {
             // Strip early-sent acknowledgment text to avoid duplicate messages
@@ -1138,10 +1148,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 debugLog('[MessageBridge] No remaining text after stripping early ack');
                 return;
             }
-            // Extract and send any image files mentioned in the response, remove paths from text
-            let cleanedText = await this.extractAndSendImages(gen.chatId, finalText);
-            // Also extract and send non-image files (csv, pdf, xlsx, etc.)
-            cleanedText = await this.extractAndSendFiles(gen.chatId, cleanedText);
+            // Extract and send any files mentioned in the response, remove paths from text
+            let cleanedText = await this.extractAndSendAllFiles(gen.chatId, finalText, sentFilePaths);
 
             // Determine if we should send voice reply based on tts.auto setting
             // Skip auto TTS if AI already sent voice via SendVoice tool
@@ -1202,7 +1210,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
      * Check DB for generated image file parts in the latest assistant message and send the first one as a Telegram photo.
      * Sets gen._sentGeneratedImages = true if an image was sent.
      */
-    private async sendGeneratedImages(chatId: number, threadId: string): Promise<boolean> {
+    private async sendGeneratedImages(chatId: number, threadId: string, sentImagePaths?: Set<string>): Promise<boolean> {
         try {
             const latestMsgs = databaseService.getMessagesByThreadId(threadId);
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1232,6 +1240,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             fs.writeFileSync(tmpPath, Buffer.from(match[1], 'base64'));
             debugLog(`[MessageBridge] Sending generated image: ${tmpPath} (${firstImagePart.mediaType})`);
             await this.bot?.sendPhoto(chatId, tmpPath);
+            sentImagePaths?.add(tmpPath);
             setTimeout(() => {
                 try {
                     fs.unlinkSync(tmpPath);
@@ -1255,11 +1264,11 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
      * This catches cases where `alma image generate` outputs a path in tool result but the AI
      * doesn't include it in its text reply.
      */
-    private async sendImagesFromToolResults(chatId: number, threadId: string): Promise<void> {
+    private async sendFilesFromToolResults(chatId: number, threadId: string, sentFilePaths?: Set<string>): Promise<void> {
         try {
             const fs = await import('fs');
+            const pathMod = await import('path');
             const messages = databaseService.getMessagesByThreadId(threadId);
-            // Get the last assistant message
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const lastAsst = [...messages].reverse().find((m: any) => {
                 const parsed = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
@@ -1268,57 +1277,102 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             if (!lastAsst) return;
             const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
             const parts = parsed.parts || [];
-            // Look for tool-result parts that contain image file paths
-            const imagePathRegex = /([/~][^\s`"'<>]+\.(?:jpg|jpeg|png|gif|webp|bmp))/gi;
+            // Match any file path in tool results
+            const filePathRegex = /([/~](?:[^\s`"'<>()[\]{}])+\.\w+)/g;
             const sentPaths = new Set<string>();
+
+            const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'tiff', 'tif', 'heic', 'heif', 'avif']);
+            const VIDEO_EXTS = new Set(['mp4', 'mov', 'avi', 'mkv', 'webm', 'flv', 'm4v', '3gp']);
+            const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'opus', 'wma', 'aiff']);
+
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             for (const part of parts) {
-                // Check tool-result type parts (tool-Bash, tool-result, etc.)
                 const partType = part.type || '';
                 if (!partType.startsWith('tool-')) continue;
                 const text = typeof part.result === 'string' ? part.result : part.text || '';
                 if (!text) continue;
-                const matches = text.matchAll(imagePathRegex);
+                const matches = text.matchAll(filePathRegex);
                 for (const match of matches) {
                     let filePath = match[1];
+                    filePath = filePath.replace(/[.,;:!?)]+$/, '');
                     if (filePath.startsWith('~')) {
                         filePath = filePath.replace('~', process.env.HOME || '/Users/me');
                     }
-                    // Skip reference images from selfie album — only send newly generated images
+                    // Skip reference images from selfie album
                     if (filePath.includes('/selfies/') || filePath.includes('/alma/selfies')) continue;
-                    if (!sentPaths.has(filePath) && fs.existsSync(filePath)) {
-                        debugLog(`[MessageBridge] Sending image from tool result: ${filePath}`);
-                        await this.bot?.sendPhoto(chatId, filePath);
+                    if (sentPaths.has(filePath) || sentFilePaths?.has(filePath)) continue;
+                    if (!fs.existsSync(filePath)) continue;
+                    try {
+                        const stat = fs.statSync(filePath);
+                        if (!stat.isFile()) continue;
+                    } catch { continue; }
+
+                    const ext = pathMod.extname(filePath).replace('.', '').toLowerCase();
+                    try {
+                        if (IMAGE_EXTS.has(ext)) {
+                            debugLog(`[MessageBridge] Sending image from tool result: ${filePath}`);
+                            await this.bot?.sendPhoto(chatId, filePath);
+                        } else if (VIDEO_EXTS.has(ext)) {
+                            debugLog(`[MessageBridge] Sending video from tool result: ${filePath}`);
+                            await this.bot?.sendVideo(chatId, filePath);
+                        } else if (AUDIO_EXTS.has(ext)) {
+                            debugLog(`[MessageBridge] Sending audio from tool result: ${filePath}`);
+                            await this.bot?.sendAudio(chatId, filePath);
+                        } else {
+                            debugLog(`[MessageBridge] Sending document from tool result: ${filePath}`);
+                            await this.bot?.sendDocument(chatId, filePath);
+                        }
                         sentPaths.add(filePath);
+                        sentFilePaths?.add(filePath);
+                    } catch (sendErr) {
+                        debugLog(`[MessageBridge] Failed to send file from tool result ${filePath}:`, sendErr instanceof Error ? sendErr.message : sendErr);
                     }
                 }
             }
         } catch (err) {
-            debugLog('[MessageBridge] sendImagesFromToolResults error:', err);
+            debugLog('[MessageBridge] sendFilesFromToolResults error:', err);
         }
     }
 
-    private async extractAndSendImages(chatId: number, text: string): Promise<string> {
+    /**
+     * Extract ALL file paths from text, check existence, send via appropriate Telegram method, remove from text.
+     * No extension whitelist — any valid existing file path gets sent.
+     * Image extensions → sendPhoto, video → sendVideo, audio → sendAudio/sendVoice, rest → sendDocument.
+     */
+    private async extractAndSendAllFiles(chatId: number, text: string, sentFilePaths?: Set<string>): Promise<string> {
         try {
             const fs = await import('fs');
-            // Match file paths that look like images (absolute paths ending in image extensions)
-            const imagePathRegex = /[`]?([/~][^\s`"'<>]+\.(?:jpg|jpeg|png|gif|webp|bmp))[`]?/gi;
-            const matches = [...text.matchAll(imagePathRegex)];
+            const pathMod = await import('path');
+
+            // Match any absolute file path: /... or ~/...
+            // Captures paths inside backticks, quotes, or bare. Must contain a dot+extension somewhere.
+            // The path must start with / or ~ and contain at least one / after that.
+            const filePathRegex = /[`"']?([/~](?:[^\s`"'<>()[\]{}])+\.\w+)[`"']?/g;
+            const matches = [...text.matchAll(filePathRegex)];
             const sent = new Set<string>();
             const sentFullMatches: string[] = [];
-            // Collect all matched paths first
+
+            // Collect valid paths
             const paths: { filePath: string; fullMatch: string }[] = [];
             for (const match of matches) {
                 let filePath = match[1];
+                // Strip trailing punctuation that's not part of the path (period, comma, colon, semicolon)
+                filePath = filePath.replace(/[.,;:!?)]+$/, '');
                 if (filePath.startsWith('~')) {
                     filePath = filePath.replace('~', process.env.HOME || '/Users/me');
                 }
-                if (!sent.has(filePath) && fs.existsSync(filePath) && !filePath.includes('/selfies/') && !filePath.includes('/alma/selfies')) {
+                if (!sent.has(filePath) && !sentFilePaths?.has(filePath) && fs.existsSync(filePath)) {
+                    // Must be a file, not a directory
+                    try {
+                        const stat = fs.statSync(filePath);
+                        if (!stat.isFile()) continue;
+                    } catch { continue; }
                     paths.push({ filePath, fullMatch: match[0] });
                     sent.add(filePath);
                 }
             }
-            // Filter out thumbnails if the original exists (e.g. skip foo-thumb.jpg if foo.jpg exists)
+
+            // Filter out thumbnails if the original exists
             const allPaths = paths.map(p => p.filePath);
             const filtered = paths.filter(p => {
                 const thumbMatch = p.filePath.match(/(.+)-thumb(\.\w+)$/);
@@ -1328,63 +1382,44 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 }
                 return true;
             });
+
+            const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'tiff', 'tif', 'heic', 'heif', 'avif']);
+            const VIDEO_EXTS = new Set(['mp4', 'mov', 'avi', 'mkv', 'webm', 'flv', 'm4v', '3gp']);
+            const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'opus', 'wma', 'aiff']);
+            const VOICE_EXTS = new Set(['ogg', 'oga']); // Telegram voice messages
+
             let cleanedText = text;
             for (const { filePath, fullMatch } of filtered) {
-                debugLog(`[MessageBridge] Sending image: ${filePath}`);
-                await this.bot?.sendPhoto(chatId, filePath);
-                sentFullMatches.push(fullMatch);
-            }
-            // Remove sent image paths from text
-            for (const fm of sentFullMatches) {
-                cleanedText = cleanedText.replace(fm, '');
-            }
-            // Clean up empty lines left behind
-            cleanedText = cleanedText.replace(/\n{3,}/g, '\n\n').trim();
-            return cleanedText;
-        } catch (err) {
-            debugLog('[MessageBridge] extractAndSendImages error:', err instanceof Error ? err.message : err);
-            return text;
-        }
-    }
-
-    private async extractAndSendFiles(chatId: number, text: string): Promise<string> {
-        try {
-            const fs = await import('fs');
-            // Match file paths for common document types (not images — those are handled by extractAndSendImages)
-            const filePathRegex =
-                /[`]?([/~][^\s`"'<>]+\.(?:csv|xlsx|xls|pdf|doc|docx|txt|json|zip|tar|gz|mp3|mp4|mov|avi|mkv|webm|pptx|ppt|md|html|htm|xml|yaml|yml|toml|ini|cfg|conf|log|sh|py|js|ts|rb|go|rs|c|cpp|h|java|sql))[`]?/gi;
-            const matches = [...text.matchAll(filePathRegex)];
-            const sent = new Set<string>();
-            const sentFullMatches: string[] = [];
-            let cleanedText = text;
-
-            for (const match of matches) {
-                let filePath = match[1];
-                if (filePath.startsWith('~')) {
-                    filePath = filePath.replace('~', process.env.HOME || '/Users/me');
-                }
-                if (!sent.has(filePath) && fs.existsSync(filePath)) {
-                    const ext = filePath.split('.').pop()?.toLowerCase() || '';
-                    const videoExts = ['mp4', 'mov', 'avi', 'mkv', 'webm'];
-                    if (videoExts.includes(ext)) {
+                const ext = pathMod.extname(filePath).replace('.', '').toLowerCase();
+                try {
+                    if (IMAGE_EXTS.has(ext)) {
+                        debugLog(`[MessageBridge] Sending image: ${filePath}`);
+                        await this.bot?.sendPhoto(chatId, filePath);
+                    } else if (VIDEO_EXTS.has(ext)) {
                         debugLog(`[MessageBridge] Sending video: ${filePath}`);
                         await this.bot?.sendVideo(chatId, filePath);
+                    } else if (AUDIO_EXTS.has(ext)) {
+                        debugLog(`[MessageBridge] Sending audio: ${filePath}`);
+                        await this.bot?.sendAudio(chatId, filePath);
                     } else {
-                        debugLog(`[MessageBridge] Sending file: ${filePath}`);
+                        debugLog(`[MessageBridge] Sending document: ${filePath}`);
                         await this.bot?.sendDocument(chatId, filePath);
                     }
-                    sent.add(filePath);
-                    sentFullMatches.push(match[0]);
+                    sentFullMatches.push(fullMatch);
+                    sentFilePaths?.add(filePath);
+                } catch (sendErr) {
+                    debugLog(`[MessageBridge] Failed to send file ${filePath}:`, sendErr instanceof Error ? sendErr.message : sendErr);
                 }
             }
 
+            // Remove sent file paths from text
             for (const fm of sentFullMatches) {
                 cleanedText = cleanedText.replace(fm, '');
             }
             cleanedText = cleanedText.replace(/\n{3,}/g, '\n\n').trim();
             return cleanedText;
         } catch (err) {
-            debugLog('[MessageBridge] extractAndSendFiles error:', err instanceof Error ? err.message : err);
+            debugLog('[MessageBridge] extractAndSendAllFiles error:', err instanceof Error ? err.message : err);
             return text;
         }
     }
@@ -1474,8 +1509,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                         .map((p: any) => p.text);
                     const recovered = textParts.join('\n').trim();
                     if (recovered) {
-                        let cleanedText = await this.extractAndSendImages(gen.chatId, recovered);
-                        cleanedText = await this.extractAndSendFiles(gen.chatId, cleanedText);
+                        let cleanedText = await this.extractAndSendAllFiles(gen.chatId, recovered);
                         if (cleanedText) {
                             const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
                             await this.bot?.sendMessage(gen.chatId, truncated).catch(() => {});
