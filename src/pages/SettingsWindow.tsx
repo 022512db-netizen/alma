@@ -18,6 +18,7 @@ import { PluginsSettings } from '@/components/settings/PluginsSettings';
 import { HooksSettings } from '@/components/settings/HooksSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { TelegramSettings } from '@/components/settings/TelegramSettings';
+import { DiscordSettings } from '@/components/settings/DiscordSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import { TTSSettings } from '@/components/settings/TTSSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
@@ -27,6 +28,7 @@ import {
     Bot,
     Cog,
     Globe,
+    MessageCircle,
     MessageCircleMore,
     Palette,
     Keyboard,
@@ -139,6 +141,12 @@ export function SettingsWindow() {
             name: 'Telegram',
             icon: <Send size={18} strokeWidth={1.6} />,
             component: TelegramSettings,
+        },
+        {
+            id: 'discord',
+            name: 'Discord',
+            icon: <MessageCircle size={18} strokeWidth={1.6} />,
+            component: DiscordSettings,
         },
         {
             id: 'websearch',

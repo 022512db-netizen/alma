@@ -168,6 +168,14 @@ export interface AppSettings {
         allowedUserIds: string[]; // Telegram user IDs allowed to use the bot (empty = all)
     };
 
+    // Discord settings
+    discord?: {
+        enabled: boolean;
+        botToken: string;
+        allowedGuildIds?: string[];
+        allowedChannelIds?: string[];
+    };
+
     // TTS settings (for text-to-speech in Telegram)
     tts: {
         provider: 'elevenlabs' | 'openai';
