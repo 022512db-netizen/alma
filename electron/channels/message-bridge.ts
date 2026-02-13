@@ -487,8 +487,10 @@ export class MessageBridge {
                 } catch {
                     /* ignore */
                 }
-                // If recovery failed or no text/images, send timeout message
-                await this.bot?.sendMessage(chatId, '⏰ 响应超时，请重试。').catch(() => {});
+                // If recovery failed or no text/images, send timeout message (only in private chats)
+                if (chatId > 0) {
+                    await this.bot?.sendMessage(chatId, '⏰ 响应超时，请重试。').catch(() => {});
+                }
             }, 30_000); // Check every 30s
 
             // Set up active generation tracking (no initial message; first message sent on first text delta)
@@ -712,17 +714,17 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 } catch (err) {
                     debugLog('[MessageBridge] WS send error:', err);
                     stopTyping();
-                    await this.bot?.sendMessage(chatId, '❌ 发送消息失败，请重试').catch(() => {});
+                    if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 发送消息失败，请重试').catch(() => {});
                     this.activeGenerations.delete(threadId);
                 }
             } else {
                 stopTyping();
-                await this.bot?.sendMessage(chatId, '❌ 内部连接错误，请重试');
+                if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 内部连接错误，请重试');
                 this.activeGenerations.delete(threadId);
             }
         } catch (err) {
             debugLog('[MessageBridge] handleMessage error:', err instanceof Error ? err.stack || err.message : err);
-            await this.bot?.sendMessage(chatId, '❌ 出错了，请重试').catch(() => {});
+            if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 出错了，请重试').catch(() => {});
         }
     }
 
@@ -836,7 +838,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             }
         } catch (err) {
             console.error('[MessageBridge] handleCommand error:', err);
-            await this.bot?.sendMessage(chatId, '❌ 命令执行失败').catch(() => {});
+            if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 命令执行失败').catch(() => {});
         }
     }
 
