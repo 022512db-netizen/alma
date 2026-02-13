@@ -42,6 +42,7 @@ interface TelegramUpdate {
         video_note?: { file_id: string; file_unique_id: string; duration?: number; length?: number; file_size?: number };
         caption?: string;
         date: number;
+        new_chat_members?: Array<{ id: number; first_name?: string; username?: string; is_bot?: boolean }>;
         reply_to_message?: {
             message_id: number;
             from?: { id: number; first_name?: string; username?: string; is_bot?: boolean };
@@ -290,6 +291,32 @@ export class TelegramBot {
         const chatType = msg.chat.type; // 'private', 'group', 'supergroup', 'channel'
         const isGroup = chatType === 'group' || chatType === 'supergroup';
 
+        // Detect bot being added to a new group
+        if (msg.new_chat_members && this.botId) {
+            const botAdded = msg.new_chat_members.some(m => m.id === this.botId);
+            if (botAdded && isGroup) {
+                console.log(`[TelegramBot] Bot added to group: ${msg.chat.title} (${chatId})`);
+                this.updateGroupMeta(chatId, msg.chat.title || `Group ${chatId}`, chatType);
+                // Inject a synthetic "just joined" message into group history so Alma has context
+                this.addToGroupHistory(
+                    chatId,
+                    'System',
+                    `[Alma was just added to this group by ${msg.from.first_name || msg.from.username || 'someone'}. Alma should greet the group and ask what they were discussing to get context.]`,
+                    false
+                );
+                // Trigger a response so Alma introduces herself
+                const inviterName = msg.from.first_name || msg.from.username || String(userId);
+                this.onMessage(
+                    chatId,
+                    userId,
+                    `[System: You were just invited to this group "${msg.chat.title}" (chatId: ${chatId}) by ${inviterName}. FIRST, run \`alma group context ${chatId}\` to get group info (description, pinned messages, admins, member list, and any recent chat logs). Use this to understand what the group is about. Then greet the group naturally — show you understand the vibe. If there's an ongoing conversation, comment on it or ask to catch up. Be casual, like a friend walking into a room.]`,
+                    msg.from.username,
+                    msg.message_id
+                );
+                return;
+            }
+        }
+
         // Security: check allowed users (skip for groups — group access is controlled by adding bot to group)
         if (!isGroup && this.allowedUserIds.size > 0 && !this.allowedUserIds.has(String(userId))) {
             this.sendMessage(chatId, '⛔ 你没有使用此机器人的权限').catch(() => {});
@@ -303,7 +330,21 @@ export class TelegramBot {
             const isReplyToBot = msg.reply_to_message?.from?.id === this.botId;
             const isMentioned = botUsername && text.toLowerCase().includes(`@${botUsername.toLowerCase()}`);
             const isNameMentioned = text.toLowerCase().includes('alma');
-            const isCommand = text.startsWith('/');
+            // In groups, only treat commands explicitly directed at this bot (e.g. /start@alma_bot or /start)
+            // Ignore commands directed at other bots (e.g. /bot bob)
+            const isCommand =
+                text.startsWith('/') &&
+                (() => {
+                    const cmdPart = text.split(/\s/)[0]; // e.g. "/start@alma_bot"
+                    if (cmdPart.includes('@')) {
+                        // Explicitly addressed — check if it's for us
+                        return this.botUsername ? cmdPart.toLowerCase().includes(`@${this.botUsername.toLowerCase()}`) : false;
+                    }
+                    // No @mention — could be for any bot, only handle known Alma commands
+                    const knownCommands = ['start', 'help', 'new', 'list', 'switch', 'status', 'settings'];
+                    const cmd = cmdPart.substring(1).toLowerCase();
+                    return knownCommands.includes(cmd);
+                })();
             const senderName = msg.from.first_name || msg.from.username || String(userId);
 
             // Track group metadata (name, type, members)
