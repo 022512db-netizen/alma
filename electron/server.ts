@@ -8065,6 +8065,37 @@ Output ONLY the branch name, nothing else.`,
     }
 
     // Get memory settings from app settings
+    /**
+     * Resolve all platform:userId aliases for the same person by scanning people profiles.
+     * E.g. if yetone.md has telegram_id:403000703 and discord_id:123456,
+     * given "telegram:403000703" returns ["telegram:403000703", "discord:123456"].
+     */
+    private resolveLinkedUserIds(primaryUserId: string): string[] {
+        try {
+            const peopleDir = path.join(os.homedir(), '.config', 'alma', 'people');
+            if (!fs.existsSync(peopleDir)) return [primaryUserId];
+            const files = fs.readdirSync(peopleDir).filter(f => f.endsWith('.md'));
+            for (const file of files) {
+                const content = fs.readFileSync(path.join(peopleDir, file), 'utf-8');
+                // Parse YAML frontmatter
+                const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
+                if (!fmMatch) continue;
+                const fm = fmMatch[1];
+                const telegramMatch = fm.match(/telegram_id:\s*"?(\d+)"?/);
+                const discordMatch = fm.match(/discord_id:\s*"?(\d+)"?/);
+                const ids: string[] = [];
+                if (telegramMatch) ids.push(`telegram:${telegramMatch[1]}`);
+                if (discordMatch) ids.push(`discord:${discordMatch[1]}`);
+                if (ids.includes(primaryUserId) && ids.length > 1) {
+                    return ids;
+                }
+            }
+        } catch {
+            /* ignore */
+        }
+        return [primaryUserId];
+    }
+
     private getMemorySettings(): {
         enabled: boolean;
         autoSummarize: boolean;
@@ -8213,10 +8244,11 @@ English only. Match the storage format. No quotes around output.`,
             }
 
             const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
+            const linkedIds = userId ? this.resolveLinkedUserIds(userId) : undefined;
             const relevantMemories = await memoryService.searchMemories(queryEmbedding, {
                 limit: memorySettings.maxRetrievedMemories,
                 threshold: memorySettings.similarityThreshold,
-                userId,
+                userIds: linkedIds,
             });
 
             if (relevantMemories.length > 0) {
@@ -8429,8 +8461,11 @@ Do NOT include any explanation, just output the title directly.`,
                 memoryUserId = `${memoryPlatform || 'telegram'}:${idMatch[1]}`;
             }
         }
+        const memoryLinkedIds = memoryUserId ? this.resolveLinkedUserIds(memoryUserId) : undefined;
         if (memoryUserId) {
-            console.log(`[Memory] Using userId namespace: ${memoryUserId}`);
+            console.log(
+                `[Memory] Using userId namespace: ${memoryUserId}${memoryLinkedIds && memoryLinkedIds.length > 1 ? ` (linked: ${memoryLinkedIds.join(', ')})` : ''}`
+            );
         }
 
         const createdMemories: Array<{ id: string; content: string }> = [];
@@ -8536,7 +8571,7 @@ Do NOT include any explanation, just output the title directly.`,
                     const candidates = await memoryService.searchMemories(queryEmbedding, {
                         limit: 10,
                         threshold: 0, // Get top candidates regardless of score
-                        userId: memoryUserId,
+                        userIds: memoryLinkedIds,
                     });
 
                     if (candidates.length === 0) {
@@ -8620,7 +8655,7 @@ Be precise - only select memories that truly match what the user wants to delete
                     const candidates = await memoryService.searchMemories(embedding, {
                         limit: 5,
                         threshold: 0.3, // Lower threshold to catch potential duplicates
-                        userId: memoryUserId,
+                        userIds: memoryLinkedIds,
                     });
 
                     let isDuplicate = false;
@@ -8728,7 +8763,7 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
             const relatedMemories = await memoryService.searchMemories(conversationEmbedding, {
                 limit: 20,
                 threshold: 0.3, // Lower threshold to catch potentially related memories
-                userId: memoryUserId,
+                userIds: memoryLinkedIds,
             });
 
             // Filter to only temporary memories

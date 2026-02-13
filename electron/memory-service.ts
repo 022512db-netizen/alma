@@ -93,6 +93,7 @@ export interface MemorySearchOptions {
     threadId?: string; // Filter by thread
     tags?: string[]; // Filter by tags
     userId?: string; // Filter by user namespace (for per-user memory isolation)
+    userIds?: string[]; // Multiple user IDs for same person across platforms
 }
 
 export interface AddMemoryOptions {
@@ -555,7 +556,11 @@ export class MemoryService {
         // Apply additional filters
         let filtered = memoriesData;
 
-        if (options?.userId) {
+        if (options?.userIds && options.userIds.length > 0) {
+            // Include memories for any of the linked user IDs + global memories (userId is null)
+            const idSet = new Set(options.userIds);
+            filtered = filtered.filter(m => !m.userId || idSet.has(m.userId));
+        } else if (options?.userId) {
             // Include memories for this specific user + global memories (userId is null)
             filtered = filtered.filter(m => !m.userId || m.userId === options.userId);
         }
