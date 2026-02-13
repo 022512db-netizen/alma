@@ -470,33 +470,14 @@ export class TelegramBot {
         const allImagePaths: string[] = [];
         if (replyPhotoPath) allImagePaths.push(replyPhotoPath);
 
-        // Log private chat media messages (voice, photo, video, etc.)
-        if (!isGroup) {
-            const senderName = msg.from.first_name || msg.from.username || String(userId);
-            const mediaType = msg.voice
-                ? '[voice]'
-                : msg.audio
-                  ? '[audio]'
-                  : msg.photo
-                    ? '[photo]'
-                    : msg.video
-                      ? '[video]'
-                      : msg.document
-                        ? '[document]'
-                        : msg.sticker
-                          ? '[sticker]'
-                          : null;
-            if (mediaType) {
-                const caption = msg.caption || '';
-                this.appendToChatLog(chatId, senderName, `${mediaType} ${caption}`.trim(), false, Date.now(), msg.message_id, userId, msg.from.username).catch(
-                    () => {}
-                );
-            }
-        }
-
         // Handle voice/audio messages
         const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
         if (voiceFileId) {
+            // Log voice for private chats
+            if (!isGroup) {
+                const sn = msg.from.first_name || msg.from.username || String(userId);
+                this.appendToChatLog(chatId, sn, '[voice]', false, Date.now(), msg.message_id, userId, msg.from.username).catch(() => {});
+            }
             // If replying to a photo, pass it along with voice
             if (allImagePaths.length > 0) {
                 this.onMessage(
@@ -532,6 +513,20 @@ export class TelegramBot {
                     allImagePaths.push(localPath);
                     let caption = msg.caption?.trim() || 'User sent a photo';
                     if (replyContext) caption = `${replyContext} ${caption}`;
+                    // Log photo with local path for private chats
+                    if (!isGroup) {
+                        const sn = msg.from.first_name || msg.from.username || String(userId);
+                        this.appendToChatLog(
+                            chatId,
+                            sn,
+                            `[photo: ${localPath}] ${msg.caption || ''}`.trim(),
+                            false,
+                            Date.now(),
+                            msg.message_id,
+                            userId,
+                            msg.from.username
+                        ).catch(() => {});
+                    }
                     this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, allImagePaths);
                     return;
                 }
@@ -560,6 +555,19 @@ export class TelegramBot {
                     let caption = msg.caption?.trim() || 'User sent a video';
                     if (replyContext) caption = `${replyContext} ${caption}`;
                     caption += `\n\n[Video saved at: ${localPath}]`;
+                    if (!isGroup) {
+                        const sn = msg.from.first_name || msg.from.username || String(userId);
+                        this.appendToChatLog(
+                            chatId,
+                            sn,
+                            `[video: ${localPath}] ${msg.caption || ''}`.trim(),
+                            false,
+                            Date.now(),
+                            msg.message_id,
+                            userId,
+                            msg.from.username
+                        ).catch(() => {});
+                    }
                     this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id);
                     return;
                 }
@@ -586,6 +594,19 @@ export class TelegramBot {
 
                     fs.writeFileSync(localPath, buffer);
                     const caption = msg.caption?.trim() || '';
+                    if (!isGroup) {
+                        const sn = msg.from.first_name || msg.from.username || String(userId);
+                        this.appendToChatLog(
+                            chatId,
+                            sn,
+                            `[file: ${localPath}] ${caption}`.trim(),
+                            false,
+                            Date.now(),
+                            msg.message_id,
+                            userId,
+                            msg.from.username
+                        ).catch(() => {});
+                    }
                     const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName);
                     if (isImage) {
                         const text = caption || 'User sent an image file';
