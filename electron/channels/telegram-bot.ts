@@ -292,6 +292,10 @@ export class TelegramBot {
         const chatType = msg.chat.type; // 'private', 'group', 'supergroup', 'channel'
         const isGroup = chatType === 'group' || chatType === 'supergroup';
 
+        // Persistent media directory for all downloaded files (not /tmp)
+        const mediaDir = path.join(os.homedir(), '.config', 'alma', isGroup ? 'groups' : 'chats', 'media');
+        if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
+
         // Detect bot being added to a new group
         if (msg.new_chat_members && this.botId) {
             const botAdded = msg.new_chat_members.some(m => m.id === this.botId);
@@ -363,9 +367,7 @@ export class TelegramBot {
             this.updateGroupMeta(chatId, msg.chat.title || `Group ${chatId}`, chatType);
 
             // Always track group messages for context
-            // Download group photos and documents to persistent storage so Alma can access them later
-            const mediaDir = path.join(os.homedir(), '.config', 'alma', 'groups', 'media');
-            if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
+            // Download group photos and documents to persistent storage
             let groupMediaInfo = '';
             if (msg.photo && msg.photo.length > 0) {
                 try {
@@ -507,7 +509,7 @@ export class TelegramBot {
                     const resp = await networkFetch(fileUrl);
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
-                    const localPath = `/tmp/alma-telegram-photo-${Date.now()}${ext}`;
+                    const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}${ext}`;
 
                     fs.writeFileSync(localPath, buffer);
                     allImagePaths.push(localPath);
@@ -550,7 +552,7 @@ export class TelegramBot {
                     const resp = await networkFetch(fileUrl);
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
-                    const localPath = `/tmp/alma-telegram-video-${Date.now()}.${ext}`;
+                    const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
                     fs.writeFileSync(localPath, buffer);
                     let caption = msg.caption?.trim() || 'User sent a video';
                     if (replyContext) caption = `${replyContext} ${caption}`;
@@ -590,7 +592,7 @@ export class TelegramBot {
                 if (fileUrl) {
                     const resp = await networkFetch(fileUrl);
                     const buffer = Buffer.from(await resp.arrayBuffer());
-                    const localPath = `/tmp/alma-telegram-${Date.now()}-${fileName}`;
+                    const localPath = `${mediaDir}/alma-telegram-${Date.now()}-${fileName}`;
 
                     fs.writeFileSync(localPath, buffer);
                     const caption = msg.caption?.trim() || '';
@@ -1102,7 +1104,9 @@ export class TelegramBot {
             const resp = await networkFetch(fileUrl);
             const buffer = Buffer.from(await resp.arrayBuffer());
             const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
-            const localPath = `/tmp/alma-telegram-reply-photo-${Date.now()}${ext}`;
+            const replyMediaDir = path.join(os.homedir(), '.config', 'alma', 'chats', 'media');
+            if (!fs.existsSync(replyMediaDir)) fs.mkdirSync(replyMediaDir, { recursive: true });
+            const localPath = path.join(replyMediaDir, `alma-telegram-reply-photo-${Date.now()}${ext}`);
             fs.writeFileSync(localPath, buffer);
             return localPath;
         } catch (err) {
@@ -1267,6 +1271,8 @@ export class TelegramBot {
         const pending = this.pendingDetection.get(chatId) || [];
         this.pendingDetection.delete(chatId);
         this.detectionDebounce.delete(chatId);
+        const mediaDir = path.join(os.homedir(), '.config', 'alma', chatId < 0 ? 'groups' : 'chats', 'media');
+        if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
 
         if (pending.length === 0) return;
 
@@ -1325,7 +1331,7 @@ export class TelegramBot {
                         const resp = await networkFetch(fileUrl);
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
-                        const localPath = `/tmp/alma-telegram-photo-${Date.now()}${ext}`;
+                        const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}${ext}`;
                         fs.writeFileSync(localPath, buffer);
                         let caption = msg.caption?.trim() || 'User sent a photo';
                         if (replyContext) caption = `${replyContext} ${caption}`;
@@ -1350,7 +1356,7 @@ export class TelegramBot {
                         const resp = await networkFetch(fileUrl);
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
-                        const localPath = `/tmp/alma-telegram-video-${Date.now()}.${ext}`;
+                        const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
                         fs.writeFileSync(localPath, buffer);
                         let vidText = msg.caption?.trim() || 'User sent a video';
                         vidText = `${senderPrefix} ${vidText}\n\n[Video saved at: ${localPath}]`;
@@ -1370,7 +1376,7 @@ export class TelegramBot {
                         const resp = await networkFetch(fileUrl);
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const fileName = msg.document.file_name || 'file';
-                        const localPath = `/tmp/alma-telegram-doc-${Date.now()}-${fileName}`;
+                        const localPath = `${mediaDir}/alma-telegram-doc-${Date.now()}-${fileName}`;
                         fs.writeFileSync(localPath, buffer);
                         let docText = msg.caption?.trim() || `User sent a file: ${fileName}`;
                         docText = `${senderPrefix} ${docText}\n\n[File saved at: \`${localPath}\`]`;
