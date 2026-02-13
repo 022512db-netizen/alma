@@ -5768,6 +5768,15 @@ export class APIServer {
     private getThreads(_req: express.Request, res: express.Response) {
         try {
             const threads = databaseService.getAllThreads();
+            // Filter out threads created by Telegram/Discord channel mappings (hide from UI)
+            const sqlite = databaseService.getSqlite();
+            if (sqlite) {
+                const mappedThreadIds = new Set(
+                    (sqlite.prepare('SELECT thread_id FROM channel_mappings WHERE is_active = 1').all() as Array<{ thread_id: string }>).map(r => r.thread_id)
+                );
+                const filtered = threads.filter(t => !mappedThreadIds.has(t.id));
+                return res.json(filtered);
+            }
             res.json(threads);
         } catch (error) {
             console.error('Error getting threads:', error);
