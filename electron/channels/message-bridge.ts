@@ -984,6 +984,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                             const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
                             await this.bot?.sendMessage(chatId, truncated).catch(() => {});
                         }
+                        // Mark as recently sent to prevent any further duplicate sends
+                        this.recentlySentThreads.add(data.threadId);
+                        setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
                     }
                 }
             } catch (err) {
@@ -1443,6 +1446,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 debugLog('[MessageBridge] Tool-wait recovery error:', err);
                 await this.bot?.sendMessage(gen.chatId, '⚠️ 工具执行后恢复失败，请重试。').catch(() => {});
             }
+            // Mark as recently sent BEFORE cleanup to prevent duplicate sends from generation_completed fallback
+            this.recentlySentThreads.add(threadId);
+            setTimeout(() => this.recentlySentThreads.delete(threadId), 30_000);
             this.cleanupGeneration(threadId);
         }, delayMs);
     }
