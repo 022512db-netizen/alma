@@ -488,7 +488,9 @@ export class TelegramBot {
                           : null;
             if (mediaType) {
                 const caption = msg.caption || '';
-                this.appendToChatLog(chatId, senderName, `${mediaType} ${caption}`.trim(), false, Date.now(), msg.message_id).catch(() => {});
+                this.appendToChatLog(chatId, senderName, `${mediaType} ${caption}`.trim(), false, Date.now(), msg.message_id, userId, msg.from.username).catch(
+                    () => {}
+                );
             }
         }
 
@@ -643,7 +645,16 @@ export class TelegramBot {
                 text = `[msg:${msg.message_id}] ${text}`;
                 // Log private chat messages for retrieval
                 const senderName = msg.from.first_name || msg.from.username || String(userId);
-                this.appendToChatLog(chatId, senderName, msg.text || msg.caption || '[media]', false, Date.now(), msg.message_id).catch(() => {});
+                this.appendToChatLog(
+                    chatId,
+                    senderName,
+                    msg.text || msg.caption || '[media]',
+                    false,
+                    Date.now(),
+                    msg.message_id,
+                    userId,
+                    msg.from.username
+                ).catch(() => {});
             }
             this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, allImagePaths.length > 0 ? allImagePaths : undefined);
         }
@@ -1448,7 +1459,16 @@ export class TelegramBot {
      * Append a message to the private chat log file (~/.config/alma/chats/<chatId>_<date>.log).
      * Mirrors appendToGroupLog but for 1:1 private chats — enables Alma to search/retrieve DM history.
      */
-    private async appendToChatLog(chatId: number, from: string, text: string, isBot: boolean, timestamp: number, messageId?: number): Promise<void> {
+    private async appendToChatLog(
+        chatId: number,
+        from: string,
+        text: string,
+        isBot: boolean,
+        timestamp: number,
+        messageId?: number,
+        userId?: number,
+        username?: string
+    ): Promise<void> {
         try {
             const fsMod = await import('fs');
             const pathMod = await import('path');
@@ -1460,7 +1480,8 @@ export class TelegramBot {
             const time = new Date(timestamp).toISOString().split('T')[1].substring(0, 8);
             const logFile = pathMod.default.join(logDir, `${chatId}_${date}.log`);
             const msgTag = messageId ? ` [msg:${messageId}]` : '';
-            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
+            const userTag = !isBot && userId ? ` (@${username || 'unknown'}) [id:${userId}]` : '';
+            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${from}${userTag}]`}: ${text.replace(/\n/g, ' ')}\n`;
             fsMod.appendFileSync(logFile, line, 'utf-8');
         } catch {
             // ignore
