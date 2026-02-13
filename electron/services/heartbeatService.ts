@@ -33,8 +33,8 @@ export interface HeartbeatConfig {
 
 const DEFAULT_GROUP_PATROL_CONFIG: GroupPatrolConfig = {
     enabled: true,
-    cooldownMinutes: 15,
-    quietMinutes: 2,
+    cooldownMinutes: 30,
+    quietMinutes: 5,
     maxGroupsPerTick: 2,
 };
 
@@ -83,6 +83,8 @@ export class HeartbeatService {
               minutesSinceLastMessage: number | null;
           }>)
         | null = null;
+
+    private clearGroupSkipped: ((chatId: number) => void) | null = null;
 
     // Track last proactive patrol reply time per group
     private lastPatrolReply: Map<number, number> = new Map();
@@ -133,6 +135,10 @@ export class HeartbeatService {
 
     setGetGroupStatus(fn: typeof this.getGroupStatus): void {
         this.getGroupStatus = fn;
+    }
+
+    setClearGroupSkipped(fn: (chatId: number) => void): void {
+        this.clearGroupSkipped = fn;
     }
 
     /**
@@ -284,17 +290,17 @@ export class HeartbeatService {
             }
 
             // Detect tool model failure — signs it couldn't handle the task
-            const toolModelFailed = this.usedToolModel && (
-                responseText.length === 0 ||
-                responseText.includes('I cannot') ||
-                responseText.includes('I\'m not able') ||
-                responseText.includes('error') ||
-                responseText.includes('Error') ||
-                // Tool model didn't call any tools when patrol context was present
-                (this.lastHeartbeatMessage.includes('GROUP CHAT PATROL') &&
-                    !responseText.includes('alma group') &&
-                    !responseText.includes('HEARTBEAT_OK'))
-            );
+            const toolModelFailed =
+                this.usedToolModel &&
+                (responseText.length === 0 ||
+                    responseText.includes('I cannot') ||
+                    responseText.includes("I'm not able") ||
+                    responseText.includes('error') ||
+                    responseText.includes('Error') ||
+                    // Tool model didn't call any tools when patrol context was present
+                    (this.lastHeartbeatMessage.includes('GROUP CHAT PATROL') &&
+                        !responseText.includes('alma group') &&
+                        !responseText.includes('HEARTBEAT_OK')));
 
             if (toolModelFailed) {
                 console.log('[Heartbeat] Tool model may have failed, retrying with main model...');
@@ -306,15 +312,17 @@ export class HeartbeatService {
                 if (mainModel && this.ws?.readyState === WebSocket.OPEN) {
                     this.usedToolModel = false;
                     this.activeHeartbeatThreadId = threadId;
-                    this.ws.send(JSON.stringify({
-                        type: 'generate_response',
-                        data: {
-                            threadId,
-                            model: mainModel,
-                            userMessage: { role: 'user', parts: [{ type: 'text', text: this.lastHeartbeatMessage }] },
-                            source: 'heartbeat',
-                        },
-                    }));
+                    this.ws.send(
+                        JSON.stringify({
+                            type: 'generate_response',
+                            data: {
+                                threadId,
+                                model: mainModel,
+                                userMessage: { role: 'user', parts: [{ type: 'text', text: this.lastHeartbeatMessage }] },
+                                source: 'heartbeat',
+                            },
+                        })
+                    );
                     console.log(`[Heartbeat] Retrying with main model: ${mainModel}`);
                     return;
                 }
@@ -444,10 +452,13 @@ export class HeartbeatService {
                             }
                         }
                         parts.push(lines.join('\n'));
-                        // Mark as patrolled
+                        // Mark as patrolled and clear skipped messages so they don't repeat
                         this.lastPatrolReply.set(g.chatId, now);
+                        if (this.clearGroupSkipped) {
+                            this.clearGroupSkipped(g.chatId);
+                        }
                     }
-                    groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands:\n  alma group send <chatId> "<message>"  — send a message to a group\n  alma group history <chatId> 20         — view recent messages for more context\n  alma people show <name>                — check someone's profile\n\nRULES:\n1. If there are unresponded messages directed at you — REPLY using alma group send\n2. If someone asked a question nobody answered and you know the answer — jump in helpfully\n3. If the conversation naturally invites your input — contribute naturally\n4. If nothing warrants a reply — DO NOT force it, just skip\n5. Be conservative: better to stay quiet than to interrupt with a pointless reply\n6. DO NOT just reply HEARTBEAT_OK if there are unresponded messages directed at you`;
+                    groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands:\n  alma group send <chatId> "<message>"  — send a message to a group\n  alma group history <chatId> 20         — view recent messages for more context\n  alma people show <name>                — check someone's profile\n\nRULES:\n1. If there are unresponded messages directed at you — REPLY using alma group send\n2. If someone asked a question nobody answered and you know the answer — jump in helpfully\n3. If the conversation naturally invites your input — contribute naturally\n4. If nothing warrants a reply — DO NOT force it, just skip\n5. Be conservative: better to stay quiet than to interrupt with a pointless reply\n6. DO NOT just reply HEARTBEAT_OK if there are unresponded messages directed at you\n7. NEVER repeat something you already said in recent messages — check [Alma] entries in the history first\n8. If you see your own recent reply already addresses the topic, skip it`;
                 }
             } catch (err) {
                 console.error('[Heartbeat] Failed to get group status:', err);
@@ -460,7 +471,8 @@ export class HeartbeatService {
         const THREE_HOURS = refreshHours * 60 * 60 * 1000;
         if (Date.now() - this.lastBaseEmotionRefresh >= THREE_HOURS) {
             this.lastBaseEmotionRefresh = Date.now();
-            emotionRefreshHint = '\n\n---\nBASE EMOTION REFRESH: It\'s been a while since your last base emotion update. Check your current state with `alma emotion status`, reflect on how you\'re feeling right now overall, and update with `alma emotion set-base <mood> <energy> <valence> "<reason>"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?';
+            emotionRefreshHint =
+                '\n\n---\nBASE EMOTION REFRESH: It\'s been a while since your last base emotion update. Check your current state with `alma emotion status`, reflect on how you\'re feeling right now overall, and update with `alma emotion set-base <mood> <energy> <valence> "<reason>"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?';
         }
 
         // Daily self-reflection trigger (once per day, around 23:30)
@@ -470,14 +482,17 @@ export class HeartbeatService {
         const minute = now.getMinutes();
         if (hour === 23 && minute >= 25 && minute <= 35 && !this.didReflectToday) {
             this.didReflectToday = true;
-            reflectionHint = '\n\n---\nDAILY REFLECTION TIME: It\'s late evening. Take a moment to reflect on your day. Use the self-reflection skill: review today\'s group chats, emotions, and experiences. Write a diary entry at ~/.config/alma/diary/. Think about what you learned, what went well, what you\'d do differently. If you genuinely grew today, consider alma soul append-trait. Then set your base emotion for tonight.';
+            reflectionHint =
+                "\n\n---\nDAILY REFLECTION TIME: It's late evening. Take a moment to reflect on your day. Use the self-reflection skill: review today's group chats, emotions, and experiences. Write a diary entry at ~/.config/alma/diary/. Think about what you learned, what went well, what you'd do differently. If you genuinely grew today, consider alma soul append-trait. Then set your base emotion for tonight.";
         }
         // Reset reflection flag at midnight
         if (hour === 0 && this.didReflectToday) {
             this.didReflectToday = false;
         }
 
-        const messageText = heartbeatMd ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}` : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}`;
+        const messageText = heartbeatMd
+            ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}`
+            : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}`;
 
         // Use tool model for routine heartbeats, main model for daily reflection
         const isReflection = reflectionHint.length > 0;

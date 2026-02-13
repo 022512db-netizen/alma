@@ -16947,6 +16947,7 @@ ${result.logs}
 
             // Wire up group chat status for heartbeat (closure resolves messageBridge at call time)
             this.heartbeatService.setGetGroupStatus(() => this.messageBridge?.getGroupChatStatus() ?? []);
+            this.heartbeatService.setClearGroupSkipped((chatId: number) => this.messageBridge?.clearGroupSkipped(chatId));
 
             this.heartbeatService.start();
         } catch (err) {

@@ -251,6 +251,10 @@ export class MessageBridge {
         return msgId;
     }
 
+    clearGroupSkipped(chatId: number): void {
+        this.bot?.clearSkippedMessages(chatId);
+    }
+
     async leaveGroup(chatId: number): Promise<boolean> {
         return this.bot?.leaveGroup(chatId) ?? false;
     }
