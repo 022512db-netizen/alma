@@ -96,7 +96,7 @@ export class TelegramBot {
     // Debounce for AI detection per group
     private detectionDebounce: Map<number, ReturnType<typeof setTimeout>> = new Map();
     private pendingDetection: Map<number, { senderName: string; text: string; msg: TelegramUpdate['message'] }[]> = new Map();
-    private static readonly DETECTION_DEBOUNCE_MS = 2000; // Wait 2s for messages to settle
+    private static readonly DETECTION_DEBOUNCE_MS = 1500; // Wait 1.5s for messages to settle
     private onMessage: (
         chatId: number,
         userId: number,
@@ -323,6 +323,17 @@ export class TelegramBot {
             return;
         }
 
+        // Check ignore list (skip ignored users in group chats)
+        const _ignored = isGroup && this.isUserIgnored(String(userId));
+        if (_ignored) console.log(`[TelegramBot] Ignoring user ${userId} in group ${chatId}`);
+        if (_ignored) {
+            // Still track in group history for context, but don't respond
+            const senderName = msg.from.first_name || msg.from.username || String(userId);
+            this.updateGroupMeta(chatId, msg.chat.title || `Group ${chatId}`, chatType);
+            this.addToGroupHistory(chatId, senderName, msg.text || msg.caption || '[media]', false, msg.from.username, msg.from.is_bot, userId);
+            return;
+        }
+
         // Group chat: respond to @mentions, replies to bot, commands, or contextually directed messages
         if (isGroup) {
             const text = msg.text || msg.caption || '';
@@ -417,7 +428,7 @@ export class TelegramBot {
                     /* ignore */
                 }
             }
-            this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot);
+            this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot, userId);
 
             // Debounced emotion analysis (non-blocking)
             this.debouncedEmotionAnalysis(chatId);
@@ -583,7 +594,8 @@ export class TelegramBot {
             const senderName = msg.from.first_name || msg.from.username || String(userId);
             const senderTag = msg.from.username ? ` (@${msg.from.username})` : '';
             const botTag = msg.from.is_bot ? ' [BOT]' : '';
-            text = `[From: ${senderName}${senderTag}${botTag}] ${text}`;
+            const userIdTag = ` [id:${userId}]`;
+            text = `[From: ${senderName}${senderTag}${userIdTag}${botTag}] ${text}`;
         }
 
         // Check for commands
@@ -641,6 +653,16 @@ export class TelegramBot {
                 message_id: messageId,
                 text: text.substring(0, 4096),
             });
+        }
+        return result.ok;
+    }
+
+    async deleteMessage(chatId: number, messageId: number): Promise<boolean> {
+        const result = await this.apiCall('deleteMessage', { chat_id: chatId, message_id: messageId });
+        if (result.ok) {
+            console.log(`[TelegramBot] Deleted message ${messageId} in chat ${chatId}`);
+        } else {
+            console.log(`[TelegramBot] Failed to delete message ${messageId} in chat ${chatId}:`, result.description);
         }
         return result.ok;
     }
@@ -945,6 +967,23 @@ export class TelegramBot {
         return history.slice(-limit);
     }
 
+    /**
+     * Check if a user is on the ignore list (not expired).
+     */
+    isUserIgnored(userId: string): boolean {
+        try {
+            const ignoreFile = path.join(os.homedir(), '.config', 'alma', 'ignore.json');
+            if (!fs.existsSync(ignoreFile)) return false;
+            const list = JSON.parse(fs.readFileSync(ignoreFile, 'utf-8'));
+            const entry = list.find((e: { userId: string }) => String(e.userId) === String(userId));
+            if (!entry) return false;
+            if (entry.until && new Date(entry.until) < new Date()) return false; // Expired
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     getGroupTitle(chatId: number): string | undefined {
         return this.groupMeta.get(chatId)?.title;
     }
@@ -1075,13 +1114,30 @@ export class TelegramBot {
 
         if (pending.length === 0) return;
 
+        // Check if any pending message explicitly mentions Alma (skip AI detection — always respond)
+        const botUsername = this.botUsername;
+        const explicitMention = pending.some(p => {
+            const t = (p.text || '').toLowerCase();
+            return t.includes('alma') || (botUsername && t.includes(`@${botUsername.toLowerCase()}`));
+        });
+
+        // Hard filter: if messages are clearly directed at another bot (bub/bob), skip entirely
+        const otherBotNames = ['bub', 'bob'];
+        const allText = pending.map(p => (p.text || '').toLowerCase()).join(' ');
+        const mentionsOtherBot = otherBotNames.some(name => allText.includes(name));
+        const mentionsAlma = allText.includes('alma') || (botUsername && allText.includes(`@${botUsername.toLowerCase()}`));
+        if (mentionsOtherBot && !mentionsAlma) {
+            console.log(`[TelegramBot] Skipping detection — message appears directed at another bot (bub/bob), not Alma`);
+            return;
+        }
+
         // Use the latest message for detection, but include all as context
         const latest = pending[pending.length - 1];
         const combinedText = pending.map(p => `[${p.senderName}]: ${p.text}`).join('\n');
 
-        console.log(`[TelegramBot] Debounced detection: ${pending.length} messages from group ${chatId}`);
+        console.log(`[TelegramBot] Debounced detection: ${pending.length} messages from group ${chatId}, explicitMention: ${explicitMention}`);
 
-        const directed = await this.isDirectedAtBot(chatId, latest.senderName, combinedText);
+        const directed = explicitMention || (await this.isDirectedAtBot(chatId, latest.senderName, combinedText));
         if (directed) {
             // Process the latest message through the normal handler
             // Re-emit with a flag to skip group detection
@@ -1197,7 +1253,7 @@ export class TelegramBot {
         }
     }
 
-    addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean, username?: string, isBotUser?: boolean): void {
+    addToGroupHistory(chatId: number, from: string, text: string, isBot: boolean, username?: string, isBotUser?: boolean, userId?: number): void {
         if (!this.groupHistory.has(chatId)) {
             this.groupHistory.set(chatId, []);
         }
@@ -1217,7 +1273,7 @@ export class TelegramBot {
         if (!isBot && from !== 'Alma') {
             const meta = this.groupMeta.get(chatId);
             if (meta) {
-                meta.members.set(from, { username, isBot: isBotUser || false });
+                meta.members.set(from, { username, isBot: isBotUser || false, userId });
             }
         }
 
@@ -1227,7 +1283,10 @@ export class TelegramBot {
     }
 
     // In-memory cache of group metadata for README generation
-    private groupMeta = new Map<number, { title: string; type: string; members: Map<string, { username?: string; isBot: boolean }>; lastActive: number }>();
+    private groupMeta = new Map<
+        number,
+        { title: string; type: string; members: Map<string, { username?: string; isBot: boolean; userId?: number }>; lastActive: number }
+    >();
 
     private async appendToGroupLog(chatId: number, from: string, text: string, isBot: boolean, timestamp: number): Promise<void> {
         try {
@@ -1481,7 +1540,8 @@ neutral|5|普通闲聊`,
                 const membersArr = [...meta.members.entries()].slice(0, 20).map(([name, info]) => {
                     const tag = info.username ? `@${info.username}` : '';
                     const bot = info.isBot ? ' 🤖' : '';
-                    return tag ? `${name} (${tag}${bot})` : `${name}${bot}`;
+                    const uid = info.userId ? ` [id:${info.userId}]` : '';
+                    return tag ? `${name} (${tag}${uid}${bot})` : `${name}${uid}${bot}`;
                 });
                 const lastActiveStr = new Date(meta.lastActive).toISOString().replace('T', ' ').substring(0, 19);
                 lines.push(`### ${meta.title}`);
@@ -1569,9 +1629,7 @@ neutral|5|普通闲聊`,
             const isSmallGroup = memberCount > 0 && memberCount <= 5;
 
             const cooldownHint = recentlyActive
-                ? isSmallGroup
-                    ? '\nNote: Alma replied recently (<2min). Still respond if the person is talking to Alma or asking a follow-up question.'
-                    : '\nNote: Alma replied recently (<2min). Only answer YES if this message DIRECTLY addresses Alma or is a direct follow-up question to her.'
+                ? '\nNote: Alma replied recently (<2min). Avoid replying to unrelated messages to prevent spamming, but still respond if the conversation involves Alma or she can add value.'
                 : '';
 
             const groupSizeHint = isSmallGroup
@@ -1586,7 +1644,7 @@ neutral|5|普通闲聊`,
 
             const result = await generateText({
                 model: aiModel,
-                system: 'You determine if a group chat message needs a response from an AI assistant named Alma. Answer ONLY "YES" or "NO".\nAnswer YES if:\n- Message directly mentions Alma by name\n- Message replies to Alma\'s previous message\n- Message asks a question that Alma can answer\n- Someone is continuing a conversation with Alma (look at recent context — if Alma was just talking with this person, follow-up messages are likely still directed at her)\n- Someone reacts to or comments on something Alma just said or did\n- Someone is complaining about Alma not replying\n- The conversation naturally invites Alma to participate (interesting topic, question, debate)\n- Alma can add genuine value (humor, knowledge, help)\nAnswer NO if:\n- Two or more humans are clearly in a private side-conversation\n- Someone already fully answered the question\n- It\'s a brief acknowledgment between humans ("ok", "好的")\nAlma is an ACTIVE group member. When in doubt, answer YES. She\'d rather say something unnecessary than miss a conversation she should be part of.',
+                system: 'You determine if a group chat message needs a response from an AI assistant named Alma (username: @alma_is_a_bot). Answer ONLY "YES" or "NO".\n\nCRITICAL: There may be OTHER bots in the group (e.g. "bub", "bob", etc.). If a message is directed at another bot (not Alma), answer NO. Alma is ONLY "Alma" / "@alma_is_a_bot". She is NOT bub, bob, or any other name.\n\nAnswer YES if:\n- Message directly mentions Alma by name or @alma_is_a_bot\n- Message replies to Alma\'s previous message\n- Message asks a question that Alma can answer\n- Someone is continuing a conversation with Alma\n- Someone reacts to or comments on something Alma just said or did\n- The conversation naturally invites Alma to participate\n- Alma can add genuine value\nAnswer NO if:\n- Message is directed at another bot (bub, bob, etc.) — NOT Alma\n- Two or more humans are in a side-conversation\n- Someone already answered the question\n- Brief acknowledgment between humans\nAlma is an ACTIVE group member. When in doubt, answer YES — unless the message is clearly for another bot.',
                 prompt,
                 maxOutputTokens: 16,
             });

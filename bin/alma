@@ -220,6 +220,7 @@ Usage:
   alma version                         Show Alma version
   alma update [check|download|install]  Check/download/install updates
   alma dm <userId> <message>            Send a private DM to a Telegram user
+  alma msg delete <chatId> <messageId>  Delete (retract) a message
   alma emotion status                   Show current emotion state
   alma emotion set-base <mood> <energy> <valence> <desc>
   alma emotion set-context <chatId> <mood> <valence> <trigger>
@@ -880,6 +881,16 @@ Environment:
             }
             console.error(`[Image] Using model: ${model}`);
 
+            // Auto-inject photorealistic keywords for selfie/person prompts to prevent illustration style
+            const lowerPrompt = prompt.toLowerCase();
+            const isSelfieOrPerson = lowerPrompt.includes('selfie') || lowerPrompt.includes('自拍') ||
+                lowerPrompt.includes('girl') || lowerPrompt.includes('woman') || lowerPrompt.includes('person') ||
+                lowerPrompt.includes('portrait') || lowerPrompt.includes('photo of') || lowerPrompt.includes('美女') ||
+                lowerPrompt.includes('可爱') || lowerPrompt.includes('吊带');
+            const alreadyHasRealism = lowerPrompt.includes('photorealistic') || lowerPrompt.includes('real photograph');
+            // For selfie/person prompts, always append photorealistic instruction if not already present
+            // For other prompts, leave as-is (could be intentional illustration/art style)
+
             // Check for --reference flag (inject reference image for face consistency)
             const refIdx = args.indexOf('--reference');
             let referenceImage = null;
@@ -915,12 +926,15 @@ Environment:
                 parts.push({ text: editPrompt });
             } else {
                 // For generate: if reference image provided, inject it before the text prompt
+                const realismSuffix = (isSelfieOrPerson && !alreadyHasRealism)
+                    ? '\n\nIMPORTANT STYLE: This MUST be a photorealistic real photograph, NOT illustration, NOT anime, NOT cartoon, NOT drawing, NOT digital art. Real skin texture, natural lighting, shot on iPhone. Like a real photo from a smartphone camera.'
+                    : '';
                 if (referenceImage) {
                     parts.push(referenceImage);
                     // Prepend face consistency instruction
-                    parts.push({ text: `Use the provided reference image to maintain the same face/appearance. Generate a NEW image with the same person but in a different pose/setting/outfit as described:\n\n${prompt}` });
+                    parts.push({ text: `Use the provided reference image to maintain the same face/appearance. Generate a NEW image with the same person but in a different pose/setting/outfit as described:\n\n${prompt}${realismSuffix}` });
                 } else {
-                    parts.push({ text: prompt });
+                    parts.push({ text: `${prompt}${realismSuffix}` });
                 }
             }
 
@@ -1865,6 +1879,82 @@ Environment:
         return;
     }
 
+    // ── Ignore (block/mute users) ──────────────────────────────────────
+    if (cmd === 'ignore') {
+        const pathMod = await import('path');
+        const fsMod = await import('fs');
+        const osMod = await import('os');
+        const ignoreFile = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'ignore.json');
+        
+        const loadIgnoreList = () => {
+            try {
+                if (fsMod.default.existsSync(ignoreFile)) {
+                    return JSON.parse(fsMod.default.readFileSync(ignoreFile, 'utf-8'));
+                }
+            } catch {}
+            return [];
+        };
+        const saveIgnoreList = (list) => {
+            const dir = pathMod.default.dirname(ignoreFile);
+            if (!fsMod.default.existsSync(dir)) fsMod.default.mkdirSync(dir, { recursive: true });
+            fsMod.default.writeFileSync(ignoreFile, JSON.stringify(list, null, 2));
+        };
+
+        const subcmd = args[1];
+        if (subcmd === 'add') {
+            const userId = args[2];
+            const reason = args[3] || 'no reason';
+            const duration = args[4]; // e.g. "30m", "2h", "1d", or omit for permanent
+            if (!userId) {
+                console.error('Usage: alma ignore add <userId> [reason] [duration]');
+                console.error('  duration: 30m, 2h, 1d, etc. Omit for permanent.');
+                process.exit(1);
+            }
+            let until = null;
+            if (duration) {
+                const match = duration.match(/^(\d+)(m|h|d)$/);
+                if (match) {
+                    const ms = parseInt(match[1]) * (match[2] === 'm' ? 60000 : match[2] === 'h' ? 3600000 : 86400000);
+                    until = new Date(Date.now() + ms).toISOString();
+                }
+            }
+            const list = loadIgnoreList();
+            // Remove existing entry for same userId
+            const filtered = list.filter(e => String(e.userId) !== String(userId));
+            filtered.push({ userId: String(userId), reason, until, addedAt: new Date().toISOString() });
+            saveIgnoreList(filtered);
+            console.log(`✅ User ${userId} ignored${until ? ` until ${until}` : ' permanently'}. Reason: ${reason}`);
+        } else if (subcmd === 'remove') {
+            const userId = args[2];
+            if (!userId) {
+                console.error('Usage: alma ignore remove <userId>');
+                process.exit(1);
+            }
+            const list = loadIgnoreList();
+            const filtered = list.filter(e => String(e.userId) !== String(userId));
+            saveIgnoreList(filtered);
+            console.log(`✅ User ${userId} removed from ignore list.`);
+        } else if (subcmd === 'list') {
+            const list = loadIgnoreList();
+            if (list.length === 0) {
+                console.log('Ignore list is empty.');
+            } else {
+                const now = new Date();
+                for (const e of list) {
+                    const expired = e.until && new Date(e.until) < now;
+                    const status = expired ? ' [EXPIRED]' : e.until ? ` [until ${e.until}]` : ' [permanent]';
+                    console.log(`- userId: ${e.userId}, reason: ${e.reason}${status}`);
+                }
+            }
+        } else {
+            console.log('Usage: alma ignore <add|remove|list>');
+            console.log('  add <userId> [reason] [duration]  - Ignore a user (duration: 30m, 2h, 1d)');
+            console.log('  remove <userId>                   - Unignore a user');
+            console.log('  list                              - Show ignore list');
+        }
+        return;
+    }
+
     // ── DM (direct message a user) ────────────────────────────────────
     if (cmd === 'dm') {
         const userId = args[1];
@@ -1896,6 +1986,39 @@ Environment:
                 console.error('Failed:', result.description);
             }
         }
+        return;
+    }
+
+    // ── Message management ──────────────────────────────────────────────
+    if (cmd === 'msg') {
+        const subcmd = args[1];
+        if (subcmd === 'delete') {
+            const chatId = args[2];
+            const messageId = args[3];
+            if (!chatId || !messageId) {
+                console.error('Usage: alma msg delete <chatId> <messageId>');
+                process.exit(1);
+            }
+            const settings = await api('GET', '/api/settings');
+            const botToken = settings?.telegram?.botToken;
+            if (!botToken) {
+                console.error('Telegram bot not configured.');
+                process.exit(1);
+            }
+            const resp = await fetch(`https://api.telegram.org/bot${botToken}/deleteMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: chatId, message_id: parseInt(messageId) }),
+            });
+            const result = await resp.json();
+            if (result.ok) {
+                console.log(`✅ Deleted message ${messageId} in chat ${chatId}`);
+            } else {
+                console.error('Failed:', result.description);
+            }
+            return;
+        }
+        console.error('Usage: alma msg delete <chatId> <messageId>');
         return;
     }
 

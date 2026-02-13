@@ -113,3 +113,23 @@ alma config set chat.defaultModel "mldj8z8v4idasx5idot:gpt-4o"
 ```bash
 alma config list
 ```
+
+## Messaging Commands
+
+```bash
+# Send a DM to a user
+alma dm <userId> "message"
+
+# Send to a group
+alma group send <chatId> "message"
+
+# Delete (retract) a message
+alma msg delete <chatId> <messageId>
+
+# Send photo/document/video to a group
+alma group send-photo <chatId> <filePath> [caption]
+alma group send-document <chatId> <filePath> [caption]
+alma group send-video <chatId> <filePath> [caption]
+```
+
+**Important:** When you send a message via `sendMessage`, the returned message_id can be used later with `alma msg delete` to retract it. Use this to clean up duplicate or erroneous messages.

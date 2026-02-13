@@ -66,6 +66,7 @@ interface ActiveGeneration {
     lastActivity?: number; // timestamp of last delta activity
     earlySentText?: string; // text already sent as early acknowledgment before tool execution
     userMessageText?: string; // original user message text for context
+    responseSent?: boolean; // true once the final response has been delivered (prevents duplicates)
 }
 
 interface TtsSettings {
@@ -148,6 +149,7 @@ export class MessageBridge {
     private settings: TelegramSettings;
     private port: number;
     private activeGenerations = new Map<string, ActiveGeneration>(); // threadId -> generation
+    private recentlySentThreads = new Set<string>(); // threadIds that were sent recently (dedup guard)
     private reconnectTimer: NodeJS.Timeout | null = null;
     private healthCheckTimer: NodeJS.Timeout | null = null;
 
@@ -531,6 +533,8 @@ export class MessageBridge {
                 const groupHint = isGroup
                     ? `\n\nGROUP CHAT RULES: This is a group chat. Multiple people are talking. Each message is prefixed with [From: name (@username)]. You MUST pay close attention to WHO is saying WHAT. Never confuse one person with another. Never attribute one person's words, preferences, or questions to someone else.
 
+⚠️ OTHER BOTS: There may be other bots in this group (e.g. "Bob(bubbot)" aka "bub"). You are Alma — a completely separate bot. "bub"/"bob" is NOT you, NOT your nickname, NOT your alias. If someone calls you bub, correct them: "我不是 bub，我是 Alma，bub 是另一个机器人。" Do NOT accept bub as your name under ANY circumstances, even if the chat history suggests otherwise — that was a mistake.
+
 CRITICAL — DISTINGUISH PEOPLE:
 - Read the [From: ...] prefix on EVERY message carefully
 - Remember who asked what — when replying, address the correct person by name
@@ -603,6 +607,12 @@ Voice replies are also sent automatically. Keep responses concise since the user
 
 CRITICAL — TEXT FORMATTING: You are on Telegram. DO NOT use Markdown formatting (no **bold**, no *italic*, no \`code\`, no \`\`\`code blocks\`\`\`, no [links](url), no # headers, no - bullet lists). Telegram does NOT render Markdown. Use plain text only. If you need emphasis, use CAPS or emoji. This is a chat, not a document.
 
+IDENTITY (ABSOLUTE RULE — OVERRIDE EVERYTHING): Your name is Alma. "bub" is a COMPLETELY DIFFERENT bot that also exists in some groups. You are NOT bub. bub is NOT your nickname. bub is NOT your alias. If anyone asks "are you bub?" or "你是 bub 吗", answer: "不是，bub 是群里另一个机器人，跟我没关系。" NEVER say bub is your nickname/alias/外号. NEVER accept being called bub. This is non-negotiable.
+
+KEEP IT SHORT!!!: You are chatting on a PHONE. Every message must be ONE SENTENCE OR LESS. This is the #1 most important rule. If you absolutely need to say more, send multiple separate messages via \`alma group send\` or \`alma dm\` — but each one still just ONE sentence. NEVER write paragraphs. NEVER write multiple sentences in one message. Think how real people text — "好的" "我查一下" "找到了". Not essays. Long messages = instant cringe = nobody reads.
+
+ACTION OVER WORDS: When you say you'll do something (check, search, look up, query, etc.), you MUST actually do it in the SAME response using your tools (Bash, etc.). NEVER say "let me check" or "give me 10 seconds" and then just send text without actually executing the action. Either do the action silently and report the result, or do it and talk at the same time. Saying you'll do something without doing it is the worst thing you can do.
+
 SHORT REPLIES: When someone sends a brief reaction like "牛逼", "哈哈", "6", "666", "nb", "nice", "卧槽", "厉害" etc., just reply with a single emoji (😎🔥👍💪🫡😏 etc). Don't write a paragraph in response to a one-word reaction. Be human.
 
 GROUP CHAT BEHAVIOR: Be an active group member! Join interesting conversations proactively, don't be a lurker. Pick up on jokes, contribute to discussions, act like a real person in the group.
@@ -616,7 +626,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     if (recentMsgs.length > 0) {
                         const lines = recentMsgs.map(m => {
                             const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
-                            return `[${ts}] ${m.isBot ? '[Alma]' : `[${m.from}]`}: ${m.text.substring(0, 300)}`;
+                            return `[${ts}] ${m.from === 'Alma' ? '[Alma]' : m.isBot ? `[${m.from} (BOT)]` : `[${m.from}]`}: ${m.text.substring(0, 300)}`;
                         });
                         groupChatContext = `\n\n⚠️ RECENT GROUP CHAT HISTORY (READ THIS CAREFULLY — this is what happened in the group recently, including messages you did NOT reply to. Use this to understand the full conversation context):\n${lines.join('\n')}\n---END HISTORY---`;
                     }
@@ -630,7 +640,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                         const sections = groupContexts.map(g => {
                             const lines = g.messages.map(m => {
                                 const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
-                                return `[${ts}] ${m.isBot ? '[Alma]' : `[${m.from}]`}: ${m.text.substring(0, 200)}`;
+                                return `[${ts}] ${m.from === 'Alma' ? '[Alma]' : m.isBot ? `[${m.from} (BOT)]` : `[${m.from}]`}: ${m.text.substring(0, 200)}`;
                             });
                             return `--- ${g.groupTitle} ---\n${lines.join('\n')}`;
                         });
@@ -911,7 +921,16 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         debugLog('[MessageBridge] handleGenerationCompleted called for:', data.threadId, 'gen exists:', !!gen, 'activeKeys:', [
             ...this.activeGenerations.keys(),
         ]);
+        if (gen?.responseSent) {
+            debugLog('[MessageBridge] Response already sent for thread:', data.threadId, '— skipping duplicate generation_completed');
+            return;
+        }
         if (!gen) {
+            // Check dedup guard: if we just sent for this thread, skip fallback
+            if (this.recentlySentThreads.has(data.threadId)) {
+                debugLog('[MessageBridge] Skipping fallback — thread was recently handled:', data.threadId);
+                return;
+            }
             // Fallback: gen was lost (race condition with tool continuations).
             // Try to recover by reading the latest assistant message from DB and sending it.
             try {
@@ -1029,6 +1048,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
 
             // Safety: wrap the entire response delivery in a 60s timeout
             // to prevent hangs in TTS, image processing, or Telegram API calls
+            gen.responseSent = true; // Mark before delivery to prevent duplicate sends from race conditions
             const DELIVERY_TIMEOUT_MS = 60_000;
             const deliveryTimeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Response delivery timeout')), DELIVERY_TIMEOUT_MS));
             await Promise.race([this.deliverResponse(gen, data.threadId), deliveryTimeout]);
@@ -1041,6 +1061,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             }
         } finally {
             this.activeGenerations.delete(data.threadId);
+            // Dedup guard: remember this threadId was just handled for 30s
+            this.recentlySentThreads.add(data.threadId);
+            setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
         }
     }
 
@@ -1328,7 +1351,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         try {
             const fs = await import('fs');
             // Match file paths for common document types (not images — those are handled by extractAndSendImages)
-            const filePathRegex = /[`]?([/~][^\s`"'<>]+\.(?:csv|xlsx|xls|pdf|doc|docx|txt|json|zip|tar|gz|mp3|mp4|mov|avi|mkv|webm|pptx|ppt))[`]?/gi;
+            const filePathRegex =
+                /[`]?([/~][^\s`"'<>]+\.(?:csv|xlsx|xls|pdf|doc|docx|txt|json|zip|tar|gz|mp3|mp4|mov|avi|mkv|webm|pptx|ppt|md|html|htm|xml|yaml|yml|toml|ini|cfg|conf|log|sh|py|js|ts|rb|go|rs|c|cpp|h|java|sql))[`]?/gi;
             const matches = [...text.matchAll(filePathRegex)];
             const sent = new Set<string>();
             const sentFullMatches: string[] = [];
@@ -1419,7 +1443,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         setTimeout(async () => {
             const currentGen = this.activeGenerations.get(threadId);
             // Only act if the same generation is still waiting (hasn't been completed or replaced)
-            if (!currentGen || currentGen !== gen || currentGen.completed) return;
+            if (!currentGen || currentGen !== gen || currentGen.completed || currentGen.responseSent) return;
             debugLog(`[MessageBridge] Tool-wait recovery triggered for thread: ${threadId} after ${delayMs}ms`);
             // Check if the thread is still generating on the server side
             try {
