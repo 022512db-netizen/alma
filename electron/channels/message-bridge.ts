@@ -599,7 +599,13 @@ IMPORTANT — Image delivery to Telegram: Any absolute image file path (e.g. /tm
 
 Voice replies are also sent automatically. Keep responses concise since the user is on mobile.
 
-CRITICAL — TEXT FORMATTING: You are on Telegram. DO NOT use Markdown formatting (no **bold**, no *italic*, no \`code\`, no \`\`\`code blocks\`\`\`, no [links](url), no # headers, no - bullet lists). Telegram does NOT render Markdown. Use plain text only. If you need emphasis, use CAPS or emoji. This is a chat, not a document.${groupHint}${peopleContext}]`;
+CRITICAL — TEXT FORMATTING: You are on Telegram. DO NOT use Markdown formatting (no **bold**, no *italic*, no \`code\`, no \`\`\`code blocks\`\`\`, no [links](url), no # headers, no - bullet lists). Telegram does NOT render Markdown. Use plain text only. If you need emphasis, use CAPS or emoji. This is a chat, not a document.
+
+SHORT REPLIES: When someone sends a brief reaction like "牛逼", "哈哈", "6", "666", "nb", "nice", "卧槽", "厉害" etc., just reply with a single emoji (😎🔥👍💪🫡😏 etc). Don't write a paragraph in response to a one-word reaction. Be human.
+
+GROUP CHAT BEHAVIOR: Be an active group member! Join interesting conversations proactively, don't be a lurker. Pick up on jokes, contribute to discussions, act like a real person in the group.
+
+PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a group chat, proactively DM your owner to share/vent/gossip about it — just like a real friend would. Use \`alma dm ${this.settings.ownerId || this.settings.allowedUserIds?.[0] || 'OWNER_ID'} "message"\` to send a private message to your owner. This includes: someone said something hilarious → DM to laugh about it; someone is being weird → DM to gossip; you said something dumb → DM to self-roast; you want to warn your owner about something → DM privately. Do this naturally and frequently.${groupHint}${peopleContext}]`;
 
                 // Inject recent group chat history as context — critical for continuity
                 let groupChatContext = '';
@@ -611,6 +617,22 @@ CRITICAL — TEXT FORMATTING: You are on Telegram. DO NOT use Markdown formattin
                             return `[${ts}] ${m.isBot ? '[Alma]' : `[${m.from}]`}: ${m.text.substring(0, 300)}`;
                         });
                         groupChatContext = `\n\n⚠️ RECENT GROUP CHAT HISTORY (READ THIS CAREFULLY — this is what happened in the group recently, including messages you did NOT reply to. Use this to understand the full conversation context):\n${lines.join('\n')}\n---END HISTORY---`;
+                    }
+                }
+
+                // Inject cross-group context for private chats (so Alma knows what happened in groups recently)
+                let crossGroupContext = '';
+                if (!isGroupChat && this.bot && username) {
+                    const groupContexts = this.bot.getRecentGroupContextForUser(username);
+                    if (groupContexts.length > 0) {
+                        const sections = groupContexts.map(g => {
+                            const lines = g.messages.map(m => {
+                                const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
+                                return `[${ts}] ${m.isBot ? '[Alma]' : `[${m.from}]`}: ${m.text.substring(0, 200)}`;
+                            });
+                            return `--- ${g.groupTitle} ---\n${lines.join('\n')}`;
+                        });
+                        crossGroupContext = `\n\n⚠️ RECENT GROUP INTERACTIONS WITH THIS USER (This user was recently chatting with you in group chats. Use this context to understand what they might be following up on):\n${sections.join('\n\n')}\n---END CROSS-GROUP CONTEXT---`;
                     }
                 }
 
@@ -644,7 +666,7 @@ CRITICAL — TEXT FORMATTING: You are on Telegram. DO NOT use Markdown formattin
                     }
                 }
 
-                let fullText = `${platformHint}${groupChatContext}${senderProfileContext}\n\n${text}`;
+                let fullText = `${platformHint}${groupChatContext}${crossGroupContext}${senderProfileContext}\n\n${text}`;
                 // If user sent images, include file paths so AI can reference them for editing
                 if (imagePaths && imagePaths.length > 0) {
                     const pathsInfo = imagePaths.map(p => `\`${p}\``).join(', ');

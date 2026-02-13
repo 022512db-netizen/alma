@@ -1,11 +1,14 @@
 /**
  * Cron Job Service
  *
- * Manages scheduled jobs stored in SQLite.
+ * Manages scheduled jobs stored in JSON files (~/.config/alma/cron/).
  * Supports three schedule types: at (one-shot), every (interval), cron (cron expression).
  * Two execution modes: main session (inject into existing thread) and isolated (temp thread).
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
 import { Cron } from 'croner';
 import { databaseService } from '../database-sqlite';
 import { WebSocket } from 'ws';
@@ -51,6 +54,10 @@ export interface CronJobRunRecord {
     error: string | null;
 }
 
+const CRON_DIR = path.join(os.homedir(), '.config', 'alma', 'cron');
+const JOBS_FILE = path.join(CRON_DIR, 'jobs.json');
+const RUNS_FILE = path.join(CRON_DIR, 'runs.json');
+
 /**
  * Parse interval string like "30m", "2h", "1d" to milliseconds.
  */
@@ -82,6 +89,9 @@ export class CronService {
     // Track active isolated generations: jobId -> threadId
     private activeIsolatedGenerations = new Map<string, { threadId: string; jobId: string }>();
 
+    // In-memory stores backed by JSON files
+    private jobs: CronJobRecord[] = [];
+    private runs: CronJobRunRecord[] = [];
     constructor(port: number) {
         this.port = port;
     }
@@ -100,43 +110,134 @@ export class CronService {
         }
     }
 
+    // ── JSON File Storage ──
+
+    private ensureDir(): void {
+        fs.mkdirSync(CRON_DIR, { recursive: true });
+    }
+
+    private saveJobsSync(): void {
+        this.ensureDir();
+        fs.writeFileSync(JOBS_FILE, JSON.stringify(this.jobs, null, 2), 'utf-8');
+    }
+
+    private saveRunsSync(): void {
+        this.ensureDir();
+        // Limit to 100 runs per job
+        const runsByJob = new Map<string, CronJobRunRecord[]>();
+        for (const run of this.runs) {
+            const arr = runsByJob.get(run.jobId) || [];
+            arr.push(run);
+            runsByJob.set(run.jobId, arr);
+        }
+        const trimmed: CronJobRunRecord[] = [];
+        for (const [, arr] of runsByJob) {
+            // Sort newest first, keep 100
+            arr.sort((a, b) => (b.startedAt > a.startedAt ? 1 : -1));
+            trimmed.push(...arr.slice(0, 100));
+        }
+        this.runs = trimmed;
+        fs.writeFileSync(RUNS_FILE, JSON.stringify(this.runs, null, 2), 'utf-8');
+    }
+
     /**
-     * Initialize the cron_jobs table if it doesn't exist.
+     * Load jobs and runs from JSON files. Migrates from SQLite on first run.
      */
-    initializeTable(): void {
-        const sqlite = databaseService.getSqlite();
-        if (!sqlite) return;
+    private loadFromFile(): void {
+        this.ensureDir();
 
-        sqlite.exec(`
-            CREATE TABLE IF NOT EXISTS cron_jobs (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                schedule_type TEXT NOT NULL CHECK(schedule_type IN ('at', 'every', 'cron')),
-                schedule TEXT NOT NULL,
-                execution_mode TEXT NOT NULL DEFAULT 'isolated' CHECK(execution_mode IN ('main', 'isolated')),
-                payload TEXT NOT NULL DEFAULT '{}',
-                enabled INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                last_run_at TEXT,
-                last_run_result TEXT,
-                run_count INTEGER NOT NULL DEFAULT 0
-            )
-        `);
+        if (fs.existsSync(JOBS_FILE)) {
+            try {
+                this.jobs = JSON.parse(fs.readFileSync(JOBS_FILE, 'utf-8'));
+            } catch {
+                console.error('[CronService] Failed to parse jobs.json, starting fresh');
+                this.jobs = [];
+            }
+        } else {
+            // One-time migration from SQLite
+            this.jobs = this.migrateFromSqlite();
+            this.saveJobsSync();
+        }
 
-        sqlite.exec(`
-            CREATE TABLE IF NOT EXISTS cron_job_runs (
-                id TEXT PRIMARY KEY,
-                job_id TEXT NOT NULL,
-                started_at TEXT NOT NULL,
-                completed_at TEXT,
-                result TEXT,
-                error TEXT,
-                FOREIGN KEY (job_id) REFERENCES cron_jobs(id) ON DELETE CASCADE
-            )
-        `);
+        if (fs.existsSync(RUNS_FILE)) {
+            try {
+                this.runs = JSON.parse(fs.readFileSync(RUNS_FILE, 'utf-8'));
+            } catch {
+                console.error('[CronService] Failed to parse runs.json, starting fresh');
+                this.runs = [];
+            }
+        } else {
+            // Migrate runs from SQLite
+            this.runs = this.migrateRunsFromSqlite();
+            this.saveRunsSync();
+        }
 
-        console.log('[CronService] Tables initialized');
+        console.log(`[CronService] Loaded ${this.jobs.length} jobs, ${this.runs.length} runs from JSON`);
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private migrateFromSqlite(): CronJobRecord[] {
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (!sqlite) return [];
+
+            // Check if table exists
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const tableCheck = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='cron_jobs'").get() as any;
+            if (!tableCheck) return [];
+
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const rows = sqlite.prepare('SELECT * FROM cron_jobs ORDER BY created_at DESC').all() as any[];
+            const migrated = rows.map(row => ({
+                id: row.id,
+                name: row.name,
+                scheduleType: row.schedule_type as ScheduleType,
+                schedule: row.schedule,
+                executionMode: row.execution_mode as ExecutionMode,
+                payload: JSON.parse(row.payload || '{}'),
+                enabled: !!row.enabled,
+                createdAt: row.created_at,
+                updatedAt: row.updated_at,
+                lastRunAt: row.last_run_at,
+                lastRunResult: row.last_run_result,
+                runCount: row.run_count || 0,
+            }));
+            if (migrated.length > 0) {
+                console.log(`[CronService] Migrated ${migrated.length} jobs from SQLite`);
+            }
+            return migrated;
+        } catch (err) {
+            console.error('[CronService] SQLite migration failed:', err);
+            return [];
+        }
+    }
+
+    private migrateRunsFromSqlite(): CronJobRunRecord[] {
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (!sqlite) return [];
+
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const tableCheck = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='cron_job_runs'").get() as any;
+            if (!tableCheck) return [];
+
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const rows = sqlite.prepare('SELECT * FROM cron_job_runs ORDER BY started_at DESC').all() as any[];
+            const migrated = rows.map(row => ({
+                id: row.id,
+                jobId: row.job_id,
+                startedAt: row.started_at,
+                completedAt: row.completed_at,
+                result: row.result,
+                error: row.error,
+            }));
+            if (migrated.length > 0) {
+                console.log(`[CronService] Migrated ${migrated.length} runs from SQLite`);
+            }
+            return migrated;
+        } catch {
+            return [];
+        }
     }
 
     /**
@@ -150,7 +251,7 @@ export class CronService {
      * Start the cron service - load all enabled jobs and schedule them.
      */
     start(): void {
-        this.initializeTable();
+        this.loadFromFile();
         this.connectWebSocket();
         this.loadAndScheduleAll();
         console.log('[CronService] Started');
@@ -178,6 +279,7 @@ export class CronService {
             this.ws.close();
             this.ws = null;
         }
+
         console.log('[CronService] Stopped');
     }
 
@@ -408,10 +510,6 @@ export class CronService {
      * Execute in main session mode - inject into existing thread.
      */
     private async executeMainSession(job: CronJobRecord): Promise<void> {
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-            throw new Error('WebSocket not connected');
-        }
-
         const threadId = job.payload.threadId;
         if (!threadId) {
             throw new Error('No threadId specified for main session execution');
@@ -422,32 +520,22 @@ export class CronService {
             throw new Error(`Thread ${threadId} not found`);
         }
 
-        const settingsRow = databaseService.getSettings();
-        const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-        const model = job.payload.model || thread.model || settings?.chat?.defaultModel;
-
-        if (!model) {
-            throw new Error('No model configured');
-        }
-
         const messageText = job.payload.systemEvent || job.payload.agentTurn || `[CronJob: ${job.name}]`;
 
-        this.ws.send(
-            JSON.stringify({
-                type: 'generate_response',
-                data: {
-                    threadId,
-                    model,
-                    userMessage: {
-                        role: 'user',
-                        parts: [{ type: 'text', text: messageText }],
-                    },
-                    source: 'cron',
-                },
-            })
-        );
+        // Only inject a system event into the thread — do NOT trigger LLM generation.
+        // The message will be seen by the model on the next user message or heartbeat.
+        const sqlite = databaseService.getSqlite();
+        if (!sqlite) throw new Error('Database not initialized');
 
-        this.recordRun(job.id, 'triggered (main session)', null);
+        const now = new Date().toISOString();
+        const msgData = JSON.stringify({
+            role: 'user',
+            parts: [{ type: 'text', text: `[System Event - CronJob "${job.name}"]: ${messageText}` }],
+        });
+        sqlite.prepare('INSERT INTO chat_messages (id, thread_id, message, created_at) VALUES (?, ?, ?, ?)').run(randomUUID(), threadId, msgData, now);
+
+        console.log(`[CronService] Injected system event into thread ${threadId} (no LLM call)`);
+        this.recordRun(job.id, 'injected (main session, no LLM)', null);
     }
 
     /**
@@ -500,28 +588,29 @@ export class CronService {
      * Record a job run.
      */
     private recordRun(jobId: string, result: string | null, error: string | null): void {
-        const sqlite = databaseService.getSqlite();
-        if (!sqlite) return;
-
         const now = new Date().toISOString();
 
         try {
-            sqlite
-                .prepare(
-                    `
-                INSERT INTO cron_job_runs (id, job_id, started_at, completed_at, result, error)
-                VALUES (?, ?, ?, ?, ?, ?)
-            `
-                )
-                .run(randomUUID(), jobId, now, now, result, error);
+            this.runs.push({
+                id: randomUUID(),
+                jobId,
+                startedAt: now,
+                completedAt: now,
+                result,
+                error,
+            });
 
-            sqlite
-                .prepare(
-                    `
-                UPDATE cron_jobs SET last_run_at = ?, last_run_result = ?, run_count = run_count + 1, updated_at = ? WHERE id = ?
-            `
-                )
-                .run(now, error || result || 'ok', now, jobId);
+            // Update job stats
+            const job = this.jobs.find(j => j.id === jobId);
+            if (job) {
+                job.lastRunAt = now;
+                job.lastRunResult = error || result || 'ok';
+                job.runCount += 1;
+                job.updatedAt = now;
+            }
+
+            this.saveJobsSync();
+            this.saveRunsSync();
         } catch (err) {
             console.error('[CronService] Failed to record run:', err);
         }
@@ -533,59 +622,14 @@ export class CronService {
      * List all cron jobs.
      */
     listJobs(): CronJobRecord[] {
-        const sqlite = databaseService.getSqlite();
-        if (!sqlite) return [];
-
-        try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const rows = sqlite.prepare('SELECT * FROM cron_jobs ORDER BY created_at DESC').all() as any[];
-            return rows.map(row => ({
-                id: row.id,
-                name: row.name,
-                scheduleType: row.schedule_type as ScheduleType,
-                schedule: row.schedule,
-                executionMode: row.execution_mode as ExecutionMode,
-                payload: JSON.parse(row.payload || '{}'),
-                enabled: !!row.enabled,
-                createdAt: row.created_at,
-                updatedAt: row.updated_at,
-                lastRunAt: row.last_run_at,
-                lastRunResult: row.last_run_result,
-                runCount: row.run_count || 0,
-            }));
-        } catch {
-            return [];
-        }
+        return [...this.jobs];
     }
 
     /**
      * Get a single job by ID.
      */
     getJob(id: string): CronJobRecord | null {
-        const sqlite = databaseService.getSqlite();
-        if (!sqlite) return null;
-
-        try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const row = sqlite.prepare('SELECT * FROM cron_jobs WHERE id = ?').get(id) as any;
-            if (!row) return null;
-            return {
-                id: row.id,
-                name: row.name,
-                scheduleType: row.schedule_type as ScheduleType,
-                schedule: row.schedule,
-                executionMode: row.execution_mode as ExecutionMode,
-                payload: JSON.parse(row.payload || '{}'),
-                enabled: !!row.enabled,
-                createdAt: row.created_at,
-                updatedAt: row.updated_at,
-                lastRunAt: row.last_run_at,
-                lastRunResult: row.last_run_result,
-                runCount: row.run_count || 0,
-            };
-        } catch {
-            return null;
-        }
+        return this.jobs.find(j => j.id === id) || null;
     }
 
     /**
@@ -599,32 +643,26 @@ export class CronService {
         payload?: CronJobPayload;
         enabled?: boolean;
     }): CronJobRecord {
-        const sqlite = databaseService.getSqlite();
-        if (!sqlite) throw new Error('Database not initialized');
-
         const id = randomUUID();
         const now = new Date().toISOString();
 
-        sqlite
-            .prepare(
-                `
-            INSERT INTO cron_jobs (id, name, schedule_type, schedule, execution_mode, payload, enabled, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `
-            )
-            .run(
-                id,
-                opts.name,
-                opts.scheduleType,
-                opts.schedule,
-                opts.executionMode || 'isolated',
-                JSON.stringify(opts.payload || {}),
-                opts.enabled !== false ? 1 : 0,
-                now,
-                now
-            );
+        const job: CronJobRecord = {
+            id,
+            name: opts.name,
+            scheduleType: opts.scheduleType,
+            schedule: opts.schedule,
+            executionMode: opts.executionMode || 'isolated',
+            payload: opts.payload || {},
+            enabled: opts.enabled !== false,
+            createdAt: now,
+            updatedAt: now,
+            lastRunAt: null,
+            lastRunResult: null,
+            runCount: 0,
+        };
 
-        const job = this.getJob(id)!;
+        this.jobs.push(job);
+        this.saveJobsSync();
 
         // Schedule if enabled
         if (job.enabled) {
@@ -656,31 +694,28 @@ export class CronService {
             this.activeIsolatedGenerations.delete(id);
         }
 
-        const sqlite = databaseService.getSqlite();
-        if (!sqlite) return false;
+        const idx = this.jobs.findIndex(j => j.id === id);
+        if (idx === -1) return false;
 
-        try {
-            const result = sqlite.prepare('DELETE FROM cron_jobs WHERE id = ?').run(id);
-            // Also delete run history
-            sqlite.prepare('DELETE FROM cron_job_runs WHERE job_id = ?').run(id);
-            return result.changes > 0;
-        } catch {
-            return false;
-        }
+        this.jobs.splice(idx, 1);
+        // Also remove run history for this job
+        this.runs = this.runs.filter(r => r.jobId !== id);
+
+        this.saveJobsSync();
+        this.saveRunsSync();
+        return true;
     }
 
     /**
      * Enable/disable a job.
      */
     toggleJob(id: string, enabled: boolean): CronJobRecord | null {
-        const sqlite = databaseService.getSqlite();
-        if (!sqlite) return null;
-
-        const now = new Date().toISOString();
-        sqlite.prepare('UPDATE cron_jobs SET enabled = ?, updated_at = ? WHERE id = ?').run(enabled ? 1 : 0, now, id);
-
-        const job = this.getJob(id);
+        const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
+
+        job.enabled = enabled;
+        job.updatedAt = new Date().toISOString();
+        this.saveJobsSync();
 
         if (enabled) {
             this.scheduleJob(job);
@@ -704,23 +739,9 @@ export class CronService {
      * Get run history for a job.
      */
     getJobRuns(jobId: string, limit = 20): CronJobRunRecord[] {
-        const sqlite = databaseService.getSqlite();
-        if (!sqlite) return [];
-
-        try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const rows = sqlite.prepare('SELECT * FROM cron_job_runs WHERE job_id = ? ORDER BY started_at DESC LIMIT ?').all(jobId, limit) as any[];
-
-            return rows.map(row => ({
-                id: row.id,
-                jobId: row.job_id,
-                startedAt: row.started_at,
-                completedAt: row.completed_at,
-                result: row.result,
-                error: row.error,
-            }));
-        } catch {
-            return [];
-        }
+        return this.runs
+            .filter(r => r.jobId === jobId)
+            .sort((a, b) => (b.startedAt > a.startedAt ? 1 : -1))
+            .slice(0, limit);
     }
 }

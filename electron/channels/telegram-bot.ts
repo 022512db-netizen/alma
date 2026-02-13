@@ -15,6 +15,7 @@ export interface TelegramSettings {
     enabled: boolean;
     botToken: string;
     allowedUserIds?: string[]; // If empty, all users allowed
+    ownerId?: string; // Owner's Telegram user ID — used for private gossip DMs etc.
 }
 
 interface TelegramUpdate {
@@ -905,6 +906,25 @@ export class TelegramBot {
 
     getGroupTitle(chatId: number): string | undefined {
         return this.groupMeta.get(chatId)?.title;
+    }
+
+    /**
+     * Get recent group interactions for a specific user (by username) across all groups.
+     * Used to inject cross-chat context when user DMs the bot after group interaction.
+     */
+    getRecentGroupContextForUser(username: string, maxAgeMs = 30 * 60 * 1000): Array<{ groupTitle: string; chatId: number; messages: GroupMessage[] }> {
+        const results: Array<{ groupTitle: string; chatId: number; messages: GroupMessage[] }> = [];
+        const cutoff = Date.now() - maxAgeMs;
+
+        for (const [chatId, history] of this.groupHistory) {
+            // Get recent messages involving this user or bot replies
+            const relevant = history.filter(m => m.timestamp > cutoff && (m.from.toLowerCase().includes(username.toLowerCase()) || m.isBot));
+            if (relevant.length > 0) {
+                const title = this.groupMeta.get(chatId)?.title || `Group ${chatId}`;
+                results.push({ groupTitle: title, chatId, messages: relevant.slice(-15) });
+            }
+        }
+        return results;
     }
 
     getGroupChatStatus(): Array<{

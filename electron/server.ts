@@ -16629,6 +16629,7 @@ ${result.logs}
                     enabled: telegram.enabled,
                     botToken: telegram.botToken,
                     allowedUserIds: telegram.allowedUserIds || [],
+                    ownerId: telegram.ownerId,
                 },
                 this.port
             );
