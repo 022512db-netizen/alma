@@ -86,11 +86,7 @@ export class TelegramBot {
     // Track last bot reply time per group for "cold chat" detection
     private lastBotReplyTime: Map<number, number> = new Map();
     // State file path for persistence
-    private static readonly STATE_FILE = (() => {
-        const os = require('os');
-        const path = require('path');
-        return path.join(os.homedir(), '.config', 'alma', 'groups', 'state.json');
-    })();
+    private static readonly STATE_FILE = path.join(os.homedir(), '.config', 'alma', 'groups', 'state.json');
     // Debounce state persistence writes
     private stateSaveTimer: ReturnType<typeof setTimeout> | null = null;
     // Track skipped (unresponded) messages per group
@@ -136,7 +132,6 @@ export class TelegramBot {
     /** Load persisted state (groupHistory + lastBotReplyTime) from disk */
     private loadState(): void {
         try {
-            const fs = require('fs');
             if (!fs.existsSync(TelegramBot.STATE_FILE)) return;
             const raw = JSON.parse(fs.readFileSync(TelegramBot.STATE_FILE, 'utf-8'));
             const now = Date.now();
@@ -169,8 +164,6 @@ export class TelegramBot {
         if (this.stateSaveTimer) clearTimeout(this.stateSaveTimer);
         this.stateSaveTimer = setTimeout(() => {
             try {
-                const fs = require('fs');
-                const path = require('path');
                 const dir = path.dirname(TelegramBot.STATE_FILE);
                 if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
@@ -910,6 +903,10 @@ export class TelegramBot {
         return history.slice(-limit);
     }
 
+    getGroupTitle(chatId: number): string | undefined {
+        return this.groupMeta.get(chatId)?.title;
+    }
+
     getGroupChatStatus(): Array<{
         chatId: number;
         skippedCount: number;
@@ -1477,7 +1474,10 @@ neutral|5|普通闲聊`,
             const parsed = parseModelString(toolModelResult.model);
             if (!parsed) return false;
             const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
-            if (!aiModel) { console.warn('[TelegramBot] isDirectedAtBot: no AI model'); return false; }
+            if (!aiModel) {
+                console.warn('[TelegramBot] isDirectedAtBot: no AI model');
+                return false;
+            }
             if (typeof aiModel.doGenerate !== 'function') {
                 console.warn('[TelegramBot] isDirectedAtBot: AI model invalid (doGenerate missing), provider:', parsed.providerId, 'model:', parsed.modelId);
                 return false;
@@ -1508,16 +1508,16 @@ neutral|5|普通闲聊`,
             const isSmallGroup = memberCount > 0 && memberCount <= 5;
 
             const cooldownHint = recentlyActive
-                ? (isSmallGroup
+                ? isSmallGroup
                     ? '\nNote: Alma replied recently (<2min). Still respond if the person is talking to Alma or asking a follow-up question.'
-                    : '\nNote: Alma replied recently (<2min). Only answer YES if this message DIRECTLY addresses Alma or is a direct follow-up question to her.')
+                    : '\nNote: Alma replied recently (<2min). Only answer YES if this message DIRECTLY addresses Alma or is a direct follow-up question to her.'
                 : '';
 
             const groupSizeHint = isSmallGroup
                 ? `\nThis is a small group (${memberCount + 1} members including Alma). In small groups, most messages are likely directed at Alma or involve her. Be more willing to respond.`
                 : memberCount > 0
-                    ? `\nThis group has ${memberCount + 1} members including Alma.`
-                    : '';
+                  ? `\nThis group has ${memberCount + 1} members including Alma.`
+                  : '';
 
             const prompt = recentCtx
                 ? `Recent group chat:\n${recentCtx}\n\nNew message from ${senderName}: "${text}"${groupSizeHint}\n\nShould Alma respond? Consider: is it directed at her? Is it a question she can help with? Is someone continuing a conversation with her? Is the person expecting a reply from Alma (e.g. complaining about no reply, asking why Alma is silent)?${cooldownHint}\nAnswer YES or NO only.`
