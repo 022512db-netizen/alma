@@ -1,7 +1,7 @@
 {
   "name": "alma",
   "private": true,
-  "version": "0.0.385",
+  "version": "0.0.386",
   "type": "module",
   "description": "AI Provider Management Desktop App",
   "author": {
@@ -80,6 +80,7 @@
     "croner": "^10.0.1",
     "date-fns": "^4.1.0",
     "diff": "^8.0.2",
+    "discord.js": "^14.25.1",
     "drizzle-orm": "^0.44.4",
     "electron-liquid-glass": "^1.1.1",
     "electron-updater": "^6.6.2",

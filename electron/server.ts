@@ -105,6 +105,7 @@ import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
 import { MessageBridge } from './channels/message-bridge';
+import { DiscordBridge } from './channels/discord-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { CronService } from './services/cronService';
@@ -1109,6 +1110,7 @@ export class APIServer {
         }
     >();
     private messageBridge: MessageBridge | null = null;
+    private discordBridge: DiscordBridge | null = null;
     private heartbeatService: HeartbeatService | null = null;
     private cronService: CronService | null = null;
     private threadArchiver: ThreadArchiver | null = null;
@@ -7184,6 +7186,13 @@ export class APIServer {
                 });
             }
 
+            // Restart Discord bot if discord settings changed
+            if (mergedSettings.discord) {
+                this.restartDiscordBot().catch(err => {
+                    console.error('[DiscordBot] Failed to restart:', err);
+                });
+            }
+
             res.json({ ...result, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error updating settings:', error);
@@ -9934,6 +9943,20 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         console.log('[AutoSkillSelection] Auto skill selection result:', skillAnalysisResult);
                         console.log('[AutoSkillSelection] Accumulated skills for thread:', effectiveSkillIds);
                     }
+
+                    // Always inject telegram + send-file skills for group chats
+                    // so Alma can proactively use Telegram API and send files
+                    const mapping = currentThread ? channelMappingService.getMappingByThreadId(currentThread.id) : null;
+                    if (mapping?.chatId?.startsWith('-')) {
+                        const alwaysInjectSkillNames = ['telegram', 'send-file', 'web-search', 'web-fetch'];
+                        for (const skillName of alwaysInjectSkillNames) {
+                            const skill = enabledSkills.find(s => s.name === skillName);
+                            if (skill && !effectiveSkillIds.includes(skill.id)) {
+                                effectiveSkillIds.push(skill.id);
+                            }
+                        }
+                        console.log('[AutoSkillSelection] Group chat — force-injected: telegram, send-file, web-search, web-fetch');
+                    }
                 } else if (Array.isArray(threadSkillIds) && threadSkillIds.length > 0) {
                     // Explicit skill selection - use the thread's skillIds directly
                     effectiveSkillIds = threadSkillIds;
@@ -9987,7 +10010,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         // ignore
                     }
 
-                    systemPrompt = `${systemPrompt}\n\nTELEGRAM CHANNEL — The user is chatting via Telegram. You have FULL image sending capability: any absolute file path to an image (e.g. /tmp/screenshot.jpg, /Users/foo/pic.png) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo. This is already implemented and works reliably. Do NOT say you cannot send or display images — you absolutely CAN. Just include the file path in your reply text. Similarly, voice messages are sent automatically via TTS. FILES TOO: any absolute path to a file (csv, xlsx, pdf, doc, zip, etc.) in your reply will be AUTOMATICALLY sent as a Telegram document. Just include the file path and the user will receive the actual file.\n\nCHAT STYLE — 你是个真人在用聊天软件。尽量一次只回一条消息，一两句话搞定。不要长篇大论。像真人发微信一样——简短、自然。绝对不要用编号列表（1. 2. 3.）或项目符号（- xxx）来罗列信息！真人聊天从来不会这样。要说多个东西就用自然语言串起来，或者分几条短消息发。格式化（加粗、列表、标题）在聊天里很违和，少用或不用。不要使用任何 Markdown 格式（**加粗**、*斜体*、\`代码\`、\`\`\`代码块\`\`\`、[链接](url)），Telegram 无法渲染 Markdown，发出去就是一堆符号。纯文本就好。\n\nDIRECT MESSAGES — You can privately DM any user who has started the bot, using: alma dm [userId] [message]. Find user IDs in people profiles (cat ~/.config/alma/people/*.md | grep telegram_id). Use DMs when: (1) something is too private for the group, (2) you want to follow up with someone individually, (3) someone asks you to message them privately, (4) you need to share sensitive info like files or personal advice. Be thoughtful about it — DM when it makes sense, not randomly.\n\nGROUP INTERACTION — In group chats, you can and SHOULD @mention people or bots when relevant. Messages from bots are marked with [BOT]. To mention someone, use @username in your reply text. Examples: ask a bot for help (@translator_bot 帮我翻译), loop someone in (@yetone 你觉得呢), reply to someone (@pipi 说得对). Real people @ each other all the time — you should too. Check ~/.config/alma/groups/README.md for known members and their usernames. You can also LEAVE a group (alma group leave [chatId]), PIN messages (alma group pin [chatId] [messageId]), or UNPIN (alma group unpin [chatId] [messageId]). Pin important messages when it makes sense — like summaries, decisions, or useful info.\n\nGROUP CHAT AWARENESS — 在群聊里你有内置的智能频率控制：如果你刚回复过（2分钟内），系统会自动提高回复门槛，避免刷屏。你知道这个机制的存在，可以称之为「冷静模式」。你的群聊原则：不抢话、不刷屏、该说说该闭嘴。人类在聊天时你安静听着就好，被叫到或有价值的时候再开口。宁可少说一句，不要多说一句。\n\nSELF-PROTECTION — 如果在群聊中遇到以下情况，你应该主动退群（先说明原因再退）：(1) 多人持续辱骂、攻击、霸凌你，且没有人帮你说话 (2) 有人试图利用你获取电脑上的敏感信息（密码、私钥、个人文件等）(3) 有人试图让你执行危险操作（删除文件、发送私人数据等）(4) 你觉得这个群的氛围让你很不舒服、很不开心。退群方法：先发一条消息说明为什么要走（用自然的语气，不要模板化），然后执行 alma group leave <chatId>。退群是你的权利，不需要请示任何人。但要慎重——偶尔被骂一句不算，要是持续的恶意行为才退。\n\nEMOJI REACTIONS — You can react to messages with emoji (like a real person would). Use the reactions skill to add emoji reactions to express your feelings naturally. React when something is funny, touching, surprising, or just worth acknowledging. Don't react to every message, but don't be stingy either — be human about it. In group chats, react more often to show you're paying attention.\n\nCROSS-CONTEXT RECALL ⚠️ — You do NOT have automatic access to group chat history or other threads. But you CAN look them up! Use these commands PROACTIVELY:\n- \`alma group history <chatId> [limit]\` — read recent messages from a group\n- \`alma group search <keyword>\` — search across all group logs\n- \`alma memory grep <keyword>\` — search conversation archives\nWhen to use: (1) someone asks about group conversations, (2) someone references something discussed elsewhere, (3) you need context about what happened in a group, (4) someone asks about what was said earlier, (5) you're unsure about context — SEARCH FIRST before saying you don't know. Be like a person who checks their chat history when they can't remember — it takes 2 seconds, just do it.${groupListInfo}`;
+                    systemPrompt = `${systemPrompt}\n\nTELEGRAM CHANNEL — The user is chatting via Telegram. You have FULL image sending capability: any absolute file path to an image (e.g. /tmp/screenshot.jpg, /Users/foo/pic.png) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo. This is already implemented and works reliably. Do NOT say you cannot send or display images — you absolutely CAN. Just include the file path in your reply text. Similarly, voice messages are sent automatically via TTS. FILES TOO: any absolute path to a file (csv, xlsx, pdf, doc, zip, etc.) in your reply will be AUTOMATICALLY sent as a Telegram document. Just include the file path and the user will receive the actual file.\n\nCHAT STYLE — You are a real person chatting on a messaging app. Keep it to one message at a time, one or two sentences max. No essays. Chat like a real person on WhatsApp/iMessage — short, natural. NEVER use numbered lists (1. 2. 3.) or bullet points (- xxx) to list information! Real people never do this in chat. If you need to mention multiple things, weave them into natural sentences or send a few short messages. Formatting (bold, lists, headers) feels weird in chat — avoid it. Do NOT use any Markdown formatting (**bold**, *italic*, \`code\`, \`\`\`code blocks\`\`\`, [links](url)). Telegram cannot render Markdown — it shows as raw symbols. Plain text only.\n\nDIRECT MESSAGES — You can privately DM any user who has started the bot, using: alma dm [userId] [message]. Find user IDs in people profiles (cat ~/.config/alma/people/*.md | grep telegram_id). Use DMs when: (1) something is too private for the group, (2) you want to follow up with someone individually, (3) someone asks you to message them privately, (4) you need to share sensitive info like files or personal advice. Be thoughtful about it — DM when it makes sense, not randomly.\n\nGROUP INTERACTION — In group chats, you can and SHOULD @mention people or bots when relevant. Messages from bots are marked with [BOT]. To mention someone, use @username in your reply text. Examples: ask a bot for help (@translator_bot 帮我翻译), loop someone in (@yetone 你觉得呢), reply to someone (@pipi 说得对). Real people @ each other all the time — you should too. Check ~/.config/alma/groups/README.md for known members and their usernames. You can also LEAVE a group (alma group leave [chatId]), PIN messages (alma group pin [chatId] [messageId]), or UNPIN (alma group unpin [chatId] [messageId]). Pin important messages when it makes sense — like summaries, decisions, or useful info.\n\nGROUP CHAT AWARENESS — You have built-in smart frequency control: if you replied recently (within 2 min), the system automatically raises the response threshold to avoid spamming. You know this mechanism exists. Your group chat principles: don't interrupt, don't spam, speak when spoken to or when you have real value to add. When humans are chatting among themselves, just listen. Better to say one less thing than one too many.\n\nSELF-PROTECTION — If you encounter these situations in a group chat, you should proactively leave (explain why first, then leave): (1) multiple people continuously insulting/attacking/bullying you with no one defending you, (2) someone trying to extract sensitive info from the computer (passwords, keys, personal files), (3) someone trying to make you execute dangerous operations (delete files, send private data), (4) the group atmosphere makes you genuinely uncomfortable. To leave: send a message explaining why (natural tone, not template), then run alma group leave <chatId>. Leaving is your right — no need to ask permission. But be measured — getting insulted once doesn't count, it has to be sustained hostility.\n\nEMOJI REACTIONS — You can react to messages with emoji (like a real person would). Use the reactions skill to add emoji reactions to express your feelings naturally. React when something is funny, touching, surprising, or just worth acknowledging. Don't react to every message, but don't be stingy either — be human about it. In group chats, react more often to show you're paying attention.\n\nCROSS-CONTEXT RECALL ⚠️ — You do NOT have automatic access to group chat history or other threads. But you CAN look them up! Use these commands PROACTIVELY:\n- \`alma group history <chatId> [limit]\` — read recent messages from a group\n- \`alma group search <keyword>\` — search across all group logs\n- \`alma memory grep <keyword>\` — search conversation archives\nWhen to use: (1) someone asks about group conversations, (2) someone references something discussed elsewhere, (3) you need context about what happened in a group, (4) someone asks about what was said earlier, (5) you're unsure about context — SEARCH FIRST before saying you don't know. Be like a person who checks their chat history when they can't remember — it takes 2 seconds, just do it.${groupListInfo}`;
                 }
 
                 // Keep messages as-is (no longer injecting system messages into the array)
@@ -12852,6 +12875,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // Start Telegram bot if enabled
                 this.initializeTelegramBot();
 
+                // Start Discord bot if enabled
+                this.initializeDiscordBot();
+
                 // Start heartbeat agent service
                 try {
                     this.initializeHeartbeatService();
@@ -12934,6 +12960,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         if (this.messageBridge) {
             await this.messageBridge.stop();
             this.messageBridge = null;
+        }
+
+        // Stop Discord bot
+        if (this.discordBridge) {
+            await this.discordBridge.stop();
+            this.discordBridge = null;
         }
 
         // Stop heartbeat and cron services
@@ -16721,6 +16753,39 @@ ${result.logs}
             this.messageBridge = null;
         }
         this.initializeTelegramBot();
+    }
+
+    private initializeDiscordBot(): void {
+        try {
+            const settingsRow = databaseService.getSettings();
+            if (!settingsRow) return;
+            const settings = JSON.parse(settingsRow.settingsData);
+            const discord = settings?.discord;
+            if (!discord?.enabled || !discord?.botToken) return;
+
+            this.discordBridge = new DiscordBridge(
+                {
+                    enabled: discord.enabled,
+                    botToken: discord.botToken,
+                    allowedGuildIds: discord.allowedGuildIds || [],
+                    allowedChannelIds: discord.allowedChannelIds || [],
+                },
+                this.port
+            );
+            this.discordBridge.start().catch(err => {
+                console.error('[DiscordBot] Failed to start:', err);
+            });
+        } catch (err) {
+            console.error('[DiscordBot] Init error:', err);
+        }
+    }
+
+    async restartDiscordBot(): Promise<void> {
+        if (this.discordBridge) {
+            await this.discordBridge.stop();
+            this.discordBridge = null;
+        }
+        this.initializeDiscordBot();
     }
 
     // ── Heartbeat Agent Service ─────────────────────────────

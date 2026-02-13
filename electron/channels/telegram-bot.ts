@@ -1852,8 +1852,16 @@ neutral|5|普通闲聊`,
             });
 
             const answer = result.text.trim().toUpperCase();
-            console.log(`[TelegramBot] isDirectedAtBot: "${text.substring(0, 50)}" → ${answer}`);
-            return answer.startsWith('YES');
+            const aiSaysYes = answer.startsWith('YES');
+
+            // Random participation boost: even if AI says NO, 20% chance to join anyway
+            // This prevents the model from being too conservative and makes Alma more lively
+            const randomBoost = !aiSaysYes && Math.random() < 0.2;
+            const finalDecision = aiSaysYes || randomBoost;
+            console.log(
+                `[TelegramBot] isDirectedAtBot: "${text.substring(0, 50)}" → AI:${answer} ${randomBoost ? '→ RANDOM BOOST → YES' : ''} final:${finalDecision ? 'YES' : 'NO'}`
+            );
+            return finalDecision;
         } catch (err) {
             console.error('[TelegramBot] isDirectedAtBot error:', err instanceof Error ? err.message : err);
             return false;

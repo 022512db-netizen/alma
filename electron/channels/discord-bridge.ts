@@ -1,0 +1,661 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * Discord Bridge
+ *
+ * Bridges messages between Discord and Alma.
+ * Connects to Alma's WebSocket to trigger generation and receive streaming updates.
+ * Mirrors message-bridge.ts pattern but for Discord.
+ */
+
+import { WebSocket } from 'ws';
+import * as fs from 'fs';
+import { DiscordBot, type DiscordSettings } from './discord-bot';
+import { channelMappingService } from './channel-mapping';
+import { databaseService } from '../database-sqlite';
+
+function debugLog(msg: string, ...args: unknown[]) {
+    const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
+    try {
+        fs.appendFileSync('/tmp/alma-discord-bridge-debug.log', line);
+    } catch {
+        /* ignore */
+    }
+    console.log(msg, ...args);
+}
+
+function getDefaultWorkspaceId(): string | undefined {
+    try {
+        const settingsResult = databaseService.getSettings();
+        if (settingsResult?.settingsData) {
+            const settings = JSON.parse(settingsResult.settingsData);
+            const defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
+            if (defaultWorkspaceId) {
+                const workspace = databaseService.getWorkspaceById(defaultWorkspaceId);
+                if (workspace) return defaultWorkspaceId;
+            }
+        }
+        const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
+        return defaultWorkspace.id;
+    } catch {
+        return undefined;
+    }
+}
+
+interface ActiveGeneration {
+    channelId: string;
+    threadId: string;
+    userMessageId?: string;
+    accumulatedText: string;
+    toolStatus: string[];
+    completed: boolean;
+    stopTyping?: () => void;
+    generationTimer?: ReturnType<typeof setInterval>;
+    lastActivity?: number;
+    earlySentText?: string;
+    userMessageText?: string;
+    responseSent?: boolean;
+}
+
+export class DiscordBridge {
+    private bot: DiscordBot | null = null;
+    private ws: WebSocket | null = null;
+    private settings: DiscordSettings;
+    private port: number;
+    private activeGenerations = new Map<string, ActiveGeneration>();
+    private recentlySentThreads = new Set<string>();
+    private reconnectTimer: NodeJS.Timeout | null = null;
+    private healthCheckTimer: NodeJS.Timeout | null = null;
+
+    constructor(settings: DiscordSettings, port: number) {
+        this.settings = settings;
+        this.port = port;
+    }
+
+    async start(): Promise<void> {
+        if (!this.settings.enabled || !this.settings.botToken) {
+            console.log('[DiscordBridge] Discord not enabled or no token');
+            return;
+        }
+
+        this.bot = new DiscordBot(this.settings.botToken, {
+            allowedGuildIds: this.settings.allowedGuildIds,
+            allowedChannelIds: this.settings.allowedChannelIds,
+            onMessage: (channelId, userId, text, username, messageId, imagePaths) =>
+                this.handleMessage(channelId, userId, text, username, messageId, imagePaths),
+            onCommand: (channelId, userId, command, args) => this.handleCommand(channelId, userId, command, args),
+            onShouldRespond: (channelId, senderName, text, history) => this.checkShouldRespond(channelId, senderName, text, history),
+        });
+
+        this.connectWebSocket();
+        await this.bot.start();
+        this.startHealthCheck();
+        console.log('[DiscordBridge] Started');
+    }
+
+    async stop(): Promise<void> {
+        if (this.healthCheckTimer) {
+            clearInterval(this.healthCheckTimer);
+            this.healthCheckTimer = null;
+        }
+        await this.bot?.stop();
+        this.bot = null;
+        this.ws?.close();
+        this.ws = null;
+        if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+        this.activeGenerations.clear();
+        console.log('[DiscordBridge] Stopped');
+    }
+
+    isRunning(): boolean {
+        return this.bot?.isRunning() ?? false;
+    }
+
+    updateSettings(settings: DiscordSettings, port: number): void {
+        this.settings = settings;
+        this.port = port;
+    }
+
+    // ── Public send methods ──
+
+    async sendMessage(channelId: string, text: string): Promise<string | null> {
+        return this.bot?.sendMessage(channelId, text) ?? null;
+    }
+
+    async sendPhoto(channelId: string, filePath: string, caption?: string): Promise<string | null> {
+        return this.bot?.sendPhoto(channelId, filePath, caption) ?? null;
+    }
+
+    async sendFile(channelId: string, filePath: string, caption?: string): Promise<string | null> {
+        return this.bot?.sendFile(channelId, filePath, caption) ?? null;
+    }
+
+    // ── Internal ──
+
+    private startHealthCheck(): void {
+        if (this.healthCheckTimer) clearInterval(this.healthCheckTimer);
+        this.healthCheckTimer = setInterval(async () => {
+            if (this.bot && !this.bot.isRunning()) {
+                console.warn('[DiscordBridge] Bot died unexpectedly, restarting...');
+                try {
+                    await this.bot.start();
+                    console.log('[DiscordBridge] Bot restarted successfully');
+                } catch (err) {
+                    console.error('[DiscordBridge] Failed to restart bot:', err);
+                }
+            }
+        }, 30000);
+    }
+
+    private connectWebSocket(): void {
+        if (this.ws) this.ws.close();
+
+        this.ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws/threads`);
+
+        this.ws.on('open', () => {
+            console.log('[DiscordBridge] WebSocket connected');
+        });
+
+        this.ws.on('message', data => {
+            try {
+                const msg = JSON.parse(data.toString());
+                this.handleWsMessage(msg);
+            } catch (err) {
+                console.error('[DiscordBridge] WS parse error:', err);
+            }
+        });
+
+        this.ws.on('close', () => {
+            console.log('[DiscordBridge] WebSocket disconnected');
+            this.cleanupAllGenerations('WebSocket disconnected');
+            this.scheduleReconnect();
+        });
+
+        this.ws.on('error', err => {
+            console.error('[DiscordBridge] WebSocket error:', err.message);
+        });
+    }
+
+    private scheduleReconnect(): void {
+        if (!this.bot?.isRunning()) return;
+        if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = setTimeout(() => this.connectWebSocket(), 3000);
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    private cleanupAllGenerations(_reason: string): void {
+        for (const [threadId, gen] of Array.from(this.activeGenerations.entries())) {
+            gen.stopTyping?.();
+            if (gen.generationTimer) clearInterval(gen.generationTimer);
+            this.activeGenerations.delete(threadId);
+        }
+    }
+
+    private cleanupGeneration(threadId: string): void {
+        const gen = this.activeGenerations.get(threadId);
+        if (gen) {
+            gen.stopTyping?.();
+            if (gen.generationTimer) clearInterval(gen.generationTimer);
+            this.activeGenerations.delete(threadId);
+        }
+    }
+
+    private async checkShouldRespond(
+        _channelId: string,
+        senderName: string,
+        text: string,
+        history: Array<{ from: string; text: string; isBot: boolean; timestamp: number }>
+    ): Promise<boolean> {
+        // Use the same AI-based detection as Telegram
+        try {
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const { parseModelString } = await import('../model-utils');
+            const { getAIModelByProviderId } = await import('../ai-model');
+            const { generateText } = await import('ai');
+
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) return false;
+
+            const parsed = parseModelString(toolModelResult.model);
+            if (!parsed) return false;
+
+            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            if (!aiModel) return false;
+
+            const recentHistory = history
+                .slice(-15)
+                .map(m => {
+                    const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
+                    return `[${ts}] ${m.from}: ${m.text.substring(0, 150)}`;
+                })
+                .join('\n');
+
+            const result = await generateText({
+                model: aiModel,
+                system: `You are a classifier that determines if an AI assistant named "Alma" should respond to a group chat message. Alma is a friendly AI participant. She should respond when: someone is asking a question she can help with, someone mentions a topic she has expertise in, the conversation is stalling and she can add value, or the message is clearly seeking engagement. She should NOT respond to: casual banter between humans, messages that are part of an ongoing human-to-human conversation, trivial reactions. Reply with ONLY "yes" or "no".`,
+                prompt: `Recent chat history:\n${recentHistory}\n\nNew message from ${senderName}: ${text}\n\nShould Alma respond?`,
+                maxOutputTokens: 5,
+            });
+
+            return result.text.trim().toLowerCase().startsWith('yes');
+        } catch (err) {
+            debugLog('[DiscordBridge] checkShouldRespond error:', err instanceof Error ? err.message : err);
+            return false;
+        }
+    }
+
+    private async handleMessage(
+        channelId: string,
+        userId: string,
+        text: string,
+        username?: string,
+        userMessageId?: string,
+        imagePaths?: string[]
+    ): Promise<void> {
+        debugLog('[DiscordBridge] handleMessage', { channelId, userId, text: text.substring(0, 100) });
+
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            const defaultModel = settings?.discord?.defaultModel || settings?.chat?.defaultModel;
+
+            // Use 'group' userId for guild channels (shared thread per channel)
+            const mappingUserId = 'group';
+
+            const { threadId, isNew } = await channelMappingService.getOrCreateMapping('discord', channelId, mappingUserId, defaultModel);
+
+            if (isNew && username) {
+                databaseService.updateThread(threadId, { title: `Discord: ${username}` });
+            }
+
+            // If already generating, create a new thread
+            if (this.activeGenerations.has(threadId)) {
+                const busyThreadId = threadId;
+                debugLog('[DiscordBridge] Thread busy, creating new thread. Busy:', busyThreadId);
+
+                const newThread = databaseService.createThread(
+                    username ? `Discord: ${username}` : 'Discord Chat',
+                    defaultModel,
+                    getDefaultWorkspaceId(),
+                    undefined,
+                    busyThreadId
+                );
+                channelMappingService.setActiveThread('discord', channelId, mappingUserId, newThread.id);
+                threadId = newThread.id;
+                text = `[System: Previous thread (${busyThreadId}) is still processing.]\n\n${text}`;
+            }
+
+            const stopTyping = this.bot?.startTypingLoop(channelId) ?? (() => {});
+
+            // Generation idle timeout watchdog
+            const IDLE_TIMEOUT_BASE = 3 * 60 * 1000;
+            const IDLE_TIMEOUT_TOOL = 6 * 60 * 1000;
+            const generationStartTime = Date.now();
+            const generationTimer = setInterval(async () => {
+                const gen = this.activeGenerations.get(threadId);
+                if (!gen || gen.completed) {
+                    clearInterval(generationTimer);
+                    return;
+                }
+                const idleMs = Date.now() - (gen.lastActivity || generationStartTime);
+                const timeoutMs = gen.toolStatus.length > 0 ? IDLE_TIMEOUT_TOOL : IDLE_TIMEOUT_BASE;
+                if (idleMs < timeoutMs) return;
+
+                debugLog(`[DiscordBridge] Generation idle timeout for thread: ${threadId}`);
+                clearInterval(generationTimer);
+                gen.completed = true;
+                gen.stopTyping?.();
+                this.activeGenerations.delete(threadId);
+
+                // Try to recover from DB
+                try {
+                    const messages = databaseService.getMessagesByThreadId(threadId);
+                    const lastAssistant = [...messages].reverse().find((m: any) => {
+                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                        return msg.role === 'assistant';
+                    });
+                    if (lastAssistant) {
+                        const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                        const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
+                        const recovered = textParts.join('\n').trim();
+                        if (recovered) {
+                            await this.bot?.sendMessage(channelId, recovered.substring(0, 2000));
+                        }
+                    }
+                } catch {
+                    /* ignore */
+                }
+            }, 30_000);
+
+            this.activeGenerations.set(threadId, {
+                channelId,
+                threadId,
+                userMessageId,
+                userMessageText: text,
+                accumulatedText: '',
+                toolStatus: [],
+                completed: false,
+                stopTyping,
+                generationTimer,
+                earlySentText: '',
+            });
+
+            const thread = databaseService.getThreadById(threadId);
+            const model = thread?.model || defaultModel;
+
+            if (!model) {
+                stopTyping();
+                await this.bot?.sendMessage(channelId, '❌ No model configured. Please set a default model in Alma settings.');
+                this.activeGenerations.delete(threadId);
+                return;
+            }
+
+            if (this.ws?.readyState === WebSocket.OPEN) {
+                const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
+                const platformHint = `[System: The user is chatting via Discord (username: @${username || 'unknown'}, channelId: ${channelId}). You live on the user's ${osName} computer. Discord is just the communication channel. You have full access to the OS.
+
+CRITICAL — TEXT FORMATTING: Discord supports basic Markdown (bold, italic, code, code blocks). Keep responses concise — this is chat, not documentation. Max 2000 chars per message.
+
+KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
+
+                // Inject recent group history
+                let groupChatContext = '';
+                if (this.bot) {
+                    const recentMsgs = this.bot.getRecentGroupMessages(channelId, 30);
+                    if (recentMsgs.length > 0) {
+                        const lines = recentMsgs.map(m => {
+                            const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
+                            return `[${ts}] ${m.from === 'Alma' ? '[Alma]' : m.isBot ? `[${m.from} (BOT)]` : `[${m.from}]`}: ${m.text.substring(0, 300)}`;
+                        });
+                        groupChatContext = `\n\nRECENT CHAT HISTORY:\n${lines.join('\n')}\n---END HISTORY---`;
+                    }
+                }
+
+                const fullText = `${platformHint}${groupChatContext}\n\n${text}`;
+                const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
+
+                // Add images
+                if (imagePaths && imagePaths.length > 0) {
+                    for (const imgPath of imagePaths) {
+                        try {
+                            const imgBuffer = fs.readFileSync(imgPath);
+                            const base64 = imgBuffer.toString('base64');
+                            const ext = imgPath.split('.').pop()?.toLowerCase() || 'jpg';
+                            const mimeType = ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+                            parts.push({
+                                type: 'file',
+                                url: `data:${mimeType};base64,${base64}`,
+                                mediaType: mimeType,
+                            });
+                        } catch {
+                            /* ignore */
+                        }
+                    }
+                }
+
+                try {
+                    this.ws.send(
+                        JSON.stringify({
+                            type: 'generate_response',
+                            data: {
+                                threadId,
+                                model,
+                                userMessage: { role: 'user', parts },
+                                source: 'discord',
+                            },
+                        })
+                    );
+                } catch (err) {
+                    debugLog('[DiscordBridge] WS send error:', err);
+                    stopTyping();
+                    await this.bot?.sendMessage(channelId, '❌ Failed to send message, please retry.');
+                    this.activeGenerations.delete(threadId);
+                }
+            } else {
+                stopTyping();
+                await this.bot?.sendMessage(channelId, '❌ Internal connection error, please retry.');
+                this.activeGenerations.delete(threadId);
+            }
+        } catch (err) {
+            debugLog('[DiscordBridge] handleMessage error:', err instanceof Error ? err.stack || err.message : err);
+            await this.bot?.sendMessage(channelId, '❌ Error, please retry.').catch(() => {});
+        }
+    }
+
+    private async handleCommand(channelId: string, userId: string, command: string, args: string): Promise<void> {
+        try {
+            switch (command) {
+                case 'start':
+                case 'help': {
+                    await this.bot?.sendMessage(
+                        channelId,
+                        '👋 **Alma** here!\n\n' +
+                            "Send me any message and I'll respond using AI.\n\n" +
+                            '**Commands:**\n' +
+                            '`/new [title]` - Start a new conversation\n' +
+                            '`/stop` - Stop current generation\n' +
+                            '`/model` - Show current model'
+                    );
+                    break;
+                }
+                case 'new': {
+                    const title = args || 'New Chat';
+                    const settingsRow = databaseService.getSettings();
+                    const settings_ = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                    const defaultModel = settings_?.chat?.defaultModel;
+                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId());
+                    channelMappingService.setActiveThread('discord', channelId, 'group', thread.id);
+                    await this.bot?.sendMessage(channelId, `✅ New conversation created: "${title}"`);
+                    break;
+                }
+                case 'stop': {
+                    for (const [threadId, gen] of Array.from(this.activeGenerations.entries())) {
+                        if (gen.channelId === channelId) {
+                            if (this.ws?.readyState === WebSocket.OPEN) {
+                                this.ws.send(JSON.stringify({ type: 'stop_generation', data: { threadId } }));
+                            }
+                            await this.bot?.sendMessage(channelId, '🛑 Generation stopped.');
+                            this.cleanupGeneration(threadId);
+                            return;
+                        }
+                    }
+                    await this.bot?.sendMessage(channelId, 'No active generation to stop.');
+                    break;
+                }
+                case 'model': {
+                    const settingsRow = databaseService.getSettings();
+                    const settings_ = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                    const model = settings_?.chat?.defaultModel || 'Not set';
+                    await this.bot?.sendMessage(channelId, `🤖 Current model: ${model}`);
+                    break;
+                }
+                default:
+                    // Pass unknown commands as regular messages
+                    this.handleMessage(channelId, userId, `/${command} ${args}`.trim(), undefined, undefined);
+            }
+        } catch (err) {
+            console.error('[DiscordBridge] handleCommand error:', err);
+            await this.bot?.sendMessage(channelId, '❌ Command failed').catch(() => {});
+        }
+    }
+
+    // ── WebSocket message handling ──
+
+    private handleWsMessage(msg: { type: string; data: Record<string, unknown> }): void {
+        const { type, data } = msg;
+
+        switch (type) {
+            case 'message_delta':
+                this.handleMessageDelta(data as any);
+                break;
+            case 'generation_completed':
+                this.handleGenerationCompleted(data as any);
+                break;
+            case 'generation_error':
+                this.handleGenerationError(data as any);
+                break;
+        }
+    }
+
+    private handleMessageDelta(data: { threadId: string; deltas: Array<Record<string, unknown>> }): void {
+        const gen = this.activeGenerations.get(data.threadId);
+        if (!gen || gen.completed) return;
+
+        if (gen.generationTimer) gen.lastActivity = Date.now();
+
+        for (const delta of data.deltas) {
+            if (delta.type === 'text_append' && delta.partType === 'text') {
+                gen.accumulatedText += delta.text;
+            } else if (delta.type === 'text-delta' && delta.textDelta) {
+                gen.accumulatedText += delta.textDelta;
+            } else if (delta.type === 'part_add' && ((delta.part as any)?.type === 'tool-invocation' || (delta.part as any)?.type?.startsWith?.('tool-'))) {
+                const toolName = (delta.part as any)?.toolInvocation?.toolName || (delta.part as any)?.toolName || 'unknown';
+                gen.toolStatus.push(`🔧 Using: ${toolName}`);
+
+                // Send early acknowledgment on first tool call
+                if (gen.toolStatus.length === 1) {
+                    if (gen.userMessageId) {
+                        this.bot?.setReaction(gen.channelId, gen.userMessageId, '⚡').catch(() => {});
+                    }
+                    const earlyText = gen.accumulatedText.trim();
+                    if (earlyText) {
+                        this.bot?.sendMessage(gen.channelId, earlyText).catch(() => {});
+                        gen.earlySentText = earlyText;
+                    }
+                }
+            }
+        }
+    }
+
+    private async handleGenerationCompleted(data: { threadId: string }): Promise<void> {
+        const gen = this.activeGenerations.get(data.threadId);
+
+        if (gen?.responseSent) return;
+
+        if (!gen) {
+            if (this.recentlySentThreads.has(data.threadId)) return;
+
+            // Fallback recovery
+            try {
+                const sqlite = databaseService.getSqlite();
+                if (!sqlite) return;
+                const row = sqlite
+                    .prepare('SELECT external_chat_id FROM channel_mappings WHERE platform = ? AND thread_id = ? AND is_active = 1 LIMIT 1')
+                    .get('discord', data.threadId) as { external_chat_id: string } | undefined;
+                if (!row) return;
+
+                const messages = databaseService.getMessagesByThreadId(data.threadId);
+                const lastAssistant = [...messages].reverse().find((m: any) => {
+                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                    return msg.role === 'assistant';
+                });
+                if (lastAssistant) {
+                    const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                    const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
+                    const text = textParts.join('\n').trim();
+                    if (text) {
+                        await this.bot?.sendMessage(row.external_chat_id, text.substring(0, 2000));
+                    }
+                }
+            } catch (err) {
+                debugLog('[DiscordBridge] Fallback recovery error:', err);
+            }
+            return;
+        }
+
+        // Check for pending tool calls
+        if (gen.toolStatus.length > 0) {
+            if (gen.accumulatedText.trim()) {
+                gen.toolStatus = [];
+                // Fall through to send
+            } else {
+                gen.accumulatedText = '';
+                gen.toolStatus = [];
+                return;
+            }
+        }
+
+        try {
+            gen.completed = true;
+            gen.stopTyping?.();
+            if (gen.generationTimer) clearInterval(gen.generationTimer);
+            gen.responseSent = true;
+
+            // Get final text from DB (more reliable than accumulated)
+            let finalText = '';
+            try {
+                const messages = databaseService.getMessagesByThreadId(data.threadId);
+                const lastAssistant = [...messages].reverse().find((m: any) => {
+                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                    return msg.role === 'assistant';
+                });
+                if (lastAssistant) {
+                    const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                    const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
+                    finalText = textParts.join('\n').trim();
+                }
+            } catch {
+                /* ignore */
+            }
+
+            if (!finalText) finalText = gen.accumulatedText.trim();
+
+            // Strip early-sent text if it was already sent
+            if (gen.earlySentText && finalText.startsWith(gen.earlySentText)) {
+                finalText = finalText.substring(gen.earlySentText.length).trim();
+            }
+
+            if (!finalText) return;
+
+            // Extract file paths and send as attachments
+            const filePathRegex = /(?:^|\s)(\/[\w./-]+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|pdf|zip|csv|xlsx))\b/gi;
+            const filePaths: string[] = [];
+            let match;
+            while ((match = filePathRegex.exec(finalText)) !== null) {
+                const fp = match[1];
+                if (fs.existsSync(fp)) filePaths.push(fp);
+            }
+
+            // Send text (split if > 2000 chars)
+            const cleanedText = finalText.replace(filePathRegex, '').trim();
+            if (cleanedText) {
+                // Split at 2000 char boundaries
+                for (let i = 0; i < cleanedText.length; i += 2000) {
+                    const chunk = cleanedText.substring(i, i + 2000);
+                    const replyTo = i === 0 ? gen.userMessageId : undefined;
+                    await this.bot?.sendMessage(gen.channelId, chunk, replyTo);
+                }
+            }
+
+            // Send file attachments
+            for (const fp of filePaths) {
+                const isImage = /\.(jpg|jpeg|png|gif|webp)$/i.test(fp);
+                if (isImage) {
+                    await this.bot?.sendPhoto(gen.channelId, fp);
+                } else {
+                    await this.bot?.sendFile(gen.channelId, fp);
+                }
+            }
+        } catch (err) {
+            debugLog('[DiscordBridge] handleGenerationCompleted error:', err);
+            if (gen.accumulatedText?.trim()) {
+                await this.bot?.sendMessage(gen.channelId, gen.accumulatedText.substring(0, 2000)).catch(() => {});
+            }
+        } finally {
+            this.activeGenerations.delete(data.threadId);
+            this.recentlySentThreads.add(data.threadId);
+            setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+        }
+    }
+
+    private async handleGenerationError(data: { threadId: string; error?: string }): Promise<void> {
+        const gen = this.activeGenerations.get(data.threadId);
+        if (!gen) return;
+
+        gen.completed = true;
+        gen.stopTyping?.();
+        if (gen.generationTimer) clearInterval(gen.generationTimer);
+        this.activeGenerations.delete(data.threadId);
+
+        await this.bot?.sendMessage(gen.channelId, `❌ Error: ${data.error || 'Generation failed'}`).catch(() => {});
+    }
+}
