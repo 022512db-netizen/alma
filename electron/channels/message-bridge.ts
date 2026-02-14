@@ -1719,17 +1719,80 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 const result = await this.elevenLabsTts(inputText, ttsSettings);
                 if (result) return result;
                 // Fallback to OpenAI TTS if ElevenLabs fails
-                debugLog('[MessageBridge] ElevenLabs failed, falling back to OpenAI TTS');
-                const openaiKey = this.getOpenAIApiKey();
-                if (openaiKey) {
-                    return await this.openaiTts(inputText, { enabled: true, provider: 'openai', apiKey: openaiKey, voiceId: 'alloy' });
-                }
-                return null;
+                debugLog('[MessageBridge] ElevenLabs failed, falling back to local Qwen3-TTS');
+                return await this.localQwenTts(inputText);
+            } else if (ttsSettings.provider === 'local' || ttsSettings.provider === 'qwen') {
+                return await this.localQwenTts(inputText);
             } else {
-                return await this.openaiTts(inputText, ttsSettings);
+                const result = await this.openaiTts(inputText, ttsSettings);
+                if (result) return result;
+                // Fallback to local TTS
+                debugLog('[MessageBridge] OpenAI TTS failed, falling back to local Qwen3-TTS');
+                return await this.localQwenTts(inputText);
             }
         } catch (err) {
             debugLog('[MessageBridge] textToSpeech error:', err instanceof Error ? err.message : err);
+            return null;
+        }
+    }
+
+    private async localQwenTts(text: string): Promise<Buffer | null> {
+        try {
+            const { execFileSync } = await import('child_process');
+            const os = await import('os');
+            const pathMod = await import('path');
+            const fs = await import('fs');
+
+            const ttsDir = '/Users/me/Projects/qwen3-tts-apple-silicon';
+            const pythonPath = pathMod.default.join(ttsDir, '.venv', 'bin', 'python3');
+            const scriptPath = pathMod.default.join(ttsDir, 'tts_cli.py');
+
+            if (!fs.existsSync(scriptPath)) {
+                debugLog('[MessageBridge] Qwen3-TTS not installed');
+                return null;
+            }
+
+            const outputPath = pathMod.default.join(os.default.tmpdir(), `alma-qwen-tts-${Date.now()}.wav`);
+
+            // Truncate for TTS (keep it reasonable)
+            const ttsText = text.length > 500 ? text.substring(0, 500) + '...' : text;
+
+            execFileSync(pythonPath, [scriptPath, '--text', ttsText, '--voice', 'vivian', '--output', outputPath], { timeout: 120000, encoding: 'utf-8' });
+
+            if (fs.existsSync(outputPath)) {
+                const wavBuffer = fs.readFileSync(outputPath);
+                // Convert WAV to OGG/Opus for Telegram voice messages
+                try {
+                    const oggPath = outputPath.replace('.wav', '.ogg');
+                    execFileSync('ffmpeg', ['-i', outputPath, '-c:a', 'libopus', '-b:a', '64k', '-y', oggPath], { timeout: 30000 });
+                    const oggBuffer = fs.readFileSync(oggPath);
+                    // Cleanup
+                    try {
+                        fs.unlinkSync(outputPath);
+                    } catch {
+                        /* */
+                    }
+                    try {
+                        fs.unlinkSync(oggPath);
+                    } catch {
+                        /* */
+                    }
+                    debugLog(`[MessageBridge] Qwen3-TTS generated ${oggBuffer.length} bytes (OGG/Opus)`);
+                    return oggBuffer;
+                } catch {
+                    // Fallback: send WAV directly
+                    debugLog(`[MessageBridge] Qwen3-TTS generated ${wavBuffer.length} bytes (WAV, ffmpeg conversion failed)`);
+                    try {
+                        fs.unlinkSync(outputPath);
+                    } catch {
+                        /* */
+                    }
+                    return wavBuffer;
+                }
+            }
+            return null;
+        } catch (err) {
+            debugLog('[MessageBridge] Qwen3-TTS error:', err instanceof Error ? err.message : err);
             return null;
         }
     }
