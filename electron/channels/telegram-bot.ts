@@ -1176,9 +1176,13 @@ export class TelegramBot {
 
         const context = parts.join(' ');
         if (isBotMessage) {
-            return `[Replying to your message: ${context}]`;
+            return `[Replying to Alma's message: ${context}]`;
         }
-        return `[Replying to: ${context}]`;
+        // Include who is being replied to — critical for distinguishing replies to other bots vs Alma
+        const replyToName = replyTo.from?.first_name || replyTo.from?.username || 'someone';
+        const isOtherBot = replyTo.from?.is_bot && replyTo.from?.id !== this.botId;
+        const botTag = isOtherBot ? ' [BOT]' : '';
+        return `[Replying to ${replyToName}${botTag}'s message: ${context}]`;
     }
 
     /**
@@ -1380,6 +1384,13 @@ export class TelegramBot {
         const mentionsAlma = allText.includes('alma') || (botUsername && allText.includes(`@${botUsername.toLowerCase()}`));
         if (mentionsOtherBot && !mentionsAlma) {
             console.log(`[TelegramBot] Skipping detection — message appears directed at another bot (bub/bob), not Alma`);
+            return;
+        }
+
+        // Skip if message is a reply to another bot (not Alma) and doesn't mention Alma
+        const latestReply = pending[pending.length - 1].msg.reply_to_message;
+        if (latestReply?.from?.is_bot && latestReply.from.id !== this.botId && !mentionsAlma) {
+            console.log(`[TelegramBot] Skipping detection — reply to other bot: ${latestReply.from.first_name} (@${latestReply.from.username})`);
             return;
         }
 
