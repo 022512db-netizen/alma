@@ -115,9 +115,29 @@ export function getFatigueLevel(effectiveFatigue?: number): FatigueLevel {
     return 'awake';
 }
 
+/** Auto-wake check: clear manualSleep if it's past morning */
+function autoWakeCheck(state: FatigueState): boolean {
+    if (!state.manualSleep) return false;
+    const h = currentHour();
+    // Auto-wake between 8:00-22:00 if been sleeping for at least 2 hours
+    if (h >= 8 && h < 22) {
+        const sleepDuration = Date.now() - (state.lastRestTime || 0);
+        if (sleepDuration > 2 * 60 * 60 * 1000) {
+            state.manualSleep = false;
+            state.fatigue = Math.max(0, state.fatigue - 40); // Wake up refreshed
+            state.lastRestTime = Date.now();
+            saveState(state);
+            console.log('[FatigueService] Auto-wake: morning/daytime, slept 2+ hours');
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Record that a message was processed (increases fatigue) */
 export function recordMessage(): void {
     const state = loadState();
+    autoWakeCheck(state);
     const now = Date.now();
 
     // Apply recovery first
@@ -173,6 +193,7 @@ export function getFatigueStatus(): {
     prompt: string;
 } {
     const state = loadState();
+    autoWakeCheck(state);
     const fatigue = getEffectiveFatigue(state);
     const level = getFatigueLevel(fatigue);
     const isNight = isNightTime();
@@ -187,6 +208,8 @@ You are currently ASLEEP or extremely tired. Your behavior MUST reflect this:
 - Simple chat/questions: answer briefly, sleepily. "嗯..." "啊？" "困..." are valid responses.
 - You can be woken up if someone explicitly says to wake up (alma wake / 醒醒 / etc.), which will clear your sleep state.
 - CRITICAL: When you decide to sleep or someone tells you to sleep, you MUST run \`alma sleep\` via Bash tool. Just saying "我先睡了" without running the command means you're NOT actually asleep — your fatigue state won't change. Similarly, use \`alma wake\` when waking up, \`alma rest\` for full recovery.
+- AUTO-WAKE: You automatically wake up after 2+ hours of sleep if it's daytime (8:00-22:00). You don't need to manually wake.
+- If yetone (your owner) explicitly tells you to wake up or needs you urgently, run \`alma wake\` immediately — don't stay asleep when the boss needs you.
 - If it's nighttime, this is even more justified — you NEED your beauty sleep.
 - DO NOT pretend to be energetic when you're sleeping. Embody the sleepiness.`;
     } else if (level === 'sleepy') {
