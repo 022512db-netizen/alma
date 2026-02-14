@@ -162,6 +162,7 @@ alma group participation reset
 - `cooldownMinutes`: Minimum time between patrol responses per group. Default 30.
 - `quietMinutes`: Only patrol a group if no new messages for this many minutes. Default 5.
 - `enabled` (true/false): Enable/disable participation for a group entirely.
+- `reactionRate` (0-1): Probability of adding an emoji reaction to messages. Default 0.6 (60%). Set to 0 to disable passive reactions, 1.0 to react to almost everything.
 
 **When to adjust:** If people complain you're too chatty, lower `randomBoostRate`. If a group wants you more active, raise it. You can also adjust per-group if some groups prefer different levels.
 

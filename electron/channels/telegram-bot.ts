@@ -1523,7 +1523,7 @@ export class TelegramBot {
      */
     // ── Passive Reaction ──────────────────────────────────────────────
     private lastPassiveReactionTime = new Map<number, number>(); // chatId -> timestamp
-    private static readonly PASSIVE_REACTION_COOLDOWN_MS = 60_000; // At most 1 passive reaction per minute per group
+    private static readonly PASSIVE_REACTION_COOLDOWN_MS = 30_000; // At most 1 passive reaction per 30s per group
 
     private async maybePassiveReaction(chatId: number, messageId: number, senderName: string, text: string, messageDate?: number): Promise<void> {
         // Skip stale messages (older than 2 minutes) — e.g. from polling reconnect
@@ -1540,7 +1540,10 @@ export class TelegramBot {
         if (text.length < 4 || text.startsWith('/')) return;
 
         // Probability gate: only consider ~30% of messages to save API calls
-        if (Math.random() > 0.3) return;
+        // Load reaction probability from group settings (default 0.6 = 60% chance)
+        const groupSettings = this.loadGroupSettings(chatId);
+        const reactionRate = groupSettings.reactionRate ?? 0.6;
+        if (Math.random() > reactionRate) return;
 
         // Use tool model to decide if message is interesting enough to react to
         try {
