@@ -22,12 +22,12 @@ alma tts "哈哈太好笑了" --voice vivian --emotion cheerful --speed 1.1 --ou
 alma tts "Hello, nice to meet you" --voice serena --output /tmp/voice.wav
 ```
 
-## Available Voices
+## Available Voices — ONLY THESE 9 EXIST! DO NOT USE ANY OTHER NAME!
 
 | Voice | Gender | Best For |
 |-------|--------|----------|
+| serena | Female | English/Chinese, cute and lively ← DEFAULT |
 | vivian | Female | Chinese, warm and natural |
-| serena | Female | English, clear and pleasant |
 | ono_anna | Female | Japanese |
 | sohee | Female | Korean |
 | uncle_fu | Male | Chinese, mature |
@@ -36,7 +36,9 @@ alma tts "Hello, nice to meet you" --voice serena --output /tmp/voice.wav
 | eric | Male | English, professional |
 | dylan | Male | English, casual |
 
-**Default for Alma: `vivian`** (best Chinese female voice)
+⚠️ **ONLY these 9 voices work. Using any other name (e.g. "Claire", "nova", "alloy") will cause TTS to FAIL silently!**
+
+**Default for Alma: `serena`** (owner's choice)
 
 ## Emotion Control
 
