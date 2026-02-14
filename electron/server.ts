@@ -1753,6 +1753,37 @@ export class APIServer {
             }
         });
 
+        // Check local TTS availability
+        this.app.get('/api/tts/local-status', async (_req, res) => {
+            try {
+                const { execSync } = await import('child_process');
+                const ttsDir = path.join(os.homedir(), '.config', 'alma', 'tts');
+                const hasPython = (() => {
+                    try {
+                        execSync('python3 --version', { timeout: 5000, encoding: 'utf-8' });
+                        return true;
+                    } catch {
+                        return false;
+                    }
+                })();
+                const isAppleSilicon = process.arch === 'arm64' && process.platform === 'darwin';
+                const hasVenv = fs.existsSync(path.join(ttsDir, '.venv', 'bin', 'python3'));
+                const hasModel = fs.existsSync(path.join(ttsDir, 'models', 'CustomVoice-1.7B'));
+                const hasScript = fs.existsSync(path.join(ttsDir, 'tts_cli.py'));
+                res.json({
+                    available: hasPython && isAppleSilicon,
+                    ready: hasPython && isAppleSilicon && hasVenv && hasModel && hasScript,
+                    hasPython,
+                    isAppleSilicon,
+                    hasVenv,
+                    hasModel,
+                    hasScript,
+                });
+            } catch (error: unknown) {
+                res.status(500).json({ error: error instanceof Error ? error.message : 'unknown' });
+            }
+        });
+
         this.app.post('/api/chat/:chatId/send-audio', async (req, res) => {
             try {
                 const chatId = Number(req.params.chatId);

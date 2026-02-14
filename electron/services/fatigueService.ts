@@ -232,7 +232,9 @@ You're getting a bit tired. Slightly lower energy than usual:
 - \`alma wake\` — wake up
 - \`alma rest\` — full energy recovery
 - \`alma fatigue\` — check current fatigue level
-When you say "我先睡了" or agree to sleep, you MUST run \`alma sleep\` in the same response. Just saying it without the command = not actually asleep.`;
+- \`alma emotion set-base <mood> <energy> <valence> "description"\` — update your emotional state (energy 0-10, valence 0-10)
+When you say "我先睡了" or agree to sleep, you MUST run \`alma sleep\` in the same response. Just saying it without the command = not actually asleep.
+IMPORTANT: Your emotion energy should match your fatigue state. After waking up or resting, update your emotion energy upward. When tired, lower it. Keep them in sync — don't leave energy at 2/10 when you're wide awake.`;
     }
 
     return { fatigue, level, isNight, messageCount: state.messageCount, prompt };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
@@ -32,6 +32,24 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
     const [testing, setTesting] = useState(false);
     const [testResult, setTestResult] = useState<'success' | 'error' | null>(null);
     const [testError, setTestError] = useState('');
+
+    const [localStatus, setLocalStatus] = useState<{
+        available: boolean;
+        ready: boolean;
+        hasPython: boolean;
+        isAppleSilicon: boolean;
+        hasVenv: boolean;
+        hasModel: boolean;
+    } | null>(null);
+
+    useEffect(() => {
+        if (tts.provider === 'local') {
+            fetch('/api/tts/local-status')
+                .then(r => r.json())
+                .then(setLocalStatus)
+                .catch(() => setLocalStatus(null));
+        }
+    }, [tts.provider]);
 
     const updateTts = (updates: Partial<typeof tts>) => {
         onUpdate({ tts: { ...tts, ...updates } } as Partial<AppSettings>);
@@ -109,9 +127,31 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                 {tts.provider === 'local' && (
                     <div className="space-y-2">
                         <p className="text-sm text-muted-foreground">
-                            Uses Qwen3-TTS running locally on Apple Silicon. No API key needed, no internet required. Voices: vivian (Chinese), serena
-                            (English), uncle_fu (Chinese male), ryan (English male), and more.
+                            Uses Qwen3-TTS running locally on Apple Silicon. No API key needed, no internet required. Model auto-downloads on first use
+                            (~2.2GB).
                         </p>
+                        {localStatus && !localStatus.available && (
+                            <div className="flex items-center gap-2 text-sm text-destructive">
+                                <AlertCircle className="h-4 w-4" />
+                                {!localStatus.isAppleSilicon && <span>Requires Apple Silicon Mac (M1/M2/M3/M4).</span>}
+                                {localStatus.isAppleSilicon && !localStatus.hasPython && <span>Python 3 not found. Install via: brew install python3</span>}
+                            </div>
+                        )}
+                        {localStatus?.available && !localStatus.ready && (
+                            <div className="flex items-center gap-2 text-sm text-yellow-600">
+                                <Loader2 className="h-4 w-4" />
+                                <span>
+                                    Setup incomplete.{!localStatus.hasVenv && ' Venv not created.'}
+                                    {!localStatus.hasModel && ' Model not downloaded.'} Will auto-setup on first use.
+                                </span>
+                            </div>
+                        )}
+                        {localStatus?.ready && (
+                            <div className="flex items-center gap-2 text-sm text-green-600">
+                                <Check className="h-4 w-4" />
+                                <span>Ready — local TTS fully set up.</span>
+                            </div>
+                        )}
                     </div>
                 )}
 
