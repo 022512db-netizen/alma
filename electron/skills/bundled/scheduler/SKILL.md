@@ -59,10 +59,14 @@ Heartbeat is a periodic check-in where you "wake up" and look for things that ne
 
 ### Managing Heartbeat Config
 ```bash
-alma heartbeat status        # Check if enabled and current config
-alma heartbeat enable        # Enable heartbeat
-alma heartbeat disable       # Disable heartbeat
-alma heartbeat config --interval 30 --start 8 --end 23 --chat-id CHAT_ID
+alma heartbeat status           # Check if enabled and current config
+alma heartbeat config           # Show current heartbeat config
+alma heartbeat enable           # Enable heartbeat
+alma heartbeat disable          # Disable heartbeat
+alma heartbeat interval 30      # Set interval to 30 minutes
+alma heartbeat patrol enable    # Enable group patrol
+alma heartbeat patrol disable   # Disable group patrol
+alma heartbeat patrol config    # Show patrol config
 ```
 
 ### Managing HEARTBEAT.md

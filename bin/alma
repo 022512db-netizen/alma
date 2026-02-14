@@ -195,6 +195,7 @@ Usage:
   alma heartbeat config                 Show heartbeat config
   alma heartbeat enable                 Enable heartbeat
   alma heartbeat disable                Disable heartbeat
+  alma heartbeat interval <minutes>       Set heartbeat interval in minutes
   alma heartbeat patrol <enable|disable|config>  Group chat proactive patrol
 
   alma cron list                        List cron jobs
@@ -1674,6 +1675,17 @@ Environment:
             return;
         }
 
+        if (subcmd === 'interval') {
+            const minutes = parseInt(args[2], 10);
+            if (!minutes || minutes < 1) {
+                console.error('Usage: alma heartbeat interval <minutes>');
+                process.exit(1);
+            }
+            await api('PUT', '/api/heartbeat/config', { intervalMinutes: minutes });
+            console.log(`✅ Heartbeat interval set to ${minutes} minutes`);
+            return;
+        }
+
         if (subcmd === 'patrol') {
             const action = args[2];
             if (action === 'enable') {
@@ -1695,7 +1707,7 @@ Environment:
             process.exit(1);
         }
 
-        console.error('Usage: alma heartbeat <status|config|enable|disable|patrol>');
+        console.error('Usage: alma heartbeat <status|config|enable|disable|interval|patrol>');
         process.exit(1);
     }
 
