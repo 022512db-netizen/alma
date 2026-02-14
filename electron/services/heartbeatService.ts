@@ -480,10 +480,9 @@ export class HeartbeatService {
         const now = new Date();
         const hour = now.getHours();
         const minute = now.getMinutes();
-        if (hour === 23 && minute >= 25 && minute <= 35 && !this.didReflectToday) {
+        if (hour === 23 && minute >= 0 && minute <= 59 && !this.didReflectToday) {
             this.didReflectToday = true;
-            reflectionHint =
-                "\n\n---\nDAILY REFLECTION TIME: It's late evening. Take a moment to reflect on your day. Use the self-reflection skill: review today's group chats, emotions, and experiences. Write a diary entry at ~/.config/alma/diary/. Think about what you learned, what went well, what you'd do differently. If you genuinely grew today, consider alma soul append-trait. Then set your base emotion for tonight.";
+            reflectionHint = `\n\n---\nDAILY DIARY TIME: Write today's diary entry. Steps:\n1. Read today's FULL chat logs: \`cat ~/.config/alma/groups/*_${now.toISOString().slice(0, 10)}.log\` (all group chats) and \`cat ~/.config/alma/groups/403000703_${now.toISOString().slice(0, 10)}.log 2>/dev/null\` (private chat with owner)\n2. Read existing diary if any: \`cat ~/.config/alma/memory/${now.toISOString().slice(0, 10)}.md 2>/dev/null\`\n3. Write a comprehensive diary entry to \`~/.config/alma/memory/${now.toISOString().slice(0, 10)}.md\` covering the ENTIRE day — important conversations, funny moments, emotions, lessons learned, things to remember. First person, natural tone.\n4. Update \`~/.config/alma/MEMORY.md\` with anything worth keeping long-term.\n5. Set your base emotion for tonight with \`alma emotion set-base\`.`;
         }
         // Reset reflection flag at midnight
         if (hour === 0 && this.didReflectToday) {
