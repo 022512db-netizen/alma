@@ -60,6 +60,7 @@ alma group patrol
 # Direct message & message mgmt
 alma dm <userId> "message"
 alma msg delete <chatId> <msgId>
+alma msg react <chatId> <msgId> <emoji>   # Add reaction to a message (e.g. ❤️ 😂 👍)
 ```
 
 ---

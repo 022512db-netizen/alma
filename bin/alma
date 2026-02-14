@@ -2546,7 +2546,38 @@ Environment:
             }
             return;
         }
-        console.error('Usage: alma msg delete <chatId> <messageId>');
+        if (subcmd === 'react') {
+            const chatId = args[2];
+            const messageId = args[3];
+            const emoji = args[4];
+            if (!chatId || !messageId || !emoji) {
+                console.error('Usage: alma msg react <chatId> <messageId> <emoji>');
+                process.exit(1);
+            }
+            const settings = await api('GET', '/api/settings');
+            const botToken = settings?.telegram?.botToken;
+            if (!botToken) {
+                console.error('Telegram bot not configured.');
+                process.exit(1);
+            }
+            const resp = await fetch(`https://api.telegram.org/bot${botToken}/setMessageReaction`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    chat_id: chatId,
+                    message_id: parseInt(messageId),
+                    reaction: [{ type: 'emoji', emoji }],
+                }),
+            });
+            const result = await resp.json();
+            if (result.ok) {
+                console.log(`✅ Reacted ${emoji} to message ${messageId} in chat ${chatId}`);
+            } else {
+                console.error('Failed:', result.description);
+            }
+            return;
+        }
+        console.error('Usage: alma msg <delete|react> ...');
         return;
     }
 
