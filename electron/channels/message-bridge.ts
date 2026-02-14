@@ -420,9 +420,10 @@ export class MessageBridge {
             if (userMessageId) {
                 const bot = this.bot;
                 const msgId = userMessageId;
-                setPendingReactionCallback(async (emoji: string) => {
+                setPendingReactionCallback(async (emoji: string, targetMessageId?: number) => {
                     try {
-                        return (await bot?.setReaction(chatId, msgId, emoji)) ?? false;
+                        const reactTo = targetMessageId || msgId;
+                        return (await bot?.setReaction(chatId, reactTo, emoji)) ?? false;
                     } catch {
                         return false;
                     }

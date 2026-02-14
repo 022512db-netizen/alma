@@ -7,7 +7,7 @@ allowed-tools:
 
 # Reactions Skill
 
-React to the user's message with an emoji reaction (Telegram only).
+React to a Telegram message with an emoji reaction.
 
 ## Set a Reaction
 
@@ -17,17 +17,26 @@ curl -s -X POST http://localhost:23001/api/reaction/set \
   -d '{"emoji": "❤️"}'
 ```
 
-Response: `{"success": true, "emoji": "❤️"}`
+React to a specific message (use the message ID from `[msg:xxx]` tags):
+
+```bash
+curl -s -X POST http://localhost:23001/api/reaction/set \
+  -H 'Content-Type: application/json' \
+  -d '{"emoji": "👌", "messageId": 12345}'
+```
+
+Response: `{"success": true, "emoji": "👌"}`
 
 ## Available Emoji
 
-Must be one of: 👍 ❤ 🎉 😂 😢 😮 🔥 🤔 👎 🙏 🥰 🤣
+Must be one of: 👍 ❤ 🎉 😂 😢 😮 🔥 🤔 👎 🙏 🥰 🤣 👌
 
 ## When to Use
 
 - User's message evokes genuine emotion — excitement, gratitude, humor, surprise
 - Something funny or heartwarming
 - A simple acknowledgment when words aren't needed
+- **In group chats: when you agree to someone's request or promise to do something, react 👌 to their message** (use messageId from `[msg:xxx]`)
 
 ## When NOT to Use
 

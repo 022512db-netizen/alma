@@ -2,7 +2,11 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 
 const setReactionInputSchema = z.object({
-    emoji: z.string().describe('The emoji to react with. Must be one of: 👍❤🎉😂😢😮🔥🤔👎🙏🥰🤣'),
+    emoji: z.string().describe('The emoji to react with. Must be one of: 👍❤🎉😂😢😮🔥🤔👎🙏🥰🤣👌'),
+    messageId: z
+        .number()
+        .optional()
+        .describe('Optional: specific message ID to react to (from [msg:xxx] tags). If omitted, reacts to the current/latest user message.'),
 });
 
 const setReactionOutputSchema = z.object({
@@ -11,26 +15,26 @@ const setReactionOutputSchema = z.object({
 });
 
 // This will be set by MessageBridge when a Telegram message triggers generation
-let pendingReactionCallback: ((emoji: string) => Promise<boolean>) | null = null;
+let pendingReactionCallback: ((emoji: string, messageId?: number) => Promise<boolean>) | null = null;
 
-export function setPendingReactionCallback(cb: ((emoji: string) => Promise<boolean>) | null) {
+export function setPendingReactionCallback(cb: ((emoji: string, messageId?: number) => Promise<boolean>) | null) {
     pendingReactionCallback = cb;
 }
 
-export async function invokePendingReaction(emoji: string): Promise<boolean> {
+export async function invokePendingReaction(emoji: string, messageId?: number): Promise<boolean> {
     if (pendingReactionCallback) {
-        return pendingReactionCallback(emoji);
+        return pendingReactionCallback(emoji, messageId);
     }
     return false;
 }
 
 export const setReactionTool = tool<z.infer<typeof setReactionInputSchema>, z.infer<typeof setReactionOutputSchema>>({
     description:
-        "React to the user's message with an emoji. Use this when the user's message evokes a genuine emotional response — excitement, gratitude, humor, surprise, etc. Don't react to every message, only when it feels natural. This only works for Telegram messages.",
+        'React to a message with an emoji. Use when a message evokes genuine emotion, or in group chats when you agree to a request (react 👌). Pass messageId to react to a specific message (from [msg:xxx] tags). Only works for Telegram.',
     inputSchema: zodSchema(setReactionInputSchema),
-    execute: async ({ emoji }) => {
+    execute: async ({ emoji, messageId }) => {
         if (pendingReactionCallback) {
-            const success = await pendingReactionCallback(emoji);
+            const success = await pendingReactionCallback(emoji, messageId);
             return { success, emoji };
         }
         return { success: false, emoji };
