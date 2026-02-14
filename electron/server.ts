@@ -7984,6 +7984,55 @@ export class APIServer {
         }
     }
 
+    /**
+     * On startup, find any tool parts stuck in 'input-available' or 'input-streaming' state
+     * (from previous crashes/restarts) and mark them as errored so the UI timer stops.
+     */
+    private cleanupStaleToolStates(): void {
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (!sqlite) return;
+
+            // Find messages with stuck tool states
+            const rows = sqlite
+                .prepare(
+                    `SELECT id, message FROM chat_messages
+                     WHERE message LIKE '%"state":"input-available"%'
+                        OR message LIKE '%"state":"input-streaming"%'
+                     ORDER BY created_at DESC LIMIT 100`
+                )
+                .all() as Array<{ id: string; message: string }>;
+
+            let fixed = 0;
+            for (const row of rows) {
+                const msg = typeof row.message === 'string' ? JSON.parse(row.message) : row.message;
+                if (!msg.parts) continue;
+                let updated = false;
+                const updatedParts = msg.parts.map((part: Record<string, unknown>) => {
+                    if (
+                        typeof part.type === 'string' &&
+                        (part.type.startsWith('tool-') || part.type === 'dynamic-tool') &&
+                        (part.state === 'input-streaming' || part.state === 'input-available')
+                    ) {
+                        updated = true;
+                        return { ...part, state: 'output-error', errorText: 'Interrupted (app restarted)' };
+                    }
+                    return part;
+                });
+                if (updated) {
+                    const updatedMsg = { ...msg, parts: updatedParts };
+                    databaseService.updateMessageContent(row.id, updatedMsg);
+                    fixed++;
+                }
+            }
+            if (fixed > 0) {
+                console.log(`[Startup] Fixed ${fixed} messages with stale tool states`);
+            }
+        } catch (err) {
+            console.error('[Startup] Failed to cleanup stale tool states:', err);
+        }
+    }
+
     // Extract text from UIMessage for memory operations
     private extractTextFromUIMessage(message: UIMessage): string {
         if (!message.parts) return '';
@@ -13009,6 +13058,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 } catch (error) {
                     console.error('[APISpec] Failed to generate API spec:', error);
                 }
+
+                // Cleanup stale tool states from previous crashes/restarts
+                this.cleanupStaleToolStates();
 
                 // Start background usage data migration if needed
                 this.startBackgroundUsageMigrationIfNeeded();
