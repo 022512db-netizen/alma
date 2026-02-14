@@ -9910,12 +9910,11 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                 }
 
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
-                let systemPrompt =
-                    almaSystemPrompt + soulContext + fileMemoryContext + globalConfigPrompt + selfiePrompt + parentThreadPrompt + skillsFirstPrompt;
+                let systemPrompt = almaSystemPrompt + soulContext + globalConfigPrompt + parentThreadPrompt + skillsFirstPrompt;
 
                 // Dynamic context (date, emotion, fatigue) — injected as a separate system message
                 // before the last turn for better prompt caching (these change frequently)
-                let dynamicContext = `<reminder>Current DateTime: ${currentDate} ${now.toTimeString().split(' ')[0]} (${userTimezone})</reminder>${emotionPrompt}${fatiguePrompt}`;
+                let dynamicContext = `<reminder>Current DateTime: ${currentDate} ${now.toTimeString().split(' ')[0]} (${userTimezone})</reminder>${emotionPrompt}${fatiguePrompt}${selfiePrompt}${fileMemoryContext}`;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();

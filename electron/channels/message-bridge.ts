@@ -1203,6 +1203,18 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                         debugLog('[MessageBridge] AI already sent to chat via tool call, skipping text reply to avoid duplicate');
                         return;
                     }
+                    // Check if AI already sent voice/audio via Bash (alma tts + alma msg voice / alma send *.wav)
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    const toolSentVoice = ((msg.parts || []) as any[]).some((p: any) => {
+                        if (!p.input?.command) return false;
+                        const cmd = p.input.command as string;
+                        return cmd.includes('alma tts') || cmd.includes('alma msg voice') || (cmd.includes('alma send') && /\.(wav|ogg|mp3|opus)/.test(cmd));
+                    });
+                    if (toolSentVoice) {
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        (gen as any).voiceSentByTool = true;
+                        debugLog('[MessageBridge] AI already sent voice via Bash tool call, marking voiceSentByTool');
+                    }
                 }
             } catch {
                 // Ignore DB errors in dedup check
