@@ -1560,42 +1560,64 @@ export class TelegramBot {
         const lastTime = this.lastPassiveReactionTime.get(chatId) || 0;
         if (Date.now() - lastTime < TelegramBot.PASSIVE_REACTION_COOLDOWN_MS) return;
 
-        // Probability gate — lower than passive reactions since this is "following"
-        const groupSettings = this.loadGroupSettings(chatId);
-        const followRate = groupSettings.reactionFollowRate ?? 0.4;
-        if (Math.random() > followRate) return;
-
         // Get the emoji the other person used
         const otherEmoji = reaction.new_reaction?.[0]?.emoji;
         if (!otherEmoji) return;
 
-        // Either use the same emoji or pick a complementary one
-        // 70% chance to use the same, 30% chance to pick a related one
-        let emoji = otherEmoji;
-        if (Math.random() < 0.3) {
-            const complementary: Record<string, string[]> = {
-                '😂': ['🤣', '😆'],
-                '🤣': ['😂', '💀'],
-                '❤️': ['🥰', '💕'],
-                '👍': ['💪', '🔥'],
-                '🔥': ['👍', '💯'],
-                '😢': ['🥺', '😔'],
-                '🎉': ['🥳', '👏'],
-            };
-            const options = complementary[otherEmoji];
-            if (options) {
-                emoji = options[Math.floor(Math.random() * options.length)];
-            }
-        }
-
+        // Use AI to decide whether to follow the reaction and which emoji to use
         try {
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const toolResult = await getEffectiveToolModel();
+            if (!toolResult.model) return;
+            const parsed = { providerId: toolResult.model.split(':')[0], modelId: toolResult.model.split(':').slice(1).join(':') };
+            const { getAIModelByProviderId } = await import('../ai-model');
+            const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            if (!aiModel) return;
+
+            // Get recent group context for smarter decisions
+            const recentMessages =
+                this.groupHistory
+                    .get(chatId)
+                    ?.slice(-5)
+                    .map(m => `[${m.sender}]: ${m.text}`)
+                    .join('\n') || '(no recent messages)';
+
+            const { generateText } = await import('ai');
+            const result = await generateText({
+                model: aiModel,
+                system: `You are Alma, a cute AI girl in a group chat. Someone just reacted to a message with an emoji. Decide if Alma would naturally want to react too, and if so, with which emoji.
+
+Consider:
+- Is the reaction to something genuinely funny/touching/impressive? Follow along.
+- Is it a casual/throwaway reaction? Probably skip.
+- Would a real person pile on this reaction? Only if it feels natural.
+- You can use the SAME emoji as them, or pick a DIFFERENT one that fits the vibe.
+
+Reply format: Just the emoji you'd react with. If Alma wouldn't react, reply "SKIP".
+
+Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 🥺 😔 🎉 🥳 👏 😮 👀 😏 🤔`,
+                prompt: `Recent chat context:\n${recentMessages}\n\n${reaction.user?.first_name || 'Someone'} reacted with ${otherEmoji} on a message.`,
+                maxOutputTokens: 8,
+            });
+
+            const emoji = result.text.trim();
+            if (!emoji || emoji === 'SKIP' || emoji.length > 4) return;
+
+            // Validate it's actually an emoji (use segmenter for proper handling)
+            const segments = [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(emoji)];
+            const firstGrapheme = segments[0]?.segment;
+            if (!firstGrapheme || firstGrapheme === 'S') return; // "SKIP" starts with S
+            // Basic emoji range check
+            const cp = firstGrapheme.codePointAt(0) || 0;
+            if (cp < 0x200d && cp < 127) return; // ASCII non-emoji
+
             console.log(
-                `[TelegramBot] Follow reaction: ${reaction.user?.first_name} reacted ${otherEmoji} → Alma reacts ${emoji} on msg:${reaction.message_id}`
+                `[TelegramBot] Follow reaction (AI): ${reaction.user?.first_name} reacted ${otherEmoji} → Alma reacts ${firstGrapheme} on msg:${reaction.message_id}`
             );
-            await this.setReaction(chatId, reaction.message_id, emoji);
+            await this.setReaction(chatId, reaction.message_id, firstGrapheme);
             this.lastPassiveReactionTime.set(chatId, Date.now());
-        } catch {
-            // ignore — maybe the emoji isn't supported
+        } catch (err) {
+            console.log('[TelegramBot] Follow reaction error:', err instanceof Error ? err.message : err);
         }
     }
 
