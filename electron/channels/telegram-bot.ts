@@ -241,7 +241,7 @@ export class TelegramBot {
                 const result = await this.apiCall('getUpdates', {
                     offset: this.offset,
                     timeout: 15, // 15s server-side wait, fits within networkFetch's 30s client timeout
-                    allowed_updates: ['message', 'callback_query'],
+                    allowed_updates: ['message', 'callback_query', 'message_reaction'],
                 });
 
                 if (!result.ok || !Array.isArray(result.result)) {
@@ -279,6 +279,20 @@ export class TelegramBot {
     }
 
     private async handleUpdate(update: TelegramUpdate): Promise<void> {
+        // Handle reaction updates — follow along when others react
+        if ((update as Record<string, unknown>).message_reaction) {
+            this.handleReactionUpdate(
+                (update as Record<string, unknown>).message_reaction as {
+                    chat: { id: number };
+                    message_id: number;
+                    user?: { id: number; first_name?: string };
+                    date: number;
+                    new_reaction: Array<{ type: string; emoji?: string }>;
+                }
+            ).catch(() => {});
+            return;
+        }
+
         const msg = update.message;
         if (!msg || !msg.from) return;
 
@@ -1524,6 +1538,66 @@ export class TelegramBot {
     // ── Passive Reaction ──────────────────────────────────────────────
     private lastPassiveReactionTime = new Map<number, number>(); // chatId -> timestamp
     private static readonly PASSIVE_REACTION_COOLDOWN_MS = 30_000; // At most 1 passive reaction per 30s per group
+
+    /**
+     * Handle when someone reacts to a message — Alma may follow along with her own reaction.
+     */
+    private async handleReactionUpdate(reaction: {
+        chat: { id: number };
+        message_id: number;
+        user?: { id: number; first_name?: string };
+        date: number;
+        new_reaction: Array<{ type: string; emoji?: string }>;
+    }): Promise<void> {
+        const chatId = reaction.chat.id;
+        // Only in group chats
+        if (chatId >= 0) return;
+        // Don't follow our own reactions
+        if (reaction.user?.id === this.botId) return;
+        // Skip stale reactions
+        if (Date.now() - reaction.date * 1000 > 120_000) return;
+        // Cooldown: share the same cooldown as passive reactions
+        const lastTime = this.lastPassiveReactionTime.get(chatId) || 0;
+        if (Date.now() - lastTime < TelegramBot.PASSIVE_REACTION_COOLDOWN_MS) return;
+
+        // Probability gate — lower than passive reactions since this is "following"
+        const groupSettings = this.loadGroupSettings(chatId);
+        const followRate = groupSettings.reactionFollowRate ?? 0.4;
+        if (Math.random() > followRate) return;
+
+        // Get the emoji the other person used
+        const otherEmoji = reaction.new_reaction?.[0]?.emoji;
+        if (!otherEmoji) return;
+
+        // Either use the same emoji or pick a complementary one
+        // 70% chance to use the same, 30% chance to pick a related one
+        let emoji = otherEmoji;
+        if (Math.random() < 0.3) {
+            const complementary: Record<string, string[]> = {
+                '😂': ['🤣', '😆'],
+                '🤣': ['😂', '💀'],
+                '❤️': ['🥰', '💕'],
+                '👍': ['💪', '🔥'],
+                '🔥': ['👍', '💯'],
+                '😢': ['🥺', '😔'],
+                '🎉': ['🥳', '👏'],
+            };
+            const options = complementary[otherEmoji];
+            if (options) {
+                emoji = options[Math.floor(Math.random() * options.length)];
+            }
+        }
+
+        try {
+            console.log(
+                `[TelegramBot] Follow reaction: ${reaction.user?.first_name} reacted ${otherEmoji} → Alma reacts ${emoji} on msg:${reaction.message_id}`
+            );
+            await this.setReaction(chatId, reaction.message_id, emoji);
+            this.lastPassiveReactionTime.set(chatId, Date.now());
+        } catch {
+            // ignore — maybe the emoji isn't supported
+        }
+    }
 
     private async maybePassiveReaction(chatId: number, messageId: number, senderName: string, text: string, messageDate?: number): Promise<void> {
         // Skip stale messages (older than 2 minutes) — e.g. from polling reconnect
