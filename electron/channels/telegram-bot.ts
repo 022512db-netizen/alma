@@ -459,7 +459,21 @@ export class TelegramBot {
                     is_animated?: boolean;
                     is_video?: boolean;
                 };
-                groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'} id:${sticker.file_id}]`;
+                try {
+                    const fileUrl = await this.getFileUrl(sticker.file_id);
+                    if (fileUrl) {
+                        const resp = await networkFetch(fileUrl);
+                        const buffer = Buffer.from(await resp.arrayBuffer());
+                        const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
+                        const localPath = path.join(mediaDir, `${chatId}_sticker_${Date.now()}.${ext}`);
+                        fs.writeFileSync(localPath, buffer);
+                        groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'} file:${localPath}]`;
+                    } else {
+                        groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'}]`;
+                    }
+                } catch {
+                    groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'}]`;
+                }
             }
             this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot, userId, msg.message_id);
 
@@ -661,21 +675,43 @@ export class TelegramBot {
             return;
         }
 
-        // Handle sticker messages
+        // Handle sticker messages — download file and pass to AI (static webp as image)
         if ((msg as Record<string, unknown>).sticker) {
             const sticker = (msg as Record<string, unknown>).sticker as {
                 file_id: string;
                 emoji?: string;
                 set_name?: string;
+                is_animated?: boolean;
+                is_video?: boolean;
             };
-            const stickerText = `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file_id: ${sticker.file_id})`;
+            let stickerPath = '';
+            try {
+                const fileUrl = await this.getFileUrl(sticker.file_id);
+                if (fileUrl) {
+                    const resp = await networkFetch(fileUrl);
+                    const buffer = Buffer.from(await resp.arrayBuffer());
+                    const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
+                    stickerPath = `${mediaDir}/alma-telegram-sticker-${Date.now()}.${ext}`;
+                    fs.writeFileSync(stickerPath, buffer);
+                }
+            } catch {
+                /* ignore download errors */
+            }
+            const stickerInfo = stickerPath
+                ? `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file: ${stickerPath}, file_id: ${sticker.file_id})`
+                : `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file_id: ${sticker.file_id})`;
             if (!isGroup) {
                 const sn = msg.from.first_name || msg.from.username || String(userId);
-                this.appendToChatLog(chatId, sn, `[sticker: ${sticker.emoji || '?'}]`, false, Date.now(), msg.message_id, userId, msg.from.username).catch(
-                    () => {}
-                );
+                const logText = stickerPath ? `[sticker: ${sticker.emoji || '?'} file:${stickerPath}]` : `[sticker: ${sticker.emoji || '?'}]`;
+                this.appendToChatLog(chatId, sn, logText, false, Date.now(), msg.message_id, userId, msg.from.username).catch(() => {});
             }
-            this.onMessage(chatId, userId, stickerText, msg.from.username, msg.message_id);
+            // For static webp stickers, pass as image so AI can see what the sticker looks like
+            const isStaticImage = !!stickerPath && !sticker.is_animated && !sticker.is_video;
+            if (isStaticImage) {
+                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id, undefined, [stickerPath]);
+            } else {
+                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id);
+            }
             return;
         }
 
