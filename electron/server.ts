@@ -13119,22 +13119,103 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         try {
             const allThreads = databaseService.getAllThreads();
             let resetCount = 0;
+            const threadsToResume: Array<{ id: string; title: string; model?: string }> = [];
             for (const thread of allThreads) {
                 if (thread.isGenerating) {
                     databaseService.updateThread(thread.id, { isGenerating: false });
                     resetCount++;
                     console.log(`[StartupRecovery] Reset stuck generation for thread: ${thread.id} ("${thread.title}")`);
+
+                    // Check if this thread had an active tool call (indicates long-running task)
+                    const messages = databaseService.getMessagesByThreadId(thread.id);
+                    if (messages.length > 0) {
+                        const lastMsg = messages[messages.length - 1];
+                        const msg = typeof lastMsg.message === 'string' ? JSON.parse(lastMsg.message) : lastMsg.message;
+                        const hadActiveTool = msg.parts?.some(
+                            (p: Record<string, unknown>) =>
+                                typeof p.type === 'string' &&
+                                (p.type.startsWith('tool-') || p.type === 'dynamic-tool') &&
+                                (p.state === 'input-available' || p.state === 'input-streaming' || p.state === 'output-error')
+                        );
+                        if (hadActiveTool) {
+                            threadsToResume.push({ id: thread.id, title: thread.title || 'Untitled', model: thread.model });
+                        }
+                    }
                 }
             }
             if (resetCount > 0) {
-                console.log(`[StartupRecovery] Reset ${resetCount} stuck thread(s)`);
+                console.log(`[StartupRecovery] Reset ${resetCount} stuck thread(s), ${threadsToResume.length} eligible for resume`);
             } else {
                 console.log('[StartupRecovery] No stuck generations found');
+            }
+
+            // Schedule task resumption after server is fully ready (delay to let WS connect)
+            if (threadsToResume.length > 0) {
+                setTimeout(() => this.resumeInterruptedTasks(threadsToResume), 10_000);
             }
         } catch (error) {
             console.error('[StartupRecovery] Failed to reset stuck generations:', error);
         }
     }
+
+    private resumeInterruptedTasks(threads: Array<{ id: string; title: string; model?: string }>): void {
+        for (const thread of threads) {
+            try {
+                // Get the last few messages for context
+                const messages = databaseService.getMessagesByThreadId(thread.id);
+                const lastAssistant = [...messages].reverse().find(m => {
+                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                    return msg.role === 'assistant';
+                });
+
+                // Extract what the AI was doing
+                let taskContext = '';
+                if (lastAssistant) {
+                    const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
+                    const textParts = (msg.parts || [])
+                        .filter((p: Record<string, unknown>) => p.type === 'text')
+                        .map((p: Record<string, unknown>) => p.text)
+                        .join('\n');
+                    const toolParts = (msg.parts || [])
+                        .filter((p: Record<string, unknown>) => typeof p.type === 'string' && (p.type as string).startsWith('tool-'))
+                        .map((p: Record<string, unknown>) => {
+                            const name = (p.type as string).replace('tool-', '');
+                            const input = p.input ? JSON.stringify(p.input).substring(0, 200) : '';
+                            return `${name}: ${input}`;
+                        });
+                    if (textParts) taskContext += `Last message: ${textParts.substring(0, 300)}\n`;
+                    if (toolParts.length > 0) taskContext += `Last tools: ${toolParts.join('; ').substring(0, 300)}\n`;
+                }
+
+                const recoveryMessage = `[System: The app was restarted while you were in the middle of a task. Your previous generation was interrupted.\n${taskContext}\nPlease review what you were doing and continue where you left off. Check the results of any interrupted tool calls — they may have partially completed. If the task is no longer relevant, just acknowledge the interruption.]`;
+
+                // Inject recovery message and trigger generation
+                const model = thread.model || undefined;
+                // Use HTTP API to trigger generation (self-request)
+                const url = `http://127.0.0.1:${this.port}/api/chat/completions`;
+                fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        threadId: thread.id,
+                        model,
+                        message: { role: 'user', parts: [{ type: 'text', text: recoveryMessage }] },
+                        source: 'recovery',
+                    }),
+                })
+                    .then(() => {
+                        console.log(`[StartupRecovery] Resuming interrupted task in thread: ${thread.id} ("${thread.title}")`);
+                    })
+                    .catch((err: Error) => {
+                        console.error(`[StartupRecovery] Failed to resume thread ${thread.id}:`, err.message);
+                    });
+            } catch (err) {
+                console.error(`[StartupRecovery] Failed to resume thread ${thread.id}:`, err);
+            }
+        }
+    }
+
+    // removed getWsClients - unused
 
     async stop(): Promise<void> {
         // Stop all active generations
