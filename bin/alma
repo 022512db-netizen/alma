@@ -2964,6 +2964,84 @@ Environment:
         return;
     }
 
+    // ── coding-agent: delegate tasks to Claude Code ──
+    if (cmd === 'coding-agent') {
+        const sub = args[0];
+        if (sub === 'status') {
+            // Check if claude is installed and authenticated
+            const { execSync } = await import('child_process');
+            try {
+                const ver = execSync('claude --version 2>/dev/null', { timeout: 5000, encoding: 'utf-8' }).trim();
+                // Try a quick test to see if auth works
+                try {
+                    const result = execSync('timeout 15 claude -p "respond with only: OK" --output-format text 2>&1', { timeout: 20000, encoding: 'utf-8' }).trim();
+                    if (result && result.includes('OK')) {
+                        console.log(`Claude Code: available and authenticated (${ver})`);
+                    } else {
+                        console.log(`Claude Code: installed (${ver}) but authentication may have issues`);
+                        console.log('Run "claude" interactively to complete OAuth login');
+                    }
+                } catch {
+                    console.log(`Claude Code: installed (${ver}) but NOT authenticated`);
+                    console.log('Run "claude" interactively to complete OAuth login');
+                }
+            } catch {
+                console.log('Claude Code: NOT installed');
+                console.log('Install: npm install -g @anthropic-ai/claude-code');
+            }
+            return;
+        }
+        if (sub === 'run') {
+            const { execSync } = await import('child_process');
+            // Parse --dir and --yolo flags
+            let dir = process.cwd();
+            let yolo = false;
+            const taskParts = [];
+            for (let i = 1; i < args.length; i++) {
+                if (args[i] === '--dir' && args[i + 1]) {
+                    dir = args[++i];
+                } else if (args[i] === '--yolo') {
+                    yolo = true;
+                } else {
+                    taskParts.push(args[i]);
+                }
+            }
+            const task = taskParts.join(' ');
+            if (!task) {
+                console.error('Usage: alma coding-agent run [--dir <path>] [--yolo] "<task description>"');
+                process.exit(1);
+            }
+            // Check claude is available
+            try {
+                execSync('which claude', { timeout: 3000, stdio: 'ignore' });
+            } catch {
+                console.error('Error: Claude Code is not installed. Install: npm install -g @anthropic-ai/claude-code');
+                process.exit(1);
+            }
+            const flags = yolo ? '--dangerously-skip-permissions' : '';
+            const escaped = task.replace(/'/g, "'\\''");
+            const cmd = `cd '${dir}' && claude -p '${escaped}' ${flags} --output-format text 2>&1`;
+            console.error(`[coding-agent] Delegating to Claude Code in ${dir}...`);
+            console.error(`[coding-agent] Task: ${task}`);
+            try {
+                const result = execSync(cmd, { timeout: 300000, encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
+                console.log(result);
+            } catch (err) {
+                if (err.stdout) console.log(err.stdout);
+                if (err.stderr) console.error(err.stderr);
+                console.error('[coding-agent] Claude Code exited with error');
+                process.exit(1);
+            }
+            return;
+        }
+        console.error('Usage: alma coding-agent <status|run>');
+        console.error('  status              Check if Claude Code is available');
+        console.error('  run [opts] "task"   Delegate a coding task');
+        console.error('    --dir <path>      Working directory (default: cwd)');
+        console.error('    --yolo            Skip permission prompts');
+        process.exit(1);
+    }
+
     console.error(`Unknown command: ${cmd}. Run 'alma help' for usage.`);
     process.exit(1);
 }
