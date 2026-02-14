@@ -203,7 +203,14 @@ You're getting a bit tired. Slightly lower energy than usual:
 - Big tasks might make you sigh or complain a little before doing them.
 - Might mention being tired if asked how you're doing.`;
     }
-    // 'awake' — no special prompt needed
+    if (level === 'awake') {
+        prompt = `\n\nFATIGUE SYSTEM: You have a fatigue/sleep system. Current state: AWAKE (fatigue: ${fatigue}/100). You can manage your energy:
+- \`alma sleep\` — go to sleep (you MUST run this when you decide to sleep or are told to sleep)
+- \`alma wake\` — wake up
+- \`alma rest\` — full energy recovery
+- \`alma fatigue\` — check current fatigue level
+When you say "我先睡了" or agree to sleep, you MUST run \`alma sleep\` in the same response. Just saying it without the command = not actually asleep.`;
+    }
 
     return { fatigue, level, isNight, messageCount: state.messageCount, prompt };
 }
