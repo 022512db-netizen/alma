@@ -474,6 +474,8 @@ export class TelegramBot {
                 } catch {
                     groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'}]`;
                 }
+                // Auto-index this sticker set (non-blocking)
+                if (sticker.set_name) this.autoIndexStickerSet(sticker.set_name).catch(() => {});
             }
             this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot, userId, msg.message_id);
 
@@ -706,6 +708,8 @@ export class TelegramBot {
                 this.appendToChatLog(chatId, sn, logText, false, Date.now(), msg.message_id, userId, msg.from.username).catch(() => {});
             }
             // For static webp stickers, pass as image so AI can see what the sticker looks like
+            // Auto-index this sticker set (non-blocking)
+            if (sticker.set_name) this.autoIndexStickerSet(sticker.set_name).catch(() => {});
             const isStaticImage = !!stickerPath && !sticker.is_animated && !sticker.is_video;
             if (isStaticImage) {
                 this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id, undefined, [stickerPath]);
@@ -1827,6 +1831,56 @@ neutral|5|普通闲聊`,
             }
         } catch (err) {
             console.error('[TelegramBot] analyzeContextEmotion error:', err instanceof Error ? err.stack || err.message : err);
+        }
+    }
+
+    private indexedStickerSets = new Set<string>();
+
+    /** Auto-index a sticker set when we encounter it for the first time */
+    private async autoIndexStickerSet(setName: string): Promise<void> {
+        if (!setName || this.indexedStickerSets.has(setName)) return;
+        this.indexedStickerSets.add(setName);
+
+        const stickerDir = path.join(os.homedir(), '.config', 'alma', 'stickers');
+        const indexPath = path.join(stickerDir, 'index.json');
+
+        // Skip if already indexed on disk
+        try {
+            if (fs.existsSync(indexPath)) {
+                const index = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
+                if (index[setName]) return;
+            }
+        } catch {
+            /* ignore */
+        }
+
+        try {
+            const resp = await networkFetch(`https://api.telegram.org/bot${this.token}/getStickerSet?name=${encodeURIComponent(setName)}`);
+            const result = (await resp.json()) as {
+                ok: boolean;
+                result?: { stickers: Array<{ emoji?: string; file_id: string; is_animated?: boolean; is_video?: boolean }> };
+            };
+            if (!result.ok || !result.result) return;
+
+            if (!fs.existsSync(stickerDir)) fs.mkdirSync(stickerDir, { recursive: true });
+            let index: Record<string, unknown[]> = {};
+            if (fs.existsSync(indexPath)) {
+                try {
+                    index = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
+                } catch {
+                    /* ignore */
+                }
+            }
+            index[setName] = result.result.stickers.map(s => ({
+                emoji: s.emoji,
+                file_id: s.file_id,
+                is_animated: s.is_animated,
+                is_video: s.is_video,
+            }));
+            fs.writeFileSync(indexPath, JSON.stringify(index, null, 2));
+            console.log(`[TelegramBot] Auto-indexed sticker set: ${setName} (${result.result.stickers.length} stickers)`);
+        } catch {
+            /* ignore — best effort */
         }
     }
 

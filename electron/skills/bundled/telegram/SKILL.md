@@ -62,6 +62,8 @@ alma dm <userId> "message"
 alma msg delete <chatId> <msgId>
 alma msg react <chatId> <msgId> <emoji>   # Add reaction to a message (e.g. ❤️ 😂 👍)
 alma msg sticker <chatId> <sticker_file_id>  # Send a sticker (use file_id from received stickers)
+alma msg sticker-search [set_name]          # List sticker sets (no args) or index a specific set
+alma msg sticker-find <emoji>               # Find stickers by emoji across all indexed sets
 ```
 
 ---
