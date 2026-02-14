@@ -92,8 +92,13 @@ If nothing needs attention, respond with `HEARTBEAT_OK` (this is suppressed, use
 | "心跳的时候顺便看看天气" | Edit HEARTBEAT.md, add weather check item |
 | "取消那个每日新闻任务" | `alma cron list` → `alma cron remove <id>` |
 
-## Important
-- Always get the user's Telegram chat ID from the system prompt context for `--deliver-to`
-- For isolated tasks that should send results to user, ALWAYS include `--deliver-to`
+## Important — deliver-to Target Selection (CRITICAL)
+- `--deliver-to` determines WHERE the cron job result gets sent. Choose the RIGHT target:
+  - If the task is about reminding/notifying a GROUP → use the GROUP's chatId (negative number like -1001886218691)
+  - If the task is about reminding/notifying the USER personally → use the user's chatId
+  - If the user says "去群里提醒" / "在群里发" → deliver-to MUST be the group chatId, NOT the user's private chatId
+  - If the user says "提醒我" / "告诉我" → deliver-to is the user's chatId
+- Use `alma group list` to find group chatIds if needed
+- For isolated tasks that should send results somewhere, ALWAYS include `--deliver-to`
 - Cron expressions use UTC unless otherwise noted — adjust for user's timezone
 - One-shot `--at` jobs auto-delete after running
