@@ -2451,6 +2451,72 @@ export function NewProvidersSettings() {
                                                         </div>
                                                     )}
 
+                                                    {predefinedProvider.type === 'cloudflare-ai-gateway' && (
+                                                        <div className="space-y-3">
+                                                            <div>
+                                                                <label className="block text-sm font-medium mb-2">Account ID</label>
+                                                                <DebouncedInput
+                                                                    value={(() => {
+                                                                        const match = (provider.baseURL || '').match(
+                                                                            /gateway\.ai\.cloudflare\.com\/v1\/([^/]+)/
+                                                                        );
+                                                                        return match?.[1] || '';
+                                                                    })()}
+                                                                    onChange={value => {
+                                                                        const gatewayMatch = (provider.baseURL || '').match(
+                                                                            /gateway\.ai\.cloudflare\.com\/v1\/[^/]+\/([^/]+)/
+                                                                        );
+                                                                        const gatewayId = gatewayMatch?.[1] || '';
+                                                                        const newUrl =
+                                                                            value && gatewayId
+                                                                                ? `https://gateway.ai.cloudflare.com/v1/${value}/${gatewayId}`
+                                                                                : provider.baseURL || '';
+                                                                        handleBaseURLChange(provider.id, newUrl);
+                                                                    }}
+                                                                    placeholder="your-account-id"
+                                                                />
+                                                                <p className="text-xs text-muted-foreground mt-1">
+                                                                    Find it in Cloudflare Dashboard → AI → AI Gateway
+                                                                </p>
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-sm font-medium mb-2">Gateway ID</label>
+                                                                <DebouncedInput
+                                                                    value={(() => {
+                                                                        const match = (provider.baseURL || '').match(
+                                                                            /gateway\.ai\.cloudflare\.com\/v1\/[^/]+\/([^/]+)/
+                                                                        );
+                                                                        return match?.[1] || '';
+                                                                    })()}
+                                                                    onChange={value => {
+                                                                        const accountMatch = (provider.baseURL || '').match(
+                                                                            /gateway\.ai\.cloudflare\.com\/v1\/([^/]+)/
+                                                                        );
+                                                                        const accountId = accountMatch?.[1] || '';
+                                                                        const newUrl =
+                                                                            accountId && value
+                                                                                ? `https://gateway.ai.cloudflare.com/v1/${accountId}/${value}`
+                                                                                : provider.baseURL || '';
+                                                                        handleBaseURLChange(provider.id, newUrl);
+                                                                    }}
+                                                                    placeholder="my-gateway"
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-sm font-medium mb-2">Gateway URL (auto-generated)</label>
+                                                                <DebouncedInput
+                                                                    value={provider.baseURL || ''}
+                                                                    onChange={value => handleBaseURLChange(provider.id, value)}
+                                                                    placeholder="https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}"
+                                                                />
+                                                                <p className="text-xs text-muted-foreground mt-1">
+                                                                    Auto-constructed from Account ID and Gateway ID above. The provider suffix (e.g. /openai) is
+                                                                    added automatically per model.
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                    )}
+
                                                     {provider.apiKey && (
                                                         <div>
                                                             <div className="flex items-center justify-between mb-3">
