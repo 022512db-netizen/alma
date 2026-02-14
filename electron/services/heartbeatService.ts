@@ -407,7 +407,9 @@ export class HeartbeatService {
         // Gather group chat status for heartbeat context (with patrol filtering)
         const patrolConfig = { ...DEFAULT_GROUP_PATROL_CONFIG, ...this.config.groupPatrol };
         let groupStatusText = '';
-        if (this.getGroupStatus && patrolConfig.enabled) {
+        const currentHour = new Date().getHours();
+        const isNightTime = currentHour >= 23 || currentHour < 8;
+        if (this.getGroupStatus && patrolConfig.enabled && !isNightTime) {
             try {
                 const groups = this.getGroupStatus();
                 const now = Date.now();
@@ -425,6 +427,8 @@ export class HeartbeatService {
                         // Messages are still flowing, only include if there are skipped messages directed at bot
                         if (g.skippedCount === 0) return false;
                     }
+                    // If no skipped messages directed at bot, skip entirely — don't proactively butt in
+                    if (g.skippedCount === 0) return false;
                     return true;
                 });
 
@@ -458,7 +462,10 @@ export class HeartbeatService {
                             this.clearGroupSkipped(g.chatId);
                         }
                     }
-                    groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands:\n  alma group send <chatId> "<message>"  — send a message to a group\n  alma group history <chatId> 20         — view recent messages for more context\n  alma people show <name>                — check someone's profile\n\nRULES:\n1. ALWAYS use \`alma group send <chatId> "message"\` to reply to groups — NEVER write text directly as your response, that goes to the owner's private chat!\n2. If there are unresponded messages directed at you — REPLY using alma group send\n3. If someone asked a question nobody answered and you know the answer — jump in helpfully\n4. If the conversation naturally invites your input — contribute naturally\n5. If nothing warrants a reply — DO NOT force it, just skip\n6. Be conservative: better to stay quiet than to interrupt with a pointless reply\n7. DO NOT just reply HEARTBEAT_OK if there are unresponded messages directed at you\n8. NEVER repeat something you already said in recent messages — check [Alma] entries in the history first\n9. If you see your own recent reply already addresses the topic, skip it\n10. NEVER send generic greetings like "大家早" or "有什么新鲜事" — only respond to actual conversations`;
+                    groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands:\n  alma group send <chatId> "<message>"  — send a message to a group\n  alma group history <chatId> 20         — view recent messages for more context\n  alma people show <name>                — check someone's profile\n\nRULES:\n1. ALWAYS use \`alma group send <chatId> "message"\` to reply to groups — NEVER write text directly as your response, that goes to the owner's private chat!\n2. If there are unresponded messages directed at you — REPLY using alma group send\n3. If someone asked a question nobody answered and you know the answer — jump in helpfully\n4. If the conversation naturally invites your input — contribute naturally\n5. If nothing warrants a reply — DO NOT force it, just skip\n6. Be conservative: better to stay quiet than to interrupt with a pointless reply\n7. DO NOT just reply HEARTBEAT_OK if there are unresponded messages directed at you\n8. NEVER repeat something you already said in recent messages — check [Alma] entries in the history first\n9. If you see your own recent reply already addresses the topic, skip it\n10. NEVER send generic greetings like "大家早" or "有什么新鲜事" — only respond to actual conversations
+11. NEVER proactively start new topics or ask if anyone wants to chat — you are ONLY here to respond to unaddressed messages
+12. Send AT MOST ONE message per group per patrol — never send multiple messages in a row
+13. If no one is talking to you or asking questions, DO NOTHING — silence is always better than spam`;
                 }
             } catch (err) {
                 console.error('[Heartbeat] Failed to get group status:', err);
