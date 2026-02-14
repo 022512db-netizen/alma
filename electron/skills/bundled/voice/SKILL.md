@@ -54,16 +54,20 @@ Add `--emotion` to control the speaking style:
 
 ## Sending Voice in Telegram
 
-After generating, send as voice message:
+⚠️ IMPORTANT: Do NOT manually generate TTS and put the file path in your text reply!
+That sends a FILE, not a voice message. The auto-TTS system handles voice replies automatically.
+
+Voice replies are AUTOMATIC when:
+- User sends you a voice message (auto reply with voice)
+- TTS auto setting is "always"
+
+If you need to send voice to a DIFFERENT chat (not current):
 ```bash
 alma tts "消息内容" --voice vivian --output /tmp/voice.wav
-alma send /tmp/voice.wav  # auto-detected as audio, sent as voice
-```
-
-Or for a specific chat:
-```bash
 alma msg voice <chatId> /tmp/voice.wav
 ```
+
+For normal replies, just reply with text — the system auto-converts to voice when appropriate.
 
 ## Tips
 - Keep text under ~200 chars for best quality

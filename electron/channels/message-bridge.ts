@@ -1647,6 +1647,18 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 };
             }
 
+            // Fall back to local Qwen3-TTS (no API key needed)
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const fsMod = require('fs') as typeof import('fs');
+            if (fsMod.existsSync('/Users/me/Projects/qwen3-tts-apple-silicon/tts_cli.py')) {
+                return {
+                    enabled: true,
+                    provider: 'local',
+                    apiKey: '',
+                    voiceId: 'vivian',
+                };
+            }
+
             return null;
         } catch {
             return null;
