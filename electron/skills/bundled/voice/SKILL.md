@@ -1,76 +1,73 @@
 ---
 name: voice
-description: Send voice messages (TTS) to the user via Telegram. Use when replying to voice messages or when a voice reply feels natural.
+description: Generate voice messages using local Qwen3-TTS (offline, Apple Silicon). Convert text to speech with customizable voices, emotions, and speed. Use when user asks for voice reply, audio, or TTS.
 allowed-tools:
   - Bash
 ---
 
-# Voice Skill
+# Voice Skill — Local TTS via Qwen3-TTS
 
-Send a voice message (text-to-speech) to the user.
+Generate voice messages completely offline using Qwen3-TTS on Apple Silicon.
 
-## Send a Voice Message
-
-```bash
-# Normal context (active Telegram chat)
-curl -s -X POST http://localhost:23001/api/voice/send \
-  -H 'Content-Type: application/json' \
-  -d '{"text": "Hello! How are you today?"}'
-
-# From cron job or background task (specify chatId)
-curl -s -X POST http://localhost:23001/api/voice/send \
-  -H 'Content-Type: application/json' \
-  -d '{"text": "Hello!", "chatId": "TELEGRAM_CHAT_ID"}'
-```
-
-Response: `{"success": true}` or `{"success": false, "error": "..."}`
-
-## When to Use
-
-- User sent you a voice message and you want to reply with voice
-- Short, casual replies that feel natural as speech
-- Storytelling or narration moments
-
-## When NOT to Use
-
-- Long technical explanations (better as text)
-- Code snippets or structured data
-- When the user explicitly prefers text
-
-## Local TTS (Qwen3-TTS — offline, no API key needed)
-
-Generate voice locally using Qwen3-TTS on Apple Silicon. Supports Chinese, English, Japanese, Korean.
+## Quick Usage
 
 ```bash
-# Generate a WAV file locally
-cd /Users/me/Projects/qwen3-tts-apple-silicon && source .venv/bin/activate && \
-python3 tts_cli.py --text "你好世界" --output /tmp/alma-voice.wav --voice Vivian
+# Basic TTS (Chinese — use vivian or serena for female voice)
+alma tts "你好，我是Alma" --voice vivian --output /tmp/voice.wav
 
-# With emotion/style
-python3 tts_cli.py --text "太开心了！" --output /tmp/alma-voice.wav --voice Vivian --emotion "excited and happy"
+# With emotion and speed control
+alma tts "哈哈太好笑了" --voice vivian --emotion cheerful --speed 1.1 --output /tmp/voice.wav
 
-# Then send via Telegram
-alma send /tmp/alma-voice.wav
+# English
+alma tts "Hello, nice to meet you" --voice serena --output /tmp/voice.wav
 ```
 
-### Available Voices
-- **Chinese:** Vivian (default, female), Serena (female), Uncle_Fu (male), Dylan (male), Eric (male)
-- **English:** Chelsie (female), Serena (female), Ryan (male), Aiden (male), Ethan (male)
-- **Japanese:** Ono_Anna (female)
-- **Korean:** Sohee (female)
+## Available Voices
 
-### Emotion Examples
-- "cheerful and energetic"
-- "sad and slow"
-- "excited and happy, speaking fast"
-- "whispering quietly"
-- "angry and loud"
+| Voice | Gender | Best For |
+|-------|--------|----------|
+| vivian | Female | Chinese, warm and natural |
+| serena | Female | English, clear and pleasant |
+| ono_anna | Female | Japanese |
+| sohee | Female | Korean |
+| uncle_fu | Male | Chinese, mature |
+| ryan | Male | English, deep |
+| aiden | Male | English, young |
+| eric | Male | English, professional |
+| dylan | Male | English, casual |
 
-Use local TTS when: ElevenLabs key is expired, want offline voice, or want more control over emotion/style.
+**Default for Alma: `vivian`** (best Chinese female voice)
+
+## Emotion Control
+
+Add `--emotion` to control the speaking style:
+- `cheerful` — happy, upbeat
+- `sad` — somber, quiet
+- `angry` — forceful, intense
+- `whispering` — soft, intimate
+- `narrator` — storytelling tone
+- (or any natural description like "excited and energetic")
+
+## Speed Control
+
+`--speed 0.8` (slower) to `--speed 1.3` (faster). Default: 1.0
+
+## Sending Voice in Telegram
+
+After generating, send as voice message:
+```bash
+alma tts "消息内容" --voice vivian --output /tmp/voice.wav
+alma send /tmp/voice.wav  # auto-detected as audio, sent as voice
+```
+
+Or for a specific chat:
+```bash
+alma msg voice <chatId> /tmp/voice.wav
+```
 
 ## Tips
-
-- Keep voice messages concise — under 2-3 sentences works best
-- Use natural, conversational language
-- Only works when there's an active Telegram chat context
-- For local TTS, first call generates slower (model loading), subsequent calls are faster
+- Keep text under ~200 chars for best quality
+- For long text, split into sentences and generate separately
+- Chinese text: use `vivian` or `uncle_fu`
+- The model runs locally — no API key needed, no internet required
+- First run may be slow (model loading), subsequent runs are faster

@@ -2761,6 +2761,40 @@ Environment:
         process.exit(1);
     }
 
+    if (cmd === 'tts') {
+        const text = args[1];
+        if (!text) {
+            console.error('Usage: alma tts "text" [--voice vivian] [--emotion cheerful] [--speed 1.0] [--output /tmp/voice.wav]');
+            process.exit(1);
+        }
+        const ttsDir = '/Users/me/Projects/qwen3-tts-apple-silicon';
+        const fs = await import('fs');
+        if (!fs.existsSync(ttsDir)) {
+            console.error('Qwen3-TTS not installed. Clone https://github.com/kapi2800/qwen3-tts-apple-silicon to ~/Projects/');
+            process.exit(1);
+        }
+        // Parse options
+        let voice = 'vivian', emotion = '', speed = '1.0', output = `/tmp/alma-tts-${Date.now()}.wav`;
+        for (let i = 2; i < args.length; i++) {
+            if (args[i] === '--voice' && args[i+1]) { voice = args[++i]; }
+            else if (args[i] === '--emotion' && args[i+1]) { emotion = args[++i]; }
+            else if (args[i] === '--speed' && args[i+1]) { speed = args[++i]; }
+            else if (args[i] === '--output' && args[i+1]) { output = args[++i]; }
+        }
+        const cmdArgs = [`${ttsDir}/.venv/bin/python3`, `${ttsDir}/tts_cli.py`, '--text', text, '--voice', voice, '--speed', speed, '--output', output];
+        if (emotion) cmdArgs.push('--emotion', emotion);
+        const { execFileSync } = await import('child_process');
+        try {
+            const result = execFileSync(cmdArgs[0], cmdArgs.slice(1), { encoding: 'utf-8', timeout: 120000 });
+            console.log(result);
+            console.log(output);
+        } catch (err) {
+            console.error('TTS failed:', err.stderr || err.message);
+            process.exit(1);
+        }
+        return;
+    }
+
     if (cmd === 'fatigue' || cmd === 'sleep' || cmd === 'wake' || cmd === 'rest') {
         const fatiguePath = _path.join(_os.homedir(), '.config', 'alma', 'fatigue.json');
         const fs = await import('fs');
