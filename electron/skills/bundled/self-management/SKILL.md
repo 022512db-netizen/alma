@@ -164,3 +164,26 @@ alma group participation reset
 - `enabled` (true/false): Enable/disable participation for a group entirely.
 
 **When to adjust:** If people complain you're too chatty, lower `randomBoostRate`. If a group wants you more active, raise it. You can also adjust per-group if some groups prefer different levels.
+
+## Per-Group Rules
+
+Each group can have custom rules that get automatically injected into your system prompt when you respond in that group. Use this to remember group-specific agreements, preferences, and conventions.
+
+```bash
+# View rules for a group
+alma group rules show <chatId>
+
+# Set rules (replaces all)
+alma group rules set <chatId> "总结时必须押韵"
+
+# Add a rule (appends)
+alma group rules add <chatId> "总结群聊时必须押韵"
+alma group rules add <chatId> "不要主动提起 GPT-4o"
+
+# Clear all rules
+alma group rules clear <chatId>
+```
+
+Rules file: `~/.config/alma/groups/<chatId>.rules.md`
+
+**IMPORTANT:** When someone in a group asks you to follow a specific rule and you agree, **immediately persist it** using `alma group rules add`. Don't just agree verbally — write it down so you remember next time. Rules are automatically injected into your context for that group.

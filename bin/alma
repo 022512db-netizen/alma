@@ -2143,7 +2143,72 @@ Environment:
             process.exit(1);
         }
 
-        console.error('Usage: alma group <list|history|search|context|send|pin|unpin|leave|participation> [args]');
+        if (subcmd === 'rules') {
+            const action = args[2]; // show | set | add | clear
+            const chatId = args[3];
+
+            if (!action || action === 'help') {
+                console.log('Usage: alma group rules <show|set|add|clear> <chatId> [text]');
+                console.log('  show <chatId>    — Show current rules for a group');
+                console.log('  set <chatId> "rules text"  — Replace all rules');
+                console.log('  add <chatId> "new rule"    — Append a rule');
+                console.log('  clear <chatId>   — Remove all rules');
+                console.log('\nRules file: ~/.config/alma/groups/<chatId>.rules.md');
+                return;
+            }
+
+            if (!chatId) {
+                console.error('Error: chatId is required');
+                process.exit(1);
+            }
+
+            const rulesPath = pathMod.default.join(_os.homedir(), '.config', 'alma', 'groups', `${chatId}.rules.md`);
+
+            if (action === 'show') {
+                if (fs.existsSync(rulesPath)) {
+                    console.log(fs.readFileSync(rulesPath, 'utf-8'));
+                } else {
+                    console.log('No rules set for this group.');
+                }
+                return;
+            }
+
+            if (action === 'set') {
+                const text = args.slice(4).join(' ');
+                if (!text) { console.error('Error: rules text required'); process.exit(1); }
+                const groupsDir = pathMod.default.join(_os.homedir(), '.config', 'alma', 'groups');
+                if (!fs.existsSync(groupsDir)) fs.mkdirSync(groupsDir, { recursive: true });
+                fs.writeFileSync(rulesPath, text + '\n');
+                console.log(`✅ Rules set for group ${chatId}`);
+                return;
+            }
+
+            if (action === 'add') {
+                const text = args.slice(4).join(' ');
+                if (!text) { console.error('Error: rule text required'); process.exit(1); }
+                const groupsDir = pathMod.default.join(_os.homedir(), '.config', 'alma', 'groups');
+                if (!fs.existsSync(groupsDir)) fs.mkdirSync(groupsDir, { recursive: true });
+                const existing = fs.existsSync(rulesPath) ? fs.readFileSync(rulesPath, 'utf-8') : '';
+                fs.writeFileSync(rulesPath, existing + `- ${text}\n`);
+                console.log(`✅ Rule added for group ${chatId}`);
+                return;
+            }
+
+            if (action === 'clear') {
+                if (fs.existsSync(rulesPath)) {
+                    fs.unlinkSync(rulesPath);
+                    console.log(`✅ Rules cleared for group ${chatId}`);
+                } else {
+                    console.log('No rules to clear.');
+                }
+                return;
+            }
+
+            console.error('Usage: alma group rules <show|set|add|clear> <chatId> [text]');
+            process.exit(1);
+        }
+
+        console.error('Usage: alma group <list|history|search|context|send|pin|unpin|leave|participation|rules> [args]');
         process.exit(1);
     }
 

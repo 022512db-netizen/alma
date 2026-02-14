@@ -654,6 +654,25 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     }
                 }
 
+                // Inject per-group rules/preferences if they exist
+                let groupRulesContext = '';
+                if (isGroupChat) {
+                    try {
+                        const fs = await import('fs');
+                        const pathMod = await import('path');
+                        const osMod = await import('os');
+                        const rulesPath = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'groups', `${chatId}.rules.md`);
+                        if (fs.existsSync(rulesPath)) {
+                            const rules = fs.readFileSync(rulesPath, 'utf-8').trim();
+                            if (rules) {
+                                groupRulesContext = `\n\n📋 GROUP-SPECIFIC RULES (You MUST follow these rules in this group — they were agreed upon with group members):\n${rules}\n---END RULES---`;
+                            }
+                        }
+                    } catch {
+                        // ignore
+                    }
+                }
+
                 // Inject cross-group context for private chats (so Alma knows what happened in groups recently)
                 let crossGroupContext = '';
                 if (!isGroupChat && this.bot && username) {
@@ -700,7 +719,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     }
                 }
 
-                let fullText = `${platformHint}${groupChatContext}${crossGroupContext}${senderProfileContext}\n\n${text}`;
+                let fullText = `${platformHint}${groupChatContext}${groupRulesContext}${crossGroupContext}${senderProfileContext}\n\n${text}`;
                 // If user sent images, include file paths so AI can reference them for editing
                 if (imagePaths && imagePaths.length > 0) {
                     const pathsInfo = imagePaths.map(p => `\`${p}\``).join(', ');
