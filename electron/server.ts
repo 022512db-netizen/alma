@@ -9901,6 +9901,16 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                     // Emotion system is optional — ignore errors
                 }
 
+                // Fatigue & sleep system
+                let fatiguePrompt = '';
+                try {
+                    const { getFatigueStatus } = await import('./services/fatigueService');
+                    const fatigueStatus = getFatigueStatus();
+                    fatiguePrompt = fatigueStatus.prompt;
+                } catch {
+                    // Fatigue system is optional
+                }
+
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
                 let systemPrompt =
                     almaSystemPrompt +
@@ -9909,6 +9919,7 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                     globalConfigPrompt +
                     selfiePrompt +
                     emotionPrompt +
+                    fatiguePrompt +
                     parentThreadPrompt +
                     skillsFirstPrompt;
 

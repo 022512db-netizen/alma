@@ -324,6 +324,13 @@ export class MessageBridge {
         imagePaths?: string[]
     ): Promise<void> {
         debugLog('[MessageBridge] handleMessage called', { chatId, userId, text, username, userMessageId, voiceFileId });
+        // Record message for fatigue tracking
+        try {
+            const { recordMessage } = await import('../services/fatigueService');
+            recordMessage();
+        } catch {
+            // fatigue system optional
+        }
         try {
             // If voice message, transcribe first
             let isVoiceInput = false;
