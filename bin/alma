@@ -2762,15 +2762,57 @@ Environment:
     }
 
     if (cmd === 'tts') {
+        const fs = await import('fs');
+        const ttsDir = _path.join(_os.homedir(), '.config', 'alma', 'tts');
+        const modelsDir = _path.join(ttsDir, 'models');
+
+        // alma tts setup — manually trigger setup
+        if (args[1] === 'setup') {
+            console.log('Setting up Qwen3-TTS...');
+            const { execSync } = await import('child_process');
+            // Create dirs
+            fs.mkdirSync(modelsDir, { recursive: true });
+            // Copy bundled scripts if available
+            const bundledDirs = [
+                _path.join(__dirname, '..', 'electron', 'tts'),
+                _path.join(__dirname, '..', 'tts'),
+            ];
+            for (const dir of bundledDirs) {
+                if (fs.existsSync(_path.join(dir, 'tts_cli.py'))) {
+                    for (const f of ['tts_cli.py', 'main.py', 'requirements.txt']) {
+                        const src = _path.join(dir, f);
+                        if (fs.existsSync(src)) fs.copyFileSync(src, _path.join(ttsDir, f));
+                    }
+                    console.log('Scripts copied from', dir);
+                    break;
+                }
+            }
+            // Create venv
+            const venvPath = _path.join(ttsDir, '.venv');
+            if (!fs.existsSync(_path.join(venvPath, 'bin', 'python3'))) {
+                console.log('Creating Python venv...');
+                execSync(`python3 -m venv "${venvPath}"`, { stdio: 'inherit', timeout: 60000 });
+                console.log('Installing dependencies (this may take a few minutes)...');
+                execSync(`"${_path.join(venvPath, 'bin', 'pip')}" install -r "${_path.join(ttsDir, 'requirements.txt')}"`, { stdio: 'inherit', timeout: 600000 });
+            } else {
+                console.log('Venv already exists');
+            }
+            // Model download happens on first TTS call automatically
+            console.log('✅ Setup complete. Model will auto-download on first use (~2.2GB).');
+            return;
+        }
+
         const text = args[1];
         if (!text) {
             console.error('Usage: alma tts "text" [--voice vivian] [--emotion cheerful] [--speed 1.0] [--output /tmp/voice.wav]');
+            console.error('       alma tts setup  — set up local TTS engine');
             process.exit(1);
         }
-        const ttsDir = '/Users/me/Projects/qwen3-tts-apple-silicon';
-        const fs = await import('fs');
-        if (!fs.existsSync(ttsDir)) {
-            console.error('Qwen3-TTS not installed. Clone https://github.com/kapi2800/qwen3-tts-apple-silicon to ~/Projects/');
+
+        const pythonPath = _path.join(ttsDir, '.venv', 'bin', 'python3');
+        const scriptPath = _path.join(ttsDir, 'tts_cli.py');
+        if (!fs.existsSync(scriptPath) || !fs.existsSync(pythonPath)) {
+            console.error('Qwen3-TTS not set up. Run: alma tts setup');
             process.exit(1);
         }
         // Parse options
@@ -2781,11 +2823,11 @@ Environment:
             else if (args[i] === '--speed' && args[i+1]) { speed = args[++i]; }
             else if (args[i] === '--output' && args[i+1]) { output = args[++i]; }
         }
-        const cmdArgs = [`${ttsDir}/.venv/bin/python3`, `${ttsDir}/tts_cli.py`, '--text', text, '--voice', voice, '--speed', speed, '--output', output];
+        const cmdArgs = [pythonPath, scriptPath, '--text', text, '--voice', voice, '--speed', speed, '--models-dir', modelsDir, '--output', output];
         if (emotion) cmdArgs.push('--emotion', emotion);
         const { execFileSync } = await import('child_process');
         try {
-            const result = execFileSync(cmdArgs[0], cmdArgs.slice(1), { encoding: 'utf-8', timeout: 120000 });
+            const result = execFileSync(cmdArgs[0], cmdArgs.slice(1), { encoding: 'utf-8', timeout: 300000 });
             console.log(result);
             console.log(output);
         } catch (err) {

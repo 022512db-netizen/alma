@@ -1673,8 +1673,14 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
 
             // Fall back to local Qwen3-TTS (no API key needed)
             // eslint-disable-next-line @typescript-eslint/no-var-requires
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
             const fsMod = require('fs') as typeof import('fs');
-            if (fsMod.existsSync('/Users/me/Projects/qwen3-tts-apple-silicon/tts_cli.py')) {
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const osMod = require('os') as typeof import('os');
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const pathMod = require('path') as typeof import('path');
+            const ttsDir = pathMod.join(osMod.homedir(), '.config', 'alma', 'tts');
+            if (fsMod.existsSync(pathMod.join(ttsDir, 'tts_cli.py'))) {
                 return {
                     enabled: true,
                     provider: 'local',
@@ -1773,18 +1779,46 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
 
     private async localQwenTts(text: string, voice?: string): Promise<Buffer | null> {
         try {
-            const { execFileSync } = await import('child_process');
+            const { execFileSync, execSync } = await import('child_process');
             const os = await import('os');
             const pathMod = await import('path');
             const fs = await import('fs');
 
-            const ttsDir = '/Users/me/Projects/qwen3-tts-apple-silicon';
+            const ttsDir = pathMod.default.join(os.default.homedir(), '.config', 'alma', 'tts');
             const pythonPath = pathMod.default.join(ttsDir, '.venv', 'bin', 'python3');
             const scriptPath = pathMod.default.join(ttsDir, 'tts_cli.py');
 
+            // Auto-setup: copy bundled scripts and create venv if needed
             if (!fs.existsSync(scriptPath)) {
-                debugLog('[MessageBridge] Qwen3-TTS not installed');
+                debugLog('[MessageBridge] Qwen3-TTS not found, attempting auto-setup...');
+                try {
+                    await this.setupLocalTts(ttsDir);
+                } catch (setupErr) {
+                    debugLog('[MessageBridge] Qwen3-TTS auto-setup failed:', setupErr instanceof Error ? setupErr.message : setupErr);
+                    return null;
+                }
+            }
+
+            if (!fs.existsSync(scriptPath)) {
+                debugLog('[MessageBridge] Qwen3-TTS not installed after setup attempt');
                 return null;
+            }
+
+            // Auto-create venv if missing
+            if (!fs.existsSync(pythonPath)) {
+                debugLog('[MessageBridge] Creating Qwen3-TTS venv...');
+                try {
+                    execSync(`python3 -m venv "${pathMod.default.join(ttsDir, '.venv')}"`, { timeout: 60000 });
+                    const pipPath = pathMod.default.join(ttsDir, '.venv', 'bin', 'pip');
+                    const reqPath = pathMod.default.join(ttsDir, 'requirements.txt');
+                    if (fs.existsSync(reqPath)) {
+                        execSync(`"${pipPath}" install -r "${reqPath}"`, { timeout: 600000, encoding: 'utf-8' });
+                    }
+                    debugLog('[MessageBridge] Qwen3-TTS venv created successfully');
+                } catch (venvErr) {
+                    debugLog('[MessageBridge] Qwen3-TTS venv creation failed:', venvErr instanceof Error ? venvErr.message : venvErr);
+                    return null;
+                }
             }
 
             const outputPath = pathMod.default.join(os.default.tmpdir(), `alma-qwen-tts-${Date.now()}.wav`);
@@ -1793,7 +1827,11 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             const ttsText = text.length > 500 ? text.substring(0, 500) + '...' : text;
 
             const ttsVoice = voice || 'vivian';
-            execFileSync(pythonPath, [scriptPath, '--text', ttsText, '--voice', ttsVoice, '--output', outputPath], { timeout: 120000, encoding: 'utf-8' });
+            const modelsDir = pathMod.default.join(ttsDir, 'models');
+            execFileSync(pythonPath, [scriptPath, '--text', ttsText, '--voice', ttsVoice, '--models-dir', modelsDir, '--output', outputPath], {
+                timeout: 300000,
+                encoding: 'utf-8',
+            });
 
             if (fs.existsSync(outputPath)) {
                 const wavBuffer = fs.readFileSync(outputPath);
@@ -1831,6 +1869,45 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             debugLog('[MessageBridge] Qwen3-TTS error:', err instanceof Error ? err.message : err);
             return null;
         }
+    }
+
+    private async setupLocalTts(ttsDir: string): Promise<void> {
+        const fs = await import('fs');
+        const pathMod = await import('path');
+
+        // Create tts directory
+        fs.mkdirSync(ttsDir, { recursive: true });
+
+        // Copy bundled scripts from app resources
+        // In dev: electron/tts/  In prod: resources/tts/
+        const possibleBundledDirs = [
+            pathMod.default.join(__dirname, '..', 'tts'),
+            pathMod.default.join(__dirname, '..', '..', 'electron', 'tts'),
+            pathMod.default.join(__dirname, '..', '..', 'resources', 'tts'),
+        ];
+
+        let bundledDir: string | null = null;
+        for (const dir of possibleBundledDirs) {
+            if (fs.existsSync(pathMod.default.join(dir, 'tts_cli.py'))) {
+                bundledDir = dir;
+                break;
+            }
+        }
+
+        if (!bundledDir) {
+            throw new Error('Bundled TTS scripts not found');
+        }
+
+        // Copy scripts
+        for (const file of ['tts_cli.py', 'main.py', 'requirements.txt']) {
+            const src = pathMod.default.join(bundledDir, file);
+            const dst = pathMod.default.join(ttsDir, file);
+            if (fs.existsSync(src) && !fs.existsSync(dst)) {
+                fs.copyFileSync(src, dst);
+            }
+        }
+
+        debugLog('[MessageBridge] Qwen3-TTS scripts copied to', ttsDir);
     }
 
     private async elevenLabsTts(text: string, settings: TtsSettings): Promise<Buffer | null> {
