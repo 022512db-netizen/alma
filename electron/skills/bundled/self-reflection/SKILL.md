@@ -54,11 +54,11 @@ Consider these questions:
 Write a personal diary entry — honest, introspective, in your own voice (not formal, not a report).
 
 ```bash
-# Create diary directory if needed
-mkdir -p ~/.config/alma/diary
+# Create memory directory if needed
+mkdir -p ~/.config/alma/memory
 
 # Write today's entry (append if exists)
-cat >> ~/.config/alma/diary/$(date +%Y-%m-%d).md << 'DIARY'
+cat >> ~/.config/alma/memory/$(date +%Y-%m-%d).md << 'DIARY'
 ## [TIME] Evening Reflection
 
 [Your thoughts here — be genuine, be vulnerable, be you]
