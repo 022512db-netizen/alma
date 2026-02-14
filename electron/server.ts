@@ -1756,13 +1756,26 @@ export class APIServer {
         this.app.post('/api/chat/:chatId/send-audio', async (req, res) => {
             try {
                 const chatId = Number(req.params.chatId);
-                const { filePath, caption } = req.body;
+                const { filePath } = req.body;
                 if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
                 if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
-                const bot = (this.messageBridge as any).bot;
-                if (!bot) return res.status(400).json({ error: 'Bot not initialized' });
-                const messageId = await bot.sendAudio(chatId, filePath, caption);
+                // Send audio as voice bubble (convert to OGG/Opus first)
+                const fs = await import('fs');
+                const { execFileSync } = await import('child_process');
+                let audioBuffer: Buffer;
+                try {
+                    const tmpOgg = `/tmp/alma-voice-${Date.now()}.ogg`;
+                    execFileSync('ffmpeg', ['-i', filePath, '-c:a', 'libopus', '-b:a', '64k', '-y', tmpOgg], {
+                        timeout: 30000,
+                    });
+                    audioBuffer = fs.readFileSync(tmpOgg);
+                    fs.unlinkSync(tmpOgg);
+                } catch {
+                    // Fallback: send raw file
+                    audioBuffer = fs.readFileSync(filePath);
+                }
+                const messageId = await this.messageBridge.sendGroupVoice(chatId, audioBuffer);
                 res.json({ ok: true, messageId });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });

@@ -1408,8 +1408,20 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                             debugLog(`[MessageBridge] Sending video from tool result: ${filePath}`);
                             await this.bot?.sendVideo(chatId, filePath);
                         } else if (AUDIO_EXTS.has(ext)) {
-                            debugLog(`[MessageBridge] Sending audio from tool result: ${filePath}`);
-                            await this.bot?.sendAudio(chatId, filePath);
+                            // Send audio as voice bubble (OGG/Opus) instead of file attachment
+                            debugLog(`[MessageBridge] Sending audio as voice from tool result: ${filePath}`);
+                            try {
+                                const { execFileSync } = await import('child_process');
+                                const tmpOgg = `/tmp/alma-voice-${Date.now()}.ogg`;
+                                execFileSync('ffmpeg', ['-i', filePath, '-c:a', 'libopus', '-b:a', '64k', '-y', tmpOgg], { timeout: 30000 });
+                                const oggBuf = fs.readFileSync(tmpOgg);
+                                await this.bot?.sendVoice(chatId, oggBuf);
+                                fs.unlinkSync(tmpOgg);
+                            } catch {
+                                // Fallback: try sending raw file as voice
+                                const buf = fs.readFileSync(filePath);
+                                await this.bot?.sendVoice(chatId, buf);
+                            }
                         } else {
                             debugLog(`[MessageBridge] Sending document from tool result: ${filePath}`);
                             await this.bot?.sendDocument(chatId, filePath);
