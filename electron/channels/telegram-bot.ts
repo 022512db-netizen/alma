@@ -446,6 +446,8 @@ export class TelegramBot {
                         const localPath = path.join(mediaDir, `${chatId}_audio_${Date.now()}.${ext}`);
                         fs.writeFileSync(localPath, buffer);
                         groupMediaInfo += ` [audio: ${localPath}]`;
+                        // Async transcription: update groupHistory with transcribed text (non-blocking)
+                        this.transcribeGroupVoice(chatId, localPath, senderName, msg.message_id).catch(() => {});
                     }
                 } catch {
                     /* ignore */
@@ -1703,6 +1705,72 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             this.lastPassiveReactionTime.set(chatId, Date.now());
         } catch (err) {
             console.log('[TelegramBot] Follow reaction error:', err instanceof Error ? err.message : err);
+        }
+    }
+
+    /**
+     * Async transcribe a group voice message and update group history with the text.
+     */
+    /**
+     * Async transcribe a group voice message and update group history with the text.
+     */
+    private async transcribeGroupVoice(chatId: number, audioPath: string, senderName: string, messageId: number): Promise<void> {
+        try {
+            const fsMod = await import('fs');
+            if (!fsMod.existsSync(audioPath)) return;
+
+            // Get OpenAI API key for Whisper
+            const { default: databaseService } = await import('../database-sqlite');
+            const settingsRow = databaseService.getSettings();
+            if (!settingsRow) return;
+            const settings = JSON.parse(settingsRow.settingsData);
+            // Find an OpenAI provider with a valid API key
+            const providers = databaseService.getProviders();
+            let apiKey: string | null = null;
+            for (const p of providers) {
+                if (p.type === 'openai' && p.apiKey && p.apiKey !== 'dummy' && !p.baseUrl) {
+                    apiKey = p.apiKey;
+                    break;
+                }
+            }
+            if (!apiKey && settings?.whisper?.apiKey) apiKey = settings.whisper.apiKey;
+            if (!apiKey) return;
+
+            const audioBytes = fsMod.readFileSync(audioPath);
+            const ext = audioPath.split('.').pop() || 'ogg';
+            const mimeType = ext === 'mp3' ? 'audio/mpeg' : 'audio/ogg';
+
+            const formData = new FormData();
+            formData.append('file', new Blob([audioBytes], { type: mimeType }), `voice.${ext}`);
+            formData.append('model', 'whisper-1');
+            formData.append('language', 'zh');
+
+            const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${apiKey}` },
+                body: formData,
+            });
+
+            if (!resp.ok) return;
+            const result = (await resp.json()) as { text: string };
+            const transcribed = result.text;
+            if (!transcribed) return;
+
+            // Update the last group history entry for this sender to include transcription
+            const history = this.groupHistory.get(chatId);
+            if (history) {
+                for (let i = history.length - 1; i >= 0; i--) {
+                    if (history[i].from === senderName && history[i].text.includes('[audio:')) {
+                        history[i].text = `🎤 "${transcribed}"`;
+                        break;
+                    }
+                }
+            }
+            // Also update the log file
+            this.appendToChatLog(chatId, senderName, `🎤 "${transcribed}"`, false, Date.now(), messageId).catch(() => {});
+            console.log(`[TelegramBot] Group voice transcribed: ${senderName}: "${transcribed.substring(0, 50)}"`);
+        } catch (err) {
+            console.error('[TelegramBot] Group voice transcription error:', err instanceof Error ? err.message : err);
         }
     }
 
