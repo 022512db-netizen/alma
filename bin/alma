@@ -1314,14 +1314,15 @@ Environment:
             const localVoices = [
                 { id: 'Chelsie', lang: 'en', gender: 'female', desc: 'warm, clear' },
                 { id: 'Aidan', lang: 'en', gender: 'male', desc: 'deep, steady' },
-                { id: 'Vivian', lang: 'zh', gender: 'female', desc: '温柔, 自然' },
-                { id: 'Lucas', lang: 'en', gender: 'male', desc: 'casual, friendly' },
                 { id: 'Serena', lang: 'en', gender: 'female', desc: 'cute, lively' },
-                { id: 'Aria', lang: 'en', gender: 'female', desc: 'smooth, elegant' },
-                { id: 'Benjamin', lang: 'en', gender: 'male', desc: 'authoritative' },
-                { id: 'Claire', lang: 'zh', gender: 'female', desc: '甜美, 日系' },
-                { id: 'Eric', lang: 'en', gender: 'male', desc: 'energetic' },
-                { id: 'Mia', lang: 'en', gender: 'female', desc: 'soft, gentle' },
+                { id: 'Vivian', lang: 'zh', gender: 'female', desc: '温柔, 自然' },
+                { id: 'Ono_anna', lang: 'ja', gender: 'female', desc: 'Japanese' },
+                { id: 'Sohee', lang: 'ko', gender: 'female', desc: 'Korean' },
+                { id: 'Uncle_fu', lang: 'zh', gender: 'male', desc: '成熟, 稳重' },
+                { id: 'Ryan', lang: 'en', gender: 'male', desc: 'deep' },
+                { id: 'Aiden', lang: 'en', gender: 'male', desc: 'young' },
+                { id: 'Eric', lang: 'en', gender: 'male', desc: 'professional' },
+                { id: 'Dylan', lang: 'en', gender: 'male', desc: 'casual' },
             ];
             for (const v of localVoices) {
                 const current = v.id.toLowerCase() === (currentVoiceId || '').toLowerCase() ? ' ← current' : '';
