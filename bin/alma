@@ -2577,7 +2577,33 @@ Environment:
             }
             return;
         }
-        console.error('Usage: alma msg <delete|react> ...');
+        if (subcmd === 'sticker') {
+            const chatId = args[2];
+            const stickerId = args[3];
+            if (!chatId || !stickerId) {
+                console.error('Usage: alma msg sticker <chatId> <sticker_file_id>');
+                process.exit(1);
+            }
+            const settings = await api('GET', '/api/settings');
+            const botToken = settings?.telegram?.botToken;
+            if (!botToken) {
+                console.error('Telegram bot not configured.');
+                process.exit(1);
+            }
+            const resp = await fetch(`https://api.telegram.org/bot${botToken}/sendSticker`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: chatId, sticker: stickerId }),
+            });
+            const result = await resp.json();
+            if (result.ok) {
+                console.log(`✅ Sent sticker to ${chatId}`);
+            } else {
+                console.error('Failed:', result.description);
+            }
+            return;
+        }
+        console.error('Usage: alma msg <delete|react|sticker> ...');
         return;
     }
 

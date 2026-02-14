@@ -279,6 +279,12 @@ export class TelegramBot {
     }
 
     private async handleUpdate(update: TelegramUpdate): Promise<void> {
+        // Debug: log all incoming updates with chat info
+        const debugMsg = (update as Record<string, unknown>).message as Record<string, unknown> | undefined;
+        if (debugMsg?.chat) {
+            const chat = debugMsg.chat as Record<string, unknown>;
+            console.log(`[TelegramBot] Update received: chat=${chat.id} type=${chat.type} from=${(debugMsg.from as Record<string, unknown>)?.first_name}`);
+        }
         // Handle reaction updates — follow along when others react
         if ((update as Record<string, unknown>).message_reaction) {
             this.handleReactionUpdate(
@@ -444,6 +450,16 @@ export class TelegramBot {
                 } catch {
                     /* ignore */
                 }
+            }
+            if ((msg as Record<string, unknown>).sticker) {
+                const sticker = (msg as Record<string, unknown>).sticker as {
+                    file_id: string;
+                    emoji?: string;
+                    set_name?: string;
+                    is_animated?: boolean;
+                    is_video?: boolean;
+                };
+                groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'} id:${sticker.file_id}]`;
             }
             this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot, userId, msg.message_id);
 
@@ -642,6 +658,24 @@ export class TelegramBot {
             if (caption) {
                 this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id);
             }
+            return;
+        }
+
+        // Handle sticker messages
+        if ((msg as Record<string, unknown>).sticker) {
+            const sticker = (msg as Record<string, unknown>).sticker as {
+                file_id: string;
+                emoji?: string;
+                set_name?: string;
+            };
+            const stickerText = `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file_id: ${sticker.file_id})`;
+            if (!isGroup) {
+                const sn = msg.from.first_name || msg.from.username || String(userId);
+                this.appendToChatLog(chatId, sn, `[sticker: ${sticker.emoji || '?'}]`, false, Date.now(), msg.message_id, userId, msg.from.username).catch(
+                    () => {}
+                );
+            }
+            this.onMessage(chatId, userId, stickerText, msg.from.username, msg.message_id);
             return;
         }
 

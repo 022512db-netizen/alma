@@ -61,6 +61,7 @@ alma group patrol
 alma dm <userId> "message"
 alma msg delete <chatId> <msgId>
 alma msg react <chatId> <msgId> <emoji>   # Add reaction to a message (e.g. ❤️ 😂 👍)
+alma msg sticker <chatId> <sticker_file_id>  # Send a sticker (use file_id from received stickers)
 ```
 
 ---
