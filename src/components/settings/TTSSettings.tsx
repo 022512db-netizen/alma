@@ -93,37 +93,67 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                 {/* Provider Selection */}
                 <div className="space-y-2">
                     <label className="text-sm font-medium">Provider</label>
-                    <Select value={tts.provider} onValueChange={v => updateTts({ provider: v as 'elevenlabs' | 'openai' })}>
+                    <Select value={tts.provider} onValueChange={v => updateTts({ provider: v as 'elevenlabs' | 'openai' | 'local' })}>
                         <SelectTrigger>
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
+                            <SelectItem value="local">Local (Qwen3-TTS)</SelectItem>
                             <SelectItem value="elevenlabs">ElevenLabs</SelectItem>
                             <SelectItem value="openai">OpenAI</SelectItem>
                         </SelectContent>
                     </Select>
                 </div>
 
+                {/* Local TTS info */}
+                {tts.provider === 'local' && (
+                    <div className="space-y-2">
+                        <p className="text-sm text-muted-foreground">
+                            Uses Qwen3-TTS running locally on Apple Silicon. No API key needed, no internet required. Voices: vivian (Chinese), serena
+                            (English), uncle_fu (Chinese male), ryan (English male), and more.
+                        </p>
+                    </div>
+                )}
+
                 {/* API Key */}
-                <div className="space-y-2">
-                    <label className="text-sm font-medium">API Key</label>
-                    <Input
-                        type="password"
-                        value={tts.apiKey || ''}
-                        onChange={e => updateTts({ apiKey: e.target.value })}
-                        placeholder={tts.provider === 'elevenlabs' ? 'sk_...' : 'sk-proj-...'}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                        {tts.provider === 'elevenlabs'
-                            ? 'Get your API key from elevenlabs.io/settings'
-                            : 'Uses your OpenAI API key. Leave empty to use the default provider key.'}
-                    </p>
-                </div>
+                {tts.provider !== 'local' && (
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">API Key</label>
+                        <Input
+                            type="password"
+                            value={tts.apiKey || ''}
+                            onChange={e => updateTts({ apiKey: e.target.value })}
+                            placeholder={tts.provider === 'elevenlabs' ? 'sk_...' : 'sk-proj-...'}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                            {tts.provider === 'elevenlabs'
+                                ? 'Get your API key from elevenlabs.io/settings'
+                                : 'Uses your OpenAI API key. Leave empty to use the default provider key.'}
+                        </p>
+                    </div>
+                )}
 
                 {/* Voice Selection */}
                 <div className="space-y-2">
                     <label className="text-sm font-medium">Voice</label>
-                    {tts.provider === 'elevenlabs' ? (
+                    {tts.provider === 'local' ? (
+                        <Select value={tts.voiceId || 'vivian'} onValueChange={v => updateTts({ voiceId: v })}>
+                            <SelectTrigger>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="vivian">Vivian (Chinese, Female)</SelectItem>
+                                <SelectItem value="serena">Serena (English, Female)</SelectItem>
+                                <SelectItem value="ono_anna">Ono Anna (Japanese, Female)</SelectItem>
+                                <SelectItem value="sohee">Sohee (Korean, Female)</SelectItem>
+                                <SelectItem value="uncle_fu">Uncle Fu (Chinese, Male)</SelectItem>
+                                <SelectItem value="ryan">Ryan (English, Male)</SelectItem>
+                                <SelectItem value="aiden">Aiden (English, Male)</SelectItem>
+                                <SelectItem value="eric">Eric (English, Male)</SelectItem>
+                                <SelectItem value="dylan">Dylan (English, Male)</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    ) : tts.provider === 'elevenlabs' ? (
                         <>
                             <Select value={tts.voiceId || 'r6qgCCGI7RWKXCagm158'} onValueChange={v => updateTts({ voiceId: v })}>
                                 <SelectTrigger>

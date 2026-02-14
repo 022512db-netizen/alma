@@ -178,7 +178,7 @@ export interface AppSettings {
 
     // TTS settings (for text-to-speech in Telegram)
     tts: {
-        provider: 'elevenlabs' | 'openai';
+        provider: 'elevenlabs' | 'openai' | 'local';
         apiKey: string;
         voiceId: string;
         modelId?: string; // ElevenLabs model ID

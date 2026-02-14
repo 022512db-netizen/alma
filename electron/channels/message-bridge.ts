@@ -1751,20 +1751,19 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 return null;
             }
 
+            const localVoice = ttsSettings.voiceId || 'vivian';
             if (ttsSettings.provider === 'elevenlabs') {
                 const result = await this.elevenLabsTts(inputText, ttsSettings);
                 if (result) return result;
-                // Fallback to OpenAI TTS if ElevenLabs fails
                 debugLog('[MessageBridge] ElevenLabs failed, falling back to local Qwen3-TTS');
-                return await this.localQwenTts(inputText);
+                return await this.localQwenTts(inputText, localVoice);
             } else if (ttsSettings.provider === 'local' || ttsSettings.provider === 'qwen') {
-                return await this.localQwenTts(inputText);
+                return await this.localQwenTts(inputText, localVoice);
             } else {
                 const result = await this.openaiTts(inputText, ttsSettings);
                 if (result) return result;
-                // Fallback to local TTS
                 debugLog('[MessageBridge] OpenAI TTS failed, falling back to local Qwen3-TTS');
-                return await this.localQwenTts(inputText);
+                return await this.localQwenTts(inputText, localVoice);
             }
         } catch (err) {
             debugLog('[MessageBridge] textToSpeech error:', err instanceof Error ? err.message : err);
@@ -1772,7 +1771,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         }
     }
 
-    private async localQwenTts(text: string): Promise<Buffer | null> {
+    private async localQwenTts(text: string, voice?: string): Promise<Buffer | null> {
         try {
             const { execFileSync } = await import('child_process');
             const os = await import('os');
@@ -1793,7 +1792,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             // Truncate for TTS (keep it reasonable)
             const ttsText = text.length > 500 ? text.substring(0, 500) + '...' : text;
 
-            execFileSync(pythonPath, [scriptPath, '--text', ttsText, '--voice', 'vivian', '--output', outputPath], { timeout: 120000, encoding: 'utf-8' });
+            const ttsVoice = voice || 'vivian';
+            execFileSync(pythonPath, [scriptPath, '--text', ttsText, '--voice', ttsVoice, '--output', outputPath], { timeout: 120000, encoding: 'utf-8' });
 
             if (fs.existsSync(outputPath)) {
                 const wavBuffer = fs.readFileSync(outputPath);
