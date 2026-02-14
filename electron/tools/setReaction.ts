@@ -2,7 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 
 const setReactionInputSchema = z.object({
-    emoji: z.string().describe('The emoji to react with. Must be one of: 👍❤🎉😂😢😮🔥🤔👎🙏🥰🤣👌'),
+    emoji: z.string().describe('The emoji to react with. Choose any emoji that fits the mood naturally. Common ones: 👍❤🎉😂😢😮🔥🤔👎🙏🥰🤣👌🫡💯🤝'),
     messageId: z
         .number()
         .optional()

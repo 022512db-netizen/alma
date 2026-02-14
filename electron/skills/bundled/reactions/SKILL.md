@@ -27,9 +27,11 @@ curl -s -X POST http://localhost:23001/api/reaction/set \
 
 Response: `{"success": true, "emoji": "👌"}`
 
-## Available Emoji
+## Emoji
 
-Must be one of: 👍 ❤ 🎉 😂 😢 😮 🔥 🤔 👎 🙏 🥰 🤣 👌
+Choose any emoji that fits the mood naturally. The AI decides the best reaction — no hardcoded list. Common ones: 👍 ❤ 🎉 😂 😢 😮 🔥 🤔 👎 🙏 🥰 🤣 👌 🫡 💯 🤝
+
+Note: Telegram only allows certain emoji for reactions. If the API rejects one, it's not a big deal — just means that emoji isn't supported.
 
 ## When to Use
 
