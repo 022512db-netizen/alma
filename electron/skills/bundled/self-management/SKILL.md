@@ -133,3 +133,34 @@ alma group send-video <chatId> <filePath> [caption]
 ```
 
 **Important:** When you send a message via `sendMessage`, the returned message_id can be used later with `alma msg delete` to retract it. Use this to clean up duplicate or erroneous messages.
+
+## Group Participation Settings
+
+You can tune how actively you participate in group chats. Settings are at `~/.config/alma/group-settings.json`.
+
+```bash
+# View current settings
+alma group participation show
+
+# Set a default (applies to all groups)
+alma group participation set randomBoostRate 0.1
+alma group participation set cooldownMinutes 30
+alma group participation set quietMinutes 5
+
+# Set per-group override
+alma group participation set randomBoostRate 0.05 -1001886218691
+
+# Reset a group's overrides
+alma group participation reset -1001886218691
+
+# Reset everything to defaults
+alma group participation reset
+```
+
+**Keys:**
+- `randomBoostRate` (0-1): Probability of responding even when AI judges "NO". Default 0.2. Set to 0 to only respond when AI says YES.
+- `cooldownMinutes`: Minimum time between patrol responses per group. Default 30.
+- `quietMinutes`: Only patrol a group if no new messages for this many minutes. Default 5.
+- `enabled` (true/false): Enable/disable participation for a group entirely.
+
+**When to adjust:** If people complain you're too chatty, lower `randomBoostRate`. If a group wants you more active, raise it. You can also adjust per-group if some groups prefer different levels.

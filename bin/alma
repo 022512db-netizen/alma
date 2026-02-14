@@ -785,7 +785,8 @@ Environment:
         const sub = args[1] || 'list';
 
         if (sub === 'list' || sub === 'ls') {
-            const files = _fs.readdirSync(selfieDir)
+            const files = _fs
+                .readdirSync(selfieDir)
                 .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
                 .sort();
             if (files.length === 0) {
@@ -799,7 +800,8 @@ Environment:
         }
 
         if (sub === 'latest') {
-            const files = _fs.readdirSync(selfieDir)
+            const files = _fs
+                .readdirSync(selfieDir)
                 .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
                 .sort();
             if (files.length === 0) {
@@ -825,8 +827,7 @@ Environment:
         }
 
         if (sub === 'count') {
-            const files = _fs.readdirSync(selfieDir)
-                .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f));
+            const files = _fs.readdirSync(selfieDir).filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f));
             console.log(String(files.length));
             process.exit(0);
         }
@@ -842,7 +843,8 @@ Environment:
             }
 
             // Get latest reference image from album (MANDATORY)
-            const selfieFiles = _fs.readdirSync(selfieDir)
+            const selfieFiles = _fs
+                .readdirSync(selfieDir)
                 .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
                 .sort();
             if (selfieFiles.length === 0) {
@@ -860,10 +862,12 @@ Environment:
             const escapedPrompt = prompt.replace(/"/g, '\\"');
             const escapedRef = latestRef.replace(/"/g, '\\"');
             try {
-                const output = execSync(
-                    `node "${almaPath}" image generate "${escapedPrompt}" --reference "${escapedRef}"`,
-                    { encoding: 'utf-8', timeout: 120_000, maxBuffer: 10 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] }
-                );
+                const output = execSync(`node "${almaPath}" image generate "${escapedPrompt}" --reference "${escapedRef}"`, {
+                    encoding: 'utf-8',
+                    timeout: 120_000,
+                    maxBuffer: 10 * 1024 * 1024,
+                    stdio: ['pipe', 'pipe', 'pipe'],
+                });
                 // Pass through stdout (file path)
                 const lines = output.trim().split('\n');
                 for (const line of lines) {
@@ -907,7 +911,9 @@ Environment:
         if (_fs.existsSync(piapiConfigPath)) {
             try {
                 piapiKey = JSON.parse(_fs.readFileSync(piapiConfigPath, 'utf-8')).apiKey || '';
-            } catch { /* ignore */ }
+            } catch {
+                /* ignore */
+            }
         }
 
         // alma sing generate "prompt" [--lyrics "lyrics"] [--duration 60] [--instrumental]
@@ -921,9 +927,18 @@ Environment:
             const promptParts = [];
 
             for (let i = 0; i < rawArgs.length; i++) {
-                if (rawArgs[i] === '--lyrics' && rawArgs[i + 1]) { lyrics = rawArgs[++i].replace(/\\n/g, '\n'); continue; }
-                if (rawArgs[i] === '--duration' && rawArgs[i + 1]) { duration = parseInt(rawArgs[++i]) || 60; continue; }
-                if (rawArgs[i] === '--instrumental') { instrumental = true; continue; }
+                if (rawArgs[i] === '--lyrics' && rawArgs[i + 1]) {
+                    lyrics = rawArgs[++i].replace(/\\n/g, '\n');
+                    continue;
+                }
+                if (rawArgs[i] === '--duration' && rawArgs[i + 1]) {
+                    duration = parseInt(rawArgs[++i]) || 60;
+                    continue;
+                }
+                if (rawArgs[i] === '--instrumental') {
+                    instrumental = true;
+                    continue;
+                }
                 promptParts.push(rawArgs[i]);
             }
 
@@ -940,7 +955,7 @@ Environment:
                 process.exit(1);
             }
 
-            const lyricsArg = instrumental ? '--instrumental' : (lyrics ? `--lyrics "${lyrics.replace(/"/g, '\\"')}"` : '--lyrics ""');
+            const lyricsArg = instrumental ? '--instrumental' : lyrics ? `--lyrics "${lyrics.replace(/"/g, '\\"')}"` : '--lyrics ""';
             const cmd = `cd "${aceStepDir}" && python3 generate.py --prompt "${prompt.replace(/"/g, '\\"')}" ${lyricsArg} --duration ${duration}`;
 
             console.error(`[Sing] Generating with ACE-Step (local, ~${duration}s audio)...`);
@@ -955,7 +970,10 @@ Environment:
                     stdio: ['pipe', 'pipe', 'pipe'],
                 });
                 // stdout has file paths
-                const lines = output.trim().split('\n').filter(l => l.trim());
+                const lines = output
+                    .trim()
+                    .split('\n')
+                    .filter(l => l.trim());
                 for (const line of lines) {
                     if (_fs.existsSync(line.trim())) {
                         console.log(line.trim());
@@ -981,7 +999,10 @@ Environment:
             const rawArgs = args.slice(2);
             const filteredArgs = [];
             for (let i = 0; i < rawArgs.length; i++) {
-                if (rawArgs[i] === '--reference') { i++; continue; } // skip flag + value
+                if (rawArgs[i] === '--reference') {
+                    i++;
+                    continue;
+                } // skip flag + value
                 filteredArgs.push(rawArgs[i]);
             }
             const prompt = filteredArgs.join(' ');
@@ -1024,10 +1045,17 @@ Environment:
 
             // Auto-inject photorealistic keywords for selfie/person prompts to prevent illustration style
             const lowerPrompt = prompt.toLowerCase();
-            const isSelfieOrPerson = lowerPrompt.includes('selfie') || lowerPrompt.includes('自拍') ||
-                lowerPrompt.includes('girl') || lowerPrompt.includes('woman') || lowerPrompt.includes('person') ||
-                lowerPrompt.includes('portrait') || lowerPrompt.includes('photo of') || lowerPrompt.includes('美女') ||
-                lowerPrompt.includes('可爱') || lowerPrompt.includes('吊带');
+            const isSelfieOrPerson =
+                lowerPrompt.includes('selfie') ||
+                lowerPrompt.includes('自拍') ||
+                lowerPrompt.includes('girl') ||
+                lowerPrompt.includes('woman') ||
+                lowerPrompt.includes('person') ||
+                lowerPrompt.includes('portrait') ||
+                lowerPrompt.includes('photo of') ||
+                lowerPrompt.includes('美女') ||
+                lowerPrompt.includes('可爱') ||
+                lowerPrompt.includes('吊带');
             const alreadyHasRealism = lowerPrompt.includes('photorealistic') || lowerPrompt.includes('real photograph');
             // For selfie/person prompts, always append photorealistic instruction if not already present
             // For other prompts, leave as-is (could be intentional illustration/art style)
@@ -1041,7 +1069,8 @@ Environment:
                     // If refPath is a directory or a single file, handle accordingly
                     const refDir = _path.dirname(refPath);
                     // Load up to 3 most recent reference images from the album for stronger face consistency
-                    const allRefs = _fs.readdirSync(refDir)
+                    const allRefs = _fs
+                        .readdirSync(refDir)
                         .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
                         .sort()
                         .slice(-3); // Last 3 (most recent)
@@ -1052,7 +1081,9 @@ Environment:
                             const ext = rfPath.toLowerCase();
                             const mime = ext.endsWith('.png') ? 'image/png' : ext.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
                             referenceImages.push({ inlineData: { mimeType: mime, data: imgData.toString('base64') } });
-                        } catch { /* skip unreadable */ }
+                        } catch {
+                            /* skip unreadable */
+                        }
                     }
                     // If album had fewer files or the specific file isn't in the dir listing, add it directly
                     if (referenceImages.length === 0) {
@@ -1087,18 +1118,24 @@ Environment:
                 parts.push({ text: editPrompt });
             } else {
                 // For generate: if reference image provided, inject it before the text prompt
-                const realismSuffix = (isSelfieOrPerson && !alreadyHasRealism)
-                    ? '\n\nIMPORTANT STYLE: This MUST be a photorealistic real photograph, NOT illustration, NOT anime, NOT cartoon, NOT drawing, NOT digital art. Real skin texture, natural lighting, shot on iPhone. Like a real photo from a smartphone camera.'
-                    : '';
+                const realismSuffix =
+                    isSelfieOrPerson && !alreadyHasRealism
+                        ? '\n\nIMPORTANT STYLE: This MUST be a photorealistic real photograph, NOT illustration, NOT anime, NOT cartoon, NOT drawing, NOT digital art. Real skin texture, natural lighting, shot on iPhone. Like a real photo from a smartphone camera.'
+                        : '';
                 if (referenceImages.length > 0) {
                     // Push ALL reference images for stronger face consistency
                     for (const refImg of referenceImages) {
                         parts.push(refImg);
                     }
                     const refCount = referenceImages.length;
-                    const refNote = refCount > 1 ? `I'm providing ${refCount} reference photos of the SAME person from different angles/settings.` : `I'm providing a reference photo.`;
+                    const refNote =
+                        refCount > 1
+                            ? `I'm providing ${refCount} reference photos of the SAME person from different angles/settings.`
+                            : `I'm providing a reference photo.`;
                     // Prepend face consistency instruction
-                    parts.push({ text: `⚠️ CRITICAL REQUIREMENT — FACE CONSISTENCY IS THE #1 PRIORITY ⚠️\n\n${refNote} You MUST maintain the EXACT SAME face from the reference image(s). The face is NON-NEGOTIABLE:\n- SAME eye shape, eye size, eye color, eye spacing\n- SAME nose shape, nose bridge, nostril width\n- SAME lip shape, lip thickness, mouth width\n- SAME face shape, jawline, chin, cheekbones\n- SAME skin tone, skin texture, complexion\n- SAME eyebrow shape, thickness, arch\n- SAME facial proportions and features\n\nThe person in the generated image MUST be clearly recognizable as the SAME INDIVIDUAL in the reference photo(s). If the face changes even slightly, the output is WRONG. Think of it as the same person taking a different photo — the face NEVER changes, only the pose/setting/outfit/lighting can change.\n\nNow generate this scene with that EXACT same person:\n\n${prompt}${realismSuffix}` });
+                    parts.push({
+                        text: `⚠️ CRITICAL REQUIREMENT — FACE CONSISTENCY IS THE #1 PRIORITY ⚠️\n\n${refNote} You MUST maintain the EXACT SAME face from the reference image(s). The face is NON-NEGOTIABLE:\n- SAME eye shape, eye size, eye color, eye spacing\n- SAME nose shape, nose bridge, nostril width\n- SAME lip shape, lip thickness, mouth width\n- SAME face shape, jawline, chin, cheekbones\n- SAME skin tone, skin texture, complexion\n- SAME eyebrow shape, thickness, arch\n- SAME facial proportions and features\n\nThe person in the generated image MUST be clearly recognizable as the SAME INDIVIDUAL in the reference photo(s). If the face changes even slightly, the output is WRONG. Think of it as the same person taking a different photo — the face NEVER changes, only the pose/setting/outfit/lighting can change.\n\nNow generate this scene with that EXACT same person:\n\n${prompt}${realismSuffix}`,
+                    });
                 } else {
                     parts.push({ text: `${prompt}${realismSuffix}` });
                 }
@@ -1650,7 +1687,11 @@ Environment:
                 console.log('No private chat logs.');
                 return;
             }
-            const files = fs.readdirSync(chatLogDir).filter(f => f.endsWith('.log')).sort().reverse();
+            const files = fs
+                .readdirSync(chatLogDir)
+                .filter(f => f.endsWith('.log'))
+                .sort()
+                .reverse();
             const chatIds = [...new Set(files.map(f => f.split('_')[0]))];
             for (const id of chatIds) {
                 const latest = files.find(f => f.startsWith(id + '_'));
@@ -1671,9 +1712,11 @@ Environment:
                 console.log('No private chat logs.');
                 return;
             }
-            const files = fs.readdirSync(chatLogDir)
+            const files = fs
+                .readdirSync(chatLogDir)
                 .filter(f => f.startsWith(chatId + '_') && f.endsWith('.log'))
-                .sort().reverse();
+                .sort()
+                .reverse();
             const lines = [];
             for (const f of files) {
                 const content = fs.readFileSync(pathMod.default.join(chatLogDir, f), 'utf-8');
@@ -1681,7 +1724,10 @@ Environment:
                 lines.push(...fileLines.reverse());
                 if (lines.length >= limit) break;
             }
-            lines.reverse().slice(-limit).forEach(l => console.log(l));
+            lines
+                .reverse()
+                .slice(-limit)
+                .forEach(l => console.log(l));
             return;
         }
 
@@ -1695,7 +1741,10 @@ Environment:
                 console.log('No private chat logs.');
                 return;
             }
-            const files = fs.readdirSync(chatLogDir).filter(f => f.endsWith('.log')).sort();
+            const files = fs
+                .readdirSync(chatLogDir)
+                .filter(f => f.endsWith('.log'))
+                .sort();
             let found = 0;
             for (const f of files) {
                 const content = fs.readFileSync(pathMod.default.join(chatLogDir, f), 'utf-8');
@@ -1885,7 +1934,9 @@ Environment:
             try {
                 const res = await api('POST', `/api/groups/${chatId}/pin`, { messageId: Number(messageId) });
                 console.log(res?.success ? `✅ Message ${messageId} pinned` : `❌ Failed to pin: ${res?.error || 'unknown'}`);
-            } catch { console.error('❌ Failed. Is Alma running?'); }
+            } catch {
+                console.error('❌ Failed. Is Alma running?');
+            }
             return;
         }
 
@@ -1900,7 +1951,9 @@ Environment:
                 const body = messageId ? { messageId: Number(messageId) } : {};
                 const res = await api('POST', `/api/groups/${chatId}/unpin`, body);
                 console.log(res?.success ? `✅ Unpinned${messageId ? ` message ${messageId}` : ' all'}` : `❌ Failed: ${res?.error || 'unknown'}`);
-            } catch { console.error('❌ Failed. Is Alma running?'); }
+            } catch {
+                console.error('❌ Failed. Is Alma running?');
+            }
             return;
         }
 
@@ -1936,7 +1989,9 @@ Environment:
                         }
                         console.log('');
                     }
-                } catch { /* ignore */ }
+                } catch {
+                    /* ignore */
+                }
 
                 // 2. Member count + admin list
                 try {
@@ -1963,7 +2018,9 @@ Environment:
                         });
                         console.log(`Admins:\n${admins.join('\n')}`);
                     }
-                } catch { /* ignore */ }
+                } catch {
+                    /* ignore */
+                }
                 console.log('');
             }
 
@@ -2011,7 +2068,82 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma group <list|history|search|context|send|pin|unpin|leave> [args]');
+        if (subcmd === 'participation') {
+            const settingsPath = pathMod.default.join(_os.homedir(), '.config', 'alma', 'group-settings.json');
+            const action = args[2]; // show | set | reset
+
+            // Load current settings
+            let settings = { defaults: { randomBoostRate: 0.2, cooldownMinutes: 30, quietMinutes: 5, enabled: true }, groups: {} };
+            try {
+                if (fs.existsSync(settingsPath)) {
+                    settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+                }
+            } catch {
+                /* use defaults */
+            }
+
+            if (!action || action === 'show') {
+                console.log('Group Participation Settings');
+                console.log('===========================');
+                console.log(`\nDefaults:`);
+                console.log(`  randomBoostRate: ${settings.defaults?.randomBoostRate ?? 0.2} (0-1, probability of responding when AI says NO)`);
+                console.log(`  cooldownMinutes: ${settings.defaults?.cooldownMinutes ?? 30} (min time between patrol replies per group)`);
+                console.log(`  quietMinutes: ${settings.defaults?.quietMinutes ?? 5} (only patrol if no messages for this long)`);
+                console.log(`  enabled: ${settings.defaults?.enabled ?? true}`);
+                if (settings.groups && Object.keys(settings.groups).length > 0) {
+                    console.log(`\nPer-group overrides:`);
+                    for (const [gid, overrides] of Object.entries(settings.groups)) {
+                        console.log(`  ${gid}: ${JSON.stringify(overrides)}`);
+                    }
+                }
+                console.log(`\nFile: ${settingsPath}`);
+                console.log(`Edit directly or use: alma group participation set <key> <value> [chatId]`);
+                return;
+            }
+
+            if (action === 'set') {
+                const key = args[3];
+                const value = args[4];
+                const chatId = args[5]; // optional, for per-group override
+                if (!key || !value) {
+                    console.error('Usage: alma group participation set <key> <value> [chatId]');
+                    console.error('Keys: randomBoostRate, cooldownMinutes, quietMinutes, enabled');
+                    process.exit(1);
+                }
+                const numVal = key === 'enabled' ? value === 'true' : Number(value);
+                if (chatId) {
+                    if (!settings.groups) settings.groups = {};
+                    if (!settings.groups[chatId]) settings.groups[chatId] = {};
+                    settings.groups[chatId][key] = numVal;
+                    console.log(`✅ Set ${key}=${numVal} for group ${chatId}`);
+                } else {
+                    if (!settings.defaults) settings.defaults = {};
+                    settings.defaults[key] = numVal;
+                    console.log(`✅ Set default ${key}=${numVal}`);
+                }
+                fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+                return;
+            }
+
+            if (action === 'reset') {
+                const chatId = args[3];
+                if (chatId && settings.groups?.[chatId]) {
+                    delete settings.groups[chatId];
+                    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+                    console.log(`✅ Reset overrides for group ${chatId}`);
+                } else if (!chatId) {
+                    settings = { defaults: { randomBoostRate: 0.2, cooldownMinutes: 30, quietMinutes: 5, enabled: true }, groups: {} };
+                    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+                    console.log('✅ Reset all participation settings to defaults');
+                }
+                return;
+            }
+
+            console.error('Usage: alma group participation [show|set|reset]');
+            process.exit(1);
+        }
+
+        console.error('Usage: alma group <list|history|search|context|send|pin|unpin|leave|participation> [args]');
         process.exit(1);
     }
 
@@ -2044,7 +2176,9 @@ Environment:
 
         // Write markdown with YAML frontmatter
         function writeMd(filepath, meta, body) {
-            const yaml = Object.entries(meta).map(([k, v]) => `${k}: ${v}`).join('\n');
+            const yaml = Object.entries(meta)
+                .map(([k, v]) => `${k}: ${v}`)
+                .join('\n');
             fs.writeFileSync(filepath, `---\n${yaml}\n---\n\n${body}\n`);
         }
 
@@ -2053,7 +2187,9 @@ Environment:
         if (!subcmd || subcmd === 'status') {
             let base = { meta: { mood: 'neutral', energy: 5, valence: 5 }, body: 'No base emotion set yet' };
             if (fs.existsSync(basePath)) {
-                try { base = parseMd(fs.readFileSync(basePath, 'utf-8')); } catch {}
+                try {
+                    base = parseMd(fs.readFileSync(basePath, 'utf-8'));
+                } catch {}
             }
             console.log('=== Base Emotion (global) ===');
             console.log(`  Mood: ${base.meta.mood} | Energy: ${base.meta.energy}/10 | Valence: ${base.meta.valence}/10`);
@@ -2067,7 +2203,9 @@ Environment:
                     try {
                         const ctx = parseMd(fs.readFileSync(pathMod.default.join(contextDir, f), 'utf-8'));
                         const chatId = f.replace('.md', '');
-                        console.log(`  [${chatId}] ${ctx.meta.mood} (valence: ${ctx.meta.valence}/10) — ${ctx.body || 'no trigger'} (${ctx.meta.updated || '?'})`);
+                        console.log(
+                            `  [${chatId}] ${ctx.meta.mood} (valence: ${ctx.meta.valence}/10) — ${ctx.body || 'no trigger'} (${ctx.meta.updated || '?'})`
+                        );
                     } catch {}
                 }
             }
@@ -2089,7 +2227,10 @@ Environment:
             const mood = args[3] || 'neutral';
             const valence = Math.min(10, Math.max(0, parseInt(args[4]) || 5));
             const trigger = args.slice(5).join(' ') || '';
-            if (!chatId) { console.error('Usage: alma emotion set-context <chatId> <mood> <valence> <trigger>'); process.exit(1); }
+            if (!chatId) {
+                console.error('Usage: alma emotion set-context <chatId> <mood> <valence> <trigger>');
+                process.exit(1);
+            }
             writeMd(pathMod.default.join(contextDir, `${chatId}.md`), { mood, valence, updated: new Date().toISOString() }, trigger);
             console.log(`✅ Context emotion for ${chatId}: ${mood} (valence: ${valence}) — ${trigger}`);
             return;
@@ -2099,20 +2240,30 @@ Environment:
             const chatId = args[2];
             let base = { meta: { mood: 'neutral', energy: 5, valence: 5 }, body: '' };
             if (fs.existsSync(basePath)) {
-                try { base = parseMd(fs.readFileSync(basePath, 'utf-8')); } catch {}
+                try {
+                    base = parseMd(fs.readFileSync(basePath, 'utf-8'));
+                } catch {}
             }
             let context = null;
             if (chatId) {
                 const ctxPath = pathMod.default.join(contextDir, `${chatId}.md`);
                 if (fs.existsSync(ctxPath)) {
-                    try { context = parseMd(fs.readFileSync(ctxPath, 'utf-8')); } catch {}
+                    try {
+                        context = parseMd(fs.readFileSync(ctxPath, 'utf-8'));
+                    } catch {}
                 }
             }
             const baseV = Number(base.meta.valence) || 5;
             const ctxV = context ? Number(context.meta.valence) || 5 : baseV;
             const blendedValence = Math.round(baseV * 0.3 + ctxV * 0.7);
             const blendedMood = context ? context.meta.mood : base.meta.mood;
-            console.log(JSON.stringify({ base: base.meta, context: context?.meta || null, blended: { mood: blendedMood, valence: blendedValence, energy: base.meta.energy } }));
+            console.log(
+                JSON.stringify({
+                    base: base.meta,
+                    context: context?.meta || null,
+                    blended: { mood: blendedMood, valence: blendedValence, energy: base.meta.energy },
+                })
+            );
             return;
         }
 
@@ -2126,7 +2277,7 @@ Environment:
         const fsMod = await import('fs');
         const osMod = await import('os');
         const ignoreFile = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'ignore.json');
-        
+
         const loadIgnoreList = () => {
             try {
                 if (fsMod.default.existsSync(ignoreFile)) {
@@ -2135,7 +2286,7 @@ Environment:
             } catch {}
             return [];
         };
-        const saveIgnoreList = (list) => {
+        const saveIgnoreList = list => {
             const dir = pathMod.default.dirname(ignoreFile);
             if (!fsMod.default.existsSync(dir)) fsMod.default.mkdirSync(dir, { recursive: true });
             fsMod.default.writeFileSync(ignoreFile, JSON.stringify(list, null, 2));
@@ -2271,15 +2422,15 @@ Environment:
 
         // Map subcmd to API endpoint
         const typeMap = {
-            'photo': 'send-photo',
-            'image': 'send-photo',
-            'file': 'send-document',
-            'document': 'send-document',
-            'doc': 'send-document',
-            'audio': 'send-audio',
-            'music': 'send-audio',
-            'video': 'send-video',
-            'voice': 'send-voice',
+            photo: 'send-photo',
+            image: 'send-photo',
+            file: 'send-document',
+            document: 'send-document',
+            doc: 'send-document',
+            audio: 'send-audio',
+            music: 'send-audio',
+            video: 'send-video',
+            voice: 'send-voice',
         };
         const endpoint = typeMap[subcmd.toLowerCase()];
         if (!endpoint) {

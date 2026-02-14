@@ -1852,6 +1852,29 @@ neutral|5|普通闲聊`,
         }
     }
 
+    /**
+     * Load group participation settings from ~/.config/alma/group-settings.json
+     * Supports global defaults + per-group overrides.
+     * Format: { "defaults": { "randomBoostRate": 0.2 }, "groups": { "-100123": { "randomBoostRate": 0.05 } } }
+     */
+    private loadGroupSettings(chatId: number): {
+        randomBoostRate?: number;
+        cooldownMinutes?: number;
+        quietMinutes?: number;
+        enabled?: boolean;
+    } {
+        try {
+            const settingsPath = path.join(os.homedir(), '.config', 'alma', 'group-settings.json');
+            if (!fs.existsSync(settingsPath)) return {};
+            const data = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
+            const defaults = data.defaults || {};
+            const perGroup = data.groups?.[String(chatId)] || {};
+            return { ...defaults, ...perGroup };
+        } catch {
+            return {};
+        }
+    }
+
     private async isDirectedAtBot(chatId: number, senderName: string, text: string): Promise<boolean> {
         try {
             const { getEffectiveToolModel } = await import('../tool-model');
@@ -1960,9 +1983,11 @@ neutral|5|普通闲聊`,
             const answer = result.text.trim().toUpperCase();
             const aiSaysYes = answer.startsWith('YES');
 
-            // Random participation boost: even if AI says NO, 20% chance to join anyway
-            // This prevents the model from being too conservative and makes Alma more lively
-            const randomBoost = !aiSaysYes && Math.random() < 0.2;
+            // Random participation boost: even if AI says NO, chance to join anyway
+            // Rate is configurable via ~/.config/alma/group-settings.json
+            const groupSettings = this.loadGroupSettings(chatId);
+            const boostRate = groupSettings.randomBoostRate ?? 0.2;
+            const randomBoost = !aiSaysYes && boostRate > 0 && Math.random() < boostRate;
             const finalDecision = aiSaysYes || randomBoost;
             console.log(
                 `[TelegramBot] isDirectedAtBot: "${text.substring(0, 50)}" → AI:${answer} ${randomBoost ? '→ RANDOM BOOST → YES' : ''} final:${finalDecision ? 'YES' : 'NO'}`
