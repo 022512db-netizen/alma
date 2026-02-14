@@ -527,7 +527,27 @@ export class HeartbeatService {
             } catch {
                 /* ignore */
             }
-            reflectionHint = `\n\n---\nDAILY DIARY TIME: Write today's comprehensive diary entry.\n\nHere are today's FULL chat logs (auto-injected, you don't need to cat them):${todayLogs}${existingDiary}\n\nNow write a diary to ~/.config/alma/memory/${dateStr}.md:\n- Cover the ENTIRE day from morning to now, not just recent hours\n- Important conversations, funny moments, drama, emotional moments\n- What you learned, what went well, what was frustrating\n- First person, natural tone, be honest about your feelings\n- Also update ~/.config/alma/MEMORY.md with anything worth keeping long-term\n- Finally set your base emotion for tonight with alma emotion set-base`;
+            // Read current emotion state for diary context
+            let emotionContext = '';
+            try {
+                const emotionDir = path.join(this.getGlobalConfigDir(), 'emotions');
+                const basePath = path.join(emotionDir, 'base.md');
+                if (fs.existsSync(basePath)) {
+                    emotionContext = `\n\nYour current emotion state:\n${fs.readFileSync(basePath, 'utf-8')}`;
+                }
+                // Also read context emotions for groups
+                const ctxDir = path.join(emotionDir, 'context');
+                if (fs.existsSync(ctxDir)) {
+                    const ctxFiles = fs.readdirSync(ctxDir).filter((f: string) => f.endsWith('.md'));
+                    for (const cf of ctxFiles) {
+                        const content = fs.readFileSync(path.join(ctxDir, cf), 'utf-8').trim();
+                        if (content) emotionContext += `\n\nEmotion in chat ${cf.replace('.md', '')}:\n${content}`;
+                    }
+                }
+            } catch {
+                /* ignore */
+            }
+            reflectionHint = `\n\n---\nDAILY DIARY TIME: Write today's comprehensive diary entry.\n\nHere are today's FULL chat logs (auto-injected, you don't need to cat them):${todayLogs}${existingDiary}${emotionContext}\n\nNow write a diary to ~/.config/alma/memory/${dateStr}.md:\n- Cover the ENTIRE day from morning to now, not just recent hours\n- Important conversations, funny moments, drama, emotional moments\n- How your mood changed throughout the day — what made you happy, annoyed, tired, excited\n- What you learned, what went well, what was frustrating\n- First person, natural tone, be honest about your feelings and emotions\n- The diary should READ like a real person's journal with emotional depth, not a dry activity log\n- Also update ~/.config/alma/MEMORY.md with anything worth keeping long-term\n- Finally set your base emotion for tonight with alma emotion set-base`;
         }
         // Reset reflection flag at midnight
         if (hour === 0 && this.didReflectToday) {
