@@ -1729,9 +1729,19 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
             const tts = settings?.tts;
+            const configuredProvider = tts?.provider;
 
-            // Check for ElevenLabs config
-            if (tts?.provider === 'elevenlabs' && tts?.apiKey) {
+            // Respect the user's configured provider choice
+            if (configuredProvider === 'local' || configuredProvider === 'qwen') {
+                return {
+                    enabled: true,
+                    provider: 'local',
+                    apiKey: '',
+                    voiceId: tts?.voiceId || 'serena',
+                };
+            }
+
+            if (configuredProvider === 'elevenlabs' && tts?.apiKey) {
                 return {
                     enabled: true,
                     provider: 'elevenlabs',
@@ -1741,19 +1751,32 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 };
             }
 
-            // Fall back to OpenAI TTS
-            const openaiKey = this.getOpenAIApiKey();
-            if (openaiKey) {
-                return {
-                    enabled: true,
-                    provider: 'openai',
-                    apiKey: openaiKey,
-                    voiceId: tts?.voiceId || 'alloy',
-                };
+            if (configuredProvider === 'openai') {
+                const openaiKey = this.getOpenAIApiKey();
+                if (openaiKey) {
+                    return {
+                        enabled: true,
+                        provider: 'openai',
+                        apiKey: openaiKey,
+                        voiceId: tts?.voiceId || 'alloy',
+                    };
+                }
             }
 
-            // Fall back to local Qwen3-TTS (no API key needed)
-            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            // No explicit provider configured — auto-detect fallback chain
+            if (tts?.provider === 'elevenlabs' && tts?.apiKey) {
+                return {
+                    enabled: true,
+                    provider: 'elevenlabs',
+                    apiKey: tts.apiKey,
+                    voiceId: tts.voiceId || 'r6qgCCGI7RWKXCagm158',
+                    modelId: tts.modelId || 'eleven_multilingual_v2',
+                };
+            }
+            const openaiKey = this.getOpenAIApiKey();
+            if (openaiKey) {
+                return { enabled: true, provider: 'openai', apiKey: openaiKey, voiceId: tts?.voiceId || 'alloy' };
+            }
             // eslint-disable-next-line @typescript-eslint/no-var-requires
             const fsMod = require('fs') as typeof import('fs');
             // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -1762,12 +1785,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             const pathMod = require('path') as typeof import('path');
             const ttsDir = pathMod.join(osMod.homedir(), '.config', 'alma', 'tts');
             if (fsMod.existsSync(pathMod.join(ttsDir, 'tts_cli.py'))) {
-                return {
-                    enabled: true,
-                    provider: 'local',
-                    apiKey: '',
-                    voiceId: 'vivian',
-                };
+                return { enabled: true, provider: 'local', apiKey: '', voiceId: 'serena' };
             }
 
             return null;
