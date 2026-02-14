@@ -690,10 +690,12 @@ export class TelegramBot {
 
         const result: TelegramSendResult = await this.apiCall('sendMessage', body);
         if (result.ok && result.result) {
-            // Track bot replies in group history for context-aware detection
-            this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, true, undefined, result.result.message_id);
-            // Log Alma replies in private chats
-            if (chatId > 0) {
+            // Track bot replies in appropriate log
+            if (chatId < 0) {
+                // Group chat — track in group history for context-aware detection
+                this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, true, undefined, result.result.message_id);
+            } else {
+                // Private chat — only log to chat log, NOT group history
                 this.appendToChatLog(chatId, 'Alma', text.substring(0, 500), true, Date.now(), result.result.message_id).catch(() => {});
             }
             this.lastBotReplyTime.set(chatId, Date.now());
