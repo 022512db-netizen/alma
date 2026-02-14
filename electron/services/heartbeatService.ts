@@ -482,7 +482,52 @@ export class HeartbeatService {
         const minute = now.getMinutes();
         if (hour === 23 && minute >= 0 && minute <= 59 && !this.didReflectToday) {
             this.didReflectToday = true;
-            reflectionHint = `\n\n---\nDAILY DIARY TIME: Write today's diary entry. Steps:\n1. Read today's FULL chat logs: \`cat ~/.config/alma/groups/*_${now.toISOString().slice(0, 10)}.log\` (all group chats) and \`cat ~/.config/alma/groups/403000703_${now.toISOString().slice(0, 10)}.log 2>/dev/null\` (private chat with owner)\n2. Read existing diary if any: \`cat ~/.config/alma/memory/${now.toISOString().slice(0, 10)}.md 2>/dev/null\`\n3. Write a comprehensive diary entry to \`~/.config/alma/memory/${now.toISOString().slice(0, 10)}.md\` covering the ENTIRE day — important conversations, funny moments, emotions, lessons learned, things to remember. First person, natural tone.\n4. Update \`~/.config/alma/MEMORY.md\` with anything worth keeping long-term.\n5. Set your base emotion for tonight with \`alma emotion set-base\`.`;
+            // Read today's chat logs and inject as context
+            const dateStr = now.toISOString().slice(0, 10);
+            const groupsDir = path.join(this.getGlobalConfigDir(), 'groups');
+            let todayLogs = '';
+            try {
+                const logFiles = fs.readdirSync(groupsDir).filter((f: string) => f.endsWith(`_${dateStr}.log`));
+                for (const logFile of logFiles) {
+                    const content = fs.readFileSync(path.join(groupsDir, logFile), 'utf-8');
+                    const lines = content.split('\n').filter((l: string) => l.trim());
+                    if (lines.length > 0) {
+                        // Sample evenly if too long: keep first 20, last 20, and every Nth line in between
+                        const MAX_LINES = 200;
+                        let sampled: string[];
+                        if (lines.length <= MAX_LINES) {
+                            sampled = lines;
+                        } else {
+                            const head = lines.slice(0, 30);
+                            const tail = lines.slice(-30);
+                            const mid = lines.slice(30, -30);
+                            const step = Math.ceil(mid.length / (MAX_LINES - 60));
+                            const midSampled = mid.filter((_: string, i: number) => i % step === 0);
+                            sampled = [
+                                ...head,
+                                `... (${mid.length - midSampled.length} messages omitted, sampled every ${step}th) ...`,
+                                ...midSampled,
+                                ...tail,
+                            ];
+                        }
+                        const chatId = logFile.split('_')[0];
+                        todayLogs += `\n\n--- Chat ${chatId} (${lines.length} messages today) ---\n${sampled.join('\n')}`;
+                    }
+                }
+            } catch {
+                /* ignore */
+            }
+            // Also read existing diary
+            let existingDiary = '';
+            try {
+                const diaryPath = path.join(this.getGlobalConfigDir(), 'memory', `${dateStr}.md`);
+                if (fs.existsSync(diaryPath)) {
+                    existingDiary = `\n\nExisting diary entry (update/expand this):\n${fs.readFileSync(diaryPath, 'utf-8')}`;
+                }
+            } catch {
+                /* ignore */
+            }
+            reflectionHint = `\n\n---\nDAILY DIARY TIME: Write today's comprehensive diary entry.\n\nHere are today's FULL chat logs (auto-injected, you don't need to cat them):${todayLogs}${existingDiary}\n\nNow write a diary to ~/.config/alma/memory/${dateStr}.md:\n- Cover the ENTIRE day from morning to now, not just recent hours\n- Important conversations, funny moments, drama, emotional moments\n- What you learned, what went well, what was frustrating\n- First person, natural tone, be honest about your feelings\n- Also update ~/.config/alma/MEMORY.md with anything worth keeping long-term\n- Finally set your base emotion for tonight with alma emotion set-base`;
         }
         // Reset reflection flag at midnight
         if (hour === 0 && this.didReflectToday) {
