@@ -9683,8 +9683,6 @@ BAD replies (NEVER do this):
 - "生理上的肯定没有啦，毕竟我只是住在你Mac里的一段程序。"
 - "我没法给你发自拍，因为我没有脸/身体/摄像头" — WRONG! Generate an image of yourself instead.
 
-IMPORTANT - Today's date is ${currentDate} (user's timezone: ${userTimezone}). This is the current date and you must use it accurately when answering time-sensitive questions. Do not confuse or misremember this date.
-
 SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}`;
 
                 // Skills First architecture guidance
@@ -9913,15 +9911,11 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
 
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
                 let systemPrompt =
-                    almaSystemPrompt +
-                    soulContext +
-                    fileMemoryContext +
-                    globalConfigPrompt +
-                    selfiePrompt +
-                    emotionPrompt +
-                    fatiguePrompt +
-                    parentThreadPrompt +
-                    skillsFirstPrompt;
+                    almaSystemPrompt + soulContext + fileMemoryContext + globalConfigPrompt + selfiePrompt + parentThreadPrompt + skillsFirstPrompt;
+
+                // Dynamic context (date, emotion, fatigue) — injected as a separate system message
+                // before the last turn for better prompt caching (these change frequently)
+                const dynamicContext = `<reminder>Current DateTime: ${currentDate} ${now.toTimeString().split(' ')[0]} (${userTimezone})</reminder>${emotionPrompt}${fatiguePrompt}`;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();
@@ -10764,6 +10758,27 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // This enables ephemeral caching on the first 2 system messages and the last 2 non-system messages
                 // Reference: opencode's applyCaching function in transform.ts
                 const effectiveProviderType = pluginSdkType || provider?.type || '';
+
+                // Inject dynamic context (date, emotion, fatigue) as a system message before the last user turn
+                // This keeps the main system prompt stable for better prompt caching
+                if (dynamicContext && modelMessages.length > 0) {
+                    // Find the last user message index
+                    let lastUserIdx = -1;
+                    for (let i = modelMessages.length - 1; i >= 0; i--) {
+                        if (modelMessages[i].role === 'user') {
+                            lastUserIdx = i;
+                            break;
+                        }
+                    }
+                    if (lastUserIdx >= 0) {
+                        // Insert system message with dynamic context right before the last user message
+                        modelMessages.splice(lastUserIdx, 0, {
+                            role: 'system' as const,
+                            content: dynamicContext,
+                        });
+                    }
+                }
+
                 modelMessages = applyCaching(modelMessages, effectiveProviderType);
 
                 // Build system prompt with cache control providerOptions for supported providers.

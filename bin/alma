@@ -956,7 +956,9 @@ Environment:
             }
 
             const lyricsArg = instrumental ? '--instrumental' : lyrics ? `--lyrics "${lyrics.replace(/"/g, '\\"')}"` : '--lyrics ""';
-            const cmd = `cd "${aceStepDir}" && python3 generate.py --prompt "${prompt.replace(/"/g, '\\"')}" ${lyricsArg} --duration ${duration}`;
+            const py = _path.join(aceStepDir, '.venv313', 'bin', 'python');
+            const pyCmd = _fs.existsSync(py) ? `"${py}"` : 'python3';
+            const cmd = `cd "${aceStepDir}" && ${pyCmd} generate.py --prompt "${prompt.replace(/"/g, '\\"')}" ${lyricsArg} --duration ${duration}`;
 
             console.error(`[Sing] Generating with ACE-Step (local, ~${duration}s audio)...`);
             console.error(`[Sing] This takes about ${duration}s on M4 Pro...`);
