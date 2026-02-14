@@ -1309,8 +1309,29 @@ Environment:
             console.log('OpenAI TTS voices: alloy, echo, fable, onyx, nova, shimmer');
             console.log(`Current: ${currentVoiceId || '(not set)'}`);
             console.log('\nTo change: alma config set tts.voiceId <voice_name>');
+        } else if (provider === 'local' || provider === 'qwen') {
+            console.log('Local Qwen3-TTS voices:\n');
+            const localVoices = [
+                { id: 'Chelsie', lang: 'en', gender: 'female', desc: 'warm, clear' },
+                { id: 'Aidan', lang: 'en', gender: 'male', desc: 'deep, steady' },
+                { id: 'Vivian', lang: 'zh', gender: 'female', desc: '温柔, 自然' },
+                { id: 'Lucas', lang: 'en', gender: 'male', desc: 'casual, friendly' },
+                { id: 'Serena', lang: 'en', gender: 'female', desc: 'cute, lively' },
+                { id: 'Aria', lang: 'en', gender: 'female', desc: 'smooth, elegant' },
+                { id: 'Benjamin', lang: 'en', gender: 'male', desc: 'authoritative' },
+                { id: 'Claire', lang: 'zh', gender: 'female', desc: '甜美, 日系' },
+                { id: 'Eric', lang: 'en', gender: 'male', desc: 'energetic' },
+                { id: 'Mia', lang: 'en', gender: 'female', desc: 'soft, gentle' },
+            ];
+            for (const v of localVoices) {
+                const current = v.id.toLowerCase() === (currentVoiceId || '').toLowerCase() ? ' ← current' : '';
+                console.log(`  ${v.id.padEnd(12)} [${v.lang}/${v.gender}] ${v.desc}${current}`);
+            }
+            console.log(`\nTo change: alma config set tts.voiceId <voice_name>`);
+            console.log('Note: Qwen3-TTS supports any voice name. These are the pre-tested ones.');
         } else {
             console.log(`Unknown TTS provider: ${provider}`);
+            console.log('Supported providers: local, openai, elevenlabs');
         }
         return;
     }
