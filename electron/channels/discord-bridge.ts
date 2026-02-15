@@ -56,6 +56,9 @@ interface ActiveGeneration {
     earlySentText?: string;
     userMessageText?: string;
     responseSent?: boolean;
+    hadToolCalls?: boolean;
+    isCommitmentFollowup?: boolean;
+    startTime?: number;
 }
 
 export class DiscordBridge {
@@ -297,8 +300,8 @@ export class DiscordBridge {
             const stopTyping = this.bot?.startTypingLoop(channelId) ?? (() => {});
 
             // Generation idle timeout watchdog
-            const IDLE_TIMEOUT_BASE = 3 * 60 * 1000;
-            const IDLE_TIMEOUT_TOOL = 6 * 60 * 1000;
+            const IDLE_TIMEOUT_BASE = 5 * 60 * 1000;
+            const IDLE_TIMEOUT_TOOL = 15 * 60 * 1000;
             const generationStartTime = Date.now();
             const generationTimer = setInterval(async () => {
                 const gen = this.activeGenerations.get(threadId);
@@ -582,6 +585,7 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
             } else if (delta.type === 'part_add' && ((delta.part as any)?.type === 'tool-invocation' || (delta.part as any)?.type?.startsWith?.('tool-'))) {
                 const toolName = (delta.part as any)?.toolInvocation?.toolName || (delta.part as any)?.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
+                gen.hadToolCalls = true;
 
                 // Send early acknowledgment on first tool call
                 if (gen.toolStatus.length === 1) {
@@ -643,6 +647,16 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
                 gen.accumulatedText = '';
                 gen.toolStatus = [];
                 return;
+            }
+        }
+
+        // === Commitment Detection ===
+        const responseText = gen.accumulatedText?.trim() || '';
+        let hasCommitment = false;
+        if (!gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0) {
+            hasCommitment = await this.detectCommitment(responseText);
+            if (hasCommitment) {
+                debugLog('[DiscordBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
             }
         }
 
@@ -714,8 +728,104 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
             }
         } finally {
             this.activeGenerations.delete(data.threadId);
-            this.recentlySentThreads.add(data.threadId);
-            setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+            if (!hasCommitment) {
+                this.recentlySentThreads.add(data.threadId);
+                setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+            }
+        }
+
+        // === Follow-up: force execution of detected commitments ===
+        if (hasCommitment && this.ws?.readyState === WebSocket.OPEN) {
+            debugLog('[DiscordBridge] Injecting commitment follow-up for thread:', data.threadId);
+            await new Promise(r => setTimeout(r, 800));
+            this.ws.send(
+                JSON.stringify({
+                    type: 'generate_response',
+                    data: {
+                        threadId: data.threadId,
+                        userMessage: {
+                            role: 'user',
+                            parts: [
+                                {
+                                    type: 'text',
+                                    text: '[System: You just promised to do something in your last message. Execute it NOW using your tools. Do not reply with more text about what you will do — just do it. After completing, send a brief confirmation of what you did.]',
+                                },
+                            ],
+                        },
+                        source: 'system-commitment-followup',
+                    },
+                })
+            );
+            const followupGen: ActiveGeneration = {
+                channelId: gen.channelId,
+                threadId: data.threadId,
+                userMessageId: gen.userMessageId,
+                accumulatedText: '',
+                toolStatus: [],
+                completed: false,
+                lastActivity: Date.now(),
+                startTime: Date.now(),
+                isCommitmentFollowup: true,
+            };
+            this.activeGenerations.set(data.threadId, followupGen);
+        }
+    }
+
+    /**
+     * Use a lightweight LLM to detect if the response contains an unfulfilled commitment.
+     */
+    private async detectCommitment(responseText: string): Promise<boolean> {
+        try {
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const { parseModelString } = await import('../model-utils');
+            const { getAIModelByProviderId, getUnifiedProvider, getAIModel } = await import('../ai-model');
+            const { generateText } = await import('ai');
+            const { providerRegistry } = await import('../plugins/providerRegistry');
+
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) return false;
+
+            const parsed = parseModelString(toolModelResult.model);
+            if (!parsed) return false;
+
+            let aiModel;
+            if (providerRegistry.isPluginProvider(parsed.providerId)) {
+                aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            } else {
+                const provider = await getUnifiedProvider(parsed.providerId);
+                if (!provider?.dbProvider) return false;
+                aiModel = await getAIModel(provider.dbProvider, parsed.modelId);
+            }
+            if (!aiModel) return false;
+
+            const result = await generateText({
+                model: aiModel,
+                messages: [
+                    {
+                        role: 'user',
+                        content: `Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).
+
+A commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:
+- "我现在就去写" → YES (promised to write something)
+- "I'll look that up for you" → YES (promised to search)
+- "Let me handle that" → YES (promised to do something)
+- "好的我知道了" → NO (just acknowledging)
+- "That's interesting" → NO (just chatting)
+
+Message to analyze:
+"${responseText.substring(0, 300)}"
+
+Reply with ONLY "YES" or "NO". Nothing else.`,
+                    },
+                ],
+            });
+
+            const answer = result.text?.trim().toUpperCase();
+            debugLog('[DiscordBridge] Commitment detection result:', answer, 'for:', responseText.substring(0, 50));
+            return answer === 'YES';
+        } catch (err) {
+            debugLog('[DiscordBridge] Commitment detection error:', err instanceof Error ? err.message : err);
+            return false;
         }
     }
 
