@@ -516,6 +516,7 @@ export class TelegramBot {
         }
 
         const replyContext = this.buildReplyContext(msg.reply_to_message);
+        const fwdPrefix = this.getForwardPrefix(msg as Record<string, unknown>);
 
         // Download photo from replied-to message (if any)
         const replyPhotoPath = await this.downloadReplyPhoto(msg.reply_to_message);
@@ -565,6 +566,7 @@ export class TelegramBot {
                     fs.writeFileSync(localPath, buffer);
                     allImagePaths.push(localPath);
                     let caption = msg.caption?.trim() || 'User sent a photo';
+                    if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
                     if (replyContext) caption = `${replyContext} ${caption}`;
                     // Log photo with local path for private chats
                     if (!isGroup) {
@@ -606,6 +608,7 @@ export class TelegramBot {
                     const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
                     fs.writeFileSync(localPath, buffer);
                     let caption = msg.caption?.trim() || 'User sent a video';
+                    if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
                     if (replyContext) caption = `${replyContext} ${caption}`;
                     caption += `\n\n[Video saved at: ${localPath}]`;
                     if (!isGroup) {
@@ -662,12 +665,14 @@ export class TelegramBot {
                     }
                     const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName);
                     if (isImage) {
-                        const text = caption || 'User sent an image file';
+                        let text = caption || 'User sent an image file';
+                        if (fwdPrefix) text = `${fwdPrefix} ${text}`;
                         this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, [localPath]);
                     } else {
-                        const text = caption
+                        let text = caption
                             ? `${caption}\n\n[User sent a file: ${fileName}, saved to: ${localPath}]`
                             : `[User sent a file: ${fileName}, saved to: ${localPath}]`;
+                        if (fwdPrefix) text = `${fwdPrefix} ${text}`;
                         this.onMessage(chatId, userId, text, msg.from.username, msg.message_id);
                     }
                     return;
@@ -704,9 +709,10 @@ export class TelegramBot {
             } catch {
                 /* ignore download errors */
             }
-            const stickerInfo = stickerPath
+            let stickerInfo = stickerPath
                 ? `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file: ${stickerPath}, file_id: ${sticker.file_id})`
                 : `User sent a sticker: ${sticker.emoji || '?'} (set: ${sticker.set_name || 'unknown'}, file_id: ${sticker.file_id})`;
+            if (fwdPrefix) stickerInfo = `${fwdPrefix} ${stickerInfo}`;
             if (!isGroup) {
                 const sn = msg.from.first_name || msg.from.username || String(userId);
                 const logText = stickerPath ? `[sticker: ${sticker.emoji || '?'} file:${stickerPath}]` : `[sticker: ${sticker.emoji || '?'}]`;
@@ -728,21 +734,8 @@ export class TelegramBot {
         let text = msg.text.trim();
 
         // Inject forwarded message context
-        const fwdOrigin = (msg as Record<string, unknown>).forward_origin as Record<string, unknown> | undefined;
-        if (fwdOrigin) {
-            let fwdFrom = '';
-            if (fwdOrigin.type === 'user' && (fwdOrigin.sender_user as Record<string, unknown>)) {
-                const u = fwdOrigin.sender_user as Record<string, unknown>;
-                fwdFrom = `${u.first_name || ''}${u.username ? ` (@${u.username})` : ''}`.trim();
-            } else if (fwdOrigin.type === 'channel' && (fwdOrigin.chat as Record<string, unknown>)) {
-                const ch = fwdOrigin.chat as Record<string, unknown>;
-                fwdFrom = `${ch.title || 'a channel'}`;
-            } else if (fwdOrigin.type === 'hidden_user') {
-                fwdFrom = (fwdOrigin.sender_user_name as string) || 'hidden user';
-            } else {
-                fwdFrom = 'unknown source';
-            }
-            text = `[Forwarded from ${fwdFrom}]: ${text}`;
+        if (fwdPrefix) {
+            text = `${fwdPrefix} ${text}`;
         }
 
         // Strip @botname mentions from text
@@ -1199,6 +1192,28 @@ export class TelegramBot {
      * Build a reply context prefix from a reply_to_message.
      * Returns null if there's no reply or no quoted text.
      */
+    /**
+     * Extract forward origin prefix from a message, e.g. "[Forwarded from 群名]:"
+     */
+    private getForwardPrefix(msg: Record<string, unknown>): string | null {
+        const fwdOrigin = msg.forward_origin as Record<string, unknown> | undefined;
+        if (!fwdOrigin) return null;
+        let fwdFrom = 'unknown source';
+        if (fwdOrigin.type === 'user' && fwdOrigin.sender_user) {
+            const u = fwdOrigin.sender_user as Record<string, unknown>;
+            fwdFrom = `${u.first_name || ''}${u.username ? ` (@${u.username})` : ''}`.trim();
+        } else if (fwdOrigin.type === 'chat' && fwdOrigin.chat) {
+            const ch = fwdOrigin.chat as Record<string, unknown>;
+            fwdFrom = `${ch.title || 'a group chat'}`;
+        } else if (fwdOrigin.type === 'channel' && fwdOrigin.chat) {
+            const ch = fwdOrigin.chat as Record<string, unknown>;
+            fwdFrom = `${ch.title || 'a channel'}`;
+        } else if (fwdOrigin.type === 'hidden_user') {
+            fwdFrom = (fwdOrigin.sender_user_name as string) || 'hidden user';
+        }
+        return `[Forwarded from ${fwdFrom}]:`;
+    }
+
     private buildReplyContext(replyTo?: TelegramUpdate['message']['reply_to_message']): string | null {
         if (!replyTo) return null;
         const quotedText = (replyTo.text || replyTo.caption || '').trim();
