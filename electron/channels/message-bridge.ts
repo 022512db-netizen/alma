@@ -68,6 +68,8 @@ interface ActiveGeneration {
     userMessageText?: string; // original user message text for context
     responseSent?: boolean; // true once the final response has been delivered (prevents duplicates)
     startTime?: number; // timestamp when generation started
+    hadToolCalls?: boolean; // true if any tool calls were made during this generation
+    isCommitmentFollowup?: boolean; // true if this generation is a commitment follow-up (prevents infinite loops)
 }
 
 interface TtsSettings {
@@ -988,6 +990,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             ) {
                 const toolName = delta.part.toolInvocation?.toolName || delta.part.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
+                gen.hadToolCalls = true;
                 gen.lastActivity = Date.now(); // Keep alive during tool execution
                 debugLog('[MessageBridge] Tool detected via delta:', toolName, 'partType:', delta.part?.type);
                 // On first tool call: react with AI-picked emoji and send any accumulated text as early acknowledgment
@@ -1139,6 +1142,22 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             // Ignore DB errors in tool detection
         }
 
+        // === Commitment Detection: "说到做到" enforcement ===
+        // If the AI promised to do something but didn't make any tool calls,
+        // send the text first, then inject a follow-up to force execution.
+        const commitmentPatterns = [
+            /我(现在就|马上|这就|立刻|去|来)(帮你|给你|把|写|记|查|做|搞|弄|整理|处理|发|看|找)/,
+            /等(一下|我|会儿).{0,10}(我|就)/,
+            /好.{0,5}(我去|我来|我帮|我查|我写|我记|我做|我搞|我弄|我整理|我处理|我发|我看|我找)/,
+            /我(帮你|给你)(查|写|记|做|搞|弄|整理|处理|发|看|找)/,
+            /现在(就|开始)(补|写|记|做|搞|弄|整理|处理)/,
+        ];
+        const responseText = gen.accumulatedText?.trim() || '';
+        const hasCommitment = !gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0 && commitmentPatterns.some(p => p.test(responseText));
+        if (hasCommitment) {
+            debugLog('[MessageBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
+        }
+
         try {
             gen.completed = true;
             gen.stopTyping?.();
@@ -1163,8 +1182,51 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         } finally {
             this.activeGenerations.delete(data.threadId);
             // Dedup guard: remember this threadId was just handled for 30s
-            this.recentlySentThreads.add(data.threadId);
-            setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+            if (!hasCommitment) {
+                this.recentlySentThreads.add(data.threadId);
+                setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+            }
+        }
+
+        // === Follow-up: force execution of detected commitments ===
+        // This runs AFTER the response has been delivered and the generation cleaned up.
+        // We inject a system nudge to make the AI actually do what it promised.
+        if (hasCommitment && this.ws?.readyState === WebSocket.OPEN) {
+            debugLog('[MessageBridge] Injecting commitment follow-up for thread:', data.threadId);
+            await new Promise(r => setTimeout(r, 800));
+            this.ws.send(
+                JSON.stringify({
+                    type: 'generate_response',
+                    data: {
+                        threadId: data.threadId,
+                        userMessage: {
+                            role: 'user',
+                            parts: [
+                                {
+                                    type: 'text',
+                                    text: '[System: You just promised to do something in your last message. Execute it NOW using your tools. Do not reply with more text about what you will do — just do it. After completing, send a brief confirmation of what you did.]',
+                                },
+                            ],
+                        },
+                        source: 'system-commitment-followup',
+                    },
+                })
+            );
+            // Set up a new generation tracker for the follow-up
+            const followupGen: ActiveGeneration = {
+                chatId: gen.chatId,
+                threadId: data.threadId,
+                userMessageId: gen.userMessageId,
+                accumulatedText: '',
+                toolStatus: [],
+                completed: false,
+                lastActivity: Date.now(),
+                startTime: Date.now(),
+                isCommitmentFollowup: true,
+            };
+            this.activeGenerations.set(data.threadId, followupGen);
+            const stopFollowupTyping = this.bot?.startContinuousTyping(gen.chatId);
+            if (stopFollowupTyping) followupGen.stopTyping = stopFollowupTyping;
         }
     }
 

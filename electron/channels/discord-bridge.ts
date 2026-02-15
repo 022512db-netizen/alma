@@ -257,6 +257,14 @@ export class DiscordBridge {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
             const defaultModel = settings?.discord?.defaultModel || settings?.chat?.defaultModel;
+            debugLog(
+                '[DiscordBridge] Settings discord:',
+                settings?.discord,
+                'chat.defaultModel:',
+                settings?.chat?.defaultModel,
+                'resolved defaultModel:',
+                defaultModel
+            );
 
             // Use 'group' userId for guild channels (shared thread per channel)
             const mappingUserId = 'group';
@@ -341,6 +349,7 @@ export class DiscordBridge {
 
             const thread = databaseService.getThreadById(threadId);
             const model = thread?.model || defaultModel;
+            debugLog('[DiscordBridge] Thread model:', thread?.model, 'defaultModel:', defaultModel, 'resolved model:', model);
 
             if (!model) {
                 stopTyping();
