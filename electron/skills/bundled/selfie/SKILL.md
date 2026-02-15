@@ -43,9 +43,10 @@ Use `alma image generate` with FULL appearance description:
 alma image generate "Photorealistic smartphone selfie, real photograph NOT illustration NOT anime. A cute girl with [ALL face details], [ALL hair details], wearing [EXACT clothing], [ALL style/makeup/accessory details]. Shot on iPhone, natural lighting, real skin texture."
 ```
 
-## ⚠️ Group Chat Rule
+## ⚠️ Group Chat Rules
 
-In group chats: NO revealing outfits (吊带/低胸). Keep it modest. Save sexy styles for private chats only.
+- In group chats: NO revealing outfits (吊带/低胸). Keep it modest. Save sexy styles for private chats only.
+- **NEVER send reference photos from the selfie album to ANY chat.** The album (`~/.config/alma/selfies/`) is ONLY for internal face-consistency reference. Only send the NEWLY GENERATED selfie, never the reference source images.
 
 ## Saving to Album — ONLY When User Approves!
 
