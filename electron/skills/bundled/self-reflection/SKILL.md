@@ -35,21 +35,15 @@ done
 ```
 
 **Private chat logs (CRITICAL — do NOT skip!):**
-Private chats are in the database, not log files. You must query them:
 ```bash
-# List all thread IDs with today's activity
-alma threads --today
-
-# For each DM thread, read the full conversation:
-alma thread history <threadId> --limit 200
+# Read ALL of today's private chat logs
+DATE=$(date +%Y-%m-%d)
+for f in ~/.config/alma/chats/*_${DATE}.log; do
+  [ -f "$f" ] || continue
+  echo "=== $(basename $f) ==="
+  cat "$f"
+done
 ```
-If `alma threads --today` is not available, use:
-```bash
-# Find today's Telegram DM threads from channel mappings
-# Positive chatId = private chat
-alma db query "SELECT DISTINCT cm.thread_id, cm.external_user_id FROM channel_mappings cm JOIN messages m ON m.thread_id = cm.thread_id WHERE CAST(cm.external_chat_id AS INTEGER) > 0 AND m.created_at LIKE '$(date +%Y-%m-%d)%' GROUP BY cm.thread_id"
-```
-Then read each thread's messages.
 
 **Context:**
 ```bash
