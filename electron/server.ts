@@ -10840,9 +10840,10 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         // Some providers (OpenAI) don't support multiple system messages separated by
                         // user/assistant messages. For these, prepend dynamic context to the last user message.
                         // For others (Anthropic, Google), use a separate system message for better caching.
-                        // Only providers confirmed to support multiple system messages interleaved
-                        // with user/assistant messages. All others get dynamic context merged into user message.
-                        const supportsMultiSystem = ['anthropic', 'google'].includes(effectiveProviderType);
+                        // Almost no provider supports multiple system messages interleaved
+                        // with user/assistant messages. Anthropic SDK explicitly throws on this.
+                        // Only Google Gemini is confirmed to support it.
+                        const supportsMultiSystem = ['google'].includes(effectiveProviderType);
                         if (supportsMultiSystem) {
                             modelMessages.splice(lastUserIdx, 0, {
                                 role: 'system' as const,
