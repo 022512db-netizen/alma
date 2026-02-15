@@ -1478,12 +1478,13 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
 
     // extractAndSendAllFiles removed — files are now sent explicitly via `alma send` skill
 
-    private async handleGenerationError(data: { threadId: string; error?: string }): Promise<void> {
+    private async handleGenerationError(data: { threadId: string; error?: string; model?: string }): Promise<void> {
         const gen = this.activeGenerations.get(data.threadId);
         if (!gen) return;
 
         const rawError = data.error || 'Unknown error';
-        debugLog('[MessageBridge] Generation error:', rawError.substring(0, 500));
+        const errorModel = data.model || 'unknown';
+        debugLog('[MessageBridge] Generation error:', rawError.substring(0, 500), 'model:', errorModel);
 
         // Auto-recover from stale message ID errors by resetting the thread
         const isStaleMessageError = rawError.includes('not found') && rawError.includes('msg_');
@@ -1514,7 +1515,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             .replace(/^(AI_APICallError:\s*)+/i, '')
             .trim();
         const shortError = cleanedError.length > 150 ? cleanedError.substring(0, 150) + '...' : cleanedError;
-        const friendlyMsg = shortError ? `出了点问题：${shortError}` : '出了点未知问题';
+        const modelTag = errorModel !== 'unknown' ? ` [model: ${errorModel}]` : '';
+        const friendlyMsg = shortError ? `出了点问题${modelTag}：${shortError}` : `出了点未知问题${modelTag}`;
         const text = gen.accumulatedText ? `${gen.accumulatedText}\n\n❌ ${friendlyMsg}` : `❌ ${friendlyMsg}`;
 
         await this.sendReply(gen, text).catch(() => {});

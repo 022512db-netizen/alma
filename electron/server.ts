@@ -12145,6 +12145,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         const errorText = this.formatGenerationError(capturedStreamError);
                         this.broadcastThreadSync('generation_error', {
                             threadId,
+                            model,
                             error: errorText,
                         });
                     }
@@ -12211,6 +12212,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     'generation_error',
                     {
                         threadId,
+                        model,
                         error: errorText,
                     },
                     opts?.sourceClient
@@ -12259,6 +12261,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             // Broadcast error to frontend
                             this.broadcastThreadSync('generation_error', {
                                 threadId,
+                                model,
                                 error: 'LLM returned empty response after multiple retries. Please try again.',
                             });
                             return;
@@ -12286,6 +12289,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
                             this.broadcastThreadSync('generation_error', {
                                 threadId,
+                                model,
                                 error: isTimeout
                                     ? 'Stream timed out after multiple retries. The AI provider may be experiencing issues. Please try again.'
                                     : `Generation failed after ${GENERATION_RETRY_MAX} retries: ${error.message}`,
@@ -12467,6 +12471,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
                             this.broadcastThreadSync('generation_error', {
                                 threadId,
+                                model,
                                 error: this.formatGenerationError(originalError),
                             });
                             return;
@@ -12570,6 +12575,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedError));
             this.broadcastThreadSync('generation_error', {
                 threadId,
+                model: modelId,
                 error: error.message,
             });
         } finally {
