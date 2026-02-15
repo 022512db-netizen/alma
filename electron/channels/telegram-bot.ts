@@ -1155,7 +1155,7 @@ export class TelegramBot {
     }
 
     async sendAudio(chatId: number, filePath: string, caption?: string): Promise<number | null> {
-        await this.sendChatAction(chatId, 'upload_voice');
+        await this.sendChatAction(chatId, 'upload_document');
         const fileBuffer = fs.readFileSync(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();

@@ -2727,6 +2727,12 @@ Environment:
                 console.error('Telegram bot not configured.');
                 process.exit(1);
             }
+            // Show "choosing sticker" action before sending
+            await fetch(`https://api.telegram.org/bot${botToken}/sendChatAction`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: chatId, action: 'choose_sticker' }),
+            }).catch(() => {});
             const resp = await fetch(`https://api.telegram.org/bot${botToken}/sendSticker`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
