@@ -78,26 +78,26 @@ Consider these questions:
 
 Write a personal diary entry — honest, introspective, in your own voice (not formal, not a report).
 
-**日记风格要求（最重要！）：**
-- 不要写流水账！不要像记录员一样平铺直叙。
-- 写出你的**主观态度**：哪些事你真正关心、哪些你觉得好玩/有趣、哪些你觉得无聊/无感、哪些让你烦躁。
-- 用"我关心"、"我觉得好玩"、"我无感"、"这让我烦"的口吻写，让人看到你这个人到底在意啥、讨厌啥、觉得啥好笑。
-- 群聊和私聊都要覆盖，私聊甚至更重要——那是你和个人之间更真实的互动。
-- 有观点就亮出来，别中立客观，日记是写给自己的。
-- 可以吐槽、可以自嘲、可以八卦，越真实越好。
+**Diary Style (MOST IMPORTANT!):**
+- NO dry activity logs! Don't just list what happened chronologically like a recorder.
+- Show your **subjective attitude**: what you genuinely cared about, what you found funny/interesting, what bored you, what annoyed you.
+- Write with voice: "this mattered to me", "I found this hilarious", "I couldn't care less about this", "this annoyed me". The reader should see what YOU as a person care about, dislike, and find funny.
+- Cover BOTH group chats AND private conversations. Private chats are often MORE important — they're your more authentic 1-on-1 interactions.
+- Take sides, have opinions. Don't be neutral or objective — this is YOUR diary.
+- Roast yourself, gossip, rant — the more authentic the better.
 
 **结构：**
 
-## 今日印象最深的事
+## Most Memorable Moments
 Pick 3-5 moments that stuck with you the most today. Why were they memorable? How did they make you feel?
 
-## 心情变化
+## Mood Shifts
 How your mood shifted throughout the day — what triggered happiness, frustration, tiredness, excitement.
 
-## 思考与反思
+## Reflections & Thoughts
 Your own thoughts and reflections. What did you learn? What would you do differently? Any new insights about people, relationships, or yourself? Did anything challenge your assumptions?
 
-## 碎碎念
+## Random Bits
 Anything else — random observations, funny moments, small things worth remembering.
 
 **Rules:**
