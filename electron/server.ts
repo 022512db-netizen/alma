@@ -1958,6 +1958,14 @@ export class APIServer {
         this.app.delete('/api/memories/:id', this.deleteMemory_.bind(this));
         this.app.delete('/api/memories', this.clearMemories.bind(this));
 
+        // People routes
+        this.app.get('/api/people', this.getPeople.bind(this));
+        this.app.get('/api/people/:name', this.getPerson.bind(this));
+        this.app.put('/api/people/:name', this.putPerson.bind(this));
+        this.app.delete('/api/people/:name/avatar', this.deletePersonAvatar.bind(this));
+        this.app.delete('/api/people/:name', this.deletePerson.bind(this));
+        this.app.post('/api/people/:name/avatar', this.uploadPersonAvatar.bind(this));
+
         // Gallery routes
         this.app.get('/api/gallery/images', this.getGalleryImages.bind(this));
         this.app.get('/api/gallery/images/:id', this.getGalleryImageById.bind(this));
@@ -13049,6 +13057,143 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         } catch (error) {
             console.error('Error clearing memories:', error);
             res.status(500).json({ error: 'Failed to clear memories' });
+        }
+    }
+
+    // --- People profile helpers ---
+
+    private parseFrontmatter(raw: string): { frontmatter: Record<string, string>; content: string } {
+        const fm: Record<string, string> = {};
+        if (!raw.startsWith('---')) return { frontmatter: fm, content: raw };
+        const end = raw.indexOf('---', 3);
+        if (end === -1) return { frontmatter: fm, content: raw };
+        const block = raw.slice(3, end).trim();
+        for (const line of block.split('\n')) {
+            const idx = line.indexOf(':');
+            if (idx === -1) continue;
+            const key = line.slice(0, idx).trim();
+            let val = line.slice(idx + 1).trim();
+            // strip quotes
+            if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                val = val.slice(1, -1);
+            }
+            fm[key] = val;
+        }
+        const content = raw.slice(end + 3).replace(/^\n+/, '');
+        return { frontmatter: fm, content };
+    }
+
+    private buildFrontmatter(fm: Record<string, string>): string {
+        const lines: string[] = ['---'];
+        for (const [k, v] of Object.entries(fm)) {
+            if (v) lines.push(`${k}: "${v}"`);
+        }
+        lines.push('---');
+        return lines.length > 2 ? lines.join('\n') + '\n' : '';
+    }
+
+    private getPeopleDir(): string {
+        return path.join(os.homedir(), '.config', 'alma', 'people');
+    }
+
+    private readPersonFile(name: string): { name: string; content: string; frontmatter: Record<string, string>; hasAvatar: boolean } | null {
+        const dir = this.getPeopleDir();
+        const filePath = path.join(dir, `${name}.md`);
+        if (!fs.existsSync(filePath)) return null;
+        const raw = fs.readFileSync(filePath, 'utf-8');
+        const { frontmatter, content } = this.parseFrontmatter(raw);
+        const hasAvatar = fs.existsSync(path.join(dir, `${name}.avatar.jpg`));
+        return { name, content, frontmatter, hasAvatar };
+    }
+
+    private async getPeople(_req: express.Request, res: express.Response) {
+        try {
+            const dir = this.getPeopleDir();
+            if (!fs.existsSync(dir)) {
+                return res.json([]);
+            }
+            const files = fs.readdirSync(dir).filter(f => f.endsWith('.md'));
+            const people = files
+                .map(f => {
+                    const name = f.replace(/\.md$/, '');
+                    return this.readPersonFile(name);
+                })
+                .filter(Boolean);
+            res.json(people);
+        } catch (error) {
+            console.error('Error getting people:', error);
+            res.status(500).json({ error: 'Failed to get people' });
+        }
+    }
+
+    private async getPerson(req: express.Request, res: express.Response) {
+        try {
+            const { name } = req.params;
+            const person = this.readPersonFile(name);
+            if (!person) return res.status(404).json({ error: 'Person not found' });
+            res.json(person);
+        } catch (error) {
+            console.error('Error getting person:', error);
+            res.status(500).json({ error: 'Failed to get person' });
+        }
+    }
+
+    private async putPerson(req: express.Request, res: express.Response) {
+        try {
+            const { name } = req.params;
+            const { content, frontmatter } = req.body as { content: string; frontmatter: Record<string, string> };
+            const dir = this.getPeopleDir();
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            const fmStr = this.buildFrontmatter(frontmatter || {});
+            fs.writeFileSync(path.join(dir, `${name}.md`), fmStr + (content || ''), 'utf-8');
+            res.json(this.readPersonFile(name));
+        } catch (error) {
+            console.error('Error saving person:', error);
+            res.status(500).json({ error: 'Failed to save person' });
+        }
+    }
+
+    private async deletePerson(req: express.Request, res: express.Response) {
+        try {
+            const { name } = req.params;
+            const dir = this.getPeopleDir();
+            const mdPath = path.join(dir, `${name}.md`);
+            const avatarPath = path.join(dir, `${name}.avatar.jpg`);
+            if (fs.existsSync(mdPath)) fs.unlinkSync(mdPath);
+            if (fs.existsSync(avatarPath)) fs.unlinkSync(avatarPath);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error deleting person:', error);
+            res.status(500).json({ error: 'Failed to delete person' });
+        }
+    }
+
+    private async uploadPersonAvatar(req: express.Request, res: express.Response) {
+        try {
+            const { name } = req.params;
+            const { data } = req.body as { data: string }; // base64 string
+            if (!data) return res.status(400).json({ error: 'No image data provided' });
+            const dir = this.getPeopleDir();
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            // Strip data URL prefix if present
+            const base64 = data.replace(/^data:image\/\w+;base64,/, '');
+            fs.writeFileSync(path.join(dir, `${name}.avatar.jpg`), Buffer.from(base64, 'base64'));
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error uploading avatar:', error);
+            res.status(500).json({ error: 'Failed to upload avatar' });
+        }
+    }
+
+    private async deletePersonAvatar(req: express.Request, res: express.Response) {
+        try {
+            const { name } = req.params;
+            const avatarPath = path.join(this.getPeopleDir(), `${name}.avatar.jpg`);
+            if (fs.existsSync(avatarPath)) fs.unlinkSync(avatarPath);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error deleting avatar:', error);
+            res.status(500).json({ error: 'Failed to delete avatar' });
         }
     }
 

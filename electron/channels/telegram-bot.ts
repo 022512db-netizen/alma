@@ -727,6 +727,24 @@ export class TelegramBot {
         if (!msg.text) return;
         let text = msg.text.trim();
 
+        // Inject forwarded message context
+        const fwdOrigin = (msg as Record<string, unknown>).forward_origin as Record<string, unknown> | undefined;
+        if (fwdOrigin) {
+            let fwdFrom = '';
+            if (fwdOrigin.type === 'user' && (fwdOrigin.sender_user as Record<string, unknown>)) {
+                const u = fwdOrigin.sender_user as Record<string, unknown>;
+                fwdFrom = `${u.first_name || ''}${u.username ? ` (@${u.username})` : ''}`.trim();
+            } else if (fwdOrigin.type === 'channel' && (fwdOrigin.chat as Record<string, unknown>)) {
+                const ch = fwdOrigin.chat as Record<string, unknown>;
+                fwdFrom = `${ch.title || 'a channel'}`;
+            } else if (fwdOrigin.type === 'hidden_user') {
+                fwdFrom = (fwdOrigin.sender_user_name as string) || 'hidden user';
+            } else {
+                fwdFrom = 'unknown source';
+            }
+            text = `[Forwarded from ${fwdFrom}]: ${text}`;
+        }
+
         // Strip @botname mentions from text
         if (this.botUsername) {
             text = text.replace(new RegExp(`@${this.botUsername}`, 'gi'), '').trim();
