@@ -1567,6 +1567,34 @@ Environment:
             return;
         }
 
+        if (subcmd === 'update' || subcmd === 'edit') {
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--mode main|isolated]');
+                process.exit(1);
+            }
+            const jobs = await api('GET', '/api/cron/jobs');
+            const match = jobs.find(j => j.id === id || j.id.startsWith(id));
+            if (!match) {
+                console.error(`Job not found: ${id}`);
+                process.exit(1);
+            }
+            const patch = { payload: {} };
+            for (let i = 3; i < args.length; i++) {
+                if (args[i] === '--name' && args[i + 1]) patch.name = args[++i];
+                else if (args[i] === '--prompt' && args[i + 1]) patch.payload.agentTurn = args[++i];
+                else if (args[i] === '--event' && args[i + 1]) patch.payload.systemEvent = args[++i];
+                else if (args[i] === '--schedule' && args[i + 1]) patch.schedule = args[++i];
+                else if (args[i] === '--deliver-to' && args[i + 1]) patch.payload.deliverTo = args[++i];
+                else if (args[i] === '--mode' && args[i + 1]) patch.executionMode = args[++i];
+                else if (args[i] === '--model' && args[i + 1]) patch.payload.model = args[++i];
+            }
+            if (Object.keys(patch.payload).length === 0) delete patch.payload;
+            const updated = await api('PUT', `/api/cron/jobs/${match.id}`, patch);
+            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"`);
+            return;
+        }
+
         if (subcmd === 'remove' || subcmd === 'delete') {
             const id = args[2];
             if (!id) {
@@ -1643,7 +1671,7 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma cron <list|add|remove|run|enable|disable|history>');
+        console.error('Usage: alma cron <list|add|update|remove|run|enable|disable|history>');
         process.exit(1);
     }
 

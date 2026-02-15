@@ -29,6 +29,9 @@ alma cron add "AI news digest" cron "0 9 * * *" --mode isolated --prompt "搜索
 # Add an interval-based task
 alma cron add "Check emails" every "2h" --mode isolated --prompt "检查有没有重要邮件" --deliver-to CHAT_ID
 
+# Update an existing job (change prompt, schedule, deliver-to, etc.)
+alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"]
+
 # Run a job immediately
 alma cron run <job-id>
 
@@ -95,6 +98,8 @@ If nothing needs attention, respond with `HEARTBEAT_OK` (this is suppressed, use
 | "别再给我发心跳了" | `alma heartbeat disable` |
 | "心跳的时候顺便看看天气" | Edit HEARTBEAT.md, add weather check item |
 | "取消那个每日新闻任务" | `alma cron list` → `alma cron remove <id>` |
+| "把更新提醒也 @ 我" | `alma cron list` → `alma cron update <id> --prompt "new prompt with @user"` |
+| "把提醒改成每小时一次" | `alma cron update <id> --schedule "1h"` |
 
 ## Important — deliver-to Target Selection (CRITICAL)
 - `--deliver-to` determines WHERE the cron job result gets sent. Choose the RIGHT target:

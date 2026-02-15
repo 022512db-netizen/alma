@@ -2235,6 +2235,12 @@ export class APIServer {
             const removed = this.cronService.removeJob(req.params.id);
             res.json({ removed });
         });
+        this.app.put('/api/cron/jobs/:id', (req, res) => {
+            if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
+            const job = this.cronService.updateJob(req.params.id, req.body);
+            if (!job) return res.status(404).json({ error: 'Job not found' });
+            res.json(job);
+        });
         this.app.post('/api/cron/jobs/:id/toggle', (req, res) => {
             if (!this.cronService) return res.status(503).json({ error: 'Cron service not started' });
             const job = this.cronService.toggleJob(req.params.id, req.body.enabled);

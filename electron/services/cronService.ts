@@ -709,6 +709,32 @@ export class CronService {
     /**
      * Enable/disable a job.
      */
+    updateJob(id: string, patch: Partial<CronJobRecord>): CronJobRecord | null {
+        const job = this.jobs.find(j => j.id === id);
+        if (!job) return null;
+
+        // Update allowed fields
+        if (patch.name !== undefined) job.name = patch.name;
+        if (patch.schedule !== undefined) job.schedule = patch.schedule;
+        if (patch.scheduleType !== undefined) job.scheduleType = patch.scheduleType;
+        if (patch.executionMode !== undefined) job.executionMode = patch.executionMode;
+        if (patch.enabled !== undefined) job.enabled = patch.enabled;
+        if (patch.payload !== undefined) {
+            // Deep merge payload
+            job.payload = { ...job.payload, ...patch.payload };
+        }
+        job.updatedAt = new Date().toISOString();
+        this.saveJobsSync();
+
+        // Reschedule
+        this.unscheduleJob(id);
+        if (job.enabled) {
+            this.scheduleJob(job);
+        }
+
+        return job;
+    }
+
     toggleJob(id: string, enabled: boolean): CronJobRecord | null {
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
