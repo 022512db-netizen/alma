@@ -415,7 +415,34 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
                     }
                 }
 
-                const fullText = `${platformHint}${groupChatContext}${senderProfileContext}\n\n${text}`;
+                // Inject KNOWN PEOPLE listing for group awareness
+                let peopleContext = '';
+                try {
+                    const profileDir = path.join(os.homedir(), '.config', 'alma', 'people');
+                    if (fs.existsSync(profileDir)) {
+                        const files = fs.readdirSync(profileDir).filter((f: string) => f.endsWith('.md'));
+                        const summaries: string[] = [];
+                        for (const f of files) {
+                            const name = f.replace('.md', '');
+                            const content = fs.readFileSync(path.join(profileDir, f), 'utf-8').trim();
+                            if (content) {
+                                const firstLine = content.split('\n')[0].substring(0, 80);
+                                const lineCount = content.split('\n').filter((l: string) => l.trim()).length;
+                                const avatarPath = path.join(profileDir, `${name}.avatar.jpg`);
+                                const hasAvatar = fs.existsSync(avatarPath);
+                                const avatarHint = hasAvatar ? ` [avatar: ${avatarPath}]` : '';
+                                summaries.push(`- ${name}: ${firstLine} (${lineCount} lines${avatarHint} — use \`alma people show ${name}\` for full profile)`);
+                            }
+                        }
+                        if (summaries.length > 0) {
+                            peopleContext = `\n\nKNOWN PEOPLE (summaries — run \`alma people show <name>\` to see full profile before responding to someone):\n${summaries.join('\n')}`;
+                        }
+                    }
+                } catch {
+                    // ignore
+                }
+
+                const fullText = `${platformHint}${groupChatContext}${senderProfileContext}${peopleContext}\n\n${text}`;
                 const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
 
                 // Add images
