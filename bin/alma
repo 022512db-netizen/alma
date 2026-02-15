@@ -854,7 +854,7 @@ Environment:
                 process.exit(1);
             }
             // Randomly pick multiple reference images for better face consistency
-            const NUM_REFS = Math.min(3, selfieFiles.length);
+            const NUM_REFS = Math.min(5, selfieFiles.length);
             const shuffled = [...selfieFiles].sort(() => Math.random() - 0.5);
             const selectedRefs = shuffled.slice(0, NUM_REFS).map(f => _path.join(selfieDir, f));
             console.error(`[Selfie] Using ${NUM_REFS} references: ${selectedRefs.map(r => _path.basename(r)).join(', ')}`);
