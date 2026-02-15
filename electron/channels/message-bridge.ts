@@ -1270,6 +1270,11 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 debugLog('[MessageBridge] Suppressing HEARTBEAT_OK in normal chat');
                 return;
             }
+            // Suppress "(sent)" status — AI outputs this when it already sent content via alma send/group send
+            if (/^\(sent\)$/i.test(finalText.trim())) {
+                debugLog('[MessageBridge] Suppressing "(sent)" status reply');
+                return;
+            }
             // Files are now sent explicitly by Alma via `alma send` skill — no more regex extraction
             const cleanedText = finalText;
 
