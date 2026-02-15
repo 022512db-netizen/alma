@@ -526,6 +526,66 @@ export class HeartbeatService {
             } catch {
                 /* ignore */
             }
+            // Also read today's private chat (DM) messages from database
+            try {
+                const { databaseService } = await import('../database-sqlite');
+                const sqlite = databaseService.getSqlite();
+                if (sqlite) {
+                    // Find all active Telegram DM mappings (positive chatId = private chat)
+                    const dmMappings = sqlite
+                        .prepare(
+                            `SELECT DISTINCT thread_id, external_chat_id, external_user_id 
+                             FROM channel_mappings 
+                             WHERE platform IN ('telegram', 'discord', 'feishu') 
+                             AND is_active = 1 
+                             AND CAST(external_chat_id AS INTEGER) > 0`
+                        )
+                        .all() as Array<{ thread_id: string; external_chat_id: string; external_user_id: string }>;
+
+                    for (const dm of dmMappings) {
+                        const messages = databaseService.getMessagesByThreadId(dm.thread_id);
+                        // Filter today's messages by checking creation timestamp
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        const todayMessages = messages.filter((m: Record<string, any>) => {
+                            const created = m.createdAt || m.created_at;
+                            return created && created.startsWith(dateStr);
+                        });
+                        if (todayMessages.length === 0) continue;
+
+                        // Format messages
+                        const lines: string[] = [];
+                        for (const m of todayMessages) {
+                            const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                            const role = msg.role === 'assistant' ? '[Alma]' : `[User ${dm.external_user_id}]`;
+                            const textParts = (msg.parts || [])
+                                .filter((p: Record<string, unknown>) => p.type === 'text')
+                                .map((p: Record<string, unknown>) => (p.text as string)?.substring(0, 300))
+                                .filter(Boolean);
+                            if (textParts.length > 0) {
+                                const ts = (m.createdAt || m.created_at || '').substring(11, 16);
+                                lines.push(`[${ts}] ${role}: ${textParts.join(' ').substring(0, 300)}`);
+                            }
+                        }
+
+                        if (lines.length > 0) {
+                            // Sample if too long
+                            const MAX_DM_LINES = 100;
+                            let sampled = lines;
+                            if (lines.length > MAX_DM_LINES) {
+                                const head = lines.slice(0, 20);
+                                const tail = lines.slice(-20);
+                                const mid = lines.slice(20, -20);
+                                const step = Math.ceil(mid.length / (MAX_DM_LINES - 40));
+                                const midSampled = mid.filter((_: string, i: number) => i % step === 0);
+                                sampled = [...head, `... (${mid.length - midSampled.length} DM messages omitted) ...`, ...midSampled, ...tail];
+                            }
+                            todayLogs += `\n\n--- Private Chat with User ${dm.external_user_id} (${lines.length} messages today) ---\n${sampled.join('\n')}`;
+                        }
+                    }
+                }
+            } catch {
+                /* ignore */
+            }
             // Also read existing diary
             let existingDiary = '';
             try {
