@@ -1215,6 +1215,36 @@ export class TelegramBot {
      * Download the photo from a replied-to message and return the local path.
      * Returns null if the reply has no photo or download fails.
      */
+    /**
+     * Collect recently downloaded images from a group chat within a time window.
+     * This helps the AI "see" images that were sent before the directed message.
+     */
+    private collectRecentGroupImages(chatId: number, windowMs: number): string[] {
+        const mediaDir = path.join(os.homedir(), '.config', 'alma', 'groups', 'media');
+        if (!fs.existsSync(mediaDir)) return [];
+        const now = Date.now();
+        const prefix = `${chatId}_photo_`;
+        try {
+            const files = fs.readdirSync(mediaDir).filter(f => f.startsWith(prefix) && /\.(jpg|jpeg|png)$/i.test(f));
+            const recent: string[] = [];
+            for (const f of files) {
+                // Extract timestamp from filename: {chatId}_photo_{timestamp}.jpg
+                const match = f.match(/_photo_(\d+)\./);
+                if (match) {
+                    const ts = parseInt(match[1], 10);
+                    if (now - ts <= windowMs) {
+                        recent.push(path.join(mediaDir, f));
+                    }
+                }
+            }
+            // Sort by timestamp and limit to 5 most recent
+            recent.sort();
+            return recent.slice(-5);
+        } catch {
+            return [];
+        }
+    }
+
     async downloadReplyPhoto(replyTo?: TelegramUpdate['message']['reply_to_message']): Promise<string | null> {
         if (!replyTo?.photo || replyTo.photo.length === 0) return null;
         try {
@@ -1527,8 +1557,11 @@ export class TelegramBot {
                 let prefixedText = `${senderPrefix}`;
                 if (replyContext) prefixedText += ` ${replyContext}`;
                 prefixedText += ` ${text}`;
-                const imgs = replyPhotoPath ? [replyPhotoPath] : undefined;
-                this.onMessage(chatId, userId, prefixedText, username, messageId, undefined, imgs);
+                // Collect recent images from this chat (last 60s) that weren't directly processed
+                // This handles the case where a user sends photos then follows up with text
+                const recentImages = this.collectRecentGroupImages(chatId, 60_000);
+                const allImgs = [...(replyPhotoPath ? [replyPhotoPath] : []), ...recentImages];
+                this.onMessage(chatId, userId, prefixedText, username, messageId, undefined, allImgs.length > 0 ? allImgs : undefined);
             }
         } else {
             // Track as skipped
