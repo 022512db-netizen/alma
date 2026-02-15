@@ -10272,7 +10272,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     // so Alma can proactively use Telegram API and send files
                     const mapping = currentThread ? channelMappingService.getMappingByThreadId(currentThread.id) : null;
                     if (mapping?.chatId?.startsWith('-')) {
-                        const alwaysInjectSkillNames = ['telegram', 'send-file', 'web-search', 'web-fetch'];
+                        const alwaysInjectSkillNames = ['telegram', 'send-file', 'web-search', 'web-fetch', 'selfie', 'image-gen'];
                         for (const skillName of alwaysInjectSkillNames) {
                             const skill = enabledSkills.find(s => s.name === skillName);
                             if (skill && !effectiveSkillIds.includes(skill.id)) {
