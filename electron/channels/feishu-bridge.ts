@@ -9,6 +9,8 @@
 
 import { WebSocket } from 'ws';
 import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
 import type { Application } from 'express';
 import { FeishuBot, type FeishuSettings } from './feishu-bot';
 import { channelMappingService } from './channel-mapping';
@@ -54,6 +56,9 @@ interface ActiveGeneration {
     earlySentText?: string;
     userMessageText?: string;
     responseSent?: boolean;
+    hadToolCalls?: boolean;
+    isCommitmentFollowup?: boolean;
+    startTime?: number;
 }
 
 export class FeishuBridge {
@@ -213,8 +218,8 @@ export class FeishuBridge {
             }
 
             // 空闲超时监控
-            const IDLE_TIMEOUT_BASE = 3 * 60 * 1000;
-            const IDLE_TIMEOUT_TOOL = 6 * 60 * 1000;
+            const IDLE_TIMEOUT_BASE = 5 * 60 * 1000;
+            const IDLE_TIMEOUT_TOOL = 15 * 60 * 1000;
             const generationStartTime = Date.now();
             const generationTimer = setInterval(async () => {
                 const gen = this.activeGenerations.get(threadId);
@@ -293,7 +298,62 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
                     }
                 }
 
-                const fullText = `${platformHint}${groupChatContext}\n\n${text}`;
+                // Auto-inject sender's people profile for personalized responses
+                let senderProfileContext = '';
+                if (username || text.match(/\[From: ([^\]]+)]/)) {
+                    try {
+                        const peopleDir = path.join(os.homedir(), '.config', 'alma', 'people');
+                        const fromMatch = text.match(/\[From:\s*([^(@\]]+)/);
+                        const senderName = fromMatch ? fromMatch[1].trim() : username || '';
+                        if (fs.existsSync(peopleDir)) {
+                            const files = fs.readdirSync(peopleDir).filter((f: string) => f.endsWith('.md'));
+                            for (const file of files) {
+                                const name = file.replace('.md', '');
+                                const content = fs.readFileSync(path.join(peopleDir, file), 'utf-8').trim();
+                                const nameMatch = name.toLowerCase() === senderName.toLowerCase() || name.toLowerCase() === username?.toLowerCase();
+                                const feishuIdMatch =
+                                    !nameMatch && userId && (content.includes(`feishu_id: ${userId}`) || content.includes(`feishu_id: "${userId}"`));
+                                if (nameMatch || feishuIdMatch) {
+                                    if (content.length < 500) {
+                                        senderProfileContext = `\n\n[SENDER PROFILE — ${name}]:\n${content}\n[/SENDER PROFILE]`;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    } catch {
+                        // ignore profile loading errors
+                    }
+                }
+
+                // Inject KNOWN PEOPLE listing
+                let peopleContext = '';
+                try {
+                    const profileDir = path.join(os.homedir(), '.config', 'alma', 'people');
+                    if (fs.existsSync(profileDir)) {
+                        const files = fs.readdirSync(profileDir).filter((f: string) => f.endsWith('.md'));
+                        const summaries: string[] = [];
+                        for (const f of files) {
+                            const name = f.replace('.md', '');
+                            const content = fs.readFileSync(path.join(profileDir, f), 'utf-8').trim();
+                            if (content) {
+                                const firstLine = content.split('\n')[0].substring(0, 80);
+                                const lineCount = content.split('\n').filter((l: string) => l.trim()).length;
+                                const avatarPath = path.join(profileDir, `${name}.avatar.jpg`);
+                                const hasAvatar = fs.existsSync(avatarPath);
+                                const avatarHint = hasAvatar ? ` [avatar: ${avatarPath}]` : '';
+                                summaries.push(`- ${name}: ${firstLine} (${lineCount} lines${avatarHint} — use \`alma people show ${name}\` for full profile)`);
+                            }
+                        }
+                        if (summaries.length > 0) {
+                            peopleContext = `\n\nKNOWN PEOPLE (summaries — run \`alma people show <name>\` to see full profile before responding to someone):\n${summaries.join('\n')}`;
+                        }
+                    }
+                } catch {
+                    // ignore
+                }
+
+                const fullText = `${platformHint}${groupChatContext}${senderProfileContext}${peopleContext}\n\n${text}`;
                 const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
 
                 // 添加图片
@@ -430,6 +490,7 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
             } else if (delta.type === 'part_add' && ((delta.part as any)?.type === 'tool-invocation' || (delta.part as any)?.type?.startsWith?.('tool-'))) {
                 const toolName = (delta.part as any)?.toolInvocation?.toolName || (delta.part as any)?.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
+                gen.hadToolCalls = true;
 
                 if (gen.toolStatus.length === 1) {
                     const earlyText = gen.accumulatedText.trim();
@@ -486,6 +547,16 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
                 gen.accumulatedText = '';
                 gen.toolStatus = [];
                 return;
+            }
+        }
+
+        // === Commitment Detection ===
+        const responseText = gen.accumulatedText?.trim() || '';
+        let hasCommitment = false;
+        if (!gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0) {
+            hasCommitment = await this.detectCommitment(responseText);
+            if (hasCommitment) {
+                debugLog('[FeishuBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
             }
         }
 
@@ -552,8 +623,105 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
             }
         } finally {
             this.activeGenerations.delete(data.threadId);
-            this.recentlySentThreads.add(data.threadId);
-            setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+            if (!hasCommitment) {
+                this.recentlySentThreads.add(data.threadId);
+                setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+            }
+        }
+
+        // === Follow-up: force execution of detected commitments ===
+        if (hasCommitment && this.ws?.readyState === WebSocket.OPEN) {
+            debugLog('[FeishuBridge] Injecting commitment follow-up for thread:', data.threadId);
+            await new Promise(r => setTimeout(r, 800));
+            this.ws.send(
+                JSON.stringify({
+                    type: 'generate_response',
+                    data: {
+                        threadId: data.threadId,
+                        userMessage: {
+                            role: 'user',
+                            parts: [
+                                {
+                                    type: 'text',
+                                    text: '[System: You just promised to do something in your last message. Execute it NOW using your tools. Do not reply with more text about what you will do — just do it. After completing, send a brief confirmation of what you did.]',
+                                },
+                            ],
+                        },
+                        source: 'system-commitment-followup',
+                    },
+                })
+            );
+            const followupGen: ActiveGeneration = {
+                channelId: gen.channelId,
+                threadId: data.threadId,
+                userMessageId: gen.userMessageId,
+                accumulatedText: '',
+                toolStatus: [],
+                completed: false,
+                lastActivity: Date.now(),
+                startTime: Date.now(),
+                isCommitmentFollowup: true,
+            };
+            this.activeGenerations.set(data.threadId, followupGen);
+        }
+    }
+
+    /**
+     * Use a lightweight LLM to detect if the response contains an unfulfilled commitment.
+     */
+    private async detectCommitment(responseText: string): Promise<boolean> {
+        try {
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const { parseModelString } = await import('../model-utils');
+            const { getAIModelByProviderId, getUnifiedProvider, getAIModel } = await import('../ai-model');
+            const { generateText } = await import('ai');
+            const { providerRegistry } = await import('../plugins/providerRegistry');
+
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) return false;
+
+            const parsed = parseModelString(toolModelResult.model);
+            if (!parsed) return false;
+
+            let aiModel;
+            if (providerRegistry.isPluginProvider(parsed.providerId)) {
+                aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            } else {
+                const provider = await getUnifiedProvider(parsed.providerId);
+                if (!provider?.dbProvider) return false;
+                aiModel = await getAIModel(provider.dbProvider, parsed.modelId);
+            }
+            if (!aiModel) return false;
+
+            const result = await generateText({
+                model: aiModel,
+                messages: [
+                    {
+                        role: 'user',
+                        content: `Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).
+
+A commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:
+- "我现在就去写" → YES (promised to write something)
+- "我帮你查一下" → YES (promised to look something up)
+- "等一下我来处理" → YES (promised to handle something)
+- "好的我知道了" → NO (just acknowledging)
+- "哈哈确实" → NO (just chatting)
+- "这个问题很复杂" → NO (just discussing)
+
+Message to analyze:
+"${responseText.substring(0, 300)}"
+
+Reply with ONLY "YES" or "NO". Nothing else.`,
+                    },
+                ],
+            });
+
+            const answer = result.text?.trim().toUpperCase();
+            debugLog('[FeishuBridge] Commitment detection result:', answer, 'for:', responseText.substring(0, 50));
+            return answer === 'YES';
+        } catch (err) {
+            debugLog('[FeishuBridge] Commitment detection error:', err instanceof Error ? err.message : err);
+            return false;
         }
     }
 
