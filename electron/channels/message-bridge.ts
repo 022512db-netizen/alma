@@ -829,7 +829,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     const title = args || 'New Chat';
                     const settingsRow = databaseService.getSettings();
                     const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                    const defaultModel = settings?.chat?.defaultModel;
+                    const defaultModel = settings?.telegram?.defaultModel || settings?.chat?.defaultModel;
 
                     // Get current thread ID for parent linkage
                     const cmdMappingUserId = String(userId);
@@ -907,7 +907,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 case 'model': {
                     const settingsRow = databaseService.getSettings();
                     const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                    const model = settings?.chat?.defaultModel || 'Not set';
+                    const telegramModel = settings?.telegram?.defaultModel;
+                    const chatModel = settings?.chat?.defaultModel;
+                    const model = telegramModel || chatModel || 'Not set';
                     await this.bot?.sendMessage(chatId, `🤖 Current model: ${model}`);
                     break;
                 }
