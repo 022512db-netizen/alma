@@ -28,6 +28,12 @@ for f in ~/.config/alma/groups/*_$(date +%Y-%m-%d).log; do
   tail -50 "$f"
 done
 
+# Today's PRIVATE chat logs (IMPORTANT — don't skip these!)
+# Private chats are stored in the database, not log files. Use alma CLI to retrieve:
+alma threads | head -20
+# Then for each recent Telegram/Discord DM thread, read messages:
+# alma thread history <threadId> --limit 50
+
 # Today's emotion history
 cat ~/.config/alma/emotions/base.md
 ls ~/.config/alma/emotions/context/ 2>/dev/null && cat ~/.config/alma/emotions/context/*.md
