@@ -17,6 +17,7 @@ import {
 import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import fixPath from 'fix-path';
@@ -2645,6 +2646,29 @@ function getCliWrapperConfig(): { wrapperPath: string; wrapperContent: string; b
         const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
         const binDir = path.join(localAppData, 'Alma', 'bin');
         fs.mkdirSync(binDir, { recursive: true });
+
+        // Add to user PATH if not already there
+        try {
+            const currentPath = execSync('reg query "HKCU\\Environment" /v PATH', { encoding: 'utf-8' }).toString();
+            if (!currentPath.toLowerCase().includes(binDir.toLowerCase())) {
+                const pathValue = currentPath.match(/PATH\s+REG_(?:EXPAND_)?SZ\s+(.*)/i)?.[1]?.trim() || '';
+                const newPath = pathValue ? `${pathValue};${binDir}` : binDir;
+                execSync(`reg add "HKCU\\Environment" /v PATH /t REG_EXPAND_SZ /d "${newPath}" /f`, { encoding: 'utf-8' });
+                // Broadcast WM_SETTINGCHANGE so new shells pick up the change
+                execSync('setx ALMA_PATH_UPDATED 1 >nul 2>&1', { encoding: 'utf-8' }).toString();
+                console.log('[CLI] Added to user PATH:', binDir);
+            }
+        } catch {
+            // PATH key might not exist yet
+            try {
+                execSync(`reg add "HKCU\\Environment" /v PATH /t REG_EXPAND_SZ /d "${binDir}" /f`, { encoding: 'utf-8' });
+                execSync('setx ALMA_PATH_UPDATED 1 >nul 2>&1', { encoding: 'utf-8' }).toString();
+                console.log('[CLI] Created user PATH with:', binDir);
+            } catch (err) {
+                console.warn('[CLI] Failed to add to PATH:', err instanceof Error ? err.message : err);
+            }
+        }
+
         return {
             wrapperPath: path.join(binDir, 'alma.cmd'),
             wrapperContent: `@echo off\r\n"${bunPath}" "${cliSource}" %*\r\n`,
