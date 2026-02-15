@@ -63,7 +63,30 @@ alma selfie list      # List all saved selfies
 alma selfie latest    # Get path to most recent selfie
 alma selfie save <path>  # Save to album
 alma selfie count     # How many selfies you have
+alma selfie album <chatId>  # Get all selfie paths as JSON array
 ```
+
+## Sending Album to Owner
+
+When the owner asks to see your selfie album/collection ("发相册给我", "看看你的自拍", "show me your album"):
+
+```bash
+# Get all selfie paths
+paths=$(alma selfie album <chatId>)
+# Then send each photo one by one
+for p in $(echo "$paths" | jq -r '.[]'); do
+  alma send photo "$p" <chatId>
+done
+```
+
+Or simpler — just list and send:
+```bash
+for f in $(alma selfie list); do
+  alma send photo "$f" <chatId>
+done
+```
+
+⚠️ ONLY send album to the OWNER (check userId). Never send the full album to group chats or other users.
 
 ## Tips
 

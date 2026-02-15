@@ -833,6 +833,28 @@ Environment:
             process.exit(0);
         }
 
+        // alma selfie album [chatId] — send all selfies as a photo album to a chat
+        if (sub === 'album') {
+            const chatId = args[2];
+            if (!chatId) {
+                console.error('Usage: alma selfie album <chatId>');
+                console.error('Sends all selfies from the album as photos to the specified chat.');
+                process.exit(1);
+            }
+            const files = _fs
+                .readdirSync(selfieDir)
+                .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
+                .sort();
+            if (files.length === 0) {
+                console.error('No selfies in album.');
+                process.exit(1);
+            }
+            // Output file paths as JSON array — the bridge/bot will handle sending
+            const paths = files.map(f => _path.join(selfieDir, f));
+            console.log(JSON.stringify(paths));
+            process.exit(0);
+        }
+
         // alma selfie take "prompt" — generate selfie with FORCED reference from album
         if (sub === 'take') {
             const rawArgs = args.slice(2);
@@ -888,7 +910,7 @@ Environment:
             process.exit(0);
         }
 
-        console.error('Usage: alma selfie <take|list|latest|save|count>');
+        console.error('Usage: alma selfie <take|list|latest|save|count|album>');
         process.exit(1);
     }
 
