@@ -396,10 +396,28 @@ export class CronService {
                 `[CronService] Delivery check: deliverTo=${job.payload.deliverTo}, hasSendFn=${!!this.sendToTelegram}, responseText=${responseText?.substring(0, 50)}`
             );
             if (job.payload.deliverTo && this.sendToTelegram && responseText) {
-                const text = responseText;
-                const truncated = text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
-                await this.sendToTelegram(job.payload.deliverTo, truncated);
-                console.log(`[CronService] Delivered to Telegram: ${job.payload.deliverTo}`);
+                // Skip delivery if the response indicates "nothing to report"
+                const skipPatterns = [
+                    /no.?output/i,
+                    /不提醒/,
+                    /不发/,
+                    /没有(新|更新)/,
+                    /本次不/,
+                    /无需/,
+                    /skip/i,
+                    /nothing.to.(send|report|deliver)/i,
+                    /^\s*$/,
+                    /^\(.*不.*\)$/, // e.g. "(因此本次不提醒)"
+                ];
+                const shouldSkip = skipPatterns.some(p => p.test(responseText.trim()));
+                if (shouldSkip) {
+                    console.log(`[CronService] Skipping delivery — response indicates nothing to report: ${responseText.substring(0, 80)}`);
+                } else {
+                    const text = responseText;
+                    const truncated = text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
+                    await this.sendToTelegram(job.payload.deliverTo, truncated);
+                    console.log(`[CronService] Delivered to Telegram: ${job.payload.deliverTo}`);
+                }
             }
 
             // Delete temp thread for isolated jobs
@@ -563,7 +581,7 @@ export class CronService {
 
         const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
         const messageText = job.payload.deliverTo
-            ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to Telegram chat ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary, no "行", no "我去做了", no explanation of what you're doing. If you need to run commands, do so silently and output only the result.]`
+            ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to Telegram chat ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary, no "行", no "我去做了", no explanation of what you're doing. If you need to run commands, do so silently and output only the result. If there is NOTHING to report (e.g., no new version found, no updates), output EXACTLY "(no output)" and nothing else — do NOT explain why there is nothing to report.]`
             : rawMessage;
 
         this.ws.send(
