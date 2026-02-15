@@ -78,13 +78,16 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                     throw new Error(`HTTP ${resp.status}: ${err}`);
                 }
             } else {
-                // OpenAI TTS test - use Alma's API proxy
+                // All other providers (local, openai) - use Alma's unified API
                 resp = await fetch('/api/tts/test', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ text: '你好，这是一条测试语音。', voice: tts.voiceId || 'nova' }),
+                    body: JSON.stringify({ text: '你好，这是一条测试语音。', voice: tts.voiceId }),
                 });
-                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                if (!resp.ok) {
+                    const data = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+                    throw new Error(data.error || `HTTP ${resp.status}`);
+                }
             }
             const blob = await resp.blob();
             const url = URL.createObjectURL(blob);
@@ -253,7 +256,7 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
 
                 {/* Test Button */}
                 <div className="flex items-center gap-3">
-                    <Button onClick={testTts} disabled={testing || !tts.apiKey} variant="outline" size="sm">
+                    <Button onClick={testTts} disabled={testing || (tts.provider !== 'local' && !tts.apiKey)} variant="outline" size="sm">
                         {testing ? (
                             <>
                                 <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Testing...

@@ -1784,6 +1784,72 @@ export class APIServer {
             }
         });
 
+        this.app.post('/api/tts/test', async (req, res) => {
+            try {
+                const { text = '你好，这是一条测试语音。', voice } = req.body;
+                const settings = this.settingsService.getSettings();
+                const provider = settings.tts?.provider || 'local';
+
+                if (provider === 'local') {
+                    const ttsDir = path.join(os.homedir(), '.config', 'alma', 'tts');
+                    const python = path.join(ttsDir, '.venv', 'bin', 'python3');
+                    const script = path.join(ttsDir, 'tts_cli.py');
+                    const outputPath = path.join(os.tmpdir(), `alma-tts-test-${Date.now()}.wav`);
+                    const voiceId = voice || settings.tts?.voiceId || 'serena';
+
+                    if (!fs.existsSync(python) || !fs.existsSync(script)) {
+                        res.status(400).json({ error: 'Local TTS not set up. Model download required (~2.2GB).' });
+                        return;
+                    }
+
+                    const { execSync } = await import('child_process');
+                    execSync(`${python} ${script} --text ${JSON.stringify(text)} --voice ${voiceId} --output ${outputPath}`, {
+                        timeout: 30000,
+                        encoding: 'utf-8',
+                    });
+
+                    if (!fs.existsSync(outputPath)) {
+                        res.status(500).json({ error: 'TTS generation failed - no output file' });
+                        return;
+                    }
+
+                    const audioBuffer = fs.readFileSync(outputPath);
+                    fs.unlinkSync(outputPath);
+                    res.set('Content-Type', 'audio/wav');
+                    res.send(audioBuffer);
+                } else if (provider === 'openai') {
+                    // OpenAI TTS
+                    const apiKey = settings.tts?.apiKey;
+                    if (!apiKey) {
+                        res.status(400).json({ error: 'OpenAI API key not configured' });
+                        return;
+                    }
+                    const ttsResp = await fetch('https://api.openai.com/v1/audio/speech', {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            model: settings.tts?.modelId || 'tts-1',
+                            input: text,
+                            voice: voice || settings.tts?.voiceId || 'nova',
+                        }),
+                    });
+                    if (!ttsResp.ok) {
+                        const errText = await ttsResp.text();
+                        res.status(ttsResp.status).json({ error: errText });
+                        return;
+                    }
+                    const buf = Buffer.from(await ttsResp.arrayBuffer());
+                    res.set('Content-Type', 'audio/mpeg');
+                    res.send(buf);
+                } else {
+                    res.status(400).json({ error: `Unsupported TTS provider: ${provider}` });
+                }
+            } catch (error: unknown) {
+                console.error('[TTS Test]', error);
+                res.status(500).json({ error: error instanceof Error ? error.message : 'unknown' });
+            }
+        });
+
         this.app.post('/api/chat/:chatId/send-audio', async (req, res) => {
             try {
                 const chatId = Number(req.params.chatId);
@@ -10837,12 +10903,6 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         }
                     }
                     if (lastUserIdx >= 0) {
-                        // Some providers (OpenAI) don't support multiple system messages separated by
-                        // user/assistant messages. For these, prepend dynamic context to the last user message.
-                        // For others (Anthropic, Google), use a separate system message for better caching.
-                        // Almost no provider supports multiple system messages interleaved
-                        // with user/assistant messages. Anthropic SDK explicitly throws on this.
-                        // Only Google Gemini is confirmed to support it.
                         // No provider SDK supports system messages interleaved with user/assistant.
                         // Anthropic: throws if system msgs separated by user/assistant
                         // Google: throws "system messages are only supported at the beginning"
