@@ -1145,17 +1145,14 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         // === Commitment Detection: "说到做到" enforcement ===
         // If the AI promised to do something but didn't make any tool calls,
         // send the text first, then inject a follow-up to force execution.
-        const commitmentPatterns = [
-            /我(现在就|马上|这就|立刻|去|来)(帮你|给你|把|写|记|查|做|搞|弄|整理|处理|发|看|找)/,
-            /等(一下|我|会儿).{0,10}(我|就)/,
-            /好.{0,5}(我去|我来|我帮|我查|我写|我记|我做|我搞|我弄|我整理|我处理|我发|我看|我找)/,
-            /我(帮你|给你)(查|写|记|做|搞|弄|整理|处理|发|看|找)/,
-            /现在(就|开始)(补|写|记|做|搞|弄|整理|处理)/,
-        ];
+        // Uses a lightweight LLM call to intelligently detect commitments.
         const responseText = gen.accumulatedText?.trim() || '';
-        const hasCommitment = !gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0 && commitmentPatterns.some(p => p.test(responseText));
-        if (hasCommitment) {
-            debugLog('[MessageBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
+        let hasCommitment = false;
+        if (!gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0) {
+            hasCommitment = await this.detectCommitment(responseText);
+            if (hasCommitment) {
+                debugLog('[MessageBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
+            }
         }
 
         try {
@@ -1238,6 +1235,68 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
      * Send a message, auto-replying to the user's message in group chats.
      */
     /** Redact API keys and secrets from outgoing text */
+    /**
+     * Use a lightweight LLM to detect if the response contains an unfulfilled commitment/promise.
+     * Returns true if the AI said it would do something but needs a follow-up to actually execute.
+     */
+    private async detectCommitment(responseText: string): Promise<boolean> {
+        try {
+            const { getEffectiveToolModel } = await import('../tool-model');
+            const { parseModelString } = await import('../model-utils');
+            const { getAIModelByProviderId, getUnifiedProvider } = await import('../ai-model');
+            const { generateText } = await import('ai');
+
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) return false;
+
+            const parsed = parseModelString(toolModelResult.model);
+            if (!parsed) return false;
+
+            let aiModel;
+            const { providerRegistry } = await import('../plugins/providerRegistry');
+            if (providerRegistry.isPluginProvider(parsed.providerId)) {
+                aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+            } else {
+                const provider = await getUnifiedProvider(parsed.providerId);
+                if (!provider?.dbProvider) return false;
+                const { getAIModel } = await import('../ai-model');
+                aiModel = await getAIModel(provider.dbProvider, parsed.modelId);
+            }
+            if (!aiModel) return false;
+
+            const result = await generateText({
+                model: aiModel,
+                messages: [
+                    {
+                        role: 'user',
+                        content: `Analyze this chat message and determine if it contains a COMMITMENT or PROMISE to perform an action that requires using tools/commands (like writing files, running commands, searching, fetching data, etc.).
+
+A commitment means the speaker said they WILL DO something concrete (not just chatting/discussing). Examples:
+- "我现在就去写" → YES (promised to write something)
+- "我帮你查一下" → YES (promised to look something up)  
+- "等一下我来处理" → YES (promised to handle something)
+- "好的我知道了" → NO (just acknowledging)
+- "哈哈确实" → NO (just chatting)
+- "这个问题很复杂" → NO (just discussing)
+- "我觉得应该这样做" → NO (giving opinion, not committing to act)
+
+Message to analyze:
+"${responseText.substring(0, 300)}"
+
+Reply with ONLY "YES" or "NO". Nothing else.`,
+                    },
+                ],
+            });
+
+            const answer = result.text?.trim().toUpperCase();
+            debugLog('[MessageBridge] Commitment detection result:', answer, 'for:', responseText.substring(0, 50));
+            return answer === 'YES';
+        } catch (err) {
+            debugLog('[MessageBridge] Commitment detection error:', err instanceof Error ? err.message : err);
+            return false; // Fail open — don't inject follow-up if detection fails
+        }
+    }
+
     private redactSecrets(text: string): string {
         // Redact common API key patterns: sk-xxx, key-xxx, AIzaSyXxx, ghp_xxx, etc.
         return text
