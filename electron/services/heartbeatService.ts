@@ -35,7 +35,7 @@ const DEFAULT_GROUP_PATROL_CONFIG: GroupPatrolConfig = {
     enabled: true,
     cooldownMinutes: 30,
     quietMinutes: 5,
-    maxGroupsPerTick: 1,
+    maxGroupsPerTick: 3,
 };
 
 const DEFAULT_HEARTBEAT_CONFIG: HeartbeatConfig = {
