@@ -9,6 +9,8 @@
 
 import { WebSocket } from 'ws';
 import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
 import { DiscordBot, type DiscordSettings } from './discord-bot';
 import { channelMappingService } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
@@ -379,7 +381,41 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
                     }
                 }
 
-                const fullText = `${platformHint}${groupChatContext}\n\n${text}`;
+                // Auto-inject sender's people profile for personalized responses
+                let senderProfileContext = '';
+                if (username || text.match(/\[From: ([^\]]+)]/)) {
+                    try {
+                        const peopleDir = path.join(os.homedir(), '.config', 'alma', 'people');
+                        const fromMatch = text.match(/\[From:\s*([^(@\]]+)/);
+                        const senderName = fromMatch ? fromMatch[1].trim() : username || '';
+                        if (fs.existsSync(peopleDir)) {
+                            const files = fs.readdirSync(peopleDir).filter((f: string) => f.endsWith('.md'));
+                            for (const file of files) {
+                                const name = file.replace('.md', '');
+                                const content = fs.readFileSync(path.join(peopleDir, file), 'utf-8').trim();
+                                // Match by filename, or by discord_id/discord_username in frontmatter
+                                const nameMatch = name.toLowerCase() === senderName.toLowerCase() || name.toLowerCase() === username?.toLowerCase();
+                                const discordIdMatch =
+                                    !nameMatch && userId && (content.includes(`discord_id: ${userId}`) || content.includes(`discord_id: "${userId}"`));
+                                const discordUsernameMatch =
+                                    !nameMatch &&
+                                    !discordIdMatch &&
+                                    username &&
+                                    (content.includes(`discord_username: ${username}`) || content.includes(`discord_username: "${username}"`));
+                                if (nameMatch || discordIdMatch || discordUsernameMatch) {
+                                    if (content.length < 500) {
+                                        senderProfileContext = `\n\n[SENDER PROFILE — ${name}]:\n${content}\n[/SENDER PROFILE]`;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    } catch {
+                        // ignore profile loading errors
+                    }
+                }
+
+                const fullText = `${platformHint}${groupChatContext}${senderProfileContext}\n\n${text}`;
                 const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
 
                 // Add images
