@@ -1069,41 +1069,28 @@ Environment:
             // For other prompts, leave as-is (could be intentional illustration/art style)
 
             // Check for --reference flag (inject reference image(s) for face consistency)
-            const refIdx = args.indexOf('--reference');
+            // Collect all --reference paths (supports multiple: --reference img1.jpg --reference img2.jpg)
             const referenceImages = [];
-            if (refIdx !== -1 && args[refIdx + 1]) {
-                const refPath = args[refIdx + 1];
-                if (_fs.existsSync(refPath)) {
-                    // If refPath is a directory or a single file, handle accordingly
-                    const refDir = _path.dirname(refPath);
-                    // Load up to 3 most recent reference images from the album for stronger face consistency
-                    const allRefs = _fs
-                        .readdirSync(refDir)
-                        .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
-                        .sort()
-                        .slice(-3); // Last 3 (most recent)
-                    for (const rf of allRefs) {
-                        const rfPath = _path.join(refDir, rf);
+            for (let ri = 0; ri < args.length; ri++) {
+                if (args[ri] === '--reference' && args[ri + 1]) {
+                    const refPath = args[ri + 1];
+                    ri++; // skip the path arg
+                    if (_fs.existsSync(refPath)) {
                         try {
-                            const imgData = _fs.readFileSync(rfPath);
-                            const ext = rfPath.toLowerCase();
+                            const imgData = _fs.readFileSync(refPath);
+                            const ext = refPath.toLowerCase();
                             const mime = ext.endsWith('.png') ? 'image/png' : ext.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
                             referenceImages.push({ inlineData: { mimeType: mime, data: imgData.toString('base64') } });
                         } catch {
-                            /* skip unreadable */
+                            console.error(`⚠️ Failed to read reference: ${refPath}`);
                         }
+                    } else {
+                        console.error(`⚠️ Reference image not found: ${refPath}`);
                     }
-                    // If album had fewer files or the specific file isn't in the dir listing, add it directly
-                    if (referenceImages.length === 0) {
-                        const imgData = _fs.readFileSync(refPath);
-                        const ext = refPath.toLowerCase();
-                        const mime = ext.endsWith('.png') ? 'image/png' : ext.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
-                        referenceImages.push({ inlineData: { mimeType: mime, data: imgData.toString('base64') } });
-                    }
-                    console.error(`Using ${referenceImages.length} reference image(s) for face consistency`);
-                } else {
-                    console.error(`⚠️ Reference image not found: ${refPath}, generating without reference`);
                 }
+            }
+            if (referenceImages.length > 0) {
+                console.error(`Using ${referenceImages.length} reference image(s) for face consistency`);
             }
             const referenceImage = referenceImages.length > 0 ? referenceImages[0] : null;
 
