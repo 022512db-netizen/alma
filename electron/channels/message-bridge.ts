@@ -464,9 +464,9 @@ export class MessageBridge {
             const stopTyping = this.bot?.startTypingLoop(chatId) ?? (() => {});
 
             // Generation idle timeout watchdog — checks every 30s, triggers after idle period
-            // Base: 3 min; extended to 6 min when tools are in use (e.g., long-running bash commands like music generation)
-            const GENERATION_IDLE_TIMEOUT_BASE_MS = 3 * 60 * 1000;
-            const GENERATION_IDLE_TIMEOUT_TOOL_MS = 6 * 60 * 1000;
+            // Base: 5 min; extended to 15 min when tools are in use (e.g., long-running bash commands, image processing, pip install)
+            const GENERATION_IDLE_TIMEOUT_BASE_MS = 5 * 60 * 1000;
+            const GENERATION_IDLE_TIMEOUT_TOOL_MS = 15 * 60 * 1000;
             const generationStartTime = Date.now();
             const generationTimer = setInterval(async () => {
                 const gen = this.activeGenerations.get(threadId);
@@ -963,6 +963,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             ) {
                 const toolName = delta.part.toolInvocation?.toolName || delta.part.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
+                gen.lastActivity = Date.now(); // Keep alive during tool execution
                 debugLog('[MessageBridge] Tool detected via delta:', toolName, 'partType:', delta.part?.type);
                 // On first tool call: react with AI-picked emoji and send any accumulated text as early acknowledgment
                 if (gen.toolStatus.length === 1) {
@@ -989,6 +990,8 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
 
     private async handleGenerationCompleted(data: { threadId: string }): Promise<void> {
         const gen = this.activeGenerations.get(data.threadId);
+        // Refresh idle timeout — generation step completed (tool result returned or final text)
+        if (gen) gen.lastActivity = Date.now();
         debugLog('[MessageBridge] handleGenerationCompleted called for:', data.threadId, 'gen exists:', !!gen, 'activeKeys:', [
             ...this.activeGenerations.keys(),
         ]);
