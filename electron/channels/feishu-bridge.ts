@@ -303,24 +303,38 @@ KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
 
                 // Auto-inject sender's people profile for personalized responses
                 let senderProfileContext = '';
-                if (username || text.match(/\[From: ([^\]]+)]/)) {
+                if (username || userId || text.match(/\[From: ([^\]]+)]/)) {
                     try {
                         const peopleDir = path.join(os.homedir(), '.config', 'alma', 'people');
                         const fromMatch = text.match(/\[From:\s*([^(@\]]+)/);
                         const senderName = fromMatch ? fromMatch[1].trim() : username || '';
                         if (fs.existsSync(peopleDir)) {
                             const files = fs.readdirSync(peopleDir).filter((f: string) => f.endsWith('.md'));
+                            // Phase 1: match by feishu_id (most reliable)
+                            let matched = false;
                             for (const file of files) {
                                 const name = file.replace('.md', '');
                                 const content = fs.readFileSync(path.join(peopleDir, file), 'utf-8').trim();
-                                const nameMatch = name.toLowerCase() === senderName.toLowerCase() || name.toLowerCase() === username?.toLowerCase();
-                                const feishuIdMatch =
-                                    !nameMatch && userId && (content.includes(`feishu_id: ${userId}`) || content.includes(`feishu_id: "${userId}"`));
-                                if (nameMatch || feishuIdMatch) {
+                                const idMatch = userId && (content.includes(`feishu_id: ${userId}`) || content.includes(`feishu_id: "${userId}"`));
+                                if (idMatch) {
                                     if (content.length < 500) {
                                         senderProfileContext = `\n\n[SENDER PROFILE — ${name}]:\n${content}\n[/SENDER PROFILE]`;
                                     }
+                                    matched = true;
                                     break;
+                                }
+                            }
+                            // Phase 2: fallback to name match (only if no platform-specific match)
+                            if (!matched && senderName) {
+                                for (const file of files) {
+                                    const name = file.replace('.md', '');
+                                    if (name.toLowerCase() === senderName.toLowerCase() || name.toLowerCase() === username?.toLowerCase()) {
+                                        const content = fs.readFileSync(path.join(peopleDir, file), 'utf-8').trim();
+                                        if (content.length < 500) {
+                                            senderProfileContext = `\n\n[SENDER PROFILE — ${name}]:\n${content}\n[/SENDER PROFILE]`;
+                                        }
+                                        break;
+                                    }
                                 }
                             }
                         }

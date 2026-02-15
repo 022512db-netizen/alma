@@ -746,26 +746,41 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
 
                 // Auto-inject sender's people profile for personalized responses
                 let senderProfileContext = '';
-                if (username || text.match(/\[From: ([^\]]+)]/)) {
+                if (username || userId || text.match(/\[From: ([^\]]+)]/)) {
                     try {
                         const fs = await import('fs');
                         const pathMod = await import('path');
                         const osMod = await import('os');
                         const peopleDir = pathMod.default.join(osMod.default.homedir(), '.config', 'alma', 'people');
-                        // Extract sender name from text like "[From: Boey (@boey)]"
                         const fromMatch = text.match(/\[From:\s*([^(@\]]+)/);
                         const senderName = fromMatch ? fromMatch[1].trim() : username || '';
-                        // Try to find profile by name or username
                         if (fs.existsSync(peopleDir)) {
                             const files = fs.readdirSync(peopleDir).filter((f: string) => f.endsWith('.md'));
+                            // Phase 1: match by telegram_id (most reliable)
+                            let matched = false;
                             for (const file of files) {
                                 const name = file.replace('.md', '');
-                                if (name.toLowerCase() === senderName.toLowerCase() || name.toLowerCase() === username?.toLowerCase()) {
-                                    const content = fs.readFileSync(pathMod.default.join(peopleDir, file), 'utf-8').trim();
-                                    if (content && content.length < 500) {
+                                const content = fs.readFileSync(pathMod.default.join(peopleDir, file), 'utf-8').trim();
+                                const idMatch = userId && (content.includes(`telegram_id: ${userId}`) || content.includes(`telegram_id: "${userId}"`));
+                                if (idMatch) {
+                                    if (content.length < 500) {
                                         senderProfileContext = `\n\n[SENDER PROFILE — ${name}]:\n${content}\n[/SENDER PROFILE]`;
                                     }
+                                    matched = true;
                                     break;
+                                }
+                            }
+                            // Phase 2: fallback to name/username match (only if no ID match)
+                            if (!matched && senderName) {
+                                for (const file of files) {
+                                    const name = file.replace('.md', '');
+                                    if (name.toLowerCase() === senderName.toLowerCase() || name.toLowerCase() === username?.toLowerCase()) {
+                                        const content = fs.readFileSync(pathMod.default.join(peopleDir, file), 'utf-8').trim();
+                                        if (content && content.length < 500) {
+                                            senderProfileContext = `\n\n[SENDER PROFILE — ${name}]:\n${content}\n[/SENDER PROFILE]`;
+                                        }
+                                        break;
+                                    }
                                 }
                             }
                         }
