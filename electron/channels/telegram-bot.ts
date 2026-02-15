@@ -1076,6 +1076,7 @@ export class TelegramBot {
      * Send a voice message (OGG/Opus).
      */
     async sendVoice(chatId: number, audioBuffer: Buffer, caption?: string): Promise<number | null> {
+        await this.sendChatAction(chatId, 'upload_voice');
         const formData = new FormData();
         formData.append('chat_id', String(chatId));
         formData.append('voice', new Blob([audioBuffer], { type: 'audio/ogg' }), 'voice.ogg');
@@ -1095,6 +1096,7 @@ export class TelegramBot {
      * Send audio action indicator.
      */
     async sendPhoto(chatId: number, photoPath: string, caption?: string): Promise<number | null> {
+        await this.sendChatAction(chatId, 'upload_photo');
         const fileBuffer = fs.readFileSync(photoPath);
         const ext = path.extname(photoPath).toLowerCase();
         const mimeType = ext === '.png' ? 'image/png' : 'image/jpeg';
@@ -1114,6 +1116,7 @@ export class TelegramBot {
     }
 
     async sendDocument(chatId: number, filePath: string, caption?: string): Promise<number | null> {
+        await this.sendChatAction(chatId, 'upload_document');
         const fileBuffer = fs.readFileSync(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();
@@ -1132,6 +1135,7 @@ export class TelegramBot {
     }
 
     async sendVideo(chatId: number, filePath: string, caption?: string): Promise<number | null> {
+        await this.sendChatAction(chatId, 'upload_video');
         const fileBuffer = fs.readFileSync(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();
@@ -1151,6 +1155,7 @@ export class TelegramBot {
     }
 
     async sendAudio(chatId: number, filePath: string, caption?: string): Promise<number | null> {
+        await this.sendChatAction(chatId, 'upload_voice');
         const fileBuffer = fs.readFileSync(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();
