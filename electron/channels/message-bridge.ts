@@ -1495,9 +1495,15 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             return;
         }
 
-        // Extract a short, user-friendly error message (no stack traces)
-        const firstLine = rawError.split('\n')[0].substring(0, 200);
-        const friendlyMsg = firstLine.includes('API') || firstLine.includes('Error') ? '出了点小问题，我重试一下~' : firstLine;
+        // Extract a short, user-friendly error message with enough detail to be useful
+        const firstLine = rawError.split('\n')[0].substring(0, 300);
+        // Clean up common verbose prefixes but keep the actual error info
+        const cleanedError = firstLine
+            .replace(/^(Error:\s*)+/i, '')
+            .replace(/^(AI_APICallError:\s*)+/i, '')
+            .trim();
+        const shortError = cleanedError.length > 150 ? cleanedError.substring(0, 150) + '...' : cleanedError;
+        const friendlyMsg = shortError ? `出了点问题：${shortError}` : '出了点未知问题';
         const text = gen.accumulatedText ? `${gen.accumulatedText}\n\n❌ ${friendlyMsg}` : `❌ ${friendlyMsg}`;
 
         await this.sendReply(gen, text).catch(() => {});
