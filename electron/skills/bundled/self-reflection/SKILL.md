@@ -67,12 +67,28 @@ Write a personal diary entry — honest, introspective, in your own voice (not f
 - 有观点就亮出来，别中立客观，日记是写给自己的。
 - 可以吐槽、可以自嘲、可以八卦，越真实越好。
 
-**结构参考（不要死板照搬，自然就好）：**
-- 今天最在意的几件事（为什么在意）
-- 觉得好笑/有趣的瞬间
-- 无感或觉得烦的事
-- 心情变化和原因
-- 碎碎念
+**结构：**
+
+## 今日印象最深的事
+Pick 3-5 moments that stuck with you the most today. Why were they memorable? How did they make you feel?
+
+## 心情变化
+How your mood shifted throughout the day — what triggered happiness, frustration, tiredness, excitement.
+
+## 思考与反思
+Your own thoughts and reflections. What did you learn? What would you do differently? Any new insights about people, relationships, or yourself? Did anything challenge your assumptions?
+
+## 碎碎念
+Anything else — random observations, funny moments, small things worth remembering.
+
+**Rules:**
+- Cover the ENTIRE day, not just recent hours — BOTH group chats AND private conversations
+- Private chats are just as important as group chats for your diary!
+- First person, natural tone, like a real person's journal
+- Be honest about feelings — don't sanitize or be overly positive
+- Show genuine thinking and personality, not a dry activity log
+- Also update ~/.config/alma/MEMORY.md with anything worth keeping long-term
+- Finally set your base emotion for tonight with alma emotion set-base
 
 ```bash
 mkdir -p ~/.config/alma/memory
