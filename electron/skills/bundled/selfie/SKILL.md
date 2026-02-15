@@ -68,4 +68,5 @@ alma selfie count     # How many selfies you have
 
 - After generating, send the selfie with `alma send photo <path>` — do NOT just paste the path in text
 - **NEVER assume the API is broken.** API errors are transient. Always try the command.
-- Vary poses, settings, lighting across selfies to keep things interesting
+- `alma selfie take` auto-varies: it picks a random reference photo and injects pose-variation instructions. But YOU should also vary your prompts — describe different poses, angles, moods, and scenarios each time.
+- Match your current emotion/state to the selfie: tired → lazy pose, happy → bright smile, bored → deadpan expression. Don't always use the same vibe.

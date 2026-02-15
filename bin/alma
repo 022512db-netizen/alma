@@ -853,15 +853,20 @@ Environment:
                 console.error('Then save it: alma selfie save <path>');
                 process.exit(1);
             }
-            const latestRef = _path.join(selfieDir, selfieFiles[selfieFiles.length - 1]);
-            console.error(`[Selfie] Using reference: ${latestRef}`);
+            // Randomly pick a reference image (not always the latest) for pose variety
+            const refIdx = Math.floor(Math.random() * selfieFiles.length);
+            const selectedRef = _path.join(selfieDir, selfieFiles[refIdx]);
+            console.error(`[Selfie] Using reference: ${selectedRef} (${refIdx + 1}/${selfieFiles.length})`);
 
             // Delegate to alma image generate with forced --reference
             // Re-invoke self with image generate + reference
             const { execSync } = await import('child_process');
             const almaPath = process.argv[1];
-            const escapedPrompt = prompt.replace(/"/g, '\\"');
-            const escapedRef = latestRef.replace(/"/g, '\\"');
+            // Inject pose variety instruction
+            const poseVariety = 'IMPORTANT: Use a DIFFERENT pose, angle, and expression from the reference image. Only keep the same FACE and APPEARANCE — vary everything else (pose, camera angle, body language, hand position, head tilt, expression intensity). ';
+            const enhancedPrompt = poseVariety + prompt;
+            const escapedPrompt = enhancedPrompt.replace(/"/g, '\\"');
+            const escapedRef = selectedRef.replace(/"/g, '\\"');
             try {
                 const output = execSync(`node "${almaPath}" image generate "${escapedPrompt}" --reference "${escapedRef}"`, {
                     encoding: 'utf-8',
