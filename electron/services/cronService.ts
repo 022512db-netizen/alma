@@ -538,9 +538,19 @@ export class CronService {
      * Execute in main session mode - inject into existing thread.
      */
     private async executeMainSession(job: CronJobRecord): Promise<void> {
-        const threadId = job.payload.threadId;
+        let threadId = job.payload.threadId;
+        // Fallback: use heartbeat thread if no threadId specified
         if (!threadId) {
-            throw new Error('No threadId specified for main session execution');
+            try {
+                const settingsRow = databaseService.getSettings();
+                const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                threadId = settings?.heartbeat?.threadId;
+            } catch {
+                /* ignore */
+            }
+        }
+        if (!threadId) {
+            throw new Error('No threadId specified for main session execution and no heartbeat thread found');
         }
 
         const thread = databaseService.getThreadById(threadId);
