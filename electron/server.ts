@@ -10843,7 +10843,11 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         // Almost no provider supports multiple system messages interleaved
                         // with user/assistant messages. Anthropic SDK explicitly throws on this.
                         // Only Google Gemini is confirmed to support it.
-                        const supportsMultiSystem = ['google'].includes(effectiveProviderType);
+                        // No provider SDK supports system messages interleaved with user/assistant.
+                        // Anthropic: throws if system msgs separated by user/assistant
+                        // Google: throws "system messages are only supported at the beginning"
+                        // All others: unknown behavior, safer to merge.
+                        const supportsMultiSystem = false;
                         if (supportsMultiSystem) {
                             modelMessages.splice(lastUserIdx, 0, {
                                 role: 'system' as const,
