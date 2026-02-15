@@ -1964,6 +1964,7 @@ export class APIServer {
         this.app.put('/api/people/:name', this.putPerson.bind(this));
         this.app.delete('/api/people/:name/avatar', this.deletePersonAvatar.bind(this));
         this.app.delete('/api/people/:name', this.deletePerson.bind(this));
+        this.app.get('/api/people/:name/avatar', this.getPersonAvatar.bind(this));
         this.app.post('/api/people/:name/avatar', this.uploadPersonAvatar.bind(this));
 
         // Gallery routes
@@ -13165,6 +13166,19 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         } catch (error) {
             console.error('Error deleting person:', error);
             res.status(500).json({ error: 'Failed to delete person' });
+        }
+    }
+
+    private async getPersonAvatar(req: express.Request, res: express.Response) {
+        try {
+            const { name } = req.params;
+            const avatarPath = path.join(this.getPeopleDir(), `${name}.avatar.jpg`);
+            if (!fs.existsSync(avatarPath)) return res.status(404).json({ error: 'Avatar not found' });
+            res.setHeader('Content-Type', 'image/jpeg');
+            res.send(fs.readFileSync(avatarPath));
+        } catch (error) {
+            console.error('Error getting avatar:', error);
+            res.status(500).json({ error: 'Failed to get avatar' });
         }
     }
 

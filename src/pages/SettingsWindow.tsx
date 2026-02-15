@@ -20,6 +20,7 @@ import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { TelegramSettings } from '@/components/settings/TelegramSettings';
 import { DiscordSettings } from '@/components/settings/DiscordSettings';
 import { FeishuSettings } from '@/components/settings/FeishuSettings';
+import { PeopleSettings } from '@/components/settings/PeopleSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import { TTSSettings } from '@/components/settings/TTSSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
@@ -48,6 +49,7 @@ import {
     Webhook,
     Send,
     Volume2,
+    Users,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -154,6 +156,12 @@ export function SettingsWindow() {
             name: '飞书',
             icon: <MessageCircle size={18} strokeWidth={1.6} />,
             component: FeishuSettings,
+        },
+        {
+            id: 'people',
+            name: 'People',
+            icon: <Users size={18} strokeWidth={1.6} />,
+            component: PeopleSettings,
         },
         {
             id: 'websearch',
