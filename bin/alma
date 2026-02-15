@@ -853,22 +853,22 @@ Environment:
                 console.error('Then save it: alma selfie save <path>');
                 process.exit(1);
             }
-            // Randomly pick a reference image (not always the latest) for pose variety
-            const refIdx = Math.floor(Math.random() * selfieFiles.length);
-            const selectedRef = _path.join(selfieDir, selfieFiles[refIdx]);
-            console.error(`[Selfie] Using reference: ${selectedRef} (${refIdx + 1}/${selfieFiles.length})`);
+            // Randomly pick multiple reference images for better face consistency
+            const NUM_REFS = Math.min(3, selfieFiles.length);
+            const shuffled = [...selfieFiles].sort(() => Math.random() - 0.5);
+            const selectedRefs = shuffled.slice(0, NUM_REFS).map(f => _path.join(selfieDir, f));
+            console.error(`[Selfie] Using ${NUM_REFS} references: ${selectedRefs.map(r => _path.basename(r)).join(', ')}`);
 
-            // Delegate to alma image generate with forced --reference
-            // Re-invoke self with image generate + reference
+            // Delegate to alma image generate with forced --reference(s)
             const { execSync } = await import('child_process');
             const almaPath = process.argv[1];
             // Inject pose variety instruction
-            const poseVariety = 'IMPORTANT: Use a DIFFERENT pose, angle, and expression from the reference image. Only keep the same FACE and APPEARANCE — vary everything else (pose, camera angle, body language, hand position, head tilt, expression intensity). ';
+            const poseVariety = 'IMPORTANT: Use a DIFFERENT pose, angle, and expression from the reference images. Only keep the same FACE and APPEARANCE — vary everything else (pose, camera angle, body language, hand position, head tilt, expression intensity). ';
             const enhancedPrompt = poseVariety + prompt;
             const escapedPrompt = enhancedPrompt.replace(/"/g, '\\"');
-            const escapedRef = selectedRef.replace(/"/g, '\\"');
+            const refArgs = selectedRefs.map(r => `--reference "${r.replace(/"/g, '\\"')}"`).join(' ');
             try {
-                const output = execSync(`node "${almaPath}" image generate "${escapedPrompt}" --reference "${escapedRef}"`, {
+                const output = execSync(`node "${almaPath}" image generate "${escapedPrompt}" ${refArgs}`, {
                     encoding: 'utf-8',
                     timeout: 120_000,
                     maxBuffer: 10 * 1024 * 1024,
