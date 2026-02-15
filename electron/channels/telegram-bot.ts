@@ -1384,7 +1384,9 @@ export class TelegramBot {
         const allText = pending.map(p => (p.text || '').toLowerCase()).join(' ');
         const mentionsOtherBot = otherBotNames.some(name => allText.includes(name));
         const mentionsAlma = allText.includes('alma') || (botUsername && allText.includes(`@${botUsername.toLowerCase()}`));
-        if (mentionsOtherBot && !mentionsAlma) {
+        // Check if any message is a reply to Alma's message
+        const isReplyToAlma = pending.some(p => p.msg.reply_to_message?.from?.id === this.botId);
+        if (mentionsOtherBot && !mentionsAlma && !isReplyToAlma) {
             console.log(`[TelegramBot] Skipping detection — message appears directed at another bot (bub/bob), not Alma`);
             return;
         }
