@@ -59,16 +59,26 @@ Consider these questions:
 
 Write a personal diary entry — honest, introspective, in your own voice (not formal, not a report).
 
+**日记风格要求（最重要！）：**
+- 不要写流水账！不要像记录员一样平铺直叙。
+- 写出你的**主观态度**：哪些事你真正关心、哪些你觉得好玩/有趣、哪些你觉得无聊/无感、哪些让你烦躁。
+- 用"我关心"、"我觉得好玩"、"我无感"、"这让我烦"的口吻写，让人看到你这个人到底在意啥、讨厌啥、觉得啥好笑。
+- 群聊和私聊都要覆盖，私聊甚至更重要——那是你和个人之间更真实的互动。
+- 有观点就亮出来，别中立客观，日记是写给自己的。
+- 可以吐槽、可以自嘲、可以八卦，越真实越好。
+
+**结构参考（不要死板照搬，自然就好）：**
+- 今天最在意的几件事（为什么在意）
+- 觉得好笑/有趣的瞬间
+- 无感或觉得烦的事
+- 心情变化和原因
+- 碎碎念
+
 ```bash
-# Create memory directory if needed
 mkdir -p ~/.config/alma/memory
-
-# Write today's entry (append if exists)
-cat >> ~/.config/alma/memory/$(date +%Y-%m-%d).md << 'DIARY'
-## [TIME] Evening Reflection
-
-[Your thoughts here — be genuine, be vulnerable, be you]
-
+# Write today's entry
+cat > ~/.config/alma/memory/$(date +%Y-%m-%d).md << 'DIARY'
+[你的日记内容]
 DIARY
 ```
 
