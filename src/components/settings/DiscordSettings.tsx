@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
-import { Eye, EyeOff, Bot, Shield, Hash } from 'lucide-react';
+import { useProviders } from '@/hooks';
+import { apiClient, ModelWithCapabilities } from '@/services';
+import { type ProviderType } from '@/components/ui/provider-logo';
+import { Eye, EyeOff, Bot, Shield, Hash, Cpu } from 'lucide-react';
+import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 
 interface DiscordSettingsProps {
     settings: AppSettings;
@@ -17,7 +21,60 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
     const [guildIdInput, setGuildIdInput] = useState('');
     const [channelIdInput, setChannelIdInput] = useState('');
 
-    const discord = settings.discord || { enabled: false, botToken: '', allowedGuildIds: [], allowedChannelIds: [] };
+    const discord = settings.discord || { enabled: false, botToken: '', allowedGuildIds: [], allowedChannelIds: [], defaultModel: '' };
+    const { providers } = useProviders();
+
+    // Build model options from enabled providers
+    const [providerModels, setProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
+    useEffect(() => {
+        const enabledProviders = providers.filter(p => {
+            if (!p.enabled) return false;
+            if (p.type === 'plugin') return p.isAuthenticated;
+            return !!p.apiKey;
+        });
+        if (enabledProviders.length === 0) return;
+        Promise.all(
+            enabledProviders.map(async provider => {
+                try {
+                    const resp = await apiClient.getProviderModels(provider.id);
+                    return { providerId: provider.id, models: resp.models || [] };
+                } catch {
+                    return {
+                        providerId: provider.id,
+                        models: (provider.availableModels || []).map((m: Record<string, string>) => ({
+                            id: m.id || m,
+                            name: m.name || m.id || m,
+                            capabilities: {},
+                        })) as ModelWithCapabilities[],
+                    };
+                }
+            })
+        ).then(results => {
+            const map: Record<string, ModelWithCapabilities[]> = {};
+            for (const r of results) map[r.providerId] = r.models;
+            setProviderModels(map);
+        });
+    }, [providers]);
+
+    const modelOptions = useMemo(() => {
+        const options: ModelOption[] = [];
+        for (const p of providers) {
+            if (!p.enabled) continue;
+            if (p.type === 'plugin' ? !p.isAuthenticated : !p.apiKey) continue;
+            const models = providerModels[p.id] || [];
+            for (const m of models) {
+                options.push({
+                    value: `${p.id}:${m.id}`,
+                    label: m.name || m.id,
+                    modelId: m.id,
+                    providerName: p.name,
+                    providerType: p.type as ProviderType,
+                    capabilities: m.capabilities,
+                });
+            }
+        }
+        return options;
+    }, [providers, providerModels]);
 
     const updateDiscord = (updates: Partial<typeof discord>) => {
         onUpdate({ discord: { ...discord, ...updates } });
@@ -95,6 +152,25 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                                     </a>
                                     . Enable <strong>MESSAGE CONTENT</strong> intent in Bot settings.
                                 </p>
+                            </div>
+
+                            {/* Default Model for Discord */}
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2">
+                                    <Cpu size={16} className="text-muted-foreground" />
+                                    <Label className="text-sm font-medium">Default Model</Label>
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    The AI model used for Discord conversations. Falls back to Chat default model if not set.
+                                </p>
+                                <SafePromptInputModelCombobox
+                                    value={discord.defaultModel || settings.chat?.defaultModel || ''}
+                                    onValueChange={value => updateDiscord({ defaultModel: value })}
+                                    models={modelOptions}
+                                    placeholder="Select a model..."
+                                    showLabel
+                                    className="h-9 rounded-md border border-input bg-transparent !px-3 text-sm hover:!bg-transparent"
+                                />
                             </div>
                         </>
                     )}

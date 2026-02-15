@@ -174,6 +174,7 @@ export interface AppSettings {
         botToken: string;
         allowedGuildIds?: string[];
         allowedChannelIds?: string[];
+        defaultModel?: string;
     };
 
     // TTS settings (for text-to-speech in Telegram)
