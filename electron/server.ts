@@ -106,6 +106,7 @@ import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
 import { MessageBridge } from './channels/message-bridge';
 import { DiscordBridge } from './channels/discord-bridge';
+import { FeishuBridge } from './channels/feishu-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { CronService } from './services/cronService';
@@ -1111,6 +1112,7 @@ export class APIServer {
     >();
     private messageBridge: MessageBridge | null = null;
     private discordBridge: DiscordBridge | null = null;
+    private feishuBridge: FeishuBridge | null = null;
     private heartbeatService: HeartbeatService | null = null;
     private cronService: CronService | null = null;
     private threadArchiver: ThreadArchiver | null = null;
@@ -7337,6 +7339,13 @@ export class APIServer {
                 });
             }
 
+            // Restart Feishu bot if feishu settings changed
+            if (mergedSettings.feishu) {
+                this.restartFeishuBot().catch(err => {
+                    console.error('[FeishuBot] Failed to restart:', err);
+                });
+            }
+
             res.json({ ...result, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error updating settings:', error);
@@ -13259,6 +13268,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // Start Discord bot if enabled
                 this.initializeDiscordBot();
 
+                // Start Feishu bot if enabled
+                this.initializeFeishuBot();
+
                 // Start heartbeat agent service
                 try {
                     this.initializeHeartbeatService();
@@ -13428,6 +13440,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         if (this.discordBridge) {
             await this.discordBridge.stop();
             this.discordBridge = null;
+        }
+
+        // Stop Feishu bot
+        if (this.feishuBridge) {
+            await this.feishuBridge.stop();
+            this.feishuBridge = null;
         }
 
         // Stop heartbeat and cron services
@@ -17248,6 +17266,41 @@ ${result.logs}
             this.discordBridge = null;
         }
         this.initializeDiscordBot();
+    }
+
+    private initializeFeishuBot(): void {
+        try {
+            const settingsRow = databaseService.getSettings();
+            if (!settingsRow) return;
+            const settings = JSON.parse(settingsRow.settingsData);
+            const feishu = settings?.feishu;
+            if (!feishu?.enabled || !feishu?.appId || !feishu?.appSecret) return;
+
+            this.feishuBridge = new FeishuBridge(
+                {
+                    enabled: feishu.enabled,
+                    appId: feishu.appId,
+                    appSecret: feishu.appSecret,
+                    verificationToken: feishu.verificationToken,
+                    encryptKey: feishu.encryptKey,
+                    defaultModel: feishu.defaultModel,
+                },
+                this.port
+            );
+            this.feishuBridge.start(this.app).catch(err => {
+                console.error('[FeishuBot] Failed to start:', err);
+            });
+        } catch (err) {
+            console.error('[FeishuBot] Init error:', err);
+        }
+    }
+
+    async restartFeishuBot(): Promise<void> {
+        if (this.feishuBridge) {
+            await this.feishuBridge.stop();
+            this.feishuBridge = null;
+        }
+        this.initializeFeishuBot();
     }
 
     // ── Heartbeat Agent Service ─────────────────────────────

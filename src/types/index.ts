@@ -177,6 +177,16 @@ export interface AppSettings {
         defaultModel?: string;
     };
 
+    // Feishu (飞书) settings
+    feishu?: {
+        enabled: boolean;
+        appId: string;
+        appSecret: string;
+        verificationToken?: string;
+        encryptKey?: string;
+        defaultModel?: string;
+    };
+
     // TTS settings (for text-to-speech in Telegram)
     tts: {
         provider: 'elevenlabs' | 'openai' | 'local';

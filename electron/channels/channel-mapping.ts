@@ -9,7 +9,7 @@ import { databaseService } from '../database-sqlite';
 
 export interface ChannelMapping {
     id: string;
-    platform: 'telegram' | 'discord';
+    platform: 'telegram' | 'discord' | 'feishu';
     externalChatId: string;
     externalUserId: string;
     threadId: string;
@@ -24,7 +24,7 @@ export class ChannelMappingService {
      * Returns the Alma threadId.
      */
     async getOrCreateMapping(
-        platform: 'telegram' | 'discord',
+        platform: 'telegram' | 'discord' | 'feishu',
         externalChatId: string,
         externalUserId: string,
         defaultModel?: string
@@ -57,14 +57,14 @@ export class ChannelMappingService {
     /**
      * Get the current active mapping for a chat/user.
      */
-    getActiveMapping(platform: 'telegram' | 'discord', externalChatId: string, externalUserId: string): ChannelMapping | undefined {
+    getActiveMapping(platform: 'telegram' | 'discord' | 'feishu', externalChatId: string, externalUserId: string): ChannelMapping | undefined {
         return databaseService.getActiveChannelMapping(platform, externalChatId, externalUserId);
     }
 
     /**
      * Set the active thread for a chat/user.
      */
-    setActiveThread(platform: 'telegram' | 'discord', externalChatId: string, externalUserId: string, threadId: string): void {
+    setActiveThread(platform: 'telegram' | 'discord' | 'feishu', externalChatId: string, externalUserId: string, threadId: string): void {
         databaseService.setActiveChannelMapping(platform, externalChatId, externalUserId, threadId);
     }
 
@@ -83,7 +83,7 @@ export class ChannelMappingService {
     /**
      * Get all mappings for a user to list their threads.
      */
-    getUserMappings(platform: 'telegram' | 'discord', externalUserId: string): ChannelMapping[] {
+    getUserMappings(platform: 'telegram' | 'discord' | 'feishu', externalUserId: string): ChannelMapping[] {
         return databaseService.getChannelMappingsForUser(platform, externalUserId);
     }
 }
