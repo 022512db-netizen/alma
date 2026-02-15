@@ -397,19 +397,29 @@ export class CronService {
             );
             if (job.payload.deliverTo && this.sendToTelegram && responseText) {
                 // Skip delivery if the response indicates "nothing to report"
+                // Skip delivery if response is exactly "(no output)" or looks like a "nothing to report" message.
+                // We use both exact match AND pattern detection to catch creative AI wordings.
+                const trimmed = responseText.trim();
+                const isExactNoOutput = trimmed === '(no output)' || trimmed === '';
                 const skipPatterns = [
                     /no.?output/i,
+                    /\(no output\)/i,
                     /不提醒/,
                     /不发/,
                     /没有(新|更新)/,
+                    /没(看到|发现).{0,20}(更新|新.*版)/,
+                    /未(发现|检测)/,
                     /本次不/,
                     /无需/,
                     /skip/i,
                     /nothing.to.(send|report|deliver)/i,
-                    /^\s*$/,
-                    /^\(.*不.*\)$/, // e.g. "(因此本次不提醒)"
+                    /no.?(new|newer).?version/i,
+                    /no.?update/i,
+                    /目前.*没有/,
+                    /当前.*没有/,
+                    /暂(时|无)/,
                 ];
-                const shouldSkip = skipPatterns.some(p => p.test(responseText.trim()));
+                const shouldSkip = isExactNoOutput || skipPatterns.some(p => p.test(trimmed));
                 if (shouldSkip) {
                     console.log(`[CronService] Skipping delivery — response indicates nothing to report: ${responseText.substring(0, 80)}`);
                 } else {
