@@ -10837,11 +10837,22 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         }
                     }
                     if (lastUserIdx >= 0) {
-                        // Insert system message with dynamic context right before the last user message
-                        modelMessages.splice(lastUserIdx, 0, {
-                            role: 'system' as const,
-                            content: dynamicContext,
-                        });
+                        // Some providers (OpenAI) don't support multiple system messages separated by
+                        // user/assistant messages. For these, prepend dynamic context to the last user message.
+                        // For others (Anthropic, Google), use a separate system message for better caching.
+                        const supportsMultiSystem = ['anthropic', 'google'].includes(effectiveProviderType);
+                        if (supportsMultiSystem) {
+                            modelMessages.splice(lastUserIdx, 0, {
+                                role: 'system' as const,
+                                content: dynamicContext,
+                            });
+                        } else {
+                            // Prepend as context block to the last user message
+                            const lastUserMsg = modelMessages[lastUserIdx];
+                            if (typeof lastUserMsg.content === 'string') {
+                                lastUserMsg.content = `[Context: ${dynamicContext}]\n\n${lastUserMsg.content}`;
+                            }
+                        }
                     }
                 }
 
