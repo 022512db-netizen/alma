@@ -67,6 +67,7 @@ interface ActiveGeneration {
     earlySentText?: string; // text already sent as early acknowledgment before tool execution
     userMessageText?: string; // original user message text for context
     responseSent?: boolean; // true once the final response has been delivered (prevents duplicates)
+    startTime?: number; // timestamp when generation started
 }
 
 interface TtsSettings {
@@ -400,12 +401,33 @@ export class MessageBridge {
                 channelMappingService.setActiveThread('telegram', String(chatId), mappingUserId, newThread.id);
                 threadId = newThread.id;
 
-                // Tell the AI about ALL busy threads so it can use ReadThread to get context
-                const busyInfo =
-                    allBusyThreadIds.length === 1
-                        ? `Previous thread (${allBusyThreadIds[0]}) is still processing.`
-                        : `${allBusyThreadIds.length} threads are still processing: ${allBusyThreadIds.join(', ')}.`;
-                text = `[System: ${busyInfo} Use ReadThread tool to get context from any of them if needed.]\n\n${text}`;
+                // Tell the AI about ALL busy threads with task details
+                const busyDetails: string[] = [];
+                for (const btid of allBusyThreadIds) {
+                    const bGen = this.activeGenerations.get(btid);
+                    const toolInfo = bGen?.toolStatus?.length ? ` | Tools: ${bGen.toolStatus.slice(-3).join(', ')}` : '';
+                    const elapsed = bGen?.startTime ? `${Math.round((Date.now() - bGen.startTime) / 1000)}s` : '?';
+                    // Get last user message from this thread for task context
+                    let taskHint = '';
+                    try {
+                        const msgs = databaseService.getMessagesByThreadId(btid);
+                        const lastUser = [...msgs].reverse().find((m: Record<string, unknown>) => {
+                            const parsed = typeof m.message === 'string' ? JSON.parse(m.message as string) : m.message;
+                            return (parsed as Record<string, unknown>).role === 'user';
+                        });
+                        if (lastUser) {
+                            const parsed = typeof lastUser.message === 'string' ? JSON.parse(lastUser.message as string) : lastUser.message;
+                            const rawContent = (parsed as Record<string, unknown>).content;
+                            const content = typeof rawContent === 'string' ? rawContent : JSON.stringify(rawContent);
+                            taskHint = ` | Task: "${content.substring(0, 120)}"`;
+                        }
+                    } catch {
+                        /* ignore */
+                    }
+                    busyDetails.push(`  - Thread ${btid} (running ${elapsed}${toolInfo}${taskHint})`);
+                }
+                const busyInfo = `${allBusyThreadIds.length} thread(s) still processing:\n${busyDetails.join('\n')}`;
+                text = `[System: ${busyInfo}\nUse ReadThread tool to check progress/results. When a busy thread finishes, its result will be sent to the chat automatically.]\n\n${text}`;
                 debugLog('[MessageBridge] New thread created:', threadId);
             }
 
@@ -539,6 +561,7 @@ export class MessageBridge {
                 isVoiceInput,
                 generationTimer,
                 earlySentText: '',
+                startTime: Date.now(),
             });
 
             // Get thread to find model
