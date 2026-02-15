@@ -1440,6 +1440,12 @@ export class TelegramBot {
         const mentionsAlma = allText.includes('alma') || (botUsername && allText.includes(`@${botUsername.toLowerCase()}`));
         // Check if any message is a reply to Alma's message
         const isReplyToAlma = pending.some(p => p.msg.reply_to_message?.from?.id === this.botId);
+
+        // Conversation continuity: if Alma replied in this group very recently (< 2 min),
+        // treat follow-up messages as likely still directed at Alma
+        const lastReply = this.lastBotReplyTime.get(chatId) || 0;
+        const isRecentConversation = Date.now() - lastReply < 2 * 60 * 1000;
+
         if (mentionsOtherBot && !mentionsAlma && !isReplyToAlma) {
             console.log(`[TelegramBot] Skipping detection — message appears directed at another bot (bub/bob), not Alma`);
             return;
@@ -1458,7 +1464,10 @@ export class TelegramBot {
 
         console.log(`[TelegramBot] Debounced detection: ${pending.length} messages from group ${chatId}, explicitMention: ${explicitMention}`);
 
-        const directed = explicitMention || (await this.isDirectedAtBot(chatId, latest.senderName, combinedText));
+        const directed = explicitMention || isReplyToAlma || isRecentConversation || (await this.isDirectedAtBot(chatId, latest.senderName, combinedText));
+        if (isRecentConversation && !explicitMention && !isReplyToAlma) {
+            console.log(`[TelegramBot] Conversation continuity: Alma replied <2min ago in ${chatId}, treating as directed`);
+        }
         if (directed) {
             // Process the latest message through the normal handler
             // Re-emit with a flag to skip group detection
