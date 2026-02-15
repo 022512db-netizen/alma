@@ -150,6 +150,7 @@ export class MessageBridge {
     private port: number;
     private activeGenerations = new Map<string, ActiveGeneration>(); // threadId -> generation
     private recentlySentThreads = new Set<string>(); // threadIds that were sent recently (dedup guard)
+    private recentlySentMessages = new Map<string, number>(); // "chatId:hash" -> timestamp, prevents same content sent twice to same chat
     private reconnectTimer: NodeJS.Timeout | null = null;
     private healthCheckTimer: NodeJS.Timeout | null = null;
 
@@ -1161,6 +1162,16 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         text = this.redactSecrets(text);
         const isGroup = gen.chatId < 0;
         const replyTo = isGroup ? gen.userMessageId : undefined;
+
+        // Content-based dedup: prevent sending identical text to same chat within 30s
+        const contentHash = `${gen.chatId}:${text.substring(0, 100)}`;
+        const lastSentAt = this.recentlySentMessages.get(contentHash);
+        if (lastSentAt && Date.now() - lastSentAt < 30_000) {
+            debugLog('[MessageBridge] Skipping duplicate content to chat:', gen.chatId, 'text:', text.substring(0, 50));
+            return;
+        }
+        this.recentlySentMessages.set(contentHash, Date.now());
+        setTimeout(() => this.recentlySentMessages.delete(contentHash), 30_000);
 
         // Only split long messages (>200 chars) at double-newlines, max 3 segments to avoid spam
         if (text.length > 200) {
