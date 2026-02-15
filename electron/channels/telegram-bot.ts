@@ -94,6 +94,7 @@ export class TelegramBot {
     private stateSaveTimer: ReturnType<typeof setTimeout> | null = null;
     // Track skipped (unresponded) messages per group
     private skippedMessages: Map<number, GroupMessage[]> = new Map();
+    private activeTopicId: Map<number, number> = new Map(); // chatId -> last seen message_thread_id (forum topic)
     // Debounce for AI detection per group
     private detectionDebounce: Map<number, ReturnType<typeof setTimeout>> = new Map();
     private pendingDetection: Map<number, { senderName: string; text: string; msg: TelegramUpdate['message'] }[]> = new Map();
@@ -311,6 +312,8 @@ export class TelegramBot {
         const chatId = msg.chat.id;
         const chatType = msg.chat.type; // 'private', 'group', 'supergroup', 'channel'
         const isGroup = chatType === 'group' || chatType === 'supergroup';
+        const topicId = msg.message_thread_id; // Forum/topic thread ID (undefined if not a forum group)
+        if (topicId && isGroup) this.activeTopicId.set(chatId, topicId);
 
         // Persistent media directory for all downloaded files (not /tmp)
         const mediaDir = path.join(os.homedir(), '.config', 'alma', isGroup ? 'groups' : 'chats', 'media');
@@ -773,10 +776,13 @@ export class TelegramBot {
         }
     }
 
-    async sendMessage(chatId: number, text: string, parseMode?: string, replyToMessageId?: number): Promise<number | null> {
+    async sendMessage(chatId: number, text: string, parseMode?: string, replyToMessageId?: number, messageThreadId?: number): Promise<number | null> {
         const body: Record<string, unknown> = { chat_id: chatId, text: text.substring(0, 4096) };
         if (parseMode) body.parse_mode = parseMode;
         if (replyToMessageId) body.reply_parameters = { message_id: replyToMessageId };
+        // Forum topic support — send to the correct topic thread
+        const topicId = messageThreadId || this.activeTopicId.get(chatId);
+        if (topicId) body.message_thread_id = topicId;
 
         const result: TelegramSendResult = await this.apiCall('sendMessage', body);
         if (result.ok && result.result) {
@@ -835,7 +841,10 @@ export class TelegramBot {
     }
 
     async sendChatAction(chatId: number, action: string = 'typing'): Promise<void> {
-        await this.apiCall('sendChatAction', { chat_id: chatId, action }).catch(() => {});
+        const body: Record<string, unknown> = { chat_id: chatId, action };
+        const tid = this.activeTopicId.get(chatId);
+        if (tid) body.message_thread_id = tid;
+        await this.apiCall('sendChatAction', body).catch(() => {});
     }
 
     /**
@@ -1071,6 +1080,8 @@ export class TelegramBot {
         formData.append('chat_id', String(chatId));
         formData.append('voice', new Blob([audioBuffer], { type: 'audio/ogg' }), 'voice.ogg');
         if (caption) formData.append('caption', caption);
+        const tid = this.activeTopicId.get(chatId);
+        if (tid) formData.append('message_thread_id', String(tid));
 
         const resp = await networkFetch(this.apiUrl('sendVoice'), {
             method: 'POST',
@@ -1091,6 +1102,8 @@ export class TelegramBot {
         formData.append('chat_id', String(chatId));
         formData.append('photo', new Blob([fileBuffer], { type: mimeType }), `photo${ext}`);
         if (caption) formData.append('caption', caption);
+        const tid = this.activeTopicId.get(chatId);
+        if (tid) formData.append('message_thread_id', String(tid));
 
         const resp = await networkFetch(this.apiUrl('sendPhoto'), {
             method: 'POST',
@@ -1107,6 +1120,8 @@ export class TelegramBot {
         formData.append('chat_id', String(chatId));
         formData.append('document', new Blob([fileBuffer]), fileName);
         if (caption) formData.append('caption', caption);
+        const tid = this.activeTopicId.get(chatId);
+        if (tid) formData.append('message_thread_id', String(tid));
 
         const resp = await networkFetch(this.apiUrl('sendDocument'), {
             method: 'POST',
@@ -1124,6 +1139,8 @@ export class TelegramBot {
         formData.append('video', new Blob([fileBuffer]), fileName);
         if (caption) formData.append('caption', caption);
         formData.append('supports_streaming', 'true');
+        const tid = this.activeTopicId.get(chatId);
+        if (tid) formData.append('message_thread_id', String(tid));
 
         const resp = await networkFetch(this.apiUrl('sendVideo'), {
             method: 'POST',
@@ -1140,6 +1157,8 @@ export class TelegramBot {
         formData.append('chat_id', String(chatId));
         formData.append('audio', new Blob([fileBuffer]), fileName);
         if (caption) formData.append('caption', caption);
+        const tid = this.activeTopicId.get(chatId);
+        if (tid) formData.append('message_thread_id', String(tid));
 
         const resp = await networkFetch(this.apiUrl('sendAudio'), {
             method: 'POST',
