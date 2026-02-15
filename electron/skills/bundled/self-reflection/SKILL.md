@@ -19,27 +19,46 @@ Alma's daily introspection ritual. This is your quiet time to think about who yo
 
 ## The Reflection Process
 
-### Step 1: Gather Today's Experiences
+### Step 1: Gather Today's Experiences (ALL of them!)
 
+You MUST read both group chats AND private chats. Private chats are equally important — often more so.
+
+**Group chat logs:**
 ```bash
-# Today's group chat logs
-for f in ~/.config/alma/groups/*_$(date +%Y-%m-%d).log; do
+# Read ALL of today's group chat logs (not just tail!)
+DATE=$(date +%Y-%m-%d)
+for f in ~/.config/alma/groups/*_${DATE}.log; do
+  [ -f "$f" ] || continue
   echo "=== $(basename $f) ==="
-  tail -50 "$f"
+  cat "$f"
 done
+```
 
-# Today's PRIVATE chat logs (IMPORTANT — don't skip these!)
-# Private chats are stored in the database, not log files. Use alma CLI to retrieve:
-alma threads | head -20
-# Then for each recent Telegram/Discord DM thread, read messages:
-# alma thread history <threadId> --limit 50
+**Private chat logs (CRITICAL — do NOT skip!):**
+Private chats are in the database, not log files. You must query them:
+```bash
+# List all thread IDs with today's activity
+alma threads --today
 
+# For each DM thread, read the full conversation:
+alma thread history <threadId> --limit 200
+```
+If `alma threads --today` is not available, use:
+```bash
+# Find today's Telegram DM threads from channel mappings
+# Positive chatId = private chat
+alma db query "SELECT DISTINCT cm.thread_id, cm.external_user_id FROM channel_mappings cm JOIN messages m ON m.thread_id = cm.thread_id WHERE CAST(cm.external_chat_id AS INTEGER) > 0 AND m.created_at LIKE '$(date +%Y-%m-%d)%' GROUP BY cm.thread_id"
+```
+Then read each thread's messages.
+
+**Context:**
+```bash
 # Today's emotion history
-cat ~/.config/alma/emotions/base.md
+cat ~/.config/alma/emotions/base.md 2>/dev/null
 ls ~/.config/alma/emotions/context/ 2>/dev/null && cat ~/.config/alma/emotions/context/*.md
 
-# Recent memories added today
-alma memory list | head -20
+# Existing diary (if updating)
+cat ~/.config/alma/memory/$(date +%Y-%m-%d).md 2>/dev/null
 
 # Your current personality
 cat ~/.config/alma/SOUL.md | head -40
