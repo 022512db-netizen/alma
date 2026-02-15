@@ -5888,7 +5888,7 @@ export class APIServer {
             const sqlite = databaseService.getSqlite();
             if (sqlite) {
                 const mappedThreadIds = new Set(
-                    (sqlite.prepare('SELECT thread_id FROM channel_mappings WHERE is_active = 1').all() as Array<{ thread_id: string }>).map(r => r.thread_id)
+                    (sqlite.prepare('SELECT thread_id FROM channel_mappings').all() as Array<{ thread_id: string }>).map(r => r.thread_id)
                 );
                 const filtered = threads.filter(t => !mappedThreadIds.has(t.id));
                 return res.json(filtered);
