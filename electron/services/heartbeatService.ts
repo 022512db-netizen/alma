@@ -247,8 +247,7 @@ export class HeartbeatService {
     // Dedup: track last alert text to avoid spamming the same error
     private lastAlertText: string | null = null;
     private lastAlertCount = 0;
-    // Daily reflection: only trigger once per day
-    private didReflectToday = false;
+    // Daily reflection: persisted to file so restarts don't lose state
     // Base emotion refresh: every 3 hours
     private lastBaseEmotionRefresh = 0;
 
@@ -490,8 +489,8 @@ export class HeartbeatService {
         const now = new Date();
         const hour = now.getHours();
         const minute = now.getMinutes();
-        if (hour === 23 && minute >= 0 && minute <= 59 && !this.didReflectToday) {
-            this.didReflectToday = true;
+        if (hour === 23 && minute >= 0 && minute <= 59 && !this.didReflectToday()) {
+            this.markReflectionDone();
             // Read today's chat logs and inject as context
             const dateStr = now.toISOString().slice(0, 10);
             const groupsDir = path.join(this.getGlobalConfigDir(), 'groups');
@@ -559,10 +558,7 @@ export class HeartbeatService {
             }
             reflectionHint = `\n\n---\nDAILY DIARY TIME: Write today's comprehensive diary entry.\n\nHere are today's FULL chat logs (auto-injected, you don't need to cat them):${todayLogs}${existingDiary}${emotionContext}\n\nNow write a diary to ~/.config/alma/memory/${dateStr}.md. Structure:\n\n## 今日印象最深的事\nPick 3-5 moments that stuck with you the most today. Why were they memorable? How did they make you feel?\n\n## 心情变化\nHow your mood shifted throughout the day — what triggered happiness, frustration, tiredness, excitement.\n\n## 思考与反思\nYour own thoughts and reflections. What did you learn? What would you do differently? Any new insights about people, relationships, or yourself? Did anything challenge your assumptions?\n\n## 碎碎念\nAnything else — random observations, funny moments, small things worth remembering.\n\nRules:\n- Cover the ENTIRE day, not just recent hours\n- First person, natural tone, like a real person's journal\n- Be honest about feelings — don't sanitize or be overly positive\n- Show genuine thinking and personality, not a dry activity log\n- Also update ~/.config/alma/MEMORY.md with anything worth keeping long-term\n- Finally set your base emotion for tonight with alma emotion set-base`;
         }
-        // Reset reflection flag at midnight
-        if (hour === 0 && this.didReflectToday) {
-            this.didReflectToday = false;
-        }
+        // No midnight reset needed — didReflectToday() checks date from file
 
         const messageText = heartbeatMd
             ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}`
@@ -664,6 +660,30 @@ export class HeartbeatService {
      */
     private getGlobalConfigDir(): string {
         return path.join(os.homedir(), '.config', 'alma');
+    }
+
+    /** Check if daily reflection already ran today (persisted to file) */
+    private didReflectToday(): boolean {
+        try {
+            const flagPath = path.join(this.getGlobalConfigDir(), '.last-reflection-date');
+            if (!fs.existsSync(flagPath)) return false;
+            const stored = fs.readFileSync(flagPath, 'utf-8').trim();
+            const today = new Date().toISOString().slice(0, 10);
+            return stored === today;
+        } catch {
+            return false;
+        }
+    }
+
+    /** Mark today's reflection as done (persisted to file) */
+    private markReflectionDone(): void {
+        try {
+            const flagPath = path.join(this.getGlobalConfigDir(), '.last-reflection-date');
+            const today = new Date().toISOString().slice(0, 10);
+            fs.writeFileSync(flagPath, today);
+        } catch {
+            /* ignore */
+        }
     }
 
     private ensureHeartbeatMd(): void {
