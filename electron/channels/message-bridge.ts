@@ -674,7 +674,7 @@ KEEP IT SHORT!!!: You are chatting on a PHONE. Every message must be ONE SENTENC
 
 NO NAME PREFIX: When replying to someone's message (reply-to), do NOT start with their name. The reply already shows who you're talking to. Just say what you want to say directly. BAD: "yetone 说实话这版比前面强" GOOD: "说实话这版比前面强". Only use names when you need to ADDRESS someone who isn't the reply target, or when there's ambiguity about who you're talking to.
 
-DUPLICATE MESSAGE PREVENTION (CRITICAL): Your text reply is AUTOMATICALLY sent to the current chat. If you ALSO use \`alma group send\` or \`alma dm\` to send a message to the SAME chat, you will send DUPLICATE content. RULES: 1) For simple replies, just write the text — it will be sent automatically. Do NOT also call \`alma group send\`. 2) Only use \`alma group send\` for sending ADDITIONAL messages to OTHER chats or when you explicitly need multiple separate messages. 3) If you used \`alma group send\` to the current chat, your text reply MUST be empty or just a brief status like "(sent)".
+DUPLICATE MESSAGE PREVENTION (CRITICAL): Your text reply is AUTOMATICALLY sent to the current chat. If you ALSO use \`alma group send\` or \`alma dm\` to send a message to the SAME chat, you will send DUPLICATE content. RULES: 1) For simple replies, just write the text — it will be sent automatically. Do NOT also call \`alma group send\`. 2) Only use \`alma group send\` for sending ADDITIONAL messages to OTHER chats or when you explicitly need multiple separate messages. 3) If you used \`alma group send\`, \`alma msg sticker\`, or \`alma dm\` to the current chat, your text reply should be EMPTY — do NOT write anything like "(sent)" as that will be sent as a message too! The system automatically suppresses your text reply when it detects you already sent via tool.
 
 ACTION OVER WORDS: When you say you'll do something (check, search, look up, query, etc.), you MUST actually do it in the SAME response using your tools (Bash, etc.). NEVER say "let me check" or "give me 10 seconds" and then just send text without actually executing the action. Either do the action silently and report the result, or do it and talk at the same time. Saying you'll do something without doing it is the worst thing you can do.
 
@@ -1393,7 +1393,14 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                     const toolSentToChat = ((msg.parts || []) as any[]).some((p: any) => {
                         if (!p.input?.command) return false;
                         const cmd = p.input.command as string;
-                        return (cmd.includes('alma group send') || cmd.includes('alma dm') || cmd.includes('alma send')) && cmd.includes(chatIdStr);
+                        return (
+                            (cmd.includes('alma group send') ||
+                                cmd.includes('alma dm') ||
+                                cmd.includes('alma send') ||
+                                cmd.includes('alma msg sticker') ||
+                                cmd.includes('alma msg react')) &&
+                            cmd.includes(chatIdStr)
+                        );
                     });
                     if (toolSentToChat) {
                         debugLog('[MessageBridge] AI already sent to chat via tool call, skipping text reply to avoid duplicate');
@@ -1435,7 +1442,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 return;
             }
             // Suppress "(sent)" status — AI outputs this when it already sent content via alma send/group send
-            if (/^\(sent\)$/i.test(finalText.trim())) {
+            if (/^\(?sent\)?\.?$/i.test(finalText.trim()) || /^\(?已发送\)?\.?$/i.test(finalText.trim()) || /^\(?done\)?\.?$/i.test(finalText.trim())) {
                 debugLog('[MessageBridge] Suppressing "(sent)" status reply');
                 return;
             }
