@@ -11,6 +11,7 @@ import fs, { appendFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import { TelegramBot, type TelegramSettings } from './telegram-bot';
+import { networkFetch } from '../network';
 import { setPendingReactionCallback } from '../tools/setReaction';
 import { setPendingSendVoiceCallback } from '../tools/sendVoice'; // kept for cleanup
 import { setPendingSwitchCallback } from '../tools/createThread';
@@ -789,9 +790,56 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     }
                 }
 
+                // Auto-fetch URL content for private chats (non-blocking enrichment)
+                let linkContext = '';
+                if (!isGroupChat && text) {
+                    try {
+                        const urlRegex = /https?:\/\/[^\s<>)"']+/gi;
+                        const urls = text.match(urlRegex);
+                        if (urls && urls.length > 0) {
+                            for (const url of urls.slice(0, 2)) {
+                                if (/\.(jpg|jpeg|png|gif|webp|mp4|mov|avi|pdf)$/i.test(url)) continue;
+                                if (url.includes('t.me/')) continue;
+                                try {
+                                    const resp = await networkFetch(url, {
+                                        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AlmaBot/1.0)' },
+                                        signal: AbortSignal.timeout(8000),
+                                    });
+                                    if (!resp.ok) continue;
+                                    const ct = resp.headers.get('content-type') || '';
+                                    if (!ct.includes('text/html') && !ct.includes('text/plain')) continue;
+                                    const html = await resp.text();
+                                    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+                                    const title = titleMatch?.[1]?.trim() || '';
+                                    const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+                                    const bodyHtml = bodyMatch?.[1] || html;
+                                    const plainText = bodyHtml
+                                        .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+                                        .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+                                        .replace(/<nav[^>]*>[\s\S]*?<\/nav>/gi, '')
+                                        .replace(/<footer[^>]*>[\s\S]*?<\/footer>/gi, '')
+                                        .replace(/<header[^>]*>[\s\S]*?<\/header>/gi, '')
+                                        .replace(/<[^>]+>/g, ' ')
+                                        .replace(/&[a-z]+;/gi, ' ')
+                                        .replace(/\s+/g, ' ')
+                                        .trim()
+                                        .substring(0, 3000);
+                                    if (title || plainText.length >= 50) {
+                                        linkContext += `\n\n[Auto-fetched content from ${url}]\nTitle: ${title}\nContent: ${plainText.substring(0, 2000)}\n[/Auto-fetched content]`;
+                                    }
+                                } catch {
+                                    /* ignore per-url errors */
+                                }
+                            }
+                        }
+                    } catch {
+                        /* ignore */
+                    }
+                }
+
                 // Safety: ensure all context parts are strings (prevent [object Object] in user messages)
                 const safeStr = (v: unknown) => (typeof v === 'string' ? v : '');
-                let fullText = `${safeStr(platformHint)}${safeStr(groupChatContext)}${safeStr(groupRulesContext)}${safeStr(crossGroupContext)}${safeStr(senderProfileContext)}\n\n${safeStr(text)}`;
+                let fullText = `${safeStr(platformHint)}${safeStr(groupChatContext)}${safeStr(groupRulesContext)}${safeStr(crossGroupContext)}${safeStr(senderProfileContext)}\n\n${safeStr(text)}${linkContext}`;
                 // If user sent images, include file paths so AI can reference them for editing
                 if (imagePaths && imagePaths.length > 0) {
                     const pathsInfo = imagePaths.map(p => `\`${p}\``).join(', ');
