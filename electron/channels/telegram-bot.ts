@@ -484,6 +484,11 @@ export class TelegramBot {
             }
             this.addToGroupHistory(chatId, senderName, (text || '[media]') + groupMediaInfo, false, msg.from.username, msg.from.is_bot, userId, msg.message_id);
 
+            // Extract link content from group messages (non-blocking)
+            if (text) {
+                this.extractAndInjectLinkContent(chatId, text).catch(() => {});
+            }
+
             // Debounced emotion analysis (non-blocking)
             this.debouncedEmotionAnalysis(chatId);
 
@@ -893,6 +898,57 @@ export class TelegramBot {
     /**
      * Ensure a basic profile exists for a user with their Telegram ID.
      */
+    /**
+     * Extract URLs from a group message, fetch their content, and inject a summary into group history.
+     * This enables Alma to understand links shared in the group without being explicitly asked.
+     */
+    private recentlyFetchedUrls = new Set<string>();
+    private async extractAndInjectLinkContent(chatId: number, text: string): Promise<void> {
+        // Extract URLs (http/https)
+        const urlRegex = /https?:\/\/[^\s<>)"']+/gi;
+        const urls = text.match(urlRegex);
+        if (!urls || urls.length === 0) return;
+
+        for (const url of urls.slice(0, 2)) {
+            // max 2 URLs per message
+            // Skip if recently fetched (dedup within 10 min)
+            if (this.recentlyFetchedUrls.has(url)) continue;
+            this.recentlyFetchedUrls.add(url);
+            setTimeout(() => this.recentlyFetchedUrls.delete(url), 10 * 60 * 1000);
+
+            // Skip media URLs (images, videos)
+            if (/\.(jpg|jpeg|png|gif|webp|mp4|mov|avi|pdf)$/i.test(url)) continue;
+            // Skip telegram links
+            if (url.includes('t.me/')) continue;
+
+            try {
+                const resp = await networkFetch(url, {
+                    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AlmaBot/1.0)' },
+                    signal: AbortSignal.timeout(8000),
+                });
+                if (!resp.ok) continue;
+                const contentType = resp.headers.get('content-type') || '';
+                if (!contentType.includes('text/html') && !contentType.includes('text/plain')) continue;
+
+                const html = await resp.text();
+                // Extract title and description
+                const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+                const descMatch =
+                    html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i) ||
+                    html.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i);
+                const title = titleMatch?.[1]?.trim() || '';
+                const desc = descMatch?.[1]?.trim() || '';
+
+                if (!title && !desc) continue;
+
+                const summary = `[Link content: ${url}] ${title}${desc ? ` — ${desc}` : ''}`.substring(0, 300);
+                this.addToGroupHistory(chatId, 'System', summary, false);
+            } catch {
+                // ignore fetch errors
+            }
+        }
+    }
+
     private async ensureUserProfile(userId: number, displayName: string, username?: string): Promise<void> {
         try {
             const fsMod = await import('fs');
