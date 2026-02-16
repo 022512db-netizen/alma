@@ -1397,6 +1397,8 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                         const cmd = p.input.command as string;
                         return (
                             (cmd.includes('alma group send') ||
+                                cmd.includes('alma discord send') ||
+                                cmd.includes('alma feishu send') ||
                                 cmd.includes('alma dm') ||
                                 cmd.includes('alma send') ||
                                 cmd.includes('alma msg sticker') ||

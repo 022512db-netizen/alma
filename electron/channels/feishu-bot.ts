@@ -55,6 +55,7 @@ export class FeishuBot {
     private running = false;
     private groupHistory: Map<string, GroupMessage[]> = new Map();
     private lastBotReplyTime: Map<string, number> = new Map();
+    private skippedMessages: Map<string, GroupMessage[]> = new Map();
     private processedEvents: Set<string> = new Set(); // 去重
     private static readonly GROUP_HISTORY_MAX = 50;
     private static readonly GROUP_HISTORY_TTL_MS = 2 * 60 * 60 * 1000;
@@ -237,7 +238,11 @@ export class FeishuBot {
             this.addToGroupHistory(chatId, senderName, text || '[media]', false, undefined, userId, messageId);
 
             if (!isMentioned && !isNameMentioned) {
-                // 未被 @ 且未提到名字，不响应
+                // 未被 @ 且未提到名字，不响应 — track as skipped for heartbeat patrol
+                if (!this.skippedMessages.has(chatId)) this.skippedMessages.set(chatId, []);
+                const skippedList = this.skippedMessages.get(chatId)!;
+                skippedList.push({ from: senderName, text: text || '[media]', isBot: false, timestamp: Date.now() });
+                while (skippedList.length > 20) skippedList.shift();
                 return;
             }
 
@@ -444,25 +449,48 @@ export class FeishuBot {
     }
 
     getGroupChatStatus(): Array<{
-        channelId: string;
+        chatId: string;
+        platform: 'feishu';
+        skippedCount: number;
         recentMessages: GroupMessage[];
         lastBotReply: number | null;
+        minutesSinceLastBotReply: number | null;
+        minutesSinceLastMessage: number | null;
     }> {
+        const now = Date.now();
         const result: Array<{
-            channelId: string;
+            chatId: string;
+            platform: 'feishu';
+            skippedCount: number;
             recentMessages: GroupMessage[];
             lastBotReply: number | null;
+            minutesSinceLastBotReply: number | null;
+            minutesSinceLastMessage: number | null;
         }> = [];
 
-        for (const [channelId, history] of Array.from(this.groupHistory.entries())) {
-            if (history.length === 0) continue;
+        const allChatIds = new Set([...Array.from(this.groupHistory.keys()), ...Array.from(this.skippedMessages.keys())]);
+
+        for (const channelId of Array.from(allChatIds)) {
+            const history = this.groupHistory.get(channelId) || [];
+            const skipped = this.skippedMessages.get(channelId) || [];
+            const lastBotReply = this.lastBotReplyTime.get(channelId) || null;
+            const lastMsg = history.length > 0 ? history[history.length - 1].timestamp : null;
+
             result.push({
-                channelId,
+                chatId: channelId,
+                platform: 'feishu',
+                skippedCount: skipped.length,
                 recentMessages: history.slice(-10),
-                lastBotReply: this.lastBotReplyTime.get(channelId) || null,
+                lastBotReply,
+                minutesSinceLastBotReply: lastBotReply ? Math.floor((now - lastBotReply) / 60000) : null,
+                minutesSinceLastMessage: lastMsg ? Math.floor((now - lastMsg) / 60000) : null,
             });
         }
         return result;
+    }
+
+    clearSkippedMessages(chatId: string): void {
+        this.skippedMessages.delete(chatId);
     }
 
     // ── State Persistence ──

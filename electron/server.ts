@@ -1692,6 +1692,36 @@ export class APIServer {
             }
         });
 
+        // ── Discord group send endpoint ──
+        this.app.post('/api/discord/channels/:channelId/send', async (req, res) => {
+            try {
+                const channelId = req.params.channelId;
+                const { message } = req.body;
+                if (!channelId) return res.status(400).json({ error: 'Invalid channelId' });
+                if (!message) return res.status(400).json({ error: 'Message required' });
+                if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                const messageId = await this.discordBridge.sendMessage(channelId, message);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        // ── Feishu group send endpoint ──
+        this.app.post('/api/feishu/chats/:chatId/send', async (req, res) => {
+            try {
+                const chatId = req.params.chatId;
+                const { message } = req.body;
+                if (!chatId) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!message) return res.status(400).json({ error: 'Message required' });
+                if (!this.feishuBridge) return res.status(400).json({ error: 'Feishu bot not active' });
+                const messageId = await this.feishuBridge.sendMessage(chatId, message);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         // ── Generic chat send endpoints (works for both private and group chats) ──
         this.app.post('/api/chat/:chatId/send-photo', async (req, res) => {
             try {
@@ -17372,9 +17402,23 @@ ${result.logs}
                 });
             }
 
-            // Wire up group chat status for heartbeat (closure resolves messageBridge at call time)
-            this.heartbeatService.setGetGroupStatus(() => this.messageBridge?.getGroupChatStatus() ?? []);
-            this.heartbeatService.setClearGroupSkipped((chatId: number) => this.messageBridge?.clearGroupSkipped(chatId));
+            // Wire up group chat status for heartbeat — merge Telegram, Discord, and Feishu groups
+            this.heartbeatService.setGetGroupStatus(() => {
+                const telegramGroups = (this.messageBridge?.getGroupChatStatus() ?? []).map(g => ({ ...g, platform: 'telegram' as const }));
+                const discordGroups = this.discordBridge?.getGroupChatStatus() ?? [];
+                const feishuGroups = this.feishuBridge?.getGroupChatStatus() ?? [];
+                return [...telegramGroups, ...discordGroups, ...feishuGroups];
+            });
+            this.heartbeatService.setClearGroupSkipped((chatId: number | string) => {
+                // Route to the right bridge based on chatId type
+                if (typeof chatId === 'number') {
+                    this.messageBridge?.clearGroupSkipped(chatId);
+                } else {
+                    // String chatId — could be Discord or Feishu, clear from both
+                    this.discordBridge?.clearGroupSkipped(chatId);
+                    this.feishuBridge?.clearGroupSkipped(chatId);
+                }
+            });
 
             this.heartbeatService.start();
         } catch (err) {

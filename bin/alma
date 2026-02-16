@@ -1854,6 +1854,62 @@ Environment:
         process.exit(1);
     }
 
+    // ── Discord send ─────────────────────────────────────────────
+    if (cmd === 'discord') {
+        const subcmd = args[1];
+        if (subcmd === 'send') {
+            const channelId = args[2];
+            const message = args.slice(3).join(' ').replace(/\\n/g, '\n');
+            if (!channelId || !message) {
+                console.error('Usage: alma discord send <channelId> "<message>"');
+                process.exit(1);
+            }
+            try {
+                const result = await api('POST', `/api/discord/channels/${channelId}/send`, { message });
+                if (result?.ok || result?.messageId) {
+                    console.log(`✅ Message sent to Discord channel ${channelId}`);
+                } else {
+                    console.error('Failed:', result?.error || result?.description || 'unknown error');
+                }
+            } catch (err) {
+                console.error('Error sending Discord message:', err.message || err);
+                process.exit(1);
+            }
+        } else {
+            console.error('Usage: alma discord <send> [args]');
+            process.exit(1);
+        }
+        process.exit(0);
+    }
+
+    // ── Feishu send ─────────────────────────────────────────────
+    if (cmd === 'feishu') {
+        const subcmd = args[1];
+        if (subcmd === 'send') {
+            const chatId = args[2];
+            const message = args.slice(3).join(' ').replace(/\\n/g, '\n');
+            if (!chatId || !message) {
+                console.error('Usage: alma feishu send <chatId> "<message>"');
+                process.exit(1);
+            }
+            try {
+                const result = await api('POST', `/api/feishu/chats/${chatId}/send`, { message });
+                if (result?.ok || result?.messageId) {
+                    console.log(`✅ Message sent to Feishu chat ${chatId}`);
+                } else {
+                    console.error('Failed:', result?.error || result?.description || 'unknown error');
+                }
+            } catch (err) {
+                console.error('Error sending Feishu message:', err.message || err);
+                process.exit(1);
+            }
+        } else {
+            console.error('Usage: alma feishu <send> [args]');
+            process.exit(1);
+        }
+        process.exit(0);
+    }
+
     // ── Group Chat History ─────────────────────────────────────────────
     if (cmd === 'group') {
         const fs = await import('fs');

@@ -38,6 +38,7 @@ export class DiscordBot {
     private allowedChannelIds: Set<string>;
     private groupHistory: Map<string, GroupMessage[]> = new Map();
     private lastBotReplyTime: Map<string, number> = new Map();
+    private skippedMessages: Map<string, GroupMessage[]> = new Map();
     private static readonly GROUP_HISTORY_MAX = 50;
     private static readonly GROUP_HISTORY_TTL_MS = 2 * 60 * 60 * 1000;
     private static readonly STATE_FILE = path.join(os.homedir(), '.config', 'alma', 'groups', 'discord-state.json');
@@ -222,6 +223,15 @@ export class DiscordBot {
 
                 try {
                     const shouldRespond = await this.onShouldRespond(channelId, batch[batch.length - 1].senderName, combinedText, history);
+                    if (!shouldRespond) {
+                        // Track as skipped for heartbeat patrol
+                        for (const b of batch) {
+                            if (!this.skippedMessages.has(channelId)) this.skippedMessages.set(channelId, []);
+                            const skipped = this.skippedMessages.get(channelId)!;
+                            skipped.push({ from: b.senderName, text: b.text, isBot: false, timestamp: Date.now() });
+                            while (skipped.length > 20) skipped.shift();
+                        }
+                    }
                     if (shouldRespond) {
                         const lastItem = batch[batch.length - 1];
                         const lastMsg = lastItem.msg;
@@ -273,25 +283,48 @@ export class DiscordBot {
     }
 
     getGroupChatStatus(): Array<{
-        channelId: string;
+        chatId: string;
+        platform: 'discord';
+        skippedCount: number;
         recentMessages: GroupMessage[];
         lastBotReply: number | null;
+        minutesSinceLastBotReply: number | null;
+        minutesSinceLastMessage: number | null;
     }> {
+        const now = Date.now();
         const result: Array<{
-            channelId: string;
+            chatId: string;
+            platform: 'discord';
+            skippedCount: number;
             recentMessages: GroupMessage[];
             lastBotReply: number | null;
+            minutesSinceLastBotReply: number | null;
+            minutesSinceLastMessage: number | null;
         }> = [];
 
-        for (const [channelId, history] of Array.from(this.groupHistory.entries())) {
-            if (history.length === 0) continue;
+        const allChannelIds = new Set([...Array.from(this.groupHistory.keys()), ...Array.from(this.skippedMessages.keys())]);
+
+        for (const channelId of Array.from(allChannelIds)) {
+            const history = this.groupHistory.get(channelId) || [];
+            const skipped = this.skippedMessages.get(channelId) || [];
+            const lastBotReply = this.lastBotReplyTime.get(channelId) || null;
+            const lastMsg = history.length > 0 ? history[history.length - 1].timestamp : null;
+
             result.push({
-                channelId,
+                chatId: channelId,
+                platform: 'discord',
+                skippedCount: skipped.length,
                 recentMessages: history.slice(-10),
-                lastBotReply: this.lastBotReplyTime.get(channelId) || null,
+                lastBotReply,
+                minutesSinceLastBotReply: lastBotReply ? Math.floor((now - lastBotReply) / 60000) : null,
+                minutesSinceLastMessage: lastMsg ? Math.floor((now - lastMsg) / 60000) : null,
             });
         }
         return result;
+    }
+
+    clearSkippedMessages(channelId: string): void {
+        this.skippedMessages.delete(channelId);
     }
 
     // ── Send methods ──

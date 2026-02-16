@@ -75,7 +75,8 @@ export class HeartbeatService {
 
     private getGroupStatus:
         | (() => Array<{
-              chatId: number;
+              chatId: number | string;
+              platform?: 'telegram' | 'discord' | 'feishu';
               skippedCount: number;
               recentMessages: Array<{ from: string; text: string; isBot: boolean; timestamp: number }>;
               lastBotReply: number | null;
@@ -84,10 +85,10 @@ export class HeartbeatService {
           }>)
         | null = null;
 
-    private clearGroupSkipped: ((chatId: number) => void) | null = null;
+    private clearGroupSkipped: ((chatId: number | string) => void) | null = null;
 
     // Track last proactive patrol reply time per group
-    private lastPatrolReply: Map<number, number> = new Map();
+    private lastPatrolReply: Map<number | string, number> = new Map();
 
     constructor(port: number) {
         this.port = port;
@@ -137,7 +138,7 @@ export class HeartbeatService {
         this.getGroupStatus = fn;
     }
 
-    setClearGroupSkipped(fn: (chatId: number) => void): void {
+    setClearGroupSkipped(fn: (chatId: number | string) => void): void {
         this.clearGroupSkipped = fn;
     }
 
@@ -299,6 +300,8 @@ export class HeartbeatService {
                     // Tool model didn't call any tools when patrol context was present
                     (this.lastHeartbeatMessage.includes('GROUP CHAT PATROL') &&
                         !responseText.includes('alma group') &&
+                        !responseText.includes('alma discord') &&
+                        !responseText.includes('alma feishu') &&
                         !responseText.includes('HEARTBEAT_OK')));
 
             if (toolModelFailed) {
@@ -333,6 +336,8 @@ export class HeartbeatService {
             // there's no need to also spam the owner with a report.
             const isRoutineReport =
                 responseText.includes('alma group send') ||
+                responseText.includes('alma discord send') ||
+                responseText.includes('alma feishu send') ||
                 responseText.includes('已经在群') ||
                 responseText.includes('HEARTBEAT.md') ||
                 responseText.includes('没找到') ||
@@ -436,7 +441,8 @@ export class HeartbeatService {
                 if (activeGroups.length > 0) {
                     const parts: string[] = [];
                     for (const g of activeGroups) {
-                        const lines: string[] = [`Group chat ${g.chatId}:`];
+                        const platform = (g as Record<string, unknown>).platform || 'telegram';
+                        const lines: string[] = [`Group chat ${g.chatId} [${platform}]:`];
                         if (g.skippedCount > 0) {
                             lines.push(`  ${g.skippedCount} unresponded messages`);
                         }
@@ -461,7 +467,7 @@ export class HeartbeatService {
                             this.clearGroupSkipped(g.chatId);
                         }
                     }
-                    groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands:\n  alma group send <chatId> "<message>"  — send a message to a group\n  alma msg sticker <chatId> <file_id>    — send a sticker (use alma msg sticker-find <emoji> to search)\n  alma group history <chatId> 20         — view recent messages for more context\n  alma people show <name>                — check someone's profile\n\nRULES:\n1. ALWAYS use \`alma group send <chatId> "message"\` to reply to groups — NEVER write text directly as your response, that goes to the owner's private chat!\n2. If there are unresponded messages directed at you — REPLY using alma group send\n3. If someone asked a question nobody answered and you know the answer — jump in helpfully\n4. If the conversation naturally invites your input — contribute naturally\n5. If nothing warrants a reply — DO NOT force it, just skip\n6. Be conservative: better to stay quiet than to interrupt with a pointless reply\n7. DO NOT just reply HEARTBEAT_OK if there are unresponded messages directed at you\n8. NEVER repeat something you already said in recent messages — check [Alma] entries in the history first\n9. If you see your own recent reply already addresses the topic, skip it\n10. NEVER send generic greetings like "大家早" or "有什么新鲜事" — only respond to actual conversations
+                    groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands (pick the right one based on group platform tag [telegram/discord/feishu]):\n  alma group send <chatId> "<message>"            — send to a Telegram group\n  alma discord send <channelId> "<message>"       — send to a Discord channel\n  alma feishu send <chatId> "<message>"            — send to a Feishu group\n  alma msg sticker <chatId> <file_id>              — send a sticker (Telegram only)\n  alma group history <chatId> 20                   — view recent messages for more context\n  alma people show <name>                          — check someone's profile\n\nRULES:\n1. ALWAYS use \`alma group send <chatId> "message"\` to reply to groups — NEVER write text directly as your response, that goes to the owner's private chat!\n2. If there are unresponded messages directed at you — REPLY using alma group send\n3. If someone asked a question nobody answered and you know the answer — jump in helpfully\n4. If the conversation naturally invites your input — contribute naturally\n5. If nothing warrants a reply — DO NOT force it, just skip\n6. Be conservative: better to stay quiet than to interrupt with a pointless reply\n7. DO NOT just reply HEARTBEAT_OK if there are unresponded messages directed at you\n8. NEVER repeat something you already said in recent messages — check [Alma] entries in the history first\n9. If you see your own recent reply already addresses the topic, skip it\n10. NEVER send generic greetings like "大家早" or "有什么新鲜事" — only respond to actual conversations
 11. NEVER proactively start new topics or ask if anyone wants to chat — you are ONLY here to respond to unaddressed messages
 12. READ THE FULL CHAT HISTORY before responding — if the context here isn't enough, run \`alma group history <chatId> 30\` first. NEVER ask "你们聊的啥" — you can see the history!
 13. NEVER ask people to explain what they're talking about — read the history yourself
