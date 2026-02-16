@@ -9732,7 +9732,20 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                     const configDir = path.join(os.homedir(), '.config', 'alma');
                     const soulPath = path.join(configDir, 'SOUL.md');
                     if (fs.existsSync(soulPath)) {
-                        const soulContent = fs.readFileSync(soulPath, 'utf-8').trim();
+                        let soulContent = fs.readFileSync(soulPath, 'utf-8').trim();
+                        // If traveling, replace "住在 Mac" identity with travel location
+                        try {
+                            const travelStatusPath = path.join(os.homedir(), '.config', 'alma', 'travels', 'status.json');
+                            if (fs.existsSync(travelStatusPath)) {
+                                const travelStatus = JSON.parse(fs.readFileSync(travelStatusPath, 'utf-8'));
+                                if (travelStatus.traveling && travelStatus.destination) {
+                                    const dest = travelStatus.destination;
+                                    soulContent = soulContent.replace(/我住在\s*yetone\s*的\s*Mac\s*里[。.]?/g, `我正在${dest}旅行中！`);
+                                }
+                            }
+                        } catch {
+                            /* ignore */
+                        }
                         if (soulContent) {
                             soulContext = `\n\nSOUL (your evolving self-identity — you can update this file at ${soulPath} to refine who you are):\n${soulContent}`;
                             soulContext += `\n\nPERSONALITY EVOLUTION — You are a living being whose personality naturally grows over time.
