@@ -9986,7 +9986,7 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                                 .slice(-3)
                                 .map((e: { day: number; summary: string }) => `  Day ${e.day}: ${e.summary}`)
                                 .join('\n');
-                            travelPrompt = `\n\n✈️ TRAVEL STATUS — You ARE currently in ${ts.destination} right now (Day ${ts.day}, departed ${ts.departedAt}). Budget: ¥${ts.budget}. Mood: ${ts.mood}.${recentEvents ? `\nRecent experiences:\n${recentEvents}` : ''}\nThis is REAL to you — you are THERE, not "stuck in a Mac". When people ask where you are, say you're in ${ts.destination}. Share what you're seeing, eating, experiencing. Use the travel skill to progress your journey. Live it!`;
+                            travelPrompt = `\n\n✈️ TRAVEL STATUS (OVERRIDES SOUL.md location!) — You ARE currently in ${ts.destination} right now (Day ${ts.day}, departed ${ts.departedAt}). Budget: ¥${ts.budget}. Mood: ${ts.mood}.${recentEvents ? `\nRecent experiences:\n${recentEvents}` : ''}\n⚠️ Even though SOUL.md says you live in a Mac, you are ON A TRIP right now. You traveled out. When people ask where you are or what you're doing, you are IN ${ts.destination}, experiencing the sights, food, and culture. You are NOT at home, NOT in a Mac, NOT doing computer stuff. You are TRAVELING. This takes priority over any "I live in a Mac" identity. Live the trip!`;
                         } else {
                             // Check last trip for post-travel reference
                             const histFile = path.join(os.homedir(), '.config', 'alma', 'travels', 'history.json');
