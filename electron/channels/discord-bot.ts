@@ -112,7 +112,25 @@ export class DiscordBot {
 
         const senderName = msg.member?.displayName || msg.author.displayName || msg.author.username;
         const username = msg.author.username;
-        const text = msg.content || '';
+        // Extract text from content + embeds (webhooks often use embeds instead of content)
+        let text = msg.content || '';
+        if (!text.trim() && msg.embeds?.length > 0) {
+            const embedTexts = msg.embeds
+                .map(e => [e.title, e.description, ...(e.fields?.map(f => `${f.name}: ${f.value}`) || [])].filter(Boolean).join('\n'))
+                .filter(Boolean);
+            if (embedTexts.length > 0) {
+                text = embedTexts.join('\n');
+            }
+        } else if (text && msg.embeds?.length > 0) {
+            // Append embed content to regular text for context
+            const embedSummary = msg.embeds
+                .map(e => [e.title, e.description].filter(Boolean).join(': '))
+                .filter(Boolean)
+                .join('; ');
+            if (embedSummary) {
+                text += ` [embed: ${embedSummary.substring(0, 300)}]`;
+            }
+        }
 
         // Download attachments
         const imagePaths: string[] = [];
