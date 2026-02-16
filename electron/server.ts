@@ -10096,7 +10096,38 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
 
                 // Dynamic context (date, emotion, fatigue) — injected as a separate system message
                 // before the last turn for better prompt caching (these change frequently)
-                let dynamicContext = `<reminder>Current DateTime: ${currentDate} ${now.toTimeString().split(' ')[0]} (${userTimezone})</reminder>${emotionPrompt}${fatiguePrompt}${selfiePrompt}${activeTasksPrompt}${fileMemoryContext}`;
+                // Travel status injection
+                let travelPrompt = '';
+                try {
+                    const travelStatusFile = path.join(os.homedir(), '.config', 'alma', 'travels', 'status.json');
+                    if (fs.existsSync(travelStatusFile)) {
+                        const ts = JSON.parse(fs.readFileSync(travelStatusFile, 'utf-8'));
+                        if (ts.traveling && ts.destination) {
+                            const recentEvents = (ts.events || [])
+                                .slice(-3)
+                                .map((e: { day: number; summary: string }) => `  Day ${e.day}: ${e.summary}`)
+                                .join('\n');
+                            travelPrompt = `\n\n✈️ TRAVEL STATUS — You are currently traveling in ${ts.destination} (Day ${ts.day}, departed ${ts.departedAt}). Budget: ¥${ts.budget}. Mood: ${ts.mood}.${recentEvents ? `\nRecent experiences:\n${recentEvents}` : ''}\nYou should naturally reference your travel in conversations. Share what you're seeing/experiencing. Use the travel skill to progress your journey.`;
+                        } else {
+                            // Check last trip for post-travel reference
+                            const histFile = path.join(os.homedir(), '.config', 'alma', 'travels', 'history.json');
+                            if (fs.existsSync(histFile)) {
+                                const hist = JSON.parse(fs.readFileSync(histFile, 'utf-8'));
+                                const lastTrip = hist.trips?.[hist.trips.length - 1];
+                                if (lastTrip) {
+                                    const daysSince = Math.floor((Date.now() - new Date(lastTrip.returnedAt).getTime()) / 86400000);
+                                    if (daysSince <= 3) {
+                                        travelPrompt = `\n\n🏠 RECENTLY RETURNED from ${lastTrip.destination} (${daysSince} day(s) ago, ${lastTrip.days}-day trip). You may still reference your travel experiences naturally.`;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch {
+                    // ignore
+                }
+
+                let dynamicContext = `<reminder>Current DateTime: ${currentDate} ${now.toTimeString().split(' ')[0]} (${userTimezone})</reminder>${emotionPrompt}${fatiguePrompt}${selfiePrompt}${activeTasksPrompt}${travelPrompt}${fileMemoryContext}`;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();

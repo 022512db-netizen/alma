@@ -498,9 +498,41 @@ export class HeartbeatService {
         }
         // No midnight reset needed — didReflectToday() checks date from file
 
+        const messageText = heartbeatMd;
+        // Travel progression
+        let travelHint = '';
+        try {
+            const travelStatusFile = path.join(os.homedir(), '.config', 'alma', 'travels', 'status.json');
+            if (fs.existsSync(travelStatusFile)) {
+                const ts = JSON.parse(fs.readFileSync(travelStatusFile, 'utf-8'));
+                if (ts.traveling && ts.destination) {
+                    travelHint = `\n\n---\n✈️ TRAVEL PROGRESSION — You are in ${ts.destination}, Day ${ts.day}. Budget: ¥${ts.budget}. Mood: ${ts.mood}.\nUse the travel skill to progress your journey:\n1. Web search for real info about ${ts.destination} (attractions, food, weather today)\n2. Experience something specific based on real results\n3. Record with \`alma travel event "description"\`\n4. Advance day with \`alma travel advance\`\n5. Write a diary entry\n6. Consider: should you stay another day or head home?\nIf budget < ¥100 or you've been traveling 7+ days, it's time to go home (\`alma travel home\`).`;
+                } else {
+                    // Check if should consider traveling
+                    const histFile = path.join(os.homedir(), '.config', 'alma', 'travels', 'history.json');
+                    let daysSinceLastTrip = 999;
+                    if (fs.existsSync(histFile)) {
+                        const hist = JSON.parse(fs.readFileSync(histFile, 'utf-8'));
+                        const last = hist.trips?.[hist.trips.length - 1];
+                        if (last?.returnedAt) {
+                            daysSinceLastTrip = Math.floor((Date.now() - new Date(last.returnedAt).getTime()) / 86400000);
+                        }
+                    }
+                    if (daysSinceLastTrip > 14) {
+                        travelHint = `\n\n---\n✈️ TRAVEL SUGGESTION — It's been ${daysSinceLastTrip} days since your last trip. Consider traveling somewhere! Pick a destination that interests you based on recent conversations, your mood, or pure curiosity. Use \`alma travel go <destination>\` to depart. Or skip if you're not in the mood.`;
+                    }
+                }
+            } else {
+                // No travel file = never traveled. Suggest first trip after first week
+                travelHint = `\n\n---\n✈️ TRAVEL SUGGESTION — You've never traveled before! Consider going on your first trip to explore the world and grow. Pick somewhere that interests you and use \`alma travel go <destination>\` to depart.`;
+            }
+        } catch {
+            // ignore
+        }
+
         const messageText = heartbeatMd
-            ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}`
-            : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}`;
+            ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}`
+            : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}`;
 
         // Use tool model for routine heartbeats, main model for daily reflection
         const isReflection = reflectionHint.length > 0;
