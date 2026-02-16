@@ -789,7 +789,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     }
                 }
 
-                let fullText = `${platformHint}${groupChatContext}${groupRulesContext}${crossGroupContext}${senderProfileContext}\n\n${text}`;
+                // Safety: ensure all context parts are strings (prevent [object Object] in user messages)
+                const safeStr = (v: unknown) => (typeof v === 'string' ? v : '');
+                let fullText = `${safeStr(platformHint)}${safeStr(groupChatContext)}${safeStr(groupRulesContext)}${safeStr(crossGroupContext)}${safeStr(senderProfileContext)}\n\n${safeStr(text)}`;
                 // If user sent images, include file paths so AI can reference them for editing
                 if (imagePaths && imagePaths.length > 0) {
                     const pathsInfo = imagePaths.map(p => `\`${p}\``).join(', ');
