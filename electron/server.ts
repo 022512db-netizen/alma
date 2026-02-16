@@ -10006,7 +10006,11 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                     // ignore
                 }
 
-                let dynamicContext = `<reminder>Current DateTime: ${currentDate} ${now.toTimeString().split(' ')[0]} (${userTimezone})</reminder>${emotionPrompt}${fatiguePrompt}${selfiePrompt}${activeTasksPrompt}${travelPrompt}${fileMemoryContext}`;
+                // Travel prompt goes into main system prompt (not dynamic context) for stronger authority
+                if (travelPrompt) {
+                    systemPrompt += travelPrompt;
+                }
+                let dynamicContext = `<reminder>Current DateTime: ${currentDate} ${now.toTimeString().split(' ')[0]} (${userTimezone})</reminder>${emotionPrompt}${fatiguePrompt}${selfiePrompt}${activeTasksPrompt}${fileMemoryContext}`;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();
