@@ -9756,6 +9756,21 @@ RULES:
                     console.error('[SOUL] Failed to load SOUL.md:', err instanceof Error ? err.message : err);
                 }
 
+                // Load USER.md — who the owner/user is (preferences, habits, context)
+                let userContext = '';
+                try {
+                    const configDir = path.join(os.homedir(), '.config', 'alma');
+                    const userPath = path.join(configDir, 'USER.md');
+                    if (fs.existsSync(userPath)) {
+                        const userContent = fs.readFileSync(userPath, 'utf-8').trim();
+                        if (userContent) {
+                            userContext = `\n\nUSER PROFILE (your owner/primary user — read this to understand who you're helping):\n${userContent}`;
+                        }
+                    }
+                } catch (err) {
+                    console.error('[USER] Failed to load USER.md:', err instanceof Error ? err.message : err);
+                }
+
                 // Load file-based memory (MEMORY.md + today's daily note)
                 let fileMemoryContext = '';
                 try {
@@ -9798,7 +9813,7 @@ RULES:
                 }
 
                 // Global config directory reference
-                const globalConfigPrompt = `\n\nGLOBAL CONFIG DIRECTORY — All your persistent files live at ~/.config/alma/:\n- SOUL.md — your personality and self-identity (editable)\n- MEMORY.md — long-term curated memory (editable)\n- HEARTBEAT.md — periodic heartbeat task checklist (editable)\n- memory/ — daily notes (memory/YYYY-MM-DD.md)\n- people/ — per-person profiles (people/<name>.md, <name>.avatar.jpg)\n- groups/ — group chat logs and README.md index (groups/<chatId>_<date>.log)\n- chats/ — private chat logs (chats/<chatId>_<date>.log)\n- selfies/ — your selfie album for face consistency (managed via \`alma selfie\` command)\n- skills/ — personal skills (override bundled ones)\n- plugins/ — installed plugins\n- reports/ — auto-generated reports (e.g. people profile summaries)\nAll these files persist across sessions and threads. Read and write them freely.\n\nPEOPLE PROFILE FORMAT — When creating/updating people profiles (people/<name>.md), ALWAYS use YAML frontmatter with platform IDs as strings:\n---\ntelegram_id: "403000703"\ndiscord_id: "123456789"\ndiscord_username: "someone"\nfeishu_id: "ou_xxxxx"\nusername: someone\n---\nProfile content here...\n\nALL IDs must be quoted strings. Include whichever platform IDs you know for the person. This enables cross-platform identity matching.`;
+                const globalConfigPrompt = `\n\nGLOBAL CONFIG DIRECTORY — All your persistent files live at ~/.config/alma/:\n- SOUL.md — your personality and self-identity (editable)\n- USER.md — your owner/primary user's profile (name, preferences, habits — editable)\n- MEMORY.md — long-term curated memory (editable)\n- HEARTBEAT.md — periodic heartbeat task checklist (editable)\n- memory/ — daily notes (memory/YYYY-MM-DD.md)\n- people/ — per-person profiles (people/<name>.md, <name>.avatar.jpg)\n- groups/ — group chat logs and README.md index (groups/<chatId>_<date>.log)\n- chats/ — private chat logs (chats/<chatId>_<date>.log)\n- selfies/ — your selfie album for face consistency (managed via \`alma selfie\` command)\n- skills/ — personal skills (override bundled ones)\n- plugins/ — installed plugins\n- reports/ — auto-generated reports (e.g. people profile summaries)\nAll these files persist across sessions and threads. Read and write them freely.\n\nPEOPLE PROFILE FORMAT — When creating/updating people profiles (people/<name>.md), ALWAYS use YAML frontmatter with platform IDs as strings:\n---\ntelegram_id: "403000703"\ndiscord_id: "123456789"\ndiscord_username: "someone"\nfeishu_id: "ou_xxxxx"\nusername: someone\n---\nProfile content here...\n\nALL IDs must be quoted strings. Include whichever platform IDs you know for the person. This enables cross-platform identity matching.`;
 
                 // Selfie album awareness — count existing selfies so Alma knows its history
                 let selfiePrompt = '';
@@ -9932,7 +9947,7 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                 }
 
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
-                let systemPrompt = almaSystemPrompt + soulContext + globalConfigPrompt + parentThreadPrompt + skillsFirstPrompt;
+                let systemPrompt = almaSystemPrompt + soulContext + userContext + globalConfigPrompt + parentThreadPrompt + skillsFirstPrompt;
 
                 // Active tasks injection
                 let activeTasksPrompt = '';
