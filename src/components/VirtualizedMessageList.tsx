@@ -2,7 +2,7 @@ import { memo, forwardRef, useRef, useImperativeHandle, useCallback, useEffect, 
 import { VList, VListHandle } from 'virtua';
 import { FileUIPart } from 'ai';
 import { ChatMessageCard } from './ChatMessageCard';
-import type { ChatMessage, ChatThreadWithMessages, ToolPermissionRequest, PermissionDecisionAction, RetrievedMemory } from '@/types/chat';
+import type { ChatMessage, ChatThreadWithMessages, RetrievedMemory } from '@/types/chat';
 import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
@@ -18,13 +18,11 @@ export interface VirtualizedMessageListProps {
     toolAnalysisSelectedTools: string[];
     skillAnalysisSelectedSkills: string[];
     retrievedMemories: RetrievedMemory[];
-    pendingPermissionRequests: Map<string, ToolPermissionRequest>;
     subagentMessages?: Map<string, SubagentMessage>;
     deletingMessageIds?: Set<string>;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     onRetryStart?: (messageId: string) => void;
-    onPermissionDecision?: (toolCallId: string, action: PermissionDecisionAction, reason?: string) => void;
     onRollbackRequest?: (messageId: string, mode: 'files-only' | 'files-and-messages') => Promise<void> | void;
     onScroll?: (isNearBottom: boolean, scrollTop: number) => void;
     onVisibleMessageChange?: (messageId: string) => void;
@@ -61,13 +59,11 @@ export const VirtualizedMessageList = memo(
                 toolAnalysisSelectedTools,
                 skillAnalysisSelectedSkills,
                 retrievedMemories,
-                pendingPermissionRequests,
                 subagentMessages,
                 deletingMessageIds,
                 onEditRequest,
                 onBranchRequest,
                 onRetryStart,
-                onPermissionDecision,
                 onRollbackRequest,
                 onScroll,
                 onVisibleMessageChange,
@@ -453,13 +449,11 @@ export const VirtualizedMessageList = memo(
                                 autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
                                 autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
                                 retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
-                                pendingPermissionRequests={pendingPermissionRequests}
                                 subagentMessages={subagentMessages}
                                 isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                                 onEditRequest={onEditRequest}
                                 onBranchRequest={onBranchRequest}
                                 onRetryStart={onRetryStart}
-                                onPermissionDecision={onPermissionDecision}
                                 onRollbackRequest={onRollbackRequest}
                             />
                         </div>
@@ -476,13 +470,11 @@ export const VirtualizedMessageList = memo(
                     toolAnalysisSelectedTools,
                     skillAnalysisSelectedSkills,
                     retrievedMemories,
-                    pendingPermissionRequests,
                     subagentMessages,
                     deletingMessageIds,
                     onEditRequest,
                     onBranchRequest,
                     onRetryStart,
-                    onPermissionDecision,
                     onRollbackRequest,
                 ]
             );

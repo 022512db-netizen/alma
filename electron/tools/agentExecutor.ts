@@ -307,8 +307,7 @@ export async function executeAgent(
 }> {
     const { maxSteps = 10, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
 
-    // Save and clear tool hooks context so tools in subagent bypass permission checks
-    // When context is null/undefined, permissionManager auto-approves all requests
+    // Save and clear tool hooks context for subagent isolation
     const savedContext = toolHooksContext.getContext();
     toolHooksContext.clearContext();
 

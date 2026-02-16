@@ -1,6 +1,5 @@
 import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, ThreadFileChange, APIServerInfo, UIMessage } from '@/types';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
-import type { PermissionDecisionAction } from '@/types/chat';
 
 class ChatAPIClient {
     private baseURL: string | null = null;
@@ -57,15 +56,12 @@ class ChatAPIClient {
 
         this.threadSyncWs.onmessage = event => {
             // Try to quickly peek at message type to determine priority
-            // Permission messages need immediate handling for responsive UI
-            // thread_generating and todo_update also need immediate handling for UI state updates
+            // High priority messages need immediate handling for UI state updates
             const rawData = event.data;
 
             const isHighPriority =
                 typeof rawData === 'string' &&
-                (rawData.includes('"type":"permission_request"') ||
-                    rawData.includes('"type":"permission_decision"') ||
-                    rawData.includes('"type":"generation_stopped"') ||
+                (rawData.includes('"type":"generation_stopped"') ||
                     rawData.includes('"type":"generation_error"') ||
                     rawData.includes('"type":"thread_generating"') ||
                     rawData.includes('"type":"todo_update"') ||
@@ -250,21 +246,6 @@ class ChatAPIClient {
         return this.request<{ activePath: string[] }>(`/api/messages/${messageId}/switch-version`, {
             method: 'POST',
             body: JSON.stringify({ direction }),
-        });
-    }
-
-    /**
-     * Submit a permission decision for a tool call.
-     * This will notify the permission manager to resolve the pending request,
-     * allowing the tool to either execute or be rejected.
-     * @param toolCallId - The tool call ID to submit decision for
-     * @param decision - The decision: 'approved', 'approved_all', or 'denied'
-     * @param reason - Optional reason for denial
-     */
-    async submitToolPermissionDecision(toolCallId: string, decision: PermissionDecisionAction, reason?: string): Promise<{ success: boolean }> {
-        return this.request<{ success: boolean }>(`/api/tools/${toolCallId}/permission`, {
-            method: 'POST',
-            body: JSON.stringify({ decision, reason }),
         });
     }
 

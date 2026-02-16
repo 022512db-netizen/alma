@@ -744,7 +744,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         messageData.metadata?.createdMemories?.length ||
                         messageData.metadata?.deletedMemories?.length;
                     // Check if message_updated has new parts (e.g., tool parts added by ensureToolPartInMessage
-                    // when permission_request arrives before tool_call for some providers)
+                    // when new parts are added by the server)
                     const currentPartsCount = accumulatedMessageBeforeSync?.message.parts?.length || 0;
                     const updatedPartsCount = messageData.message.parts?.length || 0;
                     const hasNewParts = updatedPartsCount > currentPartsCount;

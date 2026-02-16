@@ -301,16 +301,6 @@ class NewChatThreadManager {
         }
     }
 
-    // Tool permission decision
-    async submitToolPermissionDecision(toolCallId: string, decision: 'approved' | 'approved_all' | 'denied', reason?: string): Promise<void> {
-        try {
-            await chatApiClient.submitToolPermissionDecision(toolCallId, decision, reason);
-        } catch (error) {
-            console.error('Failed to submit tool permission decision:', error);
-            throw error;
-        }
-    }
-
     // Stop generation
     async stopGeneration(threadId: string): Promise<void> {
         try {

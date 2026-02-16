@@ -7,10 +7,9 @@ import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-e
 import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput, BashToolContent } from '@/components/ai-elements/tool';
 import { TaskToolBlock } from '@/components/ai-elements/task-tool';
 import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
-import { ToolPermission } from '@/components/ai-elements/tool-permission';
 import type { SubagentMessage } from '@/types/streaming';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
-import type { ToolPermissionRequest, PermissionDecisionAction, WebSearchResultItem } from '@/types/chat';
+import type { WebSearchResultItem } from '@/types/chat';
 import { collectWebSearchResults } from '@/lib/webSearchUtils';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -354,19 +353,6 @@ function isDynamicToolPart(part: unknown): part is DynamicToolUIPart {
     return isRecord(part) && part.type === 'dynamic-tool';
 }
 
-// Helper to check if a tool part has a permission request
-function hasPermissionRequest(part: ToolUIPart | DynamicToolUIPart): boolean {
-    return isRecord(part) && 'permissionRequest' in part && part.permissionRequest != null;
-}
-
-// Helper to get permission request from a tool part
-function getPermissionRequest(part: ToolUIPart | DynamicToolUIPart): ToolPermissionRequest | undefined {
-    if (hasPermissionRequest(part)) {
-        return (part as unknown as { permissionRequest?: ToolPermissionRequest }).permissionRequest;
-    }
-    return undefined;
-}
-
 function getToolExecutionDuration(part: ToolUIPart | DynamicToolUIPart): number | undefined {
     const candidate = (part as { executionDurationMs?: unknown }).executionDurationMs;
     return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : undefined;
@@ -550,11 +536,9 @@ function formatToolNameWithRelativePath(toolName: unknown): string {
 
 interface ToolCallBlockProps {
     part: ToolUIPart | DynamicToolUIPart;
-    pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
-    onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
 }
 
-const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionRequests, onPermissionDecision }: ToolCallBlockProps) {
+const ToolCallBlock = memo(function ToolCallBlock({ part }: ToolCallBlockProps) {
     const rawToolName = extractRawToolName(part);
     const toolName = formatToolNameWithRelativePath(rawToolName);
     const metadata: Array<{ label: string; value: string }> = [{ label: 'Call ID', value: part.toolCallId }];
@@ -567,37 +551,6 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
         metadata.push({ label: 'Duration', value: formattedDuration });
     }
 
-    // Get permission request - check both the part itself and the pending requests map
-    // pendingPermissionRequests takes priority as it contains the latest user decision (optimistic update)
-    const partPermissionRequest = getPermissionRequest(part);
-    const pendingPermissionRequest = pendingPermissionRequests?.get(part.toolCallId);
-    const permissionRequest = pendingPermissionRequest || partPermissionRequest;
-
-    // Calculate effective state based on permission request
-    // When approved, use part.state directly to avoid getToolPartState re-checking the old partPermissionRequest
-    const effectiveState = permissionRequest
-        ? permissionRequest.decision === 'pending'
-            ? 'permission-requested'
-            : permissionRequest.decision === 'denied'
-              ? 'permission-denied'
-              : part.state
-        : part.state;
-    const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
-
-    const handlePermissionDecision = useCallback(
-        async (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => {
-            if (onPermissionDecision) {
-                setIsSubmittingDecision(true);
-                try {
-                    onPermissionDecision(toolCallId, decision, reason);
-                } finally {
-                    setIsSubmittingDecision(false);
-                }
-            }
-        },
-        [onPermissionDecision]
-    );
-
     const isBashTool = toolName === 'Bash';
     const shouldAutoExpand = toolName === 'Edit' || toolName === 'Write' || isBashTool;
 
@@ -606,7 +559,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
             <ToolCollapsible defaultOpen={shouldAutoExpand}>
                 <ToolHeader
                     type={toolName}
-                    state={effectiveState}
+                    state={part.state}
                     durationLabel={formattedDuration}
                     toolName={toolName}
                     input={'input' in part ? part.input : undefined}
@@ -619,7 +572,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
                         streamingOutput={
                             'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
                         }
-                        isStreaming={effectiveState === 'input-available'}
+                        isStreaming={part.state === 'input-available'}
                     />
                 ) : (
                     <ToolContent>
@@ -631,7 +584,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
                             streamingOutput={
                                 'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
                             }
-                            isStreaming={effectiveState === 'input-available'}
+                            isStreaming={part.state === 'input-available'}
                         />
                         {metadata.length > 0 && (
                             <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
@@ -645,15 +598,6 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
                     </ToolContent>
                 )}
             </ToolCollapsible>
-            {/* Permission request UI - rendered below the tool */}
-            {permissionRequest && (
-                <ToolPermission
-                    permissionRequest={permissionRequest}
-                    toolCallId={part.toolCallId}
-                    onDecision={onPermissionDecision ? handlePermissionDecision : undefined}
-                    disabled={isSubmittingDecision}
-                />
-            )}
         </div>
     );
 });
@@ -798,9 +742,7 @@ interface ChatMessageContentProps {
     autoSelectedTools?: string[];
     autoSelectedSkills?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
-    pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
     subagentMessages?: Map<string, SubagentMessage>;
-    onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
 }
 
 const ChatMessageContent = memo(function ChatMessageContent({
@@ -811,9 +753,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
     autoSelectedTools: streamingAutoSelectedTools,
     autoSelectedSkills: streamingAutoSelectedSkills,
     retrievedMemories: streamingRetrievedMemories,
-    pendingPermissionRequests,
     subagentMessages,
-    onPermissionDecision,
 }: ChatMessageContentProps) {
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
@@ -1333,11 +1273,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
 
                                 return (
                                     <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                        <ToolCallBlock
-                                            part={part}
-                                            pendingPermissionRequests={pendingPermissionRequests}
-                                            onPermissionDecision={onPermissionDecision}
-                                        />
+                                        <ToolCallBlock part={part} />
                                     </div>
                                 );
                             }
@@ -1468,13 +1404,11 @@ interface ChatMessageProps {
     autoSelectedTools?: string[];
     autoSelectedSkills?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
-    pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
     subagentMessages?: Map<string, SubagentMessage>;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     onRetryStart?: (messageId: string) => void;
     onRollbackRequest?: (messageId: string, mode: 'files-only' | 'files-and-messages') => Promise<void> | void;
-    onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
     isDeleting?: boolean;
 }
 
@@ -1489,13 +1423,11 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     autoSelectedTools,
     autoSelectedSkills,
     retrievedMemories,
-    pendingPermissionRequests,
     subagentMessages,
     onEditRequest,
     onBranchRequest,
     onRetryStart,
     onRollbackRequest,
-    onPermissionDecision,
     isDeleting = false,
 }: ChatMessageProps) {
     const renderStart = performance.now();
@@ -2131,9 +2063,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 autoSelectedTools={autoSelectedTools}
                 autoSelectedSkills={autoSelectedSkills}
                 retrievedMemories={retrievedMemories}
-                pendingPermissionRequests={pendingPermissionRequests}
                 subagentMessages={subagentMessages}
-                onPermissionDecision={onPermissionDecision}
             />
 
             {/* Hover toolbar below the bubble */}

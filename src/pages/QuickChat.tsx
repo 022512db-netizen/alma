@@ -24,7 +24,6 @@ import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
-import type { PermissionDecisionAction } from '@/types/chat';
 import { deltaAccumulator } from '@/lib/deltaAccumulator';
 import type { MessageDeltaPayload } from '@/types/streaming';
 
@@ -464,15 +463,6 @@ export function QuickChat() {
         }
     }, [retryingMessageId, currentThread]);
 
-    // Handle tool permission decision
-    const handlePermissionDecision = useCallback(async (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => {
-        try {
-            await chatThreadManager.submitToolPermissionDecision(toolCallId, decision, reason);
-        } catch (error) {
-            console.error('Failed to submit permission decision:', error);
-        }
-    }, []);
-
     useEffect(() => {
         if (models.length > 0 && !selectedModel) {
             const firstModel = `${models[0].providerId}:${models[0].id}`;
@@ -803,7 +793,6 @@ export function QuickChat() {
                                             setRetryingMessageId(messageId);
                                             setIsLoading(true);
                                         }}
-                                        onPermissionDecision={handlePermissionDecision}
                                     />
                                 );
                             })}

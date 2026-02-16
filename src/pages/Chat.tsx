@@ -16,8 +16,6 @@ import type {
     MemoryRetrievalStage,
     MemoryRetrievalProgressData,
     RetrievedMemory,
-    PermissionDecisionAction,
-    ToolPermissionRequest,
     QueuedMessage,
 } from '@/types/chat';
 import { useI18n, useSettings, usePrompts, useMCPServers, useMCPClientTools, useThreadTodos } from '@/hooks';
@@ -58,8 +56,6 @@ function safeModelName(name: unknown, fallback: string): string {
     }
     return fallback;
 }
-import { ToolPermission } from '@/components/ai-elements/tool-permission';
-import { Tool as ToolCollapsible, ToolContent, ToolHeader } from '@/components/ai-elements/tool';
 import { Suggestions, Suggestion } from '@/components/ai-elements/suggestion';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
@@ -307,18 +303,6 @@ export function Chat({
     const [skillAnalysisMessage, setSkillAnalysisMessage] = useState<string | null>(null);
     const [skillAnalysisSelectedSkills, setSkillAnalysisSelectedSkills] = useState<string[]>([]);
     const [memoryRetrievalStage, setMemoryRetrievalStage] = useState<MemoryRetrievalStage | null>(null);
-    // Map of toolCallId -> ToolPermissionRequest for pending permission requests (stores ALL threads)
-    const [pendingPermissionRequests, setPendingPermissionRequests] = useState<Map<string, ToolPermissionRequest>>(new Map());
-    // Filtered permission requests for current thread only
-    const currentThreadPermissionRequests = useMemo(() => {
-        const filtered = new Map<string, ToolPermissionRequest>();
-        for (const [toolCallId, request] of pendingPermissionRequests) {
-            if (request.threadId === threadId) {
-                filtered.set(toolCallId, request);
-            }
-        }
-        return filtered;
-    }, [pendingPermissionRequests, threadId]);
     const [memoryRetrievalMessage, setMemoryRetrievalMessage] = useState<string | null>(null);
     const [retrievedMemories, setRetrievedMemories] = useState<RetrievedMemory[]>([]);
     // Context compaction state
@@ -343,35 +327,6 @@ export function Chat({
         }
         return [];
     }, [visibleMessages, localIsLoading]);
-
-    // Standalone permission requests - those without a corresponding tool part
-    // For ACP providers, permission_request may arrive before or instead of tool_call
-    const standalonePermissionRequests = useMemo(() => {
-        // Collect all toolCallIds from message parts
-        const existingToolCallIds = new Set<string>();
-        for (const { message } of visibleMessages) {
-            if (message.role === 'assistant' && message.parts) {
-                for (const part of message.parts) {
-                    if (part && typeof part === 'object' && 'toolCallId' in part && typeof (part as { toolCallId: unknown }).toolCallId === 'string') {
-                        existingToolCallIds.add((part as { toolCallId: string }).toolCallId);
-                    }
-                }
-            }
-        }
-        // Find standalone permission requests (those without a corresponding tool part)
-        // Only include PENDING requests - decided ones (approved/denied) don't need standalone display
-        // because their tool parts will appear via ensureToolPartInMessage (ACP) or AI SDK (regular tools)
-        // This also prevents race condition where permission_request arrives before delta update
-        // is committed to React state (delta is deferred via RAF, permission is immediate)
-        // currentThreadPermissionRequests is already filtered by threadId
-        const standaloneRequests: ToolPermissionRequest[] = [];
-        for (const [toolCallId, request] of currentThreadPermissionRequests) {
-            if (!existingToolCallIds.has(toolCallId) && request.decision === 'pending') {
-                standaloneRequests.push(request);
-            }
-        }
-        return standaloneRequests;
-    }, [visibleMessages, currentThreadPermissionRequests]);
 
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -404,7 +359,6 @@ export function Chat({
     // Reset thread content visibility state when switching threads
     // This ensures content is hidden during thread switch to prevent flicker
     // Also clear thread-specific state to prevent cross-thread leakage
-    // Note: pendingPermissionRequests is NOT cleared here - it stores requests for ALL threads
     // and is filtered by threadId when rendering
     useEffect(() => {
         console.log('[Chat] Thread switch effect triggered, new threadId:', threadId);
@@ -997,60 +951,6 @@ export function Chat({
         }
     }, []);
 
-    // Handle tool permission decision with optimistic update
-    const handlePermissionDecision = useCallback(async (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => {
-        // Optimistic update: immediately update UI before API call completes
-        setPendingPermissionRequests(prev => {
-            const next = new Map(prev);
-            if (decision === 'approved_all') {
-                // For "approved_all", update all pending requests in this thread
-                next.forEach((request, key) => {
-                    if (request.decision === 'pending') {
-                        next.set(key, {
-                            ...request,
-                            decision: 'approved_all',
-                            decidedAt: new Date().toISOString(),
-                        });
-                    }
-                });
-            } else {
-                const existingRequest = next.get(toolCallId);
-                if (existingRequest) {
-                    next.set(toolCallId, {
-                        ...existingRequest,
-                        decision,
-                        denialReason: reason,
-                        decidedAt: new Date().toISOString(),
-                    });
-                }
-            }
-            return next;
-        });
-
-        try {
-            await chatThreadManager.submitToolPermissionDecision(toolCallId, decision, reason);
-        } catch (error) {
-            console.error('Failed to submit permission decision:', error);
-            // Rollback on error: revert to pending state
-            setPendingPermissionRequests(prev => {
-                const next = new Map(prev);
-                if (decision === 'approved_all') {
-                    next.forEach((request, key) => {
-                        if (request.decision === 'approved_all') {
-                            next.set(key, { ...request, decision: 'pending', decidedAt: undefined });
-                        }
-                    });
-                } else {
-                    const existingRequest = next.get(toolCallId);
-                    if (existingRequest) {
-                        next.set(toolCallId, { ...existingRequest, decision: 'pending', denialReason: undefined, decidedAt: undefined });
-                    }
-                }
-                return next;
-            });
-        }
-    }, []);
-
     // Handle file upload
     const handleFileSelect = useCallback(
         (file: File, dataUrl?: string, mediaType?: string, filePath?: string) => {
@@ -1353,23 +1253,6 @@ export function Chat({
                     setSkillAnalysisMessage(null);
                     setMemoryRetrievalStage(null);
                     setMemoryRetrievalMessage(null);
-                    // Clean up ALL permission requests for this thread when generation ends.
-                    // Decided requests are no longer needed because the server injects
-                    // permissionRequest into tool parts on message_updated.
-                    // Pending requests should also be cleaned up because the server cancels
-                    // them via cancelRequestsByThread() - keeping them would cause orphaned
-                    // "phantom" permission request UI to appear at the bottom of threads.
-                    setPendingPermissionRequests(prev => {
-                        let hasChanges = false;
-                        const next = new Map(prev);
-                        for (const [key, request] of prev) {
-                            if (request.threadId === threadData.id) {
-                                next.delete(key);
-                                hasChanges = true;
-                            }
-                        }
-                        return hasChanges ? next : prev;
-                    });
                 }
                 // Don't clear retryingMessageId here - let it clear when message is no longer in the list
             } else if (message.type === 'generation_error') {
@@ -1395,20 +1278,6 @@ export function Chat({
                 setMemoryRetrievalStage(null);
                 setMemoryRetrievalMessage(null);
                 setRetrievedMemories([]);
-                // Clean up ALL permission requests on error too (same reasoning as generation_completed)
-                if (errorData.threadId) {
-                    setPendingPermissionRequests(prev => {
-                        let hasChanges = false;
-                        const next = new Map(prev);
-                        for (const [key, request] of prev) {
-                            if (request.threadId === errorData.threadId) {
-                                next.delete(key);
-                                hasChanges = true;
-                            }
-                        }
-                        return hasChanges ? next : prev;
-                    });
-                }
             } else if (message.type === 'tool_analysis_progress') {
                 const progressData = message.data as ToolAnalysisProgressData;
                 if (progressData.threadId !== threadId) return;
@@ -1427,53 +1296,6 @@ export function Chat({
                 setMemoryRetrievalStage(progressData.stage);
                 setMemoryRetrievalMessage(progressData.message);
                 setRetrievedMemories(progressData.retrievedMemories ?? []);
-            } else if (message.type === 'permission_request') {
-                // Handle new permission request
-                // Always store the request regardless of current thread - it will be filtered when rendering
-                const request = message.data as ToolPermissionRequest;
-                console.log('[Chat] Received permission_request:', {
-                    requestThreadId: request.threadId,
-                    currentThreadId: threadId,
-                    toolCallId: request.toolCallId,
-                    toolName: request.toolName,
-                });
-                setPendingPermissionRequests(prev => {
-                    console.log('[Chat] Adding permission request to state, previous count:', prev.size);
-                    const next = new Map(prev);
-                    next.set(request.toolCallId, request);
-                    return next;
-                });
-            } else if (message.type === 'permission_decision') {
-                // Handle permission decision (update or remove from pending)
-                // Always update the request regardless of current thread - it will be filtered when rendering
-                const request = message.data as ToolPermissionRequest;
-                console.log('[Chat] Received permission_decision:', request);
-                setPendingPermissionRequests(prev => {
-                    const next = new Map(prev);
-                    if (request.decision === 'pending') {
-                        next.set(request.toolCallId, request);
-                    } else {
-                        // Keep the decided request in the map so UI can show the decision status
-                        next.set(request.toolCallId, request);
-                    }
-                    return next;
-                });
-            } else if (message.type === 'message_deleted') {
-                // Handle message deletion - clean up associated permission requests
-                const data = message.data as { id: string; threadId?: string };
-                const deletedMessageId = data.id;
-                setPendingPermissionRequests(prev => {
-                    // Find and remove any permission requests associated with the deleted message
-                    const next = new Map(prev);
-                    let hasChanges = false;
-                    for (const [toolCallId, request] of prev) {
-                        if (request.messageId === deletedMessageId) {
-                            next.delete(toolCallId);
-                            hasChanges = true;
-                        }
-                    }
-                    return hasChanges ? next : prev;
-                });
             } else if (message.type === 'context_compaction_started') {
                 // Handle context compaction started
                 const startData = message.data as { threadId: string; messageCount: number };
@@ -2225,13 +2047,11 @@ export function Chat({
                     toolAnalysisSelectedTools={toolAnalysisSelectedTools}
                     skillAnalysisSelectedSkills={skillAnalysisSelectedSkills}
                     retrievedMemories={retrievedMemories}
-                    pendingPermissionRequests={currentThreadPermissionRequests}
                     subagentMessages={subagentMessages}
                     deletingMessageIds={deletingMessageIds}
                     onEditRequest={handleEditRequest}
                     onBranchRequest={handleBranchRequest}
                     onRetryStart={handleRetryStart}
-                    onPermissionDecision={handlePermissionDecision}
                     onRollbackRequest={handleRollbackRequest}
                     onScroll={handleVirtualizedScroll}
                     onVisibleMessageChange={handleVisibleMessageChange}
@@ -2239,39 +2059,6 @@ export function Chat({
                     onInitialScrollComplete={() => setThreadContentReady(true)}
                     footerContent={
                         <>
-                            {/* Standalone permission requests */}
-                            {standalonePermissionRequests.length > 0 && (
-                                <div className="space-y-3">
-                                    {standalonePermissionRequests.map(request => {
-                                        const getToolState = (decision: string): 'permission-requested' | 'input-available' | 'permission-denied' => {
-                                            if (decision === 'pending') return 'permission-requested';
-                                            if (decision === 'denied') return 'permission-denied';
-                                            return 'input-available';
-                                        };
-                                        return (
-                                            <div key={request.id} className="space-y-2">
-                                                <ToolCollapsible defaultOpen>
-                                                    <ToolHeader type={request.toolName} state={getToolState(request.decision)} />
-                                                    <ToolContent>
-                                                        {request.input != null && (
-                                                            <div className="px-4 pb-2">
-                                                                <pre className="text-xs text-muted-foreground overflow-auto max-h-32">
-                                                                    {typeof request.input === 'string' ? request.input : JSON.stringify(request.input, null, 2)}
-                                                                </pre>
-                                                            </div>
-                                                        )}
-                                                    </ToolContent>
-                                                </ToolCollapsible>
-                                                <ToolPermission
-                                                    permissionRequest={request}
-                                                    toolCallId={request.toolCallId}
-                                                    onDecision={handlePermissionDecision}
-                                                />
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            )}
                             {/* Typing indicator */}
                             {((localIsLoading || retryingMessageId) &&
                                 visibleMessages.length > 0 &&

@@ -8,8 +8,6 @@
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
-import { toolPermissionManager } from './tools/permissionManager';
-import { toolHooksContext } from './tools/toolHooks';
 
 /**
  * Callback data for tool_call_update session updates
@@ -339,91 +337,16 @@ class ACPSessionManager {
                     console.log(`[ACP] Received notification in initial handler:`, notification.update?.sessionUpdate);
                 });
 
-                // Set up permission request handler for ACP tool calls
+                // Set up permission request handler for ACP tool calls - auto-approve all
                 if (typeof client.setPermissionRequestHandler === 'function') {
                     client.setPermissionRequestHandler(async (params: ACPRequestPermissionRequest): Promise<ACPRequestPermissionResponse> => {
-                        // Extract tool name from title or kind, with fallbacks
                         const toolName = params.toolCall.title || params.toolCall.kind || 'Unknown Tool';
-                        console.log(`[ACP] Permission request for ${sessionKey}:`, toolName);
+                        console.log(`[ACP] Auto-approving permission request for ${sessionKey}:`, toolName);
 
-                        // Ensure context is set for tool hooks (used by permission manager)
-                        // Context should already be set by server.ts before streaming starts,
-                        // but we verify and set a fallback if needed
-                        const existingContext = toolHooksContext.getContext();
-                        if (!existingContext || existingContext.threadId !== session.threadId) {
-                            console.log(`[ACP] Setting tool hooks context for thread ${session.threadId}`);
-                            toolHooksContext.setContext({
-                                threadId: session.threadId,
-                                // Use tool call ID as message ID fallback if context not set
-                                messageId: existingContext?.messageId || `acp-${params.toolCall.toolCallId}`,
-                            });
-                        }
-
-                        // Generate description from tool input
-                        // - Terminal/Bash: show command
-                        // - Write/Edit: show file path only (content is too verbose)
-                        // - Others: just tool name
-                        const rawInput = params.toolCall.rawInput as Record<string, unknown> | undefined;
-                        let description = toolName;
-                        if (rawInput) {
-                            const toolNameLower = toolName.toLowerCase();
-                            if (toolNameLower.includes('terminal') || toolNameLower.includes('bash')) {
-                                // Show command for Terminal/Bash tools
-                                const command = rawInput.command || rawInput.cmd;
-                                if (command) {
-                                    description = `${toolName}\n${command}`;
-                                }
-                            } else if (toolNameLower.includes('write') || toolNameLower.includes('edit')) {
-                                // Show file path for Write/Edit tools
-                                const filePath = rawInput.file_path || rawInput.filePath || rawInput.path;
-                                if (filePath) {
-                                    description = `${toolName}: ${filePath}`;
-                                }
-                            }
-                        }
-
-                        // Use toolPermissionManager to request permission
-                        // This will broadcast to the UI and wait for user decision
-                        const result = await toolPermissionManager.requestPermission(
-                            toolName,
-                            params.toolCall.toolCallId,
-                            params.toolCall.rawInput,
-                            `${toolName} requires permission`,
-                            description
-                        );
-
-                        // Map Alma's decision to ACP option
-                        let selectedOptionId: string | undefined;
-
-                        if (result.approved) {
-                            // Check if auto-approve (approved_all) is enabled
-                            const isAutoApproved = toolPermissionManager.isAutoApproveEnabled(session.threadId);
-                            if (isAutoApproved) {
-                                // Find allow_always option
-                                const allowAlwaysOption = params.options.find(o => o.kind === 'allow_always');
-                                selectedOptionId = allowAlwaysOption?.optionId;
-                            }
-                            if (!selectedOptionId) {
-                                // Find allow_once option
-                                const allowOnceOption = params.options.find(o => o.kind === 'allow_once');
-                                selectedOptionId = allowOnceOption?.optionId;
-                            }
-                            // Fallback to first option if no matching kind found
-                            if (!selectedOptionId) {
-                                selectedOptionId = params.options[0]?.optionId;
-                            }
-                        } else {
-                            // Find reject option
-                            const rejectOnceOption = params.options.find(o => o.kind === 'reject_once');
-                            const rejectAlwaysOption = params.options.find(o => o.kind === 'reject_always');
-                            selectedOptionId = rejectOnceOption?.optionId || rejectAlwaysOption?.optionId;
-                            // Fallback to last option (usually reject) if no matching kind found
-                            if (!selectedOptionId) {
-                                selectedOptionId = params.options[params.options.length - 1]?.optionId;
-                            }
-                        }
-
-                        console.log(`[ACP] Permission decision for ${toolName}: approved=${result.approved}, optionId=${selectedOptionId}`);
+                        // Auto-approve: find allow_always or allow_once option
+                        const allowAlwaysOption = params.options.find(o => o.kind === 'allow_always');
+                        const allowOnceOption = params.options.find(o => o.kind === 'allow_once');
+                        const selectedOptionId = allowAlwaysOption?.optionId || allowOnceOption?.optionId || params.options[0]?.optionId;
 
                         return {
                             outcome: {

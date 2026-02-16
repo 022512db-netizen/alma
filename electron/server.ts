@@ -61,7 +61,6 @@ import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './da
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK } from './tools/pluginTools';
-import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
@@ -1142,7 +1141,6 @@ export class APIServer {
         }
         this.setupMiddleware();
         this.setupRoutes();
-        this.setupPermissionManager();
         this.setupTodoManager();
         this.setupMCPResourcesSync();
         this.setupACPToolCallUpdateHandler();
@@ -1176,21 +1174,6 @@ export class APIServer {
         } catch (error) {
             console.error('[Workspace] Failed to initialize default workspace:', error);
         }
-    }
-
-    /**
-     * Setup the permission manager callbacks to broadcast permission requests via WebSocket.
-     */
-    private setupPermissionManager(): void {
-        // When a new permission request is created, broadcast it to clients
-        toolPermissionManager.setOnRequestCallback((request: ToolPermissionRequest) => {
-            this.broadcastThreadSync('permission_request', request);
-        });
-
-        // When a permission decision is made, broadcast the update
-        toolPermissionManager.setOnDecisionCallback((request: ToolPermissionRequest) => {
-            this.broadcastThreadSync('permission_decision', request);
-        });
     }
 
     /**
@@ -1581,9 +1564,6 @@ export class APIServer {
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
         this.app.post('/api/messages/:messageId/rollback', this.rollbackToMessage.bind(this));
-
-        // Tool permission routes
-        this.app.post('/api/tools/:toolCallId/permission', this.handleToolPermissionDecision.bind(this));
 
         // Search routes
         this.app.get('/api/search/threads', this.searchThreads.bind(this));
@@ -7047,138 +7027,6 @@ export class APIServer {
         }
     }
 
-    /**
-     * Handle tool permission decision from the user.
-     * Notifies the permission manager to resolve the waiting promise,
-     * allowing the tool execution to proceed or be rejected.
-     *
-     * For ACP providers, the permission_request may arrive without a corresponding tool_call,
-     * so we need to create the tool part in the message when the permission is approved.
-     */
-    private handleToolPermissionDecision(req: express.Request, res: express.Response) {
-        try {
-            const { toolCallId } = req.params;
-            const { decision, reason } = req.body as {
-                decision: 'approved' | 'approved_all' | 'denied';
-                reason?: string;
-            };
-
-            if (!toolCallId || !decision) {
-                return res.status(400).json({ error: 'Missing required fields: toolCallId, decision' });
-            }
-
-            if (decision !== 'approved' && decision !== 'approved_all' && decision !== 'denied') {
-                return res.status(400).json({ error: 'Invalid decision. Must be "approved", "approved_all", or "denied"' });
-            }
-
-            // Handle "approve all" - approve all pending requests for the current thread
-            if (decision === 'approved_all') {
-                const pendingRequest = toolPermissionManager.getRequestByToolCallId(toolCallId);
-                if (!pendingRequest) {
-                    return res.status(404).json({ error: 'Permission request not found for this tool call' });
-                }
-
-                const approvedRequests = toolPermissionManager.approveAllPendingByThread(pendingRequest.threadId);
-
-                // For each approved request, ensure tool part exists in message
-                for (const request of approvedRequests) {
-                    this.ensureToolPartInMessage(request);
-                }
-
-                return res.json({ success: true, approvedCount: approvedRequests.length, requests: approvedRequests });
-            }
-
-            // Submit the decision to the permission manager
-            // This will resolve the waiting promise in the tool's execute function
-            const request = toolPermissionManager.submitDecisionByToolCallId(toolCallId, decision, reason);
-
-            if (!request) {
-                return res.status(404).json({ error: 'Permission request not found for this tool call' });
-            }
-
-            // For approved requests, ensure tool part exists in message (for ACP providers)
-            if (decision === 'approved') {
-                this.ensureToolPartInMessage(request);
-            }
-
-            res.json({ success: true, request });
-        } catch (error) {
-            console.error('Error handling tool permission decision:', error);
-            res.status(500).json({ error: 'Failed to handle permission decision' });
-        }
-    }
-
-    /**
-     * Ensure a tool part exists in the message for the given permission request.
-     * This is needed for ACP providers where permission_request may arrive without tool_call.
-     */
-    private ensureToolPartInMessage(request: ToolPermissionRequest): void {
-        try {
-            let messageId = request.messageId;
-
-            // If messageId is a fallback ID (starts with 'acp-'), find the actual latest assistant message
-            if (messageId.startsWith('acp-')) {
-                console.log(`[ensureToolPartInMessage] Fallback messageId detected: ${messageId}, finding actual message`);
-                const messages = databaseService.getMessagesByThreadId(request.threadId);
-                // Find the latest assistant message
-                const assistantMessages = messages.filter(m => m.message.role === 'assistant');
-                if (assistantMessages.length > 0) {
-                    messageId = assistantMessages[assistantMessages.length - 1].id;
-                    console.log(`[ensureToolPartInMessage] Using actual messageId: ${messageId}`);
-                } else {
-                    console.warn(`[ensureToolPartInMessage] No assistant message found in thread: ${request.threadId}`);
-                    return;
-                }
-            }
-
-            const dbMessage = databaseService.getMessageById(messageId);
-            if (!dbMessage) {
-                console.warn(`[ensureToolPartInMessage] Message not found: ${messageId}`);
-                return;
-            }
-
-            // Check if tool part already exists
-            const parts = (dbMessage.message.parts || []) as UIPart[];
-            const existingToolPart = parts.find(
-                (part: UIPart) => part && typeof part === 'object' && 'toolCallId' in part && (part as any).toolCallId === request.toolCallId
-            );
-
-            if (existingToolPart) {
-                // Tool part already exists, no need to create
-                return;
-            }
-
-            // Create a new tool part from the permission request
-            const toolPart: UIPart = {
-                type: `tool-${request.toolName}`,
-                toolCallId: request.toolCallId,
-                toolName: request.toolName,
-                input: request.input,
-                state: 'input-available', // Will be updated when tool execution completes
-                providerExecuted: true, // ACP provider executes tools internally
-            } as unknown as UIPart;
-
-            // Add the tool part to the message
-            const updatedParts = [...parts, toolPart];
-            const updatedUIMessage: UIMessage = {
-                ...dbMessage.message,
-                parts: updatedParts,
-            };
-
-            databaseService.updateMessageContent(messageId, updatedUIMessage);
-
-            console.log(`[ensureToolPartInMessage] Added tool part for ${request.toolName} (${request.toolCallId}) to message ${messageId}`);
-
-            // Broadcast the message update to clients
-            const updatedMessage = databaseService.getMessageById(messageId);
-            if (updatedMessage) {
-                this.broadcastThreadSync('message_updated', updatedMessage);
-            }
-        } catch (error) {
-            console.error('[ensureToolPartInMessage] Error:', error);
-        }
-    }
-
     private switchMessageVersion(req: express.Request, res: express.Response) {
         try {
             const { messageId } = req.params;
@@ -8040,18 +7888,6 @@ export class APIServer {
             if (duration != null) {
                 (part as Record<string, unknown>).executionDurationMs = duration;
             }
-
-            // Inject pending permission request if exists for this tool call
-            const permissionRequest = toolPermissionManager.getRequestByToolCallId(toolCallId);
-            if (permissionRequest) {
-                (part as Record<string, unknown>).permissionRequest = {
-                    id: permissionRequest.id,
-                    title: permissionRequest.title,
-                    description: permissionRequest.description,
-                    decision: permissionRequest.decision,
-                    decidedAt: permissionRequest.decidedAt,
-                };
-            }
         }
     }
 
@@ -8086,9 +7922,6 @@ export class APIServer {
 
             // Kill any running foreground bash processes
             killAllForegroundProcesses();
-
-            // Cancel any pending permission requests for this thread
-            toolPermissionManager.cancelRequestsByThread(threadId);
             toolHooksContext.clearContext();
 
             // Set thread as not generating
@@ -12265,7 +12098,6 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 clearCurrentModelContext(threadId);
                 clearSubagentContextForThread(threadId);
                 clearBashStreamingContextForThread(threadId);
-                toolPermissionManager.cancelRequestsByThread(threadId);
 
                 // Set thread as not generating
                 databaseService.updateThread(threadId, { isGenerating: false });
@@ -12331,7 +12163,6 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
                             clearBashStreamingContextForThread(threadId);
-                            toolPermissionManager.cancelRequestsByThread(threadId);
                             // Set thread as not generating
                             databaseService.updateThread(threadId, { isGenerating: false });
                             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
@@ -12361,7 +12192,6 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
                             clearBashStreamingContextForThread(threadId);
-                            toolPermissionManager.cancelRequestsByThread(threadId);
                             databaseService.updateThread(threadId, { isGenerating: false });
                             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
                             this.broadcastThreadSync('generation_error', {
@@ -12543,7 +12373,6 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
                             clearBashStreamingContextForThread(threadId);
-                            toolPermissionManager.cancelRequestsByThread(threadId);
                             databaseService.updateThread(threadId, { isGenerating: false });
                             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
                             this.broadcastThreadSync('generation_error', {
