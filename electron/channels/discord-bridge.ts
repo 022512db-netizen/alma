@@ -368,9 +368,12 @@ export class DiscordBridge {
 
             if (this.ws?.readyState === WebSocket.OPEN) {
                 const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
-                const platformHint = `[System: The user is chatting via Discord (username: @${username || 'unknown'}, channelId: ${channelId}). You live on the user's ${osName} computer. Discord is just the communication channel. You have full access to the OS.
+                const guildId = this.settings.allowedGuildIds?.[0] || '';
+                const platformHint = `[System: The user is chatting via Discord (username: @${username || 'unknown'}, channelId: ${channelId}, guildId: ${guildId}). You live on the user's ${osName} computer. Discord is just the communication channel. You have full access to the OS.
 
 CRITICAL — TEXT FORMATTING: Discord supports basic Markdown (bold, italic, code, code blocks). Keep responses concise — this is chat, not documentation. Max 2000 chars per message.
+
+MESSAGE LINKS: Discord message link format: https://discord.com/channels/{guildId}/{channelId}/{messageId}. You have guildId and channelId in this prompt, messageId from message context.
 
 KEEP IT SHORT: Chat style. One or two sentences max. Like texting.]`;
 
