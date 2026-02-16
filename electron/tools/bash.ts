@@ -75,74 +75,11 @@ async function detectAndPersistPRFromOutput(stdout: string, stderr: string, cwd:
     }
 }
 
-/**
- * Commands that require sandbox bypass because they need:
- * - Apple Events (inter-process communication)
- * - XPC services
- * - System APIs that sandbox blocks
- */
-const SANDBOX_BYPASS_COMMANDS = [
-    'osascript', // AppleScript - needs Apple Events
-    'automator', // Automator workflows
-    'shortcuts', // Shortcuts app
-    'open -a', // Open specific apps (may need Apple Events)
-    'open -b', // Open by bundle ID
-    'say', // Text-to-speech (needs speech services)
-    'pbcopy', // Clipboard access (system service)
-    'pbpaste', // Clipboard access (system service)
-    'screencapture', // Screen capture (needs screen access)
-    'afplay', // Audio playback (needs audio services)
-    'defaults', // System preferences (needs prefs access)
-];
-
-/**
- * Check if sandbox is enabled in settings
- * Returns false (disabled) by default if settings cannot be read
- */
-function isSandboxEnabledInSettings(): boolean {
-    try {
-        const settings = databaseService.getSettings();
-        if (settings?.settingsData) {
-            const parsed = JSON.parse(settings.settingsData);
-            // Default to false (disabled) if not set
-            return parsed?.security?.sandboxEnabled ?? false;
-        }
-    } catch {
-        // Ignore parse errors
-    }
-    return false;
-}
-
-/**
- * Check if a command requires sandbox bypass
- */
-function requiresSandboxBypass(command: string): boolean {
-    const trimmedCommand = command.trim().toLowerCase();
-
-    for (const bypassCmd of SANDBOX_BYPASS_COMMANDS) {
-        // Check if command starts with or contains the bypass command
-        if (trimmedCommand.startsWith(bypassCmd.toLowerCase())) {
-            return true;
-        }
-        // Also check for piped/chained commands
-        if (
-            trimmedCommand.includes(`| ${bypassCmd.toLowerCase()}`) ||
-            trimmedCommand.includes(`&& ${bypassCmd.toLowerCase()}`) ||
-            trimmedCommand.includes(`; ${bypassCmd.toLowerCase()}`)
-        ) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 const bashInputSchema = z.object({
     command: z.string().min(1),
     description: z.string().optional(),
     timeout: z.number().int().positive().max(600_000).optional(),
     run_in_background: z.boolean().optional().default(false),
-    dangerouslyDisableSandbox: z.boolean().optional().default(false),
 });
 
 const backgroundOutputSchema = z.object({
@@ -169,7 +106,7 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
     description: 'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput.',
     inputSchema: zodSchema(bashInputSchema),
     outputSchema: zodSchema(bashOutputSchema),
-    execute: async ({ command, description, timeout = 120_000, run_in_background = false, dangerouslyDisableSandbox }, options) => {
+    execute: async ({ command, description, timeout = 120_000, run_in_background = false }, options) => {
         // Get the tool call ID from options
         const toolCallId = (options as { toolCallId?: string })?.toolCallId || `bash-${Date.now()}`;
 
@@ -177,25 +114,8 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         const cwd = getWorkspaceRoot();
         console.log('[Bash] cwd:', cwd, 'command:', command.substring(0, 200));
 
-        // Determine if sandbox should be used
-        // Sandbox is disabled by default, and can be enabled in settings
-        // Even when enabled, it's automatically disabled for:
-        // 1. Commands explicitly requesting bypass via dangerouslyDisableSandbox
-        // 2. Commands that require Apple Events or system services (osascript, etc.)
-        const sandboxEnabledInSettings = isSandboxEnabledInSettings();
-        const autoBypass = requiresSandboxBypass(command);
-        const sandboxed = sandboxEnabledInSettings && !dangerouslyDisableSandbox && !autoBypass;
-
-        if (!sandboxEnabledInSettings) {
-            // Sandbox is disabled in settings, no need to log
-        } else if (dangerouslyDisableSandbox) {
-            console.warn('[Bash] Sandbox disabled by dangerouslyDisableSandbox flag');
-        } else if (autoBypass) {
-            console.log('[Bash] Sandbox auto-bypassed for system command:', command.split(' ')[0]);
-        }
-
         if (run_in_background) {
-            const snapshot = await startBackgroundCommand(command, description, timeout, { sandboxed });
+            const snapshot = await startBackgroundCommand(command, description, timeout);
             return {
                 bash_id: snapshot.id,
                 command: snapshot.command,
@@ -252,7 +172,7 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                     /* ignore mapping lookup errors */
                 }
             }
-            const result = await runForegroundCommand(command, timeout, onStream, { sandboxed, env: envExtra });
+            const result = await runForegroundCommand(command, timeout, onStream, { env: envExtra });
 
             // Flush any remaining buffered output
             if (throttleTimeout) {

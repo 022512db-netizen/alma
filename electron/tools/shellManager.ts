@@ -5,7 +5,6 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { getWorkspaceRoot } from './utils';
 import { getShellInfo } from '../shellDetector';
-import { wrapCommandWithSandbox, annotateSandboxViolations, isSandboxSupported, isSandboxInitialized } from './sandboxRuntime';
 
 // Ensure alma CLI is in PATH
 function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
@@ -121,7 +120,6 @@ export type RunResult = {
 export type StreamCallback = (chunk: { stdout?: string; stderr?: string }) => void;
 
 export interface RunCommandOptions {
-    sandboxed?: boolean;
     env?: Record<string, string>;
 }
 
@@ -152,20 +150,8 @@ export function killAllForegroundProcesses(): void {
 export async function runForegroundCommand(command: string, timeoutMs: number, onStream?: StreamCallback, options?: RunCommandOptions): Promise<RunResult> {
     const start = performance.now();
     const shellInfo = getShellInfo();
-    const useSandbox = options?.sandboxed !== false && isSandboxSupported();
 
-    // Wrap command with sandbox if enabled
-    let effectiveCommand = command;
-    if (useSandbox) {
-        try {
-            effectiveCommand = await wrapCommandWithSandbox(command, shellInfo.path);
-        } catch (error) {
-            console.warn('[Shell] Failed to wrap command with sandbox:', error);
-            // Fall back to unsandboxed execution
-        }
-    }
-
-    const child = spawn(shellInfo.path, [...shellInfo.args, effectiveCommand], {
+    const child = spawn(shellInfo.path, [...shellInfo.args, command], {
         cwd: getWorkspaceRoot(),
         env: getEnhancedEnv(options?.env),
     });
@@ -206,11 +192,7 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
             if (timeoutHandle) clearTimeout(timeoutHandle);
             if (forceKillTimeout) clearTimeout(forceKillTimeout);
 
-            // Annotate stderr with sandbox violation info if sandbox was used
-            let stderr = stderrChunks.join('');
-            if (useSandbox && isSandboxInitialized()) {
-                stderr = annotateSandboxViolations(command, stderr);
-            }
+            const stderr = stderrChunks.join('');
 
             resolve({
                 stdout: stdoutChunks.join(''),
@@ -223,27 +205,10 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
     });
 }
 
-export async function startBackgroundCommand(
-    command: string,
-    description?: string,
-    timeoutMs?: number,
-    options?: RunCommandOptions
-): Promise<BackgroundShellSnapshot> {
+export async function startBackgroundCommand(command: string, description?: string, timeoutMs?: number): Promise<BackgroundShellSnapshot> {
     const shellInfo = getShellInfo();
-    const useSandbox = options?.sandboxed !== false && isSandboxSupported();
 
-    // Wrap command with sandbox if enabled
-    let effectiveCommand = command;
-    if (useSandbox) {
-        try {
-            effectiveCommand = await wrapCommandWithSandbox(command, shellInfo.path);
-        } catch (error) {
-            console.warn('[Shell] Failed to wrap background command with sandbox:', error);
-            // Fall back to unsandboxed execution
-        }
-    }
-
-    const child = spawn(shellInfo.path, [...shellInfo.args, effectiveCommand], {
+    const child = spawn(shellInfo.path, [...shellInfo.args, command], {
         cwd: getWorkspaceRoot(),
         env: getEnhancedEnv(),
     });

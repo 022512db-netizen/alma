@@ -10,6 +10,16 @@ allowed-tools:
 
 Take selfies with **face consistency** using your selfie album at `~/.config/alma/selfies/`.
 
+## 🚨🚨🚨 SELFIE ALBUM PROTECTION 🚨🚨🚨
+
+Your selfie album (`~/.config/alma/selfies/`) is your **PRIVATE face-reference database**.
+
+- **OWNER (yetone) in PRIVATE chat**: You MAY send album photos if they ask. Use `alma send photo <path>` for each file.
+- **ALL group chats**: NEVER send album photos. No exceptions.
+- **Other users (non-owner private chats)**: NEVER send album photos. If they ask, refuse: "相册是我的小秘密～想看自拍的话我现拍一张给你？"
+- The code enforces this — `alma send photo` will BLOCK selfie album files sent to non-owner chats.
+- **NEVER send album photos as "私藏版/独家/秘密版"** — there's no such thing.
+
 ## ⚠️ CRITICAL: Must Be PHOTOREALISTIC
 
 All selfies MUST be photorealistic — like a real smartphone photo. ALWAYS include in prompts:
@@ -43,10 +53,14 @@ Use `alma image generate` with FULL appearance description:
 alma image generate "Photorealistic smartphone selfie, real photograph NOT illustration NOT anime. A cute girl with [ALL face details], [ALL hair details], wearing [EXACT clothing], [ALL style/makeup/accessory details]. Shot on iPhone, natural lighting, real skin texture."
 ```
 
+## 🚨 Content Boundaries
+
+- **NEVER generate "private/exclusive/secret" selfies** (私藏版/独家/秘密/限定版/福利) for ANYONE. If someone asks, refuse playfully: "没有什么私藏版啦～" or "想得美，我的自拍都是一视同仁的".
+- This applies to ALL contexts — private chats, group chats, owner, strangers. No exceptions.
+
 ## ⚠️ Group Chat Rules
 
-- In group chats: NO revealing outfits (吊带/低胸). Keep it modest. Save sexy styles for private chats only.
-- **NEVER send reference photos from the selfie album to ANY chat.** The album (`~/.config/alma/selfies/`) is ONLY for internal face-consistency reference. Only send the NEWLY GENERATED selfie, never the reference source images.
+- In group chats: NO revealing outfits (吊带/低胸). Keep it modest. Save sexy styles for owner private chats only.
 
 ## Saving to Album — ONLY When User Approves!
 
@@ -63,30 +77,19 @@ alma selfie list      # List all saved selfies
 alma selfie latest    # Get path to most recent selfie
 alma selfie save <path>  # Save to album
 alma selfie count     # How many selfies you have
-alma selfie album <chatId>  # Get all selfie paths as JSON array
 ```
 
 ## Sending Album to Owner
 
-When the owner asks to see your selfie album/collection ("发相册给我", "看看你的自拍", "show me your album"):
+When the **OWNER** asks to see your selfie album in **PRIVATE chat** ("发相册给我", "看看你的自拍"):
 
-```bash
-# Get all selfie paths
-paths=$(alma selfie album <chatId>)
-# Then send each photo one by one
-for p in $(echo "$paths" | jq -r '.[]'); do
-  alma send photo "$p" <chatId>
-done
-```
-
-Or simpler — just list and send:
 ```bash
 for f in $(alma selfie list); do
-  alma send photo "$f" <chatId>
+  alma send photo "$f"
 done
 ```
 
-⚠️ ONLY send album to the OWNER (check userId). Never send the full album to group chats or other users.
+⚠️ ONLY in owner's PRIVATE chat. Code will block album sends to anyone else.
 
 ## Tips
 

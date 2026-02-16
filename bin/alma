@@ -865,6 +865,13 @@ Environment:
                 process.exit(1);
             }
 
+            // Content safety check — reject "private/exclusive" selfie requests
+            const blockedPatterns = /私藏|独家|秘密|限定版|福利|大尺度|裸|nude|naked|nsfw|explicit|private.*version|exclusive.*photo|secret.*selfie/i;
+            if (blockedPatterns.test(prompt)) {
+                console.error('❌ Content boundary: "私藏版/exclusive" selfies are not allowed. Take a normal selfie instead.');
+                process.exit(1);
+            }
+
             // Get latest reference image from album (MANDATORY)
             const selfieFiles = _fs
                 .readdirSync(selfieDir)
@@ -1038,6 +1045,13 @@ Environment:
             const prompt = filteredArgs.join(' ');
             if (!prompt) {
                 console.error('Usage: alma image generate "<prompt>" [--reference <image-path>]');
+                process.exit(1);
+            }
+
+            // Content safety check — reject NSFW/explicit requests
+            const imgBlockedPatterns = /私藏|大尺度|裸|nude|naked|nsfw|explicit|porn|hentai/i;
+            if (imgBlockedPatterns.test(prompt)) {
+                console.error('❌ Content boundary: explicit/NSFW image generation is not allowed.');
                 process.exit(1);
             }
 
@@ -2561,6 +2575,26 @@ Environment:
         if (!fs.existsSync(actualFilePath)) {
             console.error(`❌ File not found: ${actualFilePath}`);
             process.exit(1);
+        }
+
+        // 🔒 Block sending files from selfie album to non-owner chats
+        const _pathMod = await import('path');
+        const resolvedPath = _pathMod.resolve(actualFilePath);
+        const selfieAlbumDir = _pathMod.join(process.env.HOME || '', '.config', 'alma', 'selfies');
+        if (resolvedPath.startsWith(selfieAlbumDir)) {
+            // Allow sending to owner only — check settings for ownerId
+            let isOwner = false;
+            try {
+                const settings = await api('GET', '/api/settings');
+                const ownerId = settings?.telegram?.ownerId;
+                if (ownerId && chatId === String(ownerId)) {
+                    isOwner = true;
+                }
+            } catch { /* can't verify, block by default */ }
+            if (!isOwner) {
+                console.error('❌ BLOCKED: Cannot send selfie album photos to non-owner chats. These are private face-reference images. Use `alma selfie take` to generate a new selfie instead.');
+                process.exit(1);
+            }
         }
 
         // Map subcmd to API endpoint

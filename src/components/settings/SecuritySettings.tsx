@@ -48,18 +48,6 @@ export function SecuritySettings({ settings, onUpdate }: SecuritySettingsProps) 
 
     return (
         <div className="space-y-6">
-            {/* Sandbox Settings */}
-            <Card className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.security.sandbox')}</h3>
-                <div className="space-y-4">
-                    <label className="flex items-center gap-3">
-                        <Checkbox checked={settings.security.sandboxEnabled} onCheckedChange={checked => handleSecurityUpdate('sandboxEnabled', checked)} />
-                        <span className="text-sm font-medium">{t('settings.security.sandboxEnabled')}</span>
-                    </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.security.sandboxEnabledDesc')}</p>
-                </div>
-            </Card>
-
             {/* Data Encryption */}
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.security.dataEncryption')}</h3>
