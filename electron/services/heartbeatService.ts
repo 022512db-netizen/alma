@@ -251,6 +251,7 @@ export class HeartbeatService {
     // Daily reflection: persisted to file so restarts don't lose state
     // Base emotion refresh: every 3 hours
     private lastBaseEmotionRefresh = 0;
+    private reflectionHintSentThisSession = false;
 
     /**
      * Handle WebSocket messages - watch for heartbeat generation completion.
@@ -497,8 +498,8 @@ export class HeartbeatService {
         const now = new Date();
         const hour = now.getHours();
         const minute = now.getMinutes();
-        if (hour === 23 && minute >= 0 && minute <= 59 && !this.didReflectToday()) {
-            this.markReflectionDone();
+        if (hour === 23 && minute >= 0 && minute <= 59 && !this.didReflectToday() && !this.reflectionHintSentThisSession) {
+            this.reflectionHintSentThisSession = true; // Prevent re-sending in same session (resets on restart)
             const dateStr = now.toISOString().slice(0, 10);
             reflectionHint = `\n\n---\nDAILY DIARY TIME: It's time to write today's (${dateStr}) diary. Use the self-reflection skill — follow EVERY step, especially Step 1 (gather ALL chat logs including private chats). The skill has all the instructions you need.`;
         }
@@ -637,13 +638,17 @@ export class HeartbeatService {
         return path.join(os.homedir(), '.config', 'alma');
     }
 
-    /** Check if daily reflection already ran today (persisted to file) */
+    /** Check if daily reflection already ran today — checks actual diary file existence */
     private didReflectToday(): boolean {
         try {
+            const today = new Date().toISOString().slice(0, 10);
+            // Primary check: does today's diary file exist?
+            const diaryPath = path.join(this.getGlobalConfigDir(), 'diary', `${today}.md`);
+            if (fs.existsSync(diaryPath)) return true;
+            // Fallback: check flag file (in case diary is saved elsewhere)
             const flagPath = path.join(this.getGlobalConfigDir(), '.last-reflection-date');
             if (!fs.existsSync(flagPath)) return false;
             const stored = fs.readFileSync(flagPath, 'utf-8').trim();
-            const today = new Date().toISOString().slice(0, 10);
             return stored === today;
         } catch {
             return false;
