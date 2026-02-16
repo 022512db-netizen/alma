@@ -924,25 +924,63 @@ export class TelegramBot {
             try {
                 const resp = await networkFetch(url, {
                     headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AlmaBot/1.0)' },
-                    signal: AbortSignal.timeout(8000),
+                    signal: AbortSignal.timeout(10000),
                 });
                 if (!resp.ok) continue;
                 const contentType = resp.headers.get('content-type') || '';
                 if (!contentType.includes('text/html') && !contentType.includes('text/plain')) continue;
 
                 const html = await resp.text();
-                // Extract title and description
+                // Extract title
                 const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-                const descMatch =
-                    html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i) ||
-                    html.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i);
                 const title = titleMatch?.[1]?.trim() || '';
-                const desc = descMatch?.[1]?.trim() || '';
 
-                if (!title && !desc) continue;
+                // Extract readable text content (strip HTML tags)
+                const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+                const bodyHtml = bodyMatch?.[1] || html;
+                const plainText = bodyHtml
+                    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+                    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+                    .replace(/<nav[^>]*>[\s\S]*?<\/nav>/gi, '')
+                    .replace(/<footer[^>]*>[\s\S]*?<\/footer>/gi, '')
+                    .replace(/<header[^>]*>[\s\S]*?<\/header>/gi, '')
+                    .replace(/<[^>]+>/g, ' ')
+                    .replace(/&[a-z]+;/gi, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .substring(0, 3000);
 
-                const summary = `[Link content: ${url}] ${title}${desc ? ` — ${desc}` : ''}`.substring(0, 300);
-                this.addToGroupHistory(chatId, 'System', summary, false);
+                if (!title && plainText.length < 50) continue;
+
+                // Use tool model to summarize the content
+                try {
+                    const { getEffectiveToolModel } = await import('../tool-model');
+                    const toolResult = await getEffectiveToolModel();
+                    if (toolResult.model) {
+                        const parsed = { providerId: toolResult.model.split(':')[0], modelId: toolResult.model.split(':').slice(1).join(':') };
+                        const provider = databaseService.getProviderById(parsed.providerId);
+                        if (provider) {
+                            const settings = JSON.parse(provider.settingsData || '{}');
+                            const { createOpenAICompatible } = await import('../ai-model');
+                            const ai = createOpenAICompatible(settings.apiKey, settings.baseURL, parsed.modelId);
+                            const { generateText } = await import('ai');
+                            const result = await generateText({
+                                model: ai,
+                                prompt: `Summarize this webpage in 1-2 concise sentences (in the same language as the content). Include what it is and key details.\n\nTitle: ${title}\nURL: ${url}\nContent:\n${plainText}`,
+                                maxTokens: 150,
+                            });
+                            const summary = `[Link: ${url}] ${title ? title + ' — ' : ''}${result.text}`.substring(0, 500);
+                            this.addToGroupHistory(chatId, 'System', summary, false);
+                            continue;
+                        }
+                    }
+                } catch {
+                    // Fallback to title-only if summarization fails
+                }
+
+                // Fallback: just use title + first bit of text
+                const fallback = `[Link: ${url}] ${title}${plainText ? ` — ${plainText.substring(0, 200)}` : ''}`.substring(0, 400);
+                this.addToGroupHistory(chatId, 'System', fallback, false);
             } catch {
                 // ignore fetch errors
             }
