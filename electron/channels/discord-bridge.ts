@@ -277,7 +277,8 @@ export class DiscordBridge {
             // Use 'group' userId for guild channels (shared thread per channel)
             const mappingUserId = 'group';
 
-            const { threadId, isNew } = await channelMappingService.getOrCreateMapping('discord', channelId, mappingUserId, defaultModel);
+            // eslint-disable-next-line prefer-const
+            let { threadId, isNew } = await channelMappingService.getOrCreateMapping('discord', channelId, mappingUserId, defaultModel);
 
             if (isNew && username) {
                 databaseService.updateThread(threadId, { title: `Discord: ${username}` });

@@ -498,7 +498,6 @@ export class HeartbeatService {
         }
         // No midnight reset needed — didReflectToday() checks date from file
 
-        const messageText = heartbeatMd;
         // Travel progression
         let travelHint = '';
         try {
