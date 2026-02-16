@@ -1,0 +1,113 @@
+// electron.vite.config.ts
+import { defineConfig, externalizeDepsPlugin } from "electron-vite";
+import path from "node:path";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { builtinModules } from "node:module";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
+var __electron_vite_injected_dirname = "/Users/me/Projects/alma";
+var additionalExternalModules = ["electron-liquid-glass", "playwright", "playwright-core", "esbuild", "esbuild-wasm"];
+var electron_vite_config_default = defineConfig({
+  main: {
+    plugins: [externalizeDepsPlugin()],
+    define: {
+      "process.env.SENTRY_DSN": JSON.stringify(process.env.SENTRY_DSN || "")
+    },
+    build: {
+      minify: "terser",
+      terserOptions: {
+        compress: {
+          drop_console: false,
+          drop_debugger: true,
+          passes: 2
+        },
+        mangle: {
+          toplevel: true,
+          properties: {
+            regex: /^_/
+          }
+        },
+        format: {
+          comments: false
+        }
+      },
+      rollupOptions: {
+        input: {
+          index: path.resolve(__electron_vite_injected_dirname, "electron/main.ts")
+        },
+        external: ["electron", "electron/common", ...builtinModules.flatMap((moduleId) => [moduleId, `node:${moduleId}`]), ...additionalExternalModules]
+      }
+    }
+  },
+  preload: {
+    plugins: [externalizeDepsPlugin()],
+    build: {
+      minify: "terser",
+      terserOptions: {
+        compress: {
+          drop_console: false,
+          drop_debugger: true,
+          passes: 2
+        },
+        mangle: {
+          toplevel: true
+        },
+        format: {
+          comments: false
+        }
+      },
+      rollupOptions: {
+        input: {
+          index: path.resolve(__electron_vite_injected_dirname, "electron/preload.ts")
+        },
+        output: {
+          format: "cjs",
+          entryFileNames: "[name].js"
+        }
+      }
+    }
+  },
+  renderer: {
+    root: ".",
+    build: {
+      sourcemap: "hidden",
+      rollupOptions: {
+        input: {
+          index: path.resolve(__electron_vite_injected_dirname, "index.html"),
+          settings: path.resolve(__electron_vite_injected_dirname, "settings.html"),
+          gallery: path.resolve(__electron_vite_injected_dirname, "gallery.html"),
+          lightbox: path.resolve(__electron_vite_injected_dirname, "lightbox.html"),
+          "prompt-app-runner": path.resolve(__electron_vite_injected_dirname, "prompt-app-runner.html"),
+          livecoding: path.resolve(__electron_vite_injected_dirname, "livecoding.html"),
+          share: path.resolve(__electron_vite_injected_dirname, "share.html")
+        }
+      }
+    },
+    resolve: {
+      alias: {
+        "@": path.resolve(__electron_vite_injected_dirname, "./src")
+      },
+      // Dedupe Strudel packages to avoid "loaded more than once" warning
+      dedupe: ["@strudel/core", "@strudel/mini", "@strudel/tonal", "@strudel/transpiler", "@strudel/webaudio", "@strudel/web"]
+    },
+    plugins: [
+      tailwindcss(),
+      react(),
+      // Only upload source maps when SENTRY_AUTH_TOKEN is available (CI builds)
+      process.env.SENTRY_AUTH_TOKEN ? sentryVitePlugin({
+        org: process.env.SENTRY_ORG || "yetone-inc",
+        project: process.env.SENTRY_PROJECT || "alma",
+        authToken: process.env.SENTRY_AUTH_TOKEN,
+        sourcemaps: {
+          filesToDeleteAfterUpload: ["**/*.js.map", "./**/*.map", ".*/**/public/**/*.map", "./dist/**/client/**/*.map"]
+        },
+        release: {
+          name: `alma@${process.env.npm_package_version}`
+        }
+      }) : null
+    ].filter(Boolean)
+  }
+});
+export {
+  electron_vite_config_default as default
+};
