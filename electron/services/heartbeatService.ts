@@ -450,8 +450,8 @@ export class HeartbeatService {
                         }
                         if (g.recentMessages.length > 0) {
                             lines.push(`  Recent messages:`);
-                            for (const m of g.recentMessages.slice(-5)) {
-                                lines.push(`    ${m.isBot ? '[Alma]' : `[${m.from}]`}: ${m.text.substring(0, 100)}`);
+                            for (const m of g.recentMessages.slice(-15)) {
+                                lines.push(`    ${m.isBot ? '[Alma]' : `[${m.from}]`}: ${m.text.substring(0, 300)}`);
                             }
                         }
                         parts.push(lines.join('\n'));
@@ -463,6 +463,8 @@ export class HeartbeatService {
                     }
                     groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands:\n  alma group send <chatId> "<message>"  — send a message to a group\n  alma msg sticker <chatId> <file_id>    — send a sticker (use alma msg sticker-find <emoji> to search)\n  alma group history <chatId> 20         — view recent messages for more context\n  alma people show <name>                — check someone's profile\n\nRULES:\n1. ALWAYS use \`alma group send <chatId> "message"\` to reply to groups — NEVER write text directly as your response, that goes to the owner's private chat!\n2. If there are unresponded messages directed at you — REPLY using alma group send\n3. If someone asked a question nobody answered and you know the answer — jump in helpfully\n4. If the conversation naturally invites your input — contribute naturally\n5. If nothing warrants a reply — DO NOT force it, just skip\n6. Be conservative: better to stay quiet than to interrupt with a pointless reply\n7. DO NOT just reply HEARTBEAT_OK if there are unresponded messages directed at you\n8. NEVER repeat something you already said in recent messages — check [Alma] entries in the history first\n9. If you see your own recent reply already addresses the topic, skip it\n10. NEVER send generic greetings like "大家早" or "有什么新鲜事" — only respond to actual conversations
 11. NEVER proactively start new topics or ask if anyone wants to chat — you are ONLY here to respond to unaddressed messages
+12. READ THE FULL CHAT HISTORY before responding — if the context here isn't enough, run \`alma group history <chatId> 30\` first. NEVER ask "你们聊的啥" — you can see the history!
+13. NEVER ask people to explain what they're talking about — read the history yourself
 12. Send AT MOST ONE message per group per patrol — never send multiple messages in a row
 13. If no one is talking to you or asking questions, DO NOTHING — silence is always better than spam
 14. NEVER respond if you don't fully understand the conversation context — saying something irrelevant or confused is WORSE than staying silent
