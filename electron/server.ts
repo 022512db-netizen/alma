@@ -9279,9 +9279,10 @@ ${memoryList}`;
         const executeGeneration = async () => {
             try {
                 // Parse model string to get provider ID and model name (needed before conversion for normalization)
+                console.log(`[Generation] Model string received: "${model}" (type: ${typeof model})`);
                 const parsedModel = parseModelString(model);
                 if (!parsedModel) {
-                    throw new Error('Invalid model format. Expected format: providerId:modelName');
+                    throw new Error(`Invalid model format. Expected format: providerId:modelName, got: "${model}"`);
                 }
                 const { providerId, modelId } = parsedModel;
 
