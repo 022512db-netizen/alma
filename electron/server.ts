@@ -7595,7 +7595,6 @@ export class APIServer {
                         if (payload.type === 'generate_response') {
                             const {
                                 threadId,
-                                model,
                                 userMessage,
                                 retryOfMessageId,
                                 replaceMessageId,
@@ -7606,6 +7605,18 @@ export class APIServer {
                                 noTools,
                                 ephemeralModel,
                             } = payload.data;
+
+                            // Resolve model: prefer payload, fallback to thread model, then default
+                            let model = payload.data.model;
+                            if (!model) {
+                                const thread = databaseService.getThreadById(threadId);
+                                model = thread?.model;
+                            }
+                            if (!model) {
+                                const settingsRow = databaseService.getSettings();
+                                const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                                model = settings?.chat?.defaultModel;
+                            }
 
                             await this.generateChatResponse(threadId, model, userMessage, {
                                 retryOfMessageId,
