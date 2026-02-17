@@ -8,7 +8,7 @@ allowed-tools:
 
 # Web Fetch Skill
 
-Fetch web content. **Prefer the built-in WebFetch tool** — it uses a real browser engine for JavaScript-rendered pages with high success rate. Fall back to curl only if WebFetch is unavailable.
+Fetch web content. **Prefer the built-in WebFetch tool** — it uses a **real browser** (headless Chromium) to render pages, so it can handle JavaScript-rendered content (SPAs, dynamic pages, Twitter/X, etc.) with high success rate. This is NOT a simple HTTP request — it actually opens the page in a browser, waits for JavaScript to execute, and extracts the rendered content. Fall back to curl only if WebFetch is unavailable.
 
 ## Fetch a Web Page (HTML → Text)
 

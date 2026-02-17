@@ -9,7 +9,7 @@ allowed-tools:
 
 # Web Search Skill
 
-Search the web. **Prefer the built-in WebSearch tool** — it uses a real browser engine with high success rate. Fall back to curl only if WebSearch is unavailable.
+Search the web. **Prefer the built-in WebSearch tool** — it uses a **real browser** (headless Chromium) to perform searches, so it can handle JavaScript-rendered search results and bypass basic anti-bot measures. This is NOT a simple HTTP request — it actually opens a browser, performs the search, and extracts results from the rendered page. Fall back to curl only if WebSearch is unavailable.
 
 ## DuckDuckGo Instant Answer API (No API key needed)
 
