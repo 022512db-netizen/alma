@@ -739,6 +739,17 @@ NEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "我不会", 
 
             if (!finalText) return;
 
+            // Suppress "(sent)" status — AI outputs this when it already sent content via tool
+            {
+                const t = finalText
+                    .trim()
+                    .toLowerCase()
+                    .replace(/[()（）.*_~`]/g, '');
+                if (/^(sent|done|已发送|已发|message sent|消息已发送)\.?!?$/i.test(t)) {
+                    return;
+                }
+            }
+
             // Extract file paths and send as attachments
             const filePathRegex = /(?:^|\s)(\/[\w./-]+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|pdf|zip|csv|xlsx))\b/gi;
             const filePaths: string[] = [];

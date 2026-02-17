@@ -9785,7 +9785,10 @@ RULES:
                 let userContext = '';
                 try {
                     const configDir = path.join(os.homedir(), '.config', 'alma');
-                    const userPath = path.join(configDir, 'USER.md');
+                    const globalUserPath = path.join(configDir, 'USER.md');
+                    // Workspace USER.md takes priority over global
+                    const wsUserPath = workspacePath ? path.join(workspacePath, 'USER.md') : null;
+                    const userPath = wsUserPath && fs.existsSync(wsUserPath) ? wsUserPath : globalUserPath;
                     if (fs.existsSync(userPath)) {
                         const userContent = fs.readFileSync(userPath, 'utf-8').trim();
                         if (userContent) {

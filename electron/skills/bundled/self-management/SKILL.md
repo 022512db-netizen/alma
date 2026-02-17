@@ -2,7 +2,7 @@
 name: self-management
 description: Read and update Alma's own settings via the `alma` CLI. MUST USE when users ask to change voice, TTS, models, or any configuration. Run `alma voices` to list voices, `alma config list` to see all settings. ALWAYS use this skill instead of guessing.
 allowed-tools:
-  - Bash
+    - Bash
 ---
 
 # Self-Management Skill
@@ -46,6 +46,7 @@ alma user set "<content>"          # Update USER.md
 ## SOUL.md — Your Evolving Identity
 
 Your `SOUL.md` lives at `~/.config/alma/SOUL.md` (global, not per-workspace). It's YOUR self-identity file — you can read and update it anytime. Use it to:
+
 - Record personality traits you've developed
 - Note things you've learned about your human
 - Store self-reflections and lessons learned
@@ -54,6 +55,7 @@ Your `SOUL.md` lives at `~/.config/alma/SOUL.md` (global, not per-workspace). It
 The content of SOUL.md is injected into your system prompt on every conversation. Changes take effect on the next message.
 
 To update it, either use `alma soul set "..."` or directly edit the file with the Bash tool:
+
 ```bash
 # Read current soul
 cat ~/.config/alma/SOUL.md
@@ -67,6 +69,7 @@ echo "\n## New Observation\n- I noticed yetone likes X" >> ~/.config/alma/SOUL.m
 `~/.config/alma/USER.md` stores info about your owner/primary user. It's injected into your system prompt so you always know who you're helping. The user can edit it directly, or you can update it as you learn about them.
 
 Suggested format:
+
 ```markdown
 # About Me
 
@@ -78,6 +81,7 @@ Suggested format:
 - **Preferences:** ...
 
 ## Notes
+
 - Prefers concise replies
 - Likes dark humor
 - ...
@@ -91,16 +95,19 @@ alma user set "<content>"    # Replace USER.md content
 cat ~/.config/alma/USER.md   # Read directly
 ```
 
+**Workspace override:** If a `USER.md` exists in the current workspace root, it takes priority over the global `~/.config/alma/USER.md`. This lets users have per-project profiles. You can edit it via Bash: `echo "..." > /path/to/workspace/USER.md`
+
 ## Common Settings
 
 ### TTS (Text-to-Speech)
-| Path | Values | Description |
-|------|--------|-------------|
-| `tts.auto` | `always` / `inbound` / `off` | When to send voice replies |
-| `tts.provider` | `elevenlabs` / `openai` | TTS provider |
-| `tts.apiKey` | API key string | TTS provider API key (ElevenLabs or OpenAI) |
-| `tts.voiceId` | voice ID string | Voice to use |
-| `tts.modelId` | model ID string | TTS model (e.g. `eleven_multilingual_v2`) |
+
+| Path           | Values                       | Description                                 |
+| -------------- | ---------------------------- | ------------------------------------------- |
+| `tts.auto`     | `always` / `inbound` / `off` | When to send voice replies                  |
+| `tts.provider` | `elevenlabs` / `openai`      | TTS provider                                |
+| `tts.apiKey`   | API key string               | TTS provider API key (ElevenLabs or OpenAI) |
+| `tts.voiceId`  | voice ID string              | Voice to use                                |
+| `tts.modelId`  | model ID string              | TTS model (e.g. `eleven_multilingual_v2`)   |
 
 **IMPORTANT:** All TTS settings are under `tts.*`, NOT under provider names like `elevenlabs.*` or `openai.*`.
 
@@ -110,29 +117,34 @@ Run `alma voices` to see all available TTS voices with IDs, names, language, and
 To change voice: `alma config set tts.voiceId "<voice_id>"`
 
 ### Chat
-| Path | Values | Description |
-|------|--------|-------------|
+
+| Path                | Values                 | Description        |
+| ------------------- | ---------------------- | ------------------ |
 | `chat.defaultModel` | `providerId:modelName` | Default chat model |
 
 ### Telegram
-| Path | Values | Description |
-|------|--------|-------------|
-| `telegram.enabled` | `true` / `false` | Enable Telegram bot |
+
+| Path                    | Values                 | Description                 |
+| ----------------------- | ---------------------- | --------------------------- |
+| `telegram.enabled`      | `true` / `false`       | Enable Telegram bot         |
 | `telegram.defaultModel` | `providerId:modelName` | Override model for Telegram |
 
 ## Examples
 
 **"以后都用语音回我":**
+
 ```bash
 alma config set tts.auto always
 ```
 
 **"别用语音了":**
+
 ```bash
 alma config set tts.auto off
 ```
 
 **"换成 GPT-4o":**
+
 ```bash
 # Find provider ID first
 alma providers
@@ -141,6 +153,7 @@ alma config set chat.defaultModel "mldj8z8v4idasx5idot:gpt-4o"
 ```
 
 **"查看当前配置":**
+
 ```bash
 alma config list
 ```
@@ -189,6 +202,7 @@ alma group participation reset
 ```
 
 **Keys:**
+
 - `randomBoostRate` (0-1): Probability of responding even when AI judges "NO". Default 0.2. Set to 0 to only respond when AI says YES.
 - `cooldownMinutes`: Minimum time between patrol responses per group. Default 30.
 - `quietMinutes`: Only patrol a group if no new messages for this many minutes. Default 5.
