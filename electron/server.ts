@@ -1573,6 +1573,7 @@ export class APIServer {
         this.app.put('/api/settings', this.updateSettings.bind(this));
         this.app.post('/api/settings/reset', this.resetSettings.bind(this));
         this.app.post('/api/settings/test-proxy', this.testProxy.bind(this));
+        this.app.post('/api/settings/test-telegram', this.testTelegram.bind(this));
 
         // Tool model routes
         this.app.get('/api/tool-model', this.getToolModel.bind(this));
@@ -7125,6 +7126,25 @@ export class APIServer {
         } catch (error) {
             console.error('Error testing proxy:', error);
             res.status(500).json({ ok: false, error: 'Failed to test proxy' });
+        }
+    }
+
+    private async testTelegram(req: express.Request, res: express.Response) {
+        try {
+            const { botToken } = req.body ?? {};
+            if (!botToken) {
+                return res.json({ ok: false, error: 'Bot token is required' });
+            }
+            const url = `https://api.telegram.org/bot${botToken}/getMe`;
+            const response = await networkFetch(url, { method: 'GET', timeout: 10000 });
+            const data = await response.json();
+            if (data.ok) {
+                res.json({ ok: true, bot: data.result });
+            } else {
+                res.json({ ok: false, error: data.description || 'Invalid bot token' });
+            }
+        } catch (error: any) {
+            res.json({ ok: false, error: error.message || 'Connection failed' });
         }
     }
 

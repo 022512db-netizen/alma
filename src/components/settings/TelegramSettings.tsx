@@ -9,7 +9,7 @@ import { AppSettings } from '@/types';
 import { useProviders } from '@/hooks';
 import { apiClient, ModelWithCapabilities } from '@/services';
 import { type ProviderType } from '@/components/ui/provider-logo';
-import { Eye, EyeOff, Bot, Volume2, MessageCircle, Cpu } from 'lucide-react';
+import { Eye, EyeOff, Bot, Volume2, MessageCircle, Cpu, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 
 interface TelegramSettingsProps {
@@ -21,6 +21,32 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
     const [showBotToken, setShowBotToken] = useState(false);
     const [showTtsApiKey, setShowTtsApiKey] = useState(false);
     const [userIdInput, setUserIdInput] = useState('');
+    const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
+    const [testResult, setTestResult] = useState<string>('');
+
+    const testBotToken = async () => {
+        if (!telegram.botToken) return;
+        setTestStatus('testing');
+        setTestResult('');
+        try {
+            const resp = await fetch('/api/settings/test-telegram', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ botToken: telegram.botToken }),
+            });
+            const data = await resp.json();
+            if (data.ok) {
+                setTestStatus('success');
+                setTestResult(`✓ @${data.bot.username} (${data.bot.first_name})`);
+            } else {
+                setTestStatus('error');
+                setTestResult(data.error || 'Test failed');
+            }
+        } catch (e: unknown) {
+            setTestStatus('error');
+            setTestResult(e instanceof Error ? e.message : 'Connection error');
+        }
+    };
 
     const telegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [], defaultModel: '' };
     const tts = settings.tts || { provider: 'openai' as const, apiKey: '', voiceId: 'alloy' };
@@ -132,12 +158,45 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                         {showBotToken ? <EyeOff size={16} /> : <Eye size={16} />}
                                     </Button>
                                 </div>
-                                <p className="text-xs text-muted-foreground">
-                                    Get a token from{' '}
-                                    <a href="#" onClick={(e) => { e.preventDefault(); window.systemFile?.openExternal('https://t.me/BotFather'); }} className="text-blue-500 hover:underline">
-                                        @BotFather
-                                    </a>
-                                </p>
+                                <div className="flex items-center gap-2">
+                                    <p className="text-xs text-muted-foreground">
+                                        Get a token from{' '}
+                                        <a
+                                            href="#"
+                                            onClick={e => {
+                                                e.preventDefault();
+                                                window.systemFile?.openExternal('https://t.me/BotFather');
+                                            }}
+                                            className="text-blue-500 hover:underline"
+                                        >
+                                            @BotFather
+                                        </a>
+                                    </p>
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={testBotToken}
+                                        disabled={!telegram.botToken || testStatus === 'testing'}
+                                        className="h-6 px-2 text-xs"
+                                    >
+                                        {testStatus === 'testing' ? (
+                                            <>
+                                                <Loader2 size={12} className="animate-spin mr-1" />
+                                                Testing...
+                                            </>
+                                        ) : (
+                                            'Test Connection'
+                                        )}
+                                    </Button>
+                                </div>
+                                {testResult && (
+                                    <div
+                                        className={`flex items-center gap-1.5 text-xs mt-1 ${testStatus === 'success' ? 'text-green-500' : 'text-destructive'}`}
+                                    >
+                                        {testStatus === 'success' ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
+                                        {testResult}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="space-y-2">
@@ -245,7 +304,14 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                 />
                                 <p className="text-xs text-muted-foreground">
                                     Find voices at{' '}
-                                    <a href="#" onClick={(e) => { e.preventDefault(); window.systemFile?.openExternal('https://elevenlabs.io/voice-library'); }} className="text-blue-500 hover:underline">
+                                    <a
+                                        href="#"
+                                        onClick={e => {
+                                            e.preventDefault();
+                                            window.systemFile?.openExternal('https://elevenlabs.io/voice-library');
+                                        }}
+                                        className="text-blue-500 hover:underline"
+                                    >
                                         ElevenLabs Voice Library
                                     </a>
                                 </p>
