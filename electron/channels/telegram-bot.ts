@@ -1585,6 +1585,16 @@ export class TelegramBot {
             return;
         }
 
+        // Skip if message is a reply to another person (not Alma) and doesn't mention Alma
+        // This prevents Alma from jumping into conversations between two humans
+        const isReplyToOtherPerson = latestReply?.from && latestReply.from.id !== this.botId;
+        if (isReplyToOtherPerson && !mentionsAlma && !isReplyToAlma) {
+            console.log(
+                `[TelegramBot] Skipping detection — reply to another person: ${latestReply!.from!.first_name} (@${latestReply!.from!.username}), not Alma`
+            );
+            return;
+        }
+
         // Use the latest message for detection, but include all as context
         const latest = pending[pending.length - 1];
         const combinedText = pending.map(p => `[${p.senderName}]: ${p.text}`).join('\n');
