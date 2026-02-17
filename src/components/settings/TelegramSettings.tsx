@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
 import { useProviders } from '@/hooks';
-import { apiClient, ModelWithCapabilities } from '@/services';
+import { apiClient, settingsApiService, ModelWithCapabilities } from '@/services';
 import { type ProviderType } from '@/components/ui/provider-logo';
 import { Eye, EyeOff, Bot, Volume2, MessageCircle, Cpu, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
@@ -31,20 +31,15 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
         setTestStatus('testing');
         setTestResult('');
         try {
-            const resp = await fetch('/api/settings/test-telegram', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    botToken: telegram.botToken,
-                    chatId: telegram.allowedUserIds?.[0],
-                    autoDiscover: true,
-                }),
-            });
-            const data = await resp.json();
+            const data = await settingsApiService.testTelegram(
+                telegram.botToken,
+                telegram.allowedUserIds?.[0],
+                true,
+            );
             if (data.ok) {
                 setTestStatus('success');
-                const parts = [`@${data.bot.username} (${data.bot.first_name})`];
-                if (data.messageSent) parts.push('test message sent! ✅');
+                const parts = [`@${data.bot?.username} (${data.bot?.first_name})`];
+                if (data.messageSent) parts.push('test message sent!');
                 else if (data.sendError) parts.push(`token valid, but send failed: ${data.sendError}`);
                 setTestResult(parts.join(' — '));
             } else {
