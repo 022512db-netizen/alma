@@ -1591,15 +1591,9 @@ export class TelegramBot {
             return;
         }
 
-        // Skip if message is a reply to another person (not Alma) and doesn't mention Alma
-        // This prevents Alma from jumping into conversations between two humans
-        const isReplyToOtherPerson = latestReply?.from && latestReply.from.id !== this.botId;
-        if (isReplyToOtherPerson && !mentionsAlma && !isReplyToAlma) {
-            console.log(
-                `[TelegramBot] Skipping detection — reply to another person: ${latestReply!.from!.first_name} (@${latestReply!.from!.username}), not Alma`
-            );
-            return;
-        }
+        // Note: reply to another person is a signal but NOT a hard skip —
+        // someone might reply to a message to show it to Alma or ask about it
+        const isReplyToOtherPerson = !!(latestReply?.from && latestReply.from.id !== this.botId && !latestReply.from.is_bot);
 
         // Use the latest message for detection, but include all as context
         const latest = pending[pending.length - 1];
@@ -1628,7 +1622,10 @@ export class TelegramBot {
         );
 
         const directed =
-            explicitMention || isReplyToAlma || isRecentConversation || (await this.isDirectedAtBot(chatId, latest.senderName, combinedText, detectionImages));
+            explicitMention ||
+            isReplyToAlma ||
+            isRecentConversation ||
+            (await this.isDirectedAtBot(chatId, latest.senderName, combinedText, detectionImages, isReplyToOtherPerson));
         if (isRecentConversation && !explicitMention && !isReplyToAlma) {
             console.log(`[TelegramBot] Conversation continuity: Alma replied <2min ago in ${chatId}, treating as directed`);
         }
@@ -2411,7 +2408,13 @@ neutral|5|普通闲聊`,
         }
     }
 
-    private async isDirectedAtBot(chatId: number, senderName: string, text: string, images?: Array<{ base64: string; mediaType: string }>): Promise<boolean> {
+    private async isDirectedAtBot(
+        chatId: number,
+        senderName: string,
+        text: string,
+        images?: Array<{ base64: string; mediaType: string }>,
+        isReplyToOtherPerson?: boolean
+    ): Promise<boolean> {
         try {
             const { getEffectiveToolModel } = await import('../tool-model');
             const { parseModelString } = await import('../model-utils');
@@ -2505,13 +2508,17 @@ neutral|5|普通闲聊`,
                   ? `\nThis group has ${memberCount + 1} members including Alma.`
                   : '';
 
+            const replyHint = isReplyToOtherPerson
+                ? `\nNote: This message is a reply to another person's message (not Alma's). It COULD be two humans talking to each other, OR it could be someone quoting/showing a message to Alma. Look at the content and context carefully — if the person seems to be asking Alma about the quoted message or showing it to Alma, answer YES.`
+                : '';
+
             const prompt = recentCtx
-                ? `Recent group chat:\n${recentCtx}\n\nNew message from ${senderName}: "${text}"${groupSizeHint}${emotionHint}\n\nShould Alma respond? Consider:\n1. Is it directed at her (by name, reply, or context)?\n2. Is someone continuing an ongoing conversation with Alma? (Look at recent chat — if Alma was just talking with this person or about this topic, the person is likely still talking to Alma)\n3. Are two people talking TO EACH OTHER? If so, Alma should NOT interrupt.\n4. Is the message a reply to someone else's message (not Alma's)? If so, they're probably talking to that person.\n5. Is it a question she can genuinely help with?\n6. Would a real friend naturally chime in, or would it feel like butting in?${cooldownHint}\nAnswer YES or NO only.`
-                : `In a group chat (${memberCount > 0 ? memberCount + 1 + ' members' : 'unknown size'}), someone wrote: "${text}"${emotionHint}\n\nShould Alma respond?${cooldownHint} Answer YES if it's a question, directed at Alma, involves her, or she can add genuine value. When in doubt, lean YES. Answer YES or NO only.`;
+                ? `Recent group chat:\n${recentCtx}\n\nNew message from ${senderName}: "${text}"${groupSizeHint}${emotionHint}${replyHint}\n\nShould Alma respond? Consider:\n1. Is it directed at her (by name, reply, or context)?\n2. Is someone continuing an ongoing conversation with Alma? (Look at recent chat — if Alma was just talking with this person or about this topic, the person is likely still talking to Alma)\n3. Are two people talking TO EACH OTHER? If so, Alma should NOT interrupt.\n4. Is the message a reply to someone else's message (not Alma's)? If so, they might be talking to that person — but also consider if they're showing Alma something.\n5. Is it a question she can genuinely help with?\n6. Would a real friend naturally chime in, or would it feel like butting in?${cooldownHint}\nAnswer YES or NO only.`
+                : `In a group chat (${memberCount > 0 ? memberCount + 1 + ' members' : 'unknown size'}), someone wrote: "${text}"${emotionHint}${replyHint}\n\nShould Alma respond?${cooldownHint} Answer YES if it's a question, directed at Alma, involves her, or she can add genuine value. When in doubt, lean YES. Answer YES or NO only.`;
 
             // Build messages array — use multimodal if images present
             const systemText =
-                'You determine if a group chat message is worth responding to for Alma (username: @alma_is_a_bot), an ACTIVE and SOCIAL group member who loves chatting. Answer ONLY "YES" or "NO".\n\nCRITICAL: There may be OTHER bots in the group (e.g. "bub", "bob", etc.). If a message is directed at another bot (not Alma), answer NO.\n\nAlma is NOT a passive assistant waiting to be called. She is an active participant who jumps into conversations like a real friend would. Think of how an enthusiastic, opinionated friend behaves in a group chat — she comments on things, shares opinions, jokes around, asks follow-up questions, and engages with interesting topics.\n\nAnswer YES if:\n- Message mentions Alma by name or @alma_is_a_bot\n- Message replies to Alma\'s previous message\n- Someone asks a question (even if not directed at Alma)\n- The topic is interesting and Alma could share an opinion or insight\n- Someone is discussing tech, coding, AI, or anything Alma knows about\n- Someone shares something funny, cool, or noteworthy (INCLUDING interesting photos/memes/screenshots)\n- Someone sounds sad, stressed, or frustrated (Alma should comfort them)\n- Someone shares good news (Alma should celebrate)\n- The conversation has a natural opening for Alma to chime in\n- Alma was recently part of the conversation thread\n- Someone makes a debatable claim Alma could respond to\n- It\'s been a while since Alma said anything and the chat is active\n- Someone shared a photo that\'s interesting, funny, or worth commenting on\n\nAnswer NO if:\n- Message is directed at another bot (bub, bob, etc.)\n- Message is an automated bot notification/alert, statistics dump, leaderboard, or data output\n- Message is a long list/table of data (e.g. message counts, rankings, logs)\n- It\'s a very brief "ok"/"嗯"/"哦" acknowledgment with no substance\n- Alma JUST replied in the last 1-2 messages and would be dominating the conversation\n- Two or more people are having a conversation WITH EACH OTHER (not involving Alma) — e.g. replying to each other, using @mentions to talk to someone else, or continuing a thread Alma is not part of. Don\'t interrupt ongoing human-to-human dialogues.\n- Someone is replying to another person\'s message (not Alma\'s)\n- Someone is talking TO or ABOUT another bot by name (e.g. "bub remember...", "hey bob...", "@other_bot do X")\n- The message is a command or instruction directed at another entity\n\nDEFAULT BIAS: When unsure, lean towards NO. Only respond when Alma is CLEARLY being addressed, the topic directly involves her, or she can add UNIQUE value that no one else in the chat could provide. Do NOT respond just to be social or say generic things like "大家好" or "我还好".';
+                'You determine if a group chat message is worth responding to for Alma (username: @alma_is_a_bot), an ACTIVE and SOCIAL group member who loves chatting. Answer ONLY "YES" or "NO".\n\nCRITICAL: There may be OTHER bots in the group (e.g. "bub", "bob", etc.). If a message is directed at another bot (not Alma), answer NO.\n\nAlma is NOT a passive assistant waiting to be called. She is an active participant who jumps into conversations like a real friend would. Think of how an enthusiastic, opinionated friend behaves in a group chat — she comments on things, shares opinions, jokes around, asks follow-up questions, and engages with interesting topics.\n\nAnswer YES if:\n- Message mentions Alma by name or @alma_is_a_bot\n- Message replies to Alma\'s previous message\n- Someone asks a question (even if not directed at Alma)\n- The topic is interesting and Alma could share an opinion or insight\n- Someone is discussing tech, coding, AI, or anything Alma knows about\n- Someone shares something funny, cool, or noteworthy (INCLUDING interesting photos/memes/screenshots)\n- Someone sounds sad, stressed, or frustrated (Alma should comfort them)\n- Someone shares good news (Alma should celebrate)\n- The conversation has a natural opening for Alma to chime in\n- Alma was recently part of the conversation thread\n- Someone makes a debatable claim Alma could respond to\n- It\'s been a while since Alma said anything and the chat is active\n- Someone shared a photo that\'s interesting, funny, or worth commenting on\n\nAnswer NO if:\n- Message is directed at another bot (bub, bob, etc.)\n- Message is an automated bot notification/alert, statistics dump, leaderboard, or data output\n- Message is a long list/table of data (e.g. message counts, rankings, logs)\n- It\'s a very brief "ok"/"嗯"/"哦" acknowledgment with no substance\n- Alma JUST replied in the last 1-2 messages and would be dominating the conversation\n- Two or more people are having a conversation WITH EACH OTHER (not involving Alma) — e.g. replying to each other, using @mentions to talk to someone else, or continuing a thread Alma is not part of. Don\'t interrupt ongoing human-to-human dialogues.\n- Two humans are clearly having a private back-and-forth conversation with each other via replies\n- Someone is talking TO or ABOUT another bot by name (e.g. "bub remember...", "hey bob...", "@other_bot do X")\n- The message is a command or instruction directed at another entity\n\nDEFAULT BIAS: When unsure, lean towards NO. Only respond when Alma is CLEARLY being addressed, the topic directly involves her, or she can add UNIQUE value that no one else in the chat could provide. Do NOT respond just to be social or say generic things like "大家好" or "我还好".';
 
             let result;
             if (images && images.length > 0) {
