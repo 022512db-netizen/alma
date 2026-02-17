@@ -505,7 +505,13 @@ export class TelegramBot {
 
             if (!isReplyToBot && !isMentioned && !isNameMentioned && !isCommand) {
                 // Debounce: buffer messages and check after they settle
-                this.queueForDetection(chatId, senderName, text, msg);
+                // Enrich empty text with media hints so AI detection knows what was sent
+                let detectionText = text;
+                if (!detectionText && msg.photo) detectionText = '[sent a photo]';
+                if (!detectionText && (msg.video || msg.video_note)) detectionText = '[sent a video]';
+                if (!detectionText && msg.document) detectionText = `[sent a file: ${msg.document.file_name || 'document'}]`;
+                if (!detectionText && (msg as Record<string, unknown>).sticker) detectionText = '[sent a sticker]';
+                this.queueForDetection(chatId, senderName, detectionText, msg);
                 return;
             }
         }
