@@ -371,7 +371,8 @@ export class MessageBridge {
             // Get default model from settings
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const defaultModel = settings?.telegram?.defaultModel || settings?.chat?.defaultModel;
+            const telegramDefaultModel = settings?.telegram?.defaultModel;
+            const defaultModel = telegramDefaultModel || settings?.chat?.defaultModel;
 
             // Find or create thread
             // For group chats, use a shared userId so all members share one thread
@@ -568,8 +569,10 @@ export class MessageBridge {
             });
 
             // Get thread to find model
+            // Telegram-specific default model takes priority over thread's stored model,
+            // so changing the default model in Telegram settings takes effect immediately
             const thread = databaseService.getThreadById(threadId);
-            const model = thread?.model || defaultModel;
+            const model = telegramDefaultModel || thread?.model || defaultModel;
 
             // Image generation is now handled by the image-gen skill (no model switching needed)
 

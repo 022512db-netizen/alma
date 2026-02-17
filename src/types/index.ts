@@ -165,6 +165,7 @@ export interface AppSettings {
         enabled: boolean;
         botToken: string;
         allowedUserIds: string[]; // Telegram user IDs allowed to use the bot (empty = all)
+        defaultModel?: string;
     };
 
     // Discord settings

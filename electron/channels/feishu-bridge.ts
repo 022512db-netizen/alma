@@ -201,7 +201,8 @@ export class FeishuBridge {
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const defaultModel = settings?.feishu?.defaultModel || settings?.chat?.defaultModel;
+            const feishuDefaultModel = settings?.feishu?.defaultModel;
+            const defaultModel = feishuDefaultModel || settings?.chat?.defaultModel;
 
             const mappingUserId = 'group';
             // eslint-disable-next-line prefer-const
@@ -279,8 +280,10 @@ export class FeishuBridge {
                 earlySentText: '',
             });
 
+            // Channel-specific default model takes priority over thread's stored model,
+            // so changing the default model in Feishu settings takes effect immediately
             const thread = databaseService.getThreadById(threadId);
-            const model = thread?.model || defaultModel;
+            const model = feishuDefaultModel || thread?.model || defaultModel;
 
             if (!model) {
                 await this.bot?.sendMessage(channelId, '❌ 未配置模型，请在 Alma 设置中选择默认模型');

@@ -272,7 +272,8 @@ export class DiscordBridge {
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const defaultModel = settings?.discord?.defaultModel || settings?.chat?.defaultModel;
+            const discordDefaultModel = settings?.discord?.defaultModel;
+            const defaultModel = discordDefaultModel || settings?.chat?.defaultModel;
             debugLog(
                 '[DiscordBridge] Settings discord:',
                 settings?.discord,
@@ -364,8 +365,10 @@ export class DiscordBridge {
                 earlySentText: '',
             });
 
+            // Channel-specific default model takes priority over thread's stored model,
+            // so changing the default model in Discord settings takes effect immediately
             const thread = databaseService.getThreadById(threadId);
-            const model = thread?.model || defaultModel;
+            const model = discordDefaultModel || thread?.model || defaultModel;
             debugLog('[DiscordBridge] Thread model:', thread?.model, 'defaultModel:', defaultModel, 'resolved model:', model);
 
             if (!model) {
