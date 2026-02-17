@@ -2522,12 +2522,16 @@ neutral|5|普通闲聊`,
 
             let result;
             if (images && images.length > 0) {
-                // Multimodal: include images in the prompt
+                // Multimodal: include images in the prompt using data URLs (most compatible format)
                 const userContent: Array<Record<string, unknown>> = [];
                 for (const img of images.slice(0, 2)) {
-                    userContent.push({ type: 'image', image: Buffer.from(img.base64, 'base64'), mimeType: img.mediaType });
+                    userContent.push({
+                        type: 'image',
+                        image: `data:${img.mediaType};base64,${img.base64}`,
+                    });
                 }
                 userContent.push({ type: 'text', text: prompt });
+                console.log(`[TelegramBot] isDirectedAtBot: sending ${images.length} image(s) with multimodal prompt`);
                 result = await generateText({
                     model: aiModel,
                     system: systemText,
