@@ -7131,20 +7131,36 @@ export class APIServer {
 
     private async testTelegram(req: express.Request, res: express.Response) {
         try {
-            const { botToken } = req.body ?? {};
+            const { botToken, chatId } = req.body ?? {};
             if (!botToken) {
                 return res.json({ ok: false, error: 'Bot token is required' });
             }
-            const url = `https://api.telegram.org/bot${botToken}/getMe`;
-            const response = await networkFetch(url, { method: 'GET', timeout: 10000 });
-            const data = await response.json();
-            if (data.ok) {
-                res.json({ ok: true, bot: data.result });
-            } else {
-                res.json({ ok: false, error: data.description || 'Invalid bot token' });
+            // Step 1: Verify token
+            const meUrl = `https://api.telegram.org/bot${botToken}/getMe`;
+            const meResp = await networkFetch(meUrl, { method: 'GET', timeout: 10000 });
+            const meData = await meResp.json();
+            if (!meData.ok) {
+                return res.json({ ok: false, error: meData.description || 'Invalid bot token' });
             }
-        } catch (error: any) {
-            res.json({ ok: false, error: error.message || 'Connection failed' });
+            // Step 2: Send test message if chatId provided
+            if (chatId) {
+                const sendUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
+                const sendResp = await networkFetch(sendUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, text: `✅ Alma test message — bot @${meData.result.username} is working!` }),
+                    timeout: 10000,
+                });
+                const sendData = await sendResp.json();
+                if (!sendData.ok) {
+                    return res.json({ ok: true, bot: meData.result, sendError: sendData.description || 'Failed to send test message' });
+                }
+                return res.json({ ok: true, bot: meData.result, messageSent: true });
+            }
+            res.json({ ok: true, bot: meData.result });
+        } catch (error: unknown) {
+            const msg = error instanceof Error ? error.message : 'Connection failed';
+            res.json({ ok: false, error: msg });
         }
     }
 
