@@ -29,19 +29,21 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
         setTestStatus('testing');
         setTestResult('');
         try {
-            const chatId = telegram.allowedUserIds?.[0];
             const resp = await fetch('/api/settings/test-telegram', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ botToken: telegram.botToken, chatId }),
+                body: JSON.stringify({
+                    botToken: telegram.botToken,
+                    chatId: telegram.allowedUserIds?.[0],
+                    autoDiscover: true,
+                }),
             });
             const data = await resp.json();
             if (data.ok) {
                 setTestStatus('success');
                 const parts = [`@${data.bot.username} (${data.bot.first_name})`];
-                if (data.messageSent) parts.push('test message sent!');
+                if (data.messageSent) parts.push('test message sent! ✅');
                 else if (data.sendError) parts.push(`token valid, but send failed: ${data.sendError}`);
-                else if (!chatId) parts.push('add a user ID above to also test message delivery');
                 setTestResult(parts.join(' — '));
             } else {
                 setTestStatus('error');

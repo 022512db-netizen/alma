@@ -7131,24 +7131,44 @@ export class APIServer {
 
     private async testTelegram(req: express.Request, res: express.Response) {
         try {
-            const { botToken, chatId } = req.body ?? {};
+            const { botToken, chatId, autoDiscover } = req.body ?? {};
             if (!botToken) {
                 return res.json({ ok: false, error: 'Bot token is required' });
             }
+            const base = `https://api.telegram.org/bot${botToken}`;
             // Step 1: Verify token
-            const meUrl = `https://api.telegram.org/bot${botToken}/getMe`;
-            const meResp = await networkFetch(meUrl, { method: 'GET', timeout: 10000 });
+            const meResp = await networkFetch(`${base}/getMe`, { method: 'GET', timeout: 10000 });
             const meData = await meResp.json();
             if (!meData.ok) {
                 return res.json({ ok: false, error: meData.description || 'Invalid bot token' });
             }
-            // Step 2: Send test message if chatId provided
-            if (chatId) {
-                const sendUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
-                const sendResp = await networkFetch(sendUrl, {
+            // Step 2: Resolve target chatId
+            let targetChatId = chatId;
+            if (!targetChatId && autoDiscover) {
+                // Try to find a recent chat from getUpdates
+                try {
+                    const updResp = await networkFetch(`${base}/getUpdates?limit=10&timeout=0`, { method: 'GET', timeout: 10000 });
+                    const updData = await updResp.json();
+                    if (updData.ok && updData.result?.length > 0) {
+                        // Pick the most recent private message sender
+                        for (let i = updData.result.length - 1; i >= 0; i--) {
+                            const msg = updData.result[i].message;
+                            if (msg?.chat?.type === 'private') {
+                                targetChatId = String(msg.chat.id);
+                                break;
+                            }
+                        }
+                    }
+                } catch {
+                    /* ignore discovery errors */
+                }
+            }
+            // Step 3: Send test message
+            if (targetChatId) {
+                const sendResp = await networkFetch(`${base}/sendMessage`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ chat_id: chatId, text: `✅ Alma test message — bot @${meData.result.username} is working!` }),
+                    body: JSON.stringify({ chat_id: targetChatId, text: `✅ Alma test — @${meData.result.username} is working!` }),
                     timeout: 10000,
                 });
                 const sendData = await sendResp.json();
@@ -7157,7 +7177,7 @@ export class APIServer {
                 }
                 return res.json({ ok: true, bot: meData.result, messageSent: true });
             }
-            res.json({ ok: true, bot: meData.result });
+            res.json({ ok: true, bot: meData.result, sendError: 'No chat found. Send /start to the bot first, then try again.' });
         } catch (error: unknown) {
             const msg = error instanceof Error ? error.message : 'Connection failed';
             res.json({ ok: false, error: msg });
