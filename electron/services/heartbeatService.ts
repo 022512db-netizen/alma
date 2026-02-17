@@ -29,6 +29,8 @@ export interface HeartbeatConfig {
     prompt?: string; // Custom heartbeat prompt (overrides default)
     groupPatrol?: GroupPatrolConfig; // Proactive group chat monitoring
     baseEmotionRefreshHours?: number; // How often to refresh base emotion, default 3
+    model?: string; // Model to use for routine heartbeats (overrides tool model)
+    timezone?: string; // IANA timezone (e.g. "Asia/Shanghai") for active hour calculation
 }
 
 const DEFAULT_GROUP_PATROL_CONFIG: GroupPatrolConfig = {
@@ -195,12 +197,43 @@ export class HeartbeatService {
      * Check if current hour is within active hours.
      */
     private isActiveHour(): boolean {
-        const hour = new Date().getHours();
+        let hour: number;
+        if (this.config.timezone) {
+            try {
+                const formatter = new Intl.DateTimeFormat('en-US', {
+                    timeZone: this.config.timezone,
+                    hour: 'numeric',
+                    hour12: false,
+                });
+                hour = parseInt(formatter.format(new Date()), 10);
+            } catch {
+                hour = new Date().getHours();
+            }
+        } else {
+            hour = new Date().getHours();
+        }
         if (this.config.activeHoursStart <= this.config.activeHoursEnd) {
             return hour >= this.config.activeHoursStart && hour < this.config.activeHoursEnd;
         }
         // Wraps around midnight (e.g., 22-6)
         return hour >= this.config.activeHoursStart || hour < this.config.activeHoursEnd;
+    }
+
+    /** Get current hour respecting configured timezone */
+    private getCurrentHour(): number {
+        if (this.config.timezone) {
+            try {
+                const formatter = new Intl.DateTimeFormat('en-US', {
+                    timeZone: this.config.timezone,
+                    hour: 'numeric',
+                    hour12: false,
+                });
+                return parseInt(formatter.format(new Date()), 10);
+            } catch {
+                /* fallthrough */
+            }
+        }
+        return new Date().getHours();
     }
 
     /**
@@ -285,7 +318,9 @@ export class HeartbeatService {
             const textParts = (parsed.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
             const responseText = textParts.join('\n').trim();
 
-            if (responseText.includes('HEARTBEAT_OK')) {
+            // Robust HEARTBEAT_OK detection: check if response starts or ends with it (case-insensitive, ignore whitespace)
+            const trimmedResponse = responseText.trim().replace(/\s+/g, ' ');
+            if (/^HEARTBEAT_OK/i.test(trimmedResponse) || /HEARTBEAT_OK\s*$/i.test(trimmedResponse)) {
                 console.log('[Heartbeat] OK - nothing needs attention');
                 return;
             }
@@ -331,27 +366,8 @@ export class HeartbeatService {
                 }
             }
 
-            // Filter out routine reports that don't need user attention.
-            // Only alert for things that truly require the user's action.
-            // If the heartbeat already handled things (sent group messages, checked status, etc.),
-            // there's no need to also spam the owner with a report.
-            const isRoutineReport =
-                responseText.includes('alma group send') ||
-                responseText.includes('alma discord send') ||
-                responseText.includes('alma feishu send') ||
-                responseText.includes('已经在群') ||
-                responseText.includes('HEARTBEAT.md') ||
-                responseText.includes('没找到') ||
-                responseText.includes('没有需要') ||
-                responseText.includes('已经用 Bash') ||
-                responseText.includes('已经回') ||
-                responseText.includes('我回了') ||
-                responseText.includes('我刚在群') ||
-                /^[^]{0,50}(回了|发了|处理了|检查了)/m.test(responseText);
-            if (isRoutineReport) {
-                console.log('[Heartbeat] Routine report, suppressing alert:', responseText.substring(0, 100));
-                return;
-            }
+            // Routine report filtering removed — HEARTBEAT_OK detection above handles the OK case.
+            // Everything else is a genuine alert that should reach the user.
 
             // Dedup: don't send the same alert repeatedly
             const alertKey = responseText.substring(0, 200);
@@ -386,6 +402,12 @@ export class HeartbeatService {
     private async tick(): Promise<void> {
         // No active hours restriction — heartbeat runs 24/7
 
+        // Queue busy check: skip if still waiting for previous heartbeat reply
+        if (this.activeHeartbeatThreadId) {
+            console.log('[Heartbeat] Previous heartbeat still pending, skipping');
+            return;
+        }
+
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
             console.log('[Heartbeat] WebSocket not connected, skipping');
             return;
@@ -412,7 +434,7 @@ export class HeartbeatService {
         // Gather group chat status for heartbeat context (with patrol filtering)
         const patrolConfig = { ...DEFAULT_GROUP_PATROL_CONFIG, ...this.config.groupPatrol };
         let groupStatusText = '';
-        const currentHour = new Date().getHours();
+        const currentHour = this.getCurrentHour();
         const isNightTime = currentHour >= 23 || currentHour < 8;
         if (this.getGroupStatus && patrolConfig.enabled && !isNightTime) {
             try {
@@ -468,15 +490,7 @@ export class HeartbeatService {
                             this.clearGroupSkipped(g.chatId);
                         }
                     }
-                    groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands (pick the right one based on group platform tag [telegram/discord/feishu]):\n  alma group send <chatId> "<message>"            — send to a Telegram group\n  alma discord send <channelId> "<message>"       — send to a Discord channel\n  alma feishu send <chatId> "<message>"            — send to a Feishu group\n  alma msg sticker <chatId> <file_id>              — send a sticker (Telegram only)\n  alma group history <chatId> 20                   — view recent messages for more context\n  alma people show <name>                          — check someone's profile\n\nRULES:\n1. ALWAYS use \`alma group send <chatId> "message"\` to reply to groups — NEVER write text directly as your response, that goes to the owner's private chat!\n2. If there are unresponded messages directed at you — REPLY using alma group send\n3. If someone asked a question nobody answered and you know the answer — jump in helpfully\n4. If the conversation naturally invites your input — contribute naturally\n5. If nothing warrants a reply — DO NOT force it, just skip\n6. Be conservative: better to stay quiet than to interrupt with a pointless reply\n7. DO NOT just reply HEARTBEAT_OK if there are unresponded messages directed at you\n8. NEVER repeat something you already said in recent messages — check [Alma] entries in the history first\n9. If you see your own recent reply already addresses the topic, skip it\n10. NEVER send generic greetings like "大家早" or "有什么新鲜事" — only respond to actual conversations
-11. NEVER proactively start new topics or ask if anyone wants to chat — you are ONLY here to respond to unaddressed messages
-12. READ THE FULL CHAT HISTORY before responding — if the context here isn't enough, run \`alma group history <chatId> 30\` first. NEVER ask "你们聊的啥" — you can see the history!
-13. NEVER ask people to explain what they're talking about — read the history yourself
-12. Send AT MOST ONE message per group per patrol — never send multiple messages in a row
-13. If no one is talking to you or asking questions, DO NOTHING — silence is always better than spam
-14. NEVER respond if you don't fully understand the conversation context — saying something irrelevant or confused is WORSE than staying silent
-15. Double-check that the chatId you're sending to MATCHES the group whose conversation you're responding to — NEVER mix up groups
-16. If you're unsure whether your response adds value, DON'T SEND IT`;
+                    groupStatusText = `\n\n---\nGROUP CHAT PATROL (proactive scan — use Bash tool to respond):\n${parts.join('\n\n')}\n\nCommands (pick the right one based on group platform tag [telegram/discord/feishu]):\n  alma group send <chatId> "<message>"            — Telegram group\n  alma discord send <channelId> "<message>"       — Discord channel\n  alma feishu send <chatId> "<message>"            — Feishu group\n  alma group history <chatId> 20                   — view more context\n\nRULES:\n1. ALWAYS use \`alma group send\` / \`alma discord send\` / \`alma feishu send\` to reply — NEVER write text directly (that goes to owner's private chat!)\n2. Read chat history (\`alma group history <chatId> 30\`) BEFORE responding — never ask "你们聊的啥"\n3. Send AT MOST ONE message per group — never multiple messages in a row\n4. If unsure whether your reply adds value, DON'T SEND IT — silence > spam\n5. Double-check chatId matches the group you're responding to`;
                 }
             } catch (err) {
                 console.error('[Heartbeat] Failed to get group status:', err);
@@ -496,7 +510,7 @@ export class HeartbeatService {
         // Daily self-reflection trigger (once per day, around 23:30)
         let reflectionHint = '';
         const now = new Date();
-        const hour = now.getHours();
+        const hour = this.getCurrentHour();
         const minute = now.getMinutes();
         if (hour === 23 && minute >= 0 && minute <= 59 && !this.didReflectToday() && !this.reflectionHintSentThisSession) {
             this.reflectionHintSentThisSession = true; // Prevent re-sending in same session (resets on restart)
@@ -536,6 +550,24 @@ export class HeartbeatService {
             // ignore
         }
 
+        // Empty HEARTBEAT.md skip optimization: if nothing needs attention, skip API call
+        const hasExtras = groupStatusText.length > 0 || reflectionHint.length > 0 || travelHint.length > 0 || emotionRefreshHint.length > 0;
+        if (!hasExtras) {
+            // Check if HEARTBEAT.md has meaningful content (not just empty lines, comments, markdown headers)
+            const meaningfulContent = heartbeatMd
+                .split('\n')
+                .filter(line => {
+                    const trimmed = line.trim();
+                    return trimmed.length > 0 && !trimmed.startsWith('#') && !trimmed.startsWith('<!--') && !trimmed.endsWith('-->');
+                })
+                .join('')
+                .trim();
+            if (meaningfulContent.length === 0) {
+                console.log('[Heartbeat] Empty HEARTBEAT.md and no extras, skipping');
+                return;
+            }
+        }
+
         const messageText = heartbeatMd
             ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}`
             : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}`;
@@ -551,10 +583,14 @@ export class HeartbeatService {
             model = thread?.model || settings?.chat?.defaultModel || null;
         }
         if (!model) {
-            // Routine heartbeat or fallback — use tool model (cheaper)
-            const { getEffectiveToolModel } = await import('../tool-model');
-            const toolModelResult = await getEffectiveToolModel();
-            model = toolModelResult.model;
+            // Routine heartbeat or fallback — use configured heartbeat model, then tool model (cheaper)
+            if (this.config.model) {
+                model = this.config.model;
+            } else {
+                const { getEffectiveToolModel } = await import('../tool-model');
+                const toolModelResult = await getEffectiveToolModel();
+                model = toolModelResult.model;
+            }
         }
 
         if (!model) {
