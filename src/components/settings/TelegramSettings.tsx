@@ -24,6 +24,8 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
     const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
     const [testResult, setTestResult] = useState<string>('');
 
+    const telegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [], defaultModel: '' };
+
     const testBotToken = async () => {
         if (!telegram.botToken) return;
         setTestStatus('testing');
@@ -54,8 +56,6 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             setTestResult(e instanceof Error ? e.message : 'Connection error');
         }
     };
-
-    const telegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [], defaultModel: '' };
     const tts = settings.tts || { provider: 'openai' as const, apiKey: '', voiceId: 'alloy' };
     const { providers } = useProviders();
 
