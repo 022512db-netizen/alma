@@ -17,6 +17,7 @@ import {
     PluginManifestSchema,
 } from './types';
 import { pluginHooks } from './hooks';
+import { bunRuntime } from '../bunRuntime';
 import { createPluginContext, type PluginContext, type Thread, type Message } from './context';
 import type { PluginThemeColors } from './themeManager';
 import { networkFetch } from '../network';
@@ -259,12 +260,17 @@ class PluginManager {
             // In production, Bun binary is in extraResources
             return path.join(process.resourcesPath, 'bun', bunFilename);
         } else {
-            // In development, use system bun or vendor bun
+            // In development, use vendor bun first
             const vendorBunPath = path.join(process.cwd(), 'vendor', 'bun', `${platform}-${arch}`, bunFilename);
             if (fs.existsSync(vendorBunPath)) {
                 return vendorBunPath;
             }
-            // Fall back to system bun
+            // Fall back to BunRuntimeManager which checks PATH, ~/.bun/bin, /usr/local/bin, etc.
+            const runtimeBunPath = bunRuntime.getBunPath();
+            if (runtimeBunPath) {
+                return runtimeBunPath;
+            }
+            // Last resort: bare 'bun' command
             return 'bun';
         }
     }
