@@ -14,6 +14,19 @@ import { toolSearchTool } from './toolSearch';
 import { attemptCompletionTool } from './attemptCompletion';
 import { webSearchTool } from './webSearch';
 import { webFetchTool } from './webFetch';
+import {
+    browserOpenTool,
+    browserClickTool,
+    browserTypeTool,
+    browserScreenshotTool,
+    browserReadTool,
+    browserReadDomTool,
+    browserBackTool,
+    browserForwardTool,
+    browserReloadTool,
+    browserEvalTool,
+    browserCloseTool,
+} from './browser';
 // Screenshot is now a skill (uses Bash + screencapture), not a built-in tool
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
@@ -40,6 +53,18 @@ const rawBuiltInTools = {
     // Web (browser-based, high success rate)
     WebSearch: webSearchTool,
     WebFetch: webFetchTool,
+    // Browser (visible, persistent browser for web interaction)
+    BrowserOpen: browserOpenTool,
+    BrowserClick: browserClickTool,
+    BrowserType: browserTypeTool,
+    BrowserScreenshot: browserScreenshotTool,
+    BrowserRead: browserReadTool,
+    BrowserReadDom: browserReadDomTool,
+    BrowserBack: browserBackTool,
+    BrowserForward: browserForwardTool,
+    BrowserReload: browserReloadTool,
+    BrowserEval: browserEvalTool,
+    BrowserClose: browserCloseTool,
     // System
     AttemptCompletion: attemptCompletionTool,
     SlashCommand: slashCommandTool,

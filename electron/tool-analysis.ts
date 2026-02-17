@@ -31,6 +31,20 @@ const TOOL_DESCRIPTIONS = {
     Skill: 'Invoke saved skills or workflows - the primary way to access extended capabilities like web search, memory, voice, reactions, notebooks, todos, and more',
     SlashCommand: 'Execute custom slash commands - useful when user types slash commands',
 
+    // Browser Interaction Tools
+    BrowserOpen:
+        'Open a visible browser window to navigate and interact with web pages - use for form filling, clicking buttons, logging in, multi-step web flows, or any task requiring visual web interaction',
+    BrowserClick: 'Click an element in the browser by CSS selector',
+    BrowserType: 'Type text into input fields in the browser',
+    BrowserScreenshot: 'Take a screenshot of the browser window for visual analysis',
+    BrowserRead: 'Read browser page content as markdown text',
+    BrowserReadDom: 'Read all interactive DOM elements (buttons, links, inputs, etc.) to discover what can be clicked or typed into',
+    BrowserBack: 'Go back to the previous page in browser history',
+    BrowserForward: 'Go forward to the next page in browser history',
+    BrowserReload: 'Reload the current browser page',
+    BrowserEval: 'Execute JavaScript in the browser page context for advanced interactions',
+    BrowserClose: 'Close the browser window when done browsing',
+
     // Tool Discovery
     ToolSearch:
         'Search and discover available tools by name or description - useful when user asks what tools are available, wants to find specific MCP tools, or needs to explore tool capabilities',
@@ -130,7 +144,8 @@ Guidelines:
 9. For explicit requests to remember, forget, or update stored information, include OperateMemory
 10. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them
 11. IMPORTANT: When selecting Task, you MUST also include TaskOutput - they always go together
-12. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput${MACOS_OSASCRIPT_GUIDELINES}
+12. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput
+13. For interactive web tasks (filling forms, logging in, clicking buttons, navigating multi-page flows), include all Browser tools: BrowserOpen, BrowserClick, BrowserType, BrowserScreenshot, BrowserRead, BrowserReadDom, BrowserBack, BrowserForward, BrowserReload, BrowserEval, BrowserClose. Do NOT use Browser tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
 
 Example responses:
 - User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}
@@ -155,7 +170,11 @@ Example responses:
 - User asks "How do I configure memory in Alma?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma usage require Task agent with alma-guide subagent"}
 - User asks "What features does Alma have?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma features require Task agent with alma-guide subagent"}
 - User asks "How to set up a custom provider in Alma?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma configuration require Task agent with alma-guide subagent"}
-- User asks "What keyboard shortcuts are available?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma shortcuts require Task agent with alma-guide subagent"}${MACOS_OSASCRIPT_EXAMPLES}`;
+- User asks "What keyboard shortcuts are available?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma shortcuts require Task agent with alma-guide subagent"}
+- User asks "Log into my Jira and create a ticket": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Interactive web form filling requires browser tools"}
+- User asks "Fill out the registration form on example.com": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Form interaction requires browser tools"}
+- User asks "Open google.com and search for something": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Interactive browsing with visual interaction requires browser tools"}
+- User asks "Help me navigate this website": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Website navigation and interaction requires browser tools"}${MACOS_OSASCRIPT_EXAMPLES}`;
 }
 
 export interface AnalyzeToolsOptions {
