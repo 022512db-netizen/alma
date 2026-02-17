@@ -639,7 +639,25 @@ async function createWindow() {
     });
 
     if (VITE_DEV_SERVER_URL) {
-        win.loadURL(VITE_DEV_SERVER_URL);
+        // loadURL can fail with ERR_FAILED (-2) if the network service isn't fully ready
+        // after a long API server startup; retry a few times with backoff
+        const loadWithRetry = async (url: string, maxRetries = 3) => {
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    await win!.loadURL(url);
+                    return;
+                } catch (err) {
+                    if (attempt < maxRetries && win && !win.isDestroyed()) {
+                        const delay = 1000 * (attempt + 1);
+                        console.warn(`[createWindow] loadURL failed (attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delay}ms...`, err);
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                    } else {
+                        console.error('[createWindow] loadURL failed after all retries:', err);
+                    }
+                }
+            }
+        };
+        loadWithRetry(VITE_DEV_SERVER_URL);
     } else {
         // win.loadFile('dist/index.html')
         win.loadFile(path.join(RENDERER_DIST, 'index.html'));
