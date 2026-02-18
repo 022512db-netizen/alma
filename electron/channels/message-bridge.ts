@@ -1326,7 +1326,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 isCommitmentFollowup: true,
             };
             this.activeGenerations.set(data.threadId, followupGen);
-            const stopFollowupTyping = this.bot?.startContinuousTyping(gen.chatId);
+            const stopFollowupTyping = this.bot?.startTypingLoop(gen.chatId);
             if (stopFollowupTyping) followupGen.stopTyping = stopFollowupTyping;
         }
     }
