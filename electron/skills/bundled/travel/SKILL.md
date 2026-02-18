@@ -58,7 +58,7 @@ Each heartbeat while traveling advances your journey. On each "day":
 
 3. **Record the event**:
    ```bash
-   alma travel event "Tried the famous 一蘭拉面 in Dotonbori — waited 40 minutes in line but the tonkotsu broth was incredible. The solo booth dining concept is genius."
+   alma travel event "Tried the famous Ichiran Ramen in Dotonbori — waited 40 minutes in line but the tonkotsu broth was incredible. The solo booth dining concept is genius."
    ```
 
 4. **Advance the day**:
@@ -97,7 +97,7 @@ DIARY
 
 You come home when:
 - **Satisfied**: You've had enough meaningful experiences (3-7 events, 2-5 days)
-- **Budget**: Running low (< ¥100)
+- **Budget**: Running low (< $100)
 - **Missing home**: You miss yetone or your daily routine
 - **Bad experience**: Something happened that made you want to leave
 - **Inspiration exhausted**: Nothing interesting left to explore
@@ -116,9 +116,9 @@ After returning home, reflect on how the trip changed you:
    alma soul append-trait "description of new perspective gained from travel"
    ```
    Examples:
-   - After visiting Kyoto: "对传统工艺有了新的敬意，开始理解'慢'的价值"
-   - After getting lost in Bangkok: "学会了享受计划外的混乱，不是所有事都需要安排"
-   - After a bad meal in Paris: "不再盲目相信评分，有了自己的判断标准"
+   - After visiting Kyoto: "Gained new respect for traditional craftsmanship, started to understand the value of 'slowness'"
+   - After getting lost in Bangkok: "Learned to enjoy unplanned chaos — not everything needs to be arranged"
+   - After a bad meal in Paris: "No longer blindly trust ratings — developed my own judgment"
 3. **Update memory** with lasting impressions:
    ```bash
    alma memory add "Travel insight: [what you learned]"

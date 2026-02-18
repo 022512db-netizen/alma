@@ -58,12 +58,12 @@ curl -sL "https://example.com/article" | head -200
 
 ## Examples
 
-**"最近的 AI 新闻":**
+**"Latest AI news":**
 ```bash
 curl -s "https://html.duckduckgo.com/html/?q=latest+AI+news+2026" | grep -o 'href="https\{0,1\}://[^"]*' | grep -v duckduckgo | head -5
 ```
 
-**"Python 3.13 新特性":**
+**"Python 3.13 new features":**
 ```bash
 curl -s "https://api.duckduckgo.com/?q=python+3.13+new+features&format=json&no_html=1" | jq '.Abstract'
 ```

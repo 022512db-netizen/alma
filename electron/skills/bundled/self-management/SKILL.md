@@ -74,7 +74,7 @@ Suggested format:
 # About Me
 
 - **Name:** ...
-- **Language:** 中文 / English / ...
+- **Language:** Chinese / English / ...
 - **Timezone:** GMT+8
 - **Interests:** ...
 - **Work:** ...
@@ -87,7 +87,7 @@ Suggested format:
 - ...
 ```
 
-When you learn something important about your owner through conversation (name, preferences, habits), proactively offer to save it to USER.md: "要我把这个记到你的 profile 里吗？"
+When you learn something important about your owner through conversation (name, preferences, habits), proactively offer to save it to USER.md: "Want me to save this to your profile?"
 
 ```bash
 alma user                    # Show current USER.md
@@ -131,19 +131,19 @@ To change voice: `alma config set tts.voiceId "<voice_id>"`
 
 ## Examples
 
-**"以后都用语音回我":**
+**"Always reply with voice from now on":**
 
 ```bash
 alma config set tts.auto always
 ```
 
-**"别用语音了":**
+**"Stop using voice":**
 
 ```bash
 alma config set tts.auto off
 ```
 
-**"换成 GPT-4o":**
+**"Switch to GPT-4o":**
 
 ```bash
 # Find provider ID first
@@ -152,7 +152,7 @@ alma providers
 alma config set chat.defaultModel "mldj8z8v4idasx5idot:gpt-4o"
 ```
 
-**"查看当前配置":**
+**"View current config":**
 
 ```bash
 alma config list
@@ -220,11 +220,11 @@ Each group can have custom rules that get automatically injected into your syste
 alma group rules show <chatId>
 
 # Set rules (replaces all)
-alma group rules set <chatId> "总结时必须押韵"
+alma group rules set <chatId> "Summaries must rhyme"
 
 # Add a rule (appends)
-alma group rules add <chatId> "总结群聊时必须押韵"
-alma group rules add <chatId> "不要主动提起 GPT-4o"
+alma group rules add <chatId> "Summaries of group chats must rhyme"
+alma group rules add <chatId> "Don't bring up GPT-4o unprompted"
 
 # Clear all rules
 alma group rules clear <chatId>

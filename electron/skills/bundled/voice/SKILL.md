@@ -13,10 +13,10 @@ Generate voice messages completely offline using Qwen3-TTS on Apple Silicon.
 
 ```bash
 # Basic TTS (Chinese — use vivian or serena for female voice)
-alma tts "你好，我是Alma" --voice vivian --output /tmp/voice.wav
+alma tts "Hello, I'm Alma" --voice vivian --output /tmp/voice.wav
 
 # With emotion and speed control
-alma tts "哈哈太好笑了" --voice vivian --emotion cheerful --speed 1.1 --output /tmp/voice.wav
+alma tts "Haha that's so funny" --voice vivian --emotion cheerful --speed 1.1 --output /tmp/voice.wav
 
 # English
 alma tts "Hello, nice to meet you" --voice serena --output /tmp/voice.wav
@@ -81,7 +81,7 @@ alma tts voice serena      # set voice to serena
 
 **Manual voice (for group chats or sending to different chats):**
 ```bash
-alma tts "你说的对！" --voice serena --output /tmp/voice.wav
+alma tts "You're right!" --voice serena --output /tmp/voice.wav
 alma msg voice $ALMA_CHAT_ID /tmp/voice.wav
 ```
 

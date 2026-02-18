@@ -21,13 +21,13 @@ alma cron list
 
 # Add a one-shot reminder (fires once then auto-deletes)
 # Format: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--deliver-to CHAT_ID]
-alma cron add "Meeting reminder" at "20m" --mode main --prompt "该开会了"
+alma cron add "Meeting reminder" at "20m" --mode main --prompt "Time for the meeting!"
 
 # Add a recurring task with cron expression
-alma cron add "AI news digest" cron "0 9 * * *" --mode isolated --prompt "搜索并总结今天最重要的 AI 新闻，用中文，简洁明了" --deliver-to CHAT_ID
+alma cron add "AI news digest" cron "0 9 * * *" --mode isolated --prompt "Search and summarize today's most important AI news, concise and clear" --deliver-to CHAT_ID
 
 # Add an interval-based task
-alma cron add "Check emails" every "2h" --mode isolated --prompt "检查有没有重要邮件" --deliver-to CHAT_ID
+alma cron add "Check emails" every "2h" --mode isolated --prompt "Check for important emails" --deliver-to CHAT_ID
 
 # Update an existing job (change prompt, schedule, deliver-to, etc.)
 alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"]
@@ -81,9 +81,9 @@ Example:
 ```markdown
 # Heartbeat Checklist
 
-- 检查有没有未处理的重要消息
-- 如果用户超过 4 小时没互动，打个招呼
-- 每天早上检查一次天气
+- Check for unhandled important messages
+- If the user hasn't interacted for over 4 hours, say hello
+- Check the weather once every morning
 ```
 
 If nothing needs attention, respond with `HEARTBEAT_OK` (this is suppressed, user won't see it).
@@ -92,21 +92,21 @@ If nothing needs attention, respond with `HEARTBEAT_OK` (this is suppressed, use
 
 | User says | Action |
 |-----------|--------|
-| "提醒我20分钟后开会" | `alma cron add "开会提醒" at "20m" --prompt "该开会了！" --deliver-to CHAT_ID` |
-| "每天早上9点给我总结AI新闻" | `alma cron add "AI新闻" cron "0 1 * * *" --mode isolated --prompt "搜索总结今天AI新闻" --deliver-to CHAT_ID` (Note: cron uses UTC, 9am GMT+8 = 1am UTC) |
-| "每小时检查一下邮件" | `alma cron add "检查邮件" every "1h" --mode isolated --prompt "检查邮件" --deliver-to CHAT_ID` |
-| "别再给我发心跳了" | `alma heartbeat disable` |
-| "心跳的时候顺便看看天气" | Edit HEARTBEAT.md, add weather check item |
-| "取消那个每日新闻任务" | `alma cron list` → `alma cron remove <id>` |
-| "把更新提醒也 @ 我" | `alma cron list` → `alma cron update <id> --prompt "new prompt with @user"` |
-| "把提醒改成每小时一次" | `alma cron update <id> --schedule "1h"` |
+| "Remind me about the meeting in 20 minutes" | `alma cron add "Meeting reminder" at "20m" --prompt "Time for the meeting!" --deliver-to CHAT_ID` |
+| "Summarize AI news for me every morning at 9am" | `alma cron add "AI news" cron "0 1 * * *" --mode isolated --prompt "Search and summarize today's AI news" --deliver-to CHAT_ID` (Note: cron uses UTC, 9am GMT+8 = 1am UTC) |
+| "Check emails every hour" | `alma cron add "Check emails" every "1h" --mode isolated --prompt "Check emails" --deliver-to CHAT_ID` |
+| "Stop sending me heartbeats" | `alma heartbeat disable` |
+| "Also check the weather during heartbeats" | Edit HEARTBEAT.md, add weather check item |
+| "Cancel that daily news task" | `alma cron list` → `alma cron remove <id>` |
+| "Also @ me for update reminders" | `alma cron list` → `alma cron update <id> --prompt "new prompt with @user"` |
+| "Change the reminder to once per hour" | `alma cron update <id> --schedule "1h"` |
 
 ## Important — deliver-to Target Selection (CRITICAL)
 - `--deliver-to` determines WHERE the cron job result gets sent. Choose the RIGHT target:
   - If the task is about reminding/notifying a GROUP → use the GROUP's chatId (negative number like -1001886218691)
   - If the task is about reminding/notifying the USER personally → use the user's chatId
-  - If the user says "去群里提醒" / "在群里发" → deliver-to MUST be the group chatId, NOT the user's private chatId
-  - If the user says "提醒我" / "告诉我" → deliver-to is the user's chatId
+  - If the user says "remind in the group" / "send to the group" → deliver-to MUST be the group chatId, NOT the user's private chatId
+  - If the user says "remind me" / "tell me" → deliver-to is the user's chatId
 - Use `alma group list` to find group chatIds if needed
 - For isolated tasks that should send results somewhere, ALWAYS include `--deliver-to`
 - Cron expressions use UTC unless otherwise noted — adjust for user's timezone

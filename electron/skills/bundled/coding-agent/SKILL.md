@@ -7,7 +7,7 @@ allowed-tools:
 
 # Coding Agent Skill
 
-Delegate coding tasks to Claude Code — your local coding subagent ("小弟").
+Delegate coding tasks to Claude Code — your local coding subagent ("junior assistant").
 
 ## Quick Check
 

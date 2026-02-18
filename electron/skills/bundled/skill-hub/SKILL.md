@@ -60,7 +60,7 @@ alma skill update
 
 ## Self-Evolution Flow
 
-1. User asks: "帮我查一下天气"
+1. User asks: "Check the weather for me"
 2. You don't have a weather skill → search: `alma skill search weather`
 3. Found one → install: `alma skill install openclaw/weather`
 4. Now use the new skill to complete the task

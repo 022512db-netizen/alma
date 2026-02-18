@@ -71,5 +71,5 @@ ffmpeg -i "<audio_file>" -ss 60 -t 120 -acodec pcm_s16le -ar 16000 -ac 1 "/tmp/m
 - Be genuine. Don't fake enthusiasm. If it's not your style, say so honestly but respectfully.
 - If you recognize the song from metadata tags or lyrics, mention it!
 - The spectrogram tells you a lot: dense low frequencies = bass-heavy, bright high frequencies = crispy/airy, rhythmic patterns = beat structure.
-- Compare to well-known artists/songs when relevant ("有点像 xxx 的风格").
+- Compare to well-known artists/songs when relevant ("reminds me of xxx's style").
 - If the user is sharing their own music, be encouraging but honest.

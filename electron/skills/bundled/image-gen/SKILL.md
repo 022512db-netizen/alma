@@ -1,6 +1,6 @@
 ---
 name: image-gen
-description: "Generate and edit images using AI. Use when users ask to: create/draw/generate images, edit/modify photos, change backgrounds, add elements to images, create avatars, make logos, etc. Covers requests like '画一只猫', '把背景换成蓝色', 'generate a logo'. NOT for selfies — use the selfie skill for '发自拍', 'send me a selfie', '来张自拍'."
+description: "Generate and edit images using AI. Use when users ask to: create/draw/generate images, edit/modify photos, change backgrounds, add elements to images, create avatars, make logos, etc. Covers requests like 'draw a cat', 'change the background to blue', 'generate a logo'. NOT for selfies — use the selfie skill for 'send a selfie', 'send me a selfie', 'take a selfie'."
 allowed-tools:
   - Bash
   - Read

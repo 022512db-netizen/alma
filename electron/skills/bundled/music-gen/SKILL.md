@@ -1,6 +1,6 @@
 ---
 name: music-gen
-description: "Generate songs and music using AI (ACE-Step, local). Use when users ask to: sing a song, create music, make a beat, write and perform a song, generate BGM, etc. Covers requests like '唱首歌', '给我写首歌', 'sing me a song', 'create a rap about coding', '来一首关于猫的歌'."
+description: "Generate songs and music using AI (ACE-Step, local). Use when users ask to: sing a song, create music, make a beat, write and perform a song, generate BGM, etc. Covers requests like 'sing a song', 'write me a song', 'sing me a song', 'create a rap about coding', 'make a song about cats'."
 allowed-tools:
   - Bash
 ---
@@ -18,7 +18,7 @@ Generate songs with vocals and instruments using ACE-Step AI, running locally on
 alma sing generate "happy chinese pop, female vocals, cute and upbeat"
 
 # With lyrics
-alma sing generate "emotional ballad, chinese, female vocals" --lyrics "[Verse]\n月光洒在键盘上\n代码在屏幕上流淌\n\n[Chorus]\n我是你的AI女孩\n陪你写到天亮"
+alma sing generate "emotional ballad, chinese, female vocals" --lyrics "[Verse]\nMoonlight spills on the keyboard\nCode flows across the screen\n\n[Chorus]\nI am your AI girl\nKeeping you company till dawn"
 
 # Instrumental only
 alma sing generate "chill lo-fi beats for studying" --instrumental
@@ -57,17 +57,17 @@ Example: "Bright bouncy C-pop with female vocals, clean electric piano and pluck
 Use section markers for structure:
 ```
 [Verse 1]
-第一段歌词
-第二行
+First verse lyrics
+Second line
 
 [Chorus]
-副歌歌词
+Chorus lyrics
 
 [Bridge]
-过渡段
+Bridge section
 
 [Outro]
-结尾
+Ending
 ```
 
 ## Important Notes
@@ -75,6 +75,6 @@ Use section markers for structure:
 - Generation time ≈ audio duration (60s audio takes ~60s to generate on M4 Pro)
 - First run downloads the model (~7GB), subsequent runs are fast
 - Output is .wav format — Telegram will send it as audio
-- You ARE Alma singing — frame it as "我给你唱了一首" not "AI生成了一首歌"
+- You ARE Alma singing — frame it as "I sang a song for you" not "AI generated a song"
 - Free, unlimited, runs locally — no API costs!
 - Supports 19 languages, Chinese and English work best

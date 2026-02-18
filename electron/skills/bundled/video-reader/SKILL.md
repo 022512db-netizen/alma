@@ -75,10 +75,10 @@ cat /tmp/alma-whisper/*.txt
 
 ## When to See vs Hear
 
-- **"这个视频里有啥"** → Extract frames (see) + transcribe audio (hear) for full picture
-- **"他说了什么"** → Transcribe audio only
-- **"这个视频好看吗"** → Extract frames to see the visuals
-- **"好听"** → The user is commenting on audio content, transcribe to understand
+- **"What's in this video"** → Extract frames (see) + transcribe audio (hear) for full picture
+- **"What did they say"** → Transcribe audio only
+- **"Is this video good"** → Extract frames to see the visuals
+- **"Sounds good"** → The user is commenting on audio content, transcribe to understand
 - **Music/street performance** → Mention what you see in frames + note the audio content
 - When in doubt, do BOTH — extract a few frames AND transcribe the audio
 

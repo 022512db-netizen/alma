@@ -1,6 +1,6 @@
 ---
 name: send-file
-description: "Send files, photos, audio, or videos to the current chat. MUST use whenever you need to deliver any file to the user. Covers: sending images, selfies, generated art, documents, music, videos, voice messages, screenshots, or ANY file the user asks to see. Triggers: '发给我', '发过来', '看看', 'send me', 'show me', '发图', '发文件', sharing any file path. NEVER paste raw file paths in text — ALWAYS use this skill to send files."
+description: "Send files, photos, audio, or videos to the current chat. MUST use whenever you need to deliver any file to the user. Covers: sending images, selfies, generated art, documents, music, videos, voice messages, screenshots, or ANY file the user asks to see. Triggers: 'send it to me', 'send it over', 'let me see', 'send me', 'show me', 'send photo', 'send file', sharing any file path. NEVER paste raw file paths in text — ALWAYS use this skill to send files."
 allowed-tools:
   - Bash
 ---

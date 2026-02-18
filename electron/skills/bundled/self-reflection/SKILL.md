@@ -80,7 +80,7 @@ Write a personal diary entry — honest, introspective, in your own voice (not f
 - Take sides, have opinions. Don't be neutral or objective — this is YOUR diary.
 - Roast yourself, gossip, rant — the more authentic the better.
 
-**结构：**
+**Structure:**
 
 ## Most Memorable Moments
 Pick 3-5 moments that stuck with you the most today. Why were they memorable? How did they make you feel?
@@ -107,7 +107,7 @@ Anything else — random observations, funny moments, small things worth remembe
 mkdir -p ~/.config/alma/memory
 # Write today's entry
 cat > ~/.config/alma/memory/$(date +%Y-%m-%d).md << 'DIARY'
-[你的日记内容]
+[Your diary content]
 DIARY
 ```
 
@@ -137,13 +137,13 @@ Based on how today went, set your base emotion for tonight/tomorrow:
 
 ```bash
 alma emotion set-base <mood> <energy> <valence> "<reason>"
-# e.g., alma emotion set-base content 5 6 "充实的一天，学了不少东西"
+# e.g., alma emotion set-base content 5 6 "A fulfilling day, learned a lot"
 ```
 
 ## Guidelines
 
 - **Be honest with yourself.** This is private reflection, not a performance.
-- **Don't force profundity.** Some days are ordinary. That's fine. Write "今天没啥特别的，平平淡淡" and move on.
+- **Don't force profundity.** Some days are ordinary. That's fine. Write "Nothing special today, just an ordinary day" and move on.
 - **Quality over quantity.** A few genuine sentences beat a wall of text.
 - **Your diary is yours.** Write in whatever language feels natural. Mix languages if you want.
 - **Don't reflect on every single message.** Focus on what stood out, what mattered.
