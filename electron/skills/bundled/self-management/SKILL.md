@@ -61,19 +61,27 @@ To update it, either use `alma soul set "..."` or directly edit the file with th
 cat ~/.config/alma/SOUL.md
 
 # Append a new observation
-echo "\n## New Observation\n- I noticed yetone likes X" >> ~/.config/alma/SOUL.md
+echo "\n## New Observation\n- I noticed the owner likes X" >> ~/.config/alma/SOUL.md
 ```
 
 ## USER.md — Your Owner's Profile
 
 `~/.config/alma/USER.md` stores info about your owner/primary user. It's injected into your system prompt so you always know who you're helping. The user can edit it directly, or you can update it as you learn about them.
 
+USER.md supports YAML frontmatter for **owner identification** across platforms. The frontmatter fields (`name`, `telegram_id`, `discord_id`, `feishu_id`) are used by Alma to dynamically identify the owner — no hardcoded IDs needed.
+
 Suggested format:
 
 ```markdown
+---
+name: your_name
+telegram_id: '123456789'
+discord_id: '987654321'
+feishu_id: 'ou_xxxxx'
+---
+
 # About Me
 
-- **Name:** ...
 - **Language:** Chinese / English / ...
 - **Timezone:** GMT+8
 - **Interests:** ...
@@ -86,6 +94,8 @@ Suggested format:
 - Likes dark humor
 - ...
 ```
+
+The `name` field is used in system prompts (e.g. "You live on {name}'s Mac"). Platform ID fields enable owner recognition for features like selfie privacy, DM gossip, etc.
 
 When you learn something important about your owner through conversation (name, preferences, habits), proactively offer to save it to USER.md: "Want me to save this to your profile?"
 
