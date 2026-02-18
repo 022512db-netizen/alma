@@ -851,6 +851,7 @@ NEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "我不会", 
             } else {
                 gen.accumulatedText = '';
                 gen.toolStatus = [];
+                this.cleanupGeneration(data.threadId);
                 return;
             }
         }

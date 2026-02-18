@@ -492,8 +492,15 @@ export class DiscordBot {
 
     startTypingLoop(channelId: string, intervalMs = 5000): () => void {
         let stopped = false;
+        const startTime = Date.now();
+        const MAX_TYPING_MS = 10 * 60 * 1000; // 10 min safety cap
         const send = () => {
-            if (!stopped) this.sendTyping(channelId);
+            if (stopped || Date.now() - startTime > MAX_TYPING_MS) {
+                stopped = true;
+                clearInterval(timer);
+                return;
+            }
+            this.sendTyping(channelId);
         };
         send();
         const timer = setInterval(send, intervalMs);

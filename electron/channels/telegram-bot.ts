@@ -888,8 +888,15 @@ export class TelegramBot {
      */
     startTypingLoop(chatId: number, intervalMs: number = 3000): () => void {
         let stopped = false;
+        const startTime = Date.now();
+        const MAX_TYPING_MS = 10 * 60 * 1000; // 10 min safety cap
         const send = () => {
-            if (!stopped) this.sendChatAction(chatId, 'typing');
+            if (stopped || Date.now() - startTime > MAX_TYPING_MS) {
+                stopped = true;
+                clearInterval(timer);
+                return;
+            }
+            this.sendChatAction(chatId, 'typing');
         };
         send();
         const timer = setInterval(send, intervalMs);
