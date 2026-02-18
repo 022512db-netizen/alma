@@ -3663,13 +3663,17 @@ Environment:
                 process.exit(1);
             }
             const now = new Date().toISOString().slice(0, 10);
+            // Calculate actual days from dates (more reliable than manual advance counter)
+            const actualDays = s.departedAt
+                ? Math.max(1, Math.ceil((new Date(now).getTime() - new Date(s.departedAt).getTime()) / 86400000))
+                : s.day;
             // Save trip to history
             const h = loadHistory();
             h.trips.push({
                 destination: s.destination,
                 departedAt: s.departedAt,
                 returnedAt: now,
-                days: s.day,
+                days: actualDays,
                 events: s.events,
                 totalSpent: s.events.reduce((sum, e) => sum + (e.cost || 0), 0),
                 mood: s.mood,

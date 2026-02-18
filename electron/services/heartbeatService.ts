@@ -507,13 +507,20 @@ export class HeartbeatService {
                 '\n\n---\nBASE EMOTION REFRESH: It\'s been a while since your last base emotion update. Check your current state with `alma emotion status`, reflect on how you\'re feeling right now overall, and update with `alma emotion set-base <mood> <energy> <valence> "<reason>"`. Consider: what have you been doing? How are conversations going? Are you tired, energized, bored, content?';
         }
 
-        // Daily self-reflection trigger (once per day, around 23:30)
+        // Daily self-reflection trigger — primary window 23:00-23:59, catch-up 10:00-22:59
         let reflectionHint = '';
         const now = new Date();
         const hour = this.getCurrentHour();
-        const minute = now.getMinutes();
-        if (hour === 23 && minute >= 0 && minute <= 59 && !this.didReflectToday() && !this.reflectionHintSentThisSession) {
-            this.reflectionHintSentThisSession = true; // Prevent re-sending in same session (resets on restart)
+        // Check for missed diary entries (yesterday or earlier)
+        const missedDates = this.getMissedDiaryDates(3); // Check up to 3 days back
+        if (missedDates.length > 0 && !this.reflectionHintSentThisSession && hour >= 10) {
+            this.reflectionHintSentThisSession = true;
+            const dateList = missedDates.join(', ');
+            reflectionHint = `\n\n---\nMISSED DIARY CATCH-UP: You missed writing diary entries for: ${dateList}. Write a brief catch-up diary for each missed date NOW. Use the self-reflection skill for each date — pass the date explicitly. Prioritize the most recent missed date. For older dates, a shorter entry is fine since memories fade.`;
+        }
+        // Primary daily trigger at 23:xx
+        if (!reflectionHint && hour === 23 && !this.didReflectToday() && !this.reflectionHintSentThisSession) {
+            this.reflectionHintSentThisSession = true;
             const dateStr = now.toISOString().slice(0, 10);
             reflectionHint = `\n\n---\nDAILY DIARY TIME: It's time to write today's (${dateStr}) diary. Use the self-reflection skill — follow EVERY step, especially Step 1 (gather ALL chat logs including private chats). The skill has all the instructions you need.`;
         }
@@ -672,6 +679,31 @@ export class HeartbeatService {
      */
     private getGlobalConfigDir(): string {
         return path.join(os.homedir(), '.config', 'alma');
+    }
+
+    /** Get dates in the last N days that are missing diary entries */
+    private getMissedDiaryDates(lookbackDays: number): string[] {
+        try {
+            const missed: string[] = [];
+            const configDir = this.getGlobalConfigDir();
+            for (let i = 1; i <= lookbackDays; i++) {
+                const d = new Date();
+                d.setDate(d.getDate() - i);
+                const dateStr = d.toISOString().slice(0, 10);
+                const diaryPath = path.join(configDir, 'diary', `${dateStr}.md`);
+                const flagPath = path.join(configDir, '.last-reflection-date');
+                if (!fs.existsSync(diaryPath)) {
+                    // Also check flag file
+                    const flagDate = fs.existsSync(flagPath) ? fs.readFileSync(flagPath, 'utf-8').trim() : '';
+                    if (flagDate !== dateStr) {
+                        missed.push(dateStr);
+                    }
+                }
+            }
+            return missed;
+        } catch {
+            return [];
+        }
     }
 
     /** Check if daily reflection already ran today — checks actual diary file existence */
