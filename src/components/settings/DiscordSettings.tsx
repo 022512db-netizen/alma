@@ -21,7 +21,21 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
     const [guildIdInput, setGuildIdInput] = useState('');
     const [channelIdInput, setChannelIdInput] = useState('');
 
-    const discord = settings.discord || { enabled: false, botToken: '', allowedGuildIds: [], allowedChannelIds: [], defaultModel: '' };
+    const rawDiscord = settings.discord || { enabled: false, botToken: '', allowedGuildIds: [], allowedChannelIds: [], defaultModel: '' };
+    // Normalize: allowedGuildIds/allowedChannelIds may be stored as JSON strings instead of arrays
+    const parseArr = (v: unknown): string[] => {
+        if (Array.isArray(v)) return v;
+        if (typeof v === 'string') {
+            try {
+                const p = JSON.parse(v);
+                if (Array.isArray(p)) return p;
+            } catch {
+                /* ignore */
+            }
+        }
+        return [];
+    };
+    const discord = { ...rawDiscord, allowedGuildIds: parseArr(rawDiscord.allowedGuildIds), allowedChannelIds: parseArr(rawDiscord.allowedChannelIds) };
     const { providers } = useProviders();
 
     // Build model options from enabled providers
