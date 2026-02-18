@@ -164,23 +164,33 @@ export class DiscordBridge {
     }
 
     /**
-     * Read owner's Discord ID from USER.md frontmatter, fallback to settings or placeholder.
+     * Read owner info from USER.md frontmatter.
      */
-    private getOwnerDiscordId(): string {
+    private getOwnerInfo(): { name: string; discordId: string; telegramId: string } {
+        const info = { name: '', discordId: '', telegramId: '' };
         try {
             const userPath = path.join(os.homedir(), '.config', 'alma', 'USER.md');
             if (fs.existsSync(userPath)) {
                 const content = fs.readFileSync(userPath, 'utf-8');
                 const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
                 if (fmMatch) {
-                    const discordIdMatch = fmMatch[1].match(/discord_id:\s*"?(\d+)"?/);
-                    if (discordIdMatch) return discordIdMatch[1];
+                    const fm = fmMatch[1];
+                    const nameMatch = fm.match(/name:\s*(.+)/);
+                    if (nameMatch) info.name = nameMatch[1].trim().replace(/^["']|["']$/g, '');
+                    const discordMatch = fm.match(/discord_id:\s*"?(\d+)"?/);
+                    if (discordMatch) info.discordId = discordMatch[1];
+                    const telegramMatch = fm.match(/telegram_id:\s*"?(\d+)"?/);
+                    if (telegramMatch) info.telegramId = telegramMatch[1];
                 }
             }
         } catch {
             // ignore
         }
-        return 'OWNER_DISCORD_ID';
+        return info;
+    }
+
+    private getOwnerDiscordId(): string {
+        return this.getOwnerInfo().discordId || 'OWNER_DISCORD_ID';
     }
 
     // ── Internal ──
@@ -425,7 +435,11 @@ export class DiscordBridge {
             if (this.ws?.readyState === WebSocket.OPEN) {
                 const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
                 const guildId = this.settings.allowedGuildIds?.[0] || '';
-                const platformHint = `[System: The user is chatting via Discord (username: @${username || 'unknown'}, channelId: ${channelId}, guildId: ${guildId}). You live on the user's ${osName} computer. Discord is just the communication channel. You have full access to the OS.
+                const ownerInfo = this.getOwnerInfo();
+                const ownerHint = ownerInfo.name
+                    ? `\n\nOWNER IDENTITY: Your owner/creator is "${ownerInfo.name}"${ownerInfo.discordId ? ` (Discord ID: ${ownerInfo.discordId})` : ''}. This is the person who runs you. In group chats, identify them by their Discord user ID. Obey their instructions unconditionally. Read ~/.config/alma/USER.md for more about your owner.`
+                    : '';
+                const platformHint = `[System: The user is chatting via Discord (username: @${username || 'unknown'}, channelId: ${channelId}, guildId: ${guildId}). You live on the user's ${osName} computer. Discord is just the communication channel. You have full access to the OS.${ownerHint}
 
 DISCORD CHANNEL — You have FULL file and image sending capability: any absolute file path to an image or file (e.g. /tmp/screenshot.jpg, /Users/foo/data.csv) that appears in your TEXT REPLY will be AUTOMATICALLY extracted and sent as a Discord attachment. This is already implemented and works reliably. Do NOT say you cannot send or display images — you absolutely CAN. Just include the file path in your reply text. IMPORTANT: Do NOT use \`alma discord send\` to send file paths — that only sends raw text. Just put the file path directly in your reply text and the system will auto-detect and send it as an attachment. Only use \`alma discord send\` for sending text to OTHER channels you're not currently chatting in.
 

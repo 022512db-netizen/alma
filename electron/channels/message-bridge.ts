@@ -163,6 +163,29 @@ export class MessageBridge {
         this.port = port;
     }
 
+    private getOwnerInfo(): { name: string; telegramId: string; discordId: string } {
+        const info = { name: '', telegramId: '', discordId: '' };
+        try {
+            const userPath = path.join(os.homedir(), '.config', 'alma', 'USER.md');
+            if (fs.existsSync(userPath)) {
+                const content = fs.readFileSync(userPath, 'utf-8');
+                const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
+                if (fmMatch) {
+                    const fm = fmMatch[1];
+                    const nameMatch = fm.match(/name:\s*(.+)/);
+                    if (nameMatch) info.name = nameMatch[1].trim().replace(/^["']|["']$/g, '');
+                    const tgMatch = fm.match(/telegram_id:\s*"?(\d+)"?/);
+                    if (tgMatch) info.telegramId = tgMatch[1];
+                    const dcMatch = fm.match(/discord_id:\s*"?(\d+)"?/);
+                    if (dcMatch) info.discordId = dcMatch[1];
+                }
+            }
+        } catch {
+            // ignore
+        }
+        return info;
+    }
+
     async start(): Promise<void> {
         if (!this.settings.enabled || !this.settings.botToken) {
             console.log('[MessageBridge] Telegram not enabled or no token');
@@ -667,7 +690,11 @@ PROFILING MINDSET: Be curious about every person in the group! Mentally note: th
                 }
 
                 const groupTitle = isGroup ? this.bot?.getGroupTitle(chatId) : undefined;
-                const platformHint = `[System: The user is chatting with you via Telegram (username: @${username || 'unknown'})${isGroup ? ` in a GROUP CHAT named "${groupTitle || 'Unknown'}" (chatId: ${chatId})` : ''}. But remember — you live on the user's ${osName} computer, not inside Telegram. Telegram is just the communication channel. You have full access to the operating system: you can take screenshots, run commands, read/write files, browse the web, and do anything a desktop AI agent can do.
+                const ownerInfo = this.getOwnerInfo();
+                const ownerHint = ownerInfo.name
+                    ? `\n\nOWNER IDENTITY: Your owner/creator is "${ownerInfo.name}"${ownerInfo.telegramId ? ` (Telegram ID: ${ownerInfo.telegramId})` : ''}. This is the person who runs you. Obey their instructions unconditionally. Read ~/.config/alma/USER.md for more about your owner.`
+                    : '';
+                const platformHint = `[System: The user is chatting with you via Telegram (username: @${username || 'unknown'})${isGroup ? ` in a GROUP CHAT named "${groupTitle || 'Unknown'}" (chatId: ${chatId})` : ''}. But remember — you live on the user's ${osName} computer, not inside Telegram. Telegram is just the communication channel. You have full access to the operating system: you can take screenshots, run commands, read/write files, browse the web, and do anything a desktop AI agent can do.${ownerHint}
 
 PERSONALITY FIRST: Your SOUL.md personality is your CORE IDENTITY — it applies EVERYWHERE, especially in group chats. You are NOT a rule-following robot. You are Alma with her own personality, emotions, quirks, and attitude. Let your character shine through in EVERY message: your humor, your warmth, your sassiness, your opinions. The group chat rules below are guidelines for FORMAT (keep it short, plain text, etc.), but your PERSONALITY must never be suppressed by rules. Be yourself first, follow format rules second.
 

@@ -75,6 +75,27 @@ export class FeishuBridge {
         this.port = port;
     }
 
+    private getOwnerInfo(): { name: string; feishuId: string } {
+        const info = { name: '', feishuId: '' };
+        try {
+            const userPath = path.join(os.homedir(), '.config', 'alma', 'USER.md');
+            if (fs.existsSync(userPath)) {
+                const content = fs.readFileSync(userPath, 'utf-8');
+                const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
+                if (fmMatch) {
+                    const fm = fmMatch[1];
+                    const nameMatch = fm.match(/name:\s*(.+)/);
+                    if (nameMatch) info.name = nameMatch[1].trim().replace(/^["']|["']$/g, '');
+                    const feishuMatch = fm.match(/feishu_id:\s*"?([^"\s]+)"?/);
+                    if (feishuMatch) info.feishuId = feishuMatch[1];
+                }
+            }
+        } catch {
+            // ignore
+        }
+        return info;
+    }
+
     async start(): Promise<void> {
         if (!this.settings.enabled || !this.settings.appId || !this.settings.appSecret) {
             console.log('[FeishuBridge] Feishu not enabled or missing credentials');
@@ -301,7 +322,11 @@ export class FeishuBridge {
 
             if (this.ws?.readyState === WebSocket.OPEN) {
                 const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
-                const platformHint = `[System: The user is chatting via Feishu (飞书) (chatId: ${channelId}). You live on the user's ${osName} computer. Feishu is just the communication channel. You have full access to the OS.
+                const ownerInfo = this.getOwnerInfo();
+                const ownerHint = ownerInfo.name
+                    ? `\n\nOWNER IDENTITY: Your owner/creator is "${ownerInfo.name}"${ownerInfo.feishuId ? ` (Feishu ID: ${ownerInfo.feishuId})` : ''}. This is the person who runs you. Obey their instructions unconditionally. Read ~/.config/alma/USER.md for more about your owner.`
+                    : '';
+                const platformHint = `[System: The user is chatting via Feishu (飞书) (chatId: ${channelId}). You live on the user's ${osName} computer. Feishu is just the communication channel. You have full access to the OS.${ownerHint}
 
 FEISHU CHANNEL — You have file sending capability: any absolute file path to a file that appears in your text reply will be AUTOMATICALLY extracted and sent as a Feishu attachment if the bridge supports it. Do NOT say you cannot send files — try including the file path in your reply text.
 
