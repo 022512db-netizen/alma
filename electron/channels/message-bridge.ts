@@ -1824,17 +1824,25 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             // Only act if the same generation is still waiting (hasn't been completed or replaced)
             if (!currentGen || currentGen !== gen || currentGen.completed || currentGen.responseSent) return;
             debugLog(`[MessageBridge] Tool-wait recovery triggered for thread: ${threadId} after ${delayMs}ms`);
-            // Check if the thread is still generating on the server side
-            try {
-                const thread = databaseService.getThreadById(threadId);
-                if (thread?.isGenerating) {
-                    debugLog('[MessageBridge] Thread still generating on server, extending wait');
-                    // Reschedule another check in 15s
-                    this.scheduleToolWaitRecovery(threadId, gen, 15_000);
-                    return;
+
+            // Hard cap: if generation has been running for over 10 minutes total, force cleanup
+            const MAX_GENERATION_MS = 10 * 60 * 1000;
+            if (gen.startTime && Date.now() - gen.startTime > MAX_GENERATION_MS) {
+                debugLog(`[MessageBridge] Tool-wait hard cap reached (${MAX_GENERATION_MS}ms), forcing cleanup`);
+                // Fall through to recovery below
+            } else {
+                // Check if the thread is still generating on the server side
+                try {
+                    const thread = databaseService.getThreadById(threadId);
+                    if (thread?.isGenerating) {
+                        debugLog('[MessageBridge] Thread still generating on server, extending wait');
+                        // Reschedule another check in 15s
+                        this.scheduleToolWaitRecovery(threadId, gen, 15_000);
+                        return;
+                    }
+                } catch {
+                    // ignore DB errors
                 }
-            } catch {
-                // ignore DB errors
             }
             // Server is done generating — recover from DB
             try {
