@@ -2078,7 +2078,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             const formData = new FormData();
             formData.append('file', new Blob([audioBytes], { type: 'audio/ogg' }), 'voice.ogg');
             formData.append('model', 'whisper-1');
-            formData.append('language', 'zh');
+            // Don't hardcode language — let Whisper auto-detect
 
             const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
                 method: 'POST',

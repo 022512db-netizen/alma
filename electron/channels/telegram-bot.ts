@@ -14,7 +14,7 @@ import { networkFetch } from '../network';
 export interface TelegramSettings {
     enabled: boolean;
     botToken: string;
-    allowedUserIds?: string[]; // If empty, all users allowed
+    allowedUserIds?: string[] | string; // If empty, all users allowed
     ownerId?: string; // Owner's Telegram user ID — used for private gossip DMs etc.
 }
 
@@ -113,7 +113,7 @@ export class TelegramBot {
     constructor(
         token: string,
         opts: {
-            allowedUserIds?: string[];
+            allowedUserIds?: string[] | string;
             onMessage: (
                 chatId: number,
                 userId: number,
@@ -127,7 +127,8 @@ export class TelegramBot {
         }
     ) {
         this.token = token;
-        this.allowedUserIds = new Set(opts.allowedUserIds || []);
+        const allowed = typeof opts.allowedUserIds === 'string' ? JSON.parse(opts.allowedUserIds) : opts.allowedUserIds || [];
+        this.allowedUserIds = new Set(allowed);
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
         this.loadState();
@@ -1972,7 +1973,7 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             const formData = new FormData();
             formData.append('file', new Blob([audioBytes], { type: mimeType }), `voice.${ext}`);
             formData.append('model', 'whisper-1');
-            formData.append('language', 'zh');
+            // Don't hardcode language — let Whisper auto-detect
 
             const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
                 method: 'POST',
@@ -2111,7 +2112,7 @@ Be genuine. Don't force reactions. Real people react to maybe 1 in 5 messages.`,
 Output EXACTLY one line in this format: mood|valence|reason
 - mood: one word (happy, excited, amused, content, neutral, bored, annoyed, sad, upset, angry)
 - valence: 0-10 (0=very negative, 5=neutral, 10=very positive)
-- reason: brief reason in Chinese (under 20 chars)
+- reason: brief reason (under 20 chars)
 Examples:
 happy|8|大家聊得很开心
 annoyed|3|有人在骂我
