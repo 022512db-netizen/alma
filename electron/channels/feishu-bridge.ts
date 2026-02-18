@@ -11,7 +11,6 @@ import { WebSocket } from 'ws';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import type { Application } from 'express';
 import { FeishuBot, type FeishuSettings } from './feishu-bot';
 import { channelMappingService } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
@@ -75,7 +74,7 @@ export class FeishuBridge {
         this.port = port;
     }
 
-    async start(expressApp: Application): Promise<void> {
+    async start(): Promise<void> {
         if (!this.settings.enabled || !this.settings.appId || !this.settings.appSecret) {
             console.log('[FeishuBridge] Feishu not enabled or missing credentials');
             return;
@@ -87,7 +86,7 @@ export class FeishuBridge {
         });
 
         this.connectWebSocket();
-        await this.bot.start(expressApp);
+        await this.bot.start();
         console.log('[FeishuBridge] Started');
     }
 

@@ -161,18 +161,13 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                                 />
                             </div>
 
-                            {/* Webhook URL */}
+                            {/* WebSocket Mode Info */}
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2">
                                     <Globe size={16} className="text-muted-foreground" />
-                                    <Label className="text-sm font-medium">Webhook URL</Label>
+                                    <Label className="text-sm font-medium">连接模式</Label>
                                 </div>
-                                <div className="rounded-md bg-muted p-3 font-mono text-xs break-all">
-                                    http://&lt;your-server-ip&gt;:23001/api/feishu/webhook
-                                </div>
-                                <p className="text-xs text-muted-foreground">
-                                    将此 URL 配置到飞书开放平台的「事件订阅」中。需要确保服务器可从公网访问（可使用 ngrok 等内网穿透工具）。
-                                </p>
+                                <p className="text-xs text-muted-foreground">使用 WebSocket 长连接模式，无需公网 IP 或内网穿透工具。</p>
                             </div>
                         </>
                     )}
@@ -202,9 +197,8 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                             → 创建企业自建应用
                         </li>
                         <li>在「凭证与基础信息」中获取 App ID 和 App Secret</li>
-                        <li>在「事件订阅」中配置请求地址为上方的 Webhook URL</li>
                         <li>
-                            添加事件：<strong>im.message.receive_v1</strong>（接收消息）
+                            在「事件订阅」中添加事件：<strong>im.message.receive_v1</strong>（接收消息）
                         </li>
                         <li>
                             在「权限管理」中添加权限：<strong>im:message</strong>（获取与发送消息）、<strong>im:resource</strong>（获取消息中的资源文件）

@@ -2,21 +2,22 @@
 /**
  * Feishu (飞书/Lark) Bot Adapter for Alma
  *
- * HTTP webhook-based bot for Feishu. Receives events via Express route,
- * sends messages via Feishu Open API.
+ * WebSocket long-connection bot for Feishu using official SDK.
+ * No public IP or webhook required.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import * as crypto from 'crypto';
-import type { Application, Request, Response } from 'express';
+import * as Lark from '@larksuiteoapi/node-sdk';
 
 export interface FeishuSettings {
     enabled: boolean;
     appId: string;
     appSecret: string;
+    /** @deprecated Not needed in WebSocket mode */
     verificationToken?: string;
+    /** @deprecated Not needed in WebSocket mode */
     encryptKey?: string;
     defaultModel?: string;
 }
@@ -49,7 +50,8 @@ function debugLog(msg: string, ...args: unknown[]) {
 export class FeishuBot {
     private appId: string;
     private appSecret: string;
-    private encryptKey?: string;
+    private larkClient: Lark.Client;
+    private wsClient: Lark.WSClient | null = null;
     private tokenCache: TokenCache | null = null;
     private botOpenId: string | null = null;
     private running = false;
@@ -74,7 +76,7 @@ export class FeishuBot {
     ) {
         this.appId = settings.appId;
         this.appSecret = settings.appSecret;
-        this.encryptKey = settings.encryptKey;
+        this.larkClient = new Lark.Client({ appId: this.appId, appSecret: this.appSecret });
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
         this.loadState();
@@ -105,76 +107,7 @@ export class FeishuBot {
         return this.tokenCache.token;
     }
 
-    // ── Event Decryption ──
-
-    private decryptEvent(encrypt: string): any {
-        if (!this.encryptKey) return null;
-        const key = crypto.createHash('sha256').update(this.encryptKey).digest();
-        const encryptBuffer = Buffer.from(encrypt, 'base64');
-        const iv = encryptBuffer.subarray(0, 16);
-        const encrypted = encryptBuffer.subarray(16);
-        const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
-        let decrypted = decipher.update(encrypted, undefined, 'utf-8');
-        decrypted += decipher.final('utf-8');
-        return JSON.parse(decrypted);
-    }
-
-    // ── Webhook Handler ──
-
-    registerRoutes(app: Application): void {
-        app.post('/api/feishu/webhook', (req: Request, res: Response) => {
-            this.handleWebhook(req, res);
-        });
-    }
-
-    private async handleWebhook(req: Request, res: Response): Promise<void> {
-        try {
-            let body = req.body;
-
-            // 处理加密事件
-            if (body.encrypt) {
-                body = this.decryptEvent(body.encrypt);
-                if (!body) {
-                    res.status(400).json({ error: 'Decryption failed' });
-                    return;
-                }
-            }
-
-            // URL 验证 challenge
-            if (body.type === 'url_verification') {
-                debugLog('[FeishuBot] URL verification challenge');
-                res.json({ challenge: body.challenge });
-                return;
-            }
-
-            // 立即返回 200，避免飞书重试
-            res.json({ code: 0 });
-
-            // Schema 2.0 事件
-            if (body.schema === '2.0' && body.header) {
-                const eventId = body.header.event_id;
-
-                // 事件去重
-                if (this.processedEvents.has(eventId)) {
-                    debugLog('[FeishuBot] Duplicate event ignored:', eventId);
-                    return;
-                }
-                this.processedEvents.add(eventId);
-                // 清理旧事件 ID（保留最近 1000 条）
-                if (this.processedEvents.size > 1000) {
-                    const arr = Array.from(this.processedEvents);
-                    this.processedEvents = new Set(arr.slice(-500));
-                }
-
-                const eventType = body.header.event_type;
-                if (eventType === 'im.message.receive_v1') {
-                    await this.handleMessageEvent(body.event);
-                }
-            }
-        } catch (err) {
-            debugLog('[FeishuBot] Webhook error:', err instanceof Error ? err.message : err);
-        }
-    }
+    // ── Event Handler ──
 
     private async handleMessageEvent(event: any): Promise<void> {
         const sender = event.sender;
@@ -542,10 +475,9 @@ export class FeishuBot {
 
     // ── Lifecycle ──
 
-    async start(expressApp: Application): Promise<void> {
+    async start(): Promise<void> {
         if (this.running) return;
         this.running = true;
-        this.registerRoutes(expressApp);
 
         // 获取机器人自身信息
         try {
@@ -562,11 +494,44 @@ export class FeishuBot {
             debugLog('[FeishuBot] Failed to get bot info:', err instanceof Error ? err.message : err);
         }
 
-        debugLog('[FeishuBot] Started');
+        // Start WebSocket long connection
+        this.wsClient = new Lark.WSClient({
+            appId: this.appId,
+            appSecret: this.appSecret,
+            loggerLevel: Lark.LoggerLevel.info,
+        });
+
+        this.wsClient.start({
+            eventDispatcher: new Lark.EventDispatcher({}).register({
+                'im.message.receive_v1': async (data: any) => {
+                    try {
+                        // Event dedup
+                        const eventId = data?.event_id || data?.header?.event_id || `${data?.message?.message_id}_${Date.now()}`;
+                        if (this.processedEvents.has(eventId)) {
+                            debugLog('[FeishuBot] Duplicate event ignored:', eventId);
+                            return;
+                        }
+                        this.processedEvents.add(eventId);
+                        if (this.processedEvents.size > 1000) {
+                            const arr = Array.from(this.processedEvents);
+                            this.processedEvents = new Set(arr.slice(-500));
+                        }
+
+                        await this.handleMessageEvent(data);
+                    } catch (err) {
+                        debugLog('[FeishuBot] WSClient event error:', err instanceof Error ? err.message : err);
+                    }
+                },
+            }),
+        });
+
+        debugLog('[FeishuBot] Started with WebSocket mode');
     }
 
     async stop(): Promise<void> {
         this.running = false;
+        // WSClient doesn't expose a stop method; setting to null allows GC
+        this.wsClient = null;
         debugLog('[FeishuBot] Stopped');
     }
 

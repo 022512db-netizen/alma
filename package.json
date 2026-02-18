@@ -1,7 +1,7 @@
 {
   "name": "alma",
   "private": true,
-  "version": "0.0.559",
+  "version": "0.0.560",
   "type": "module",
   "description": "AI Provider Management Desktop App",
   "author": {
@@ -59,6 +59,7 @@
     "@fugood/node-whisper-darwin-arm64": "^1.0.11",
     "@fugood/whisper.node": "^1.0.11",
     "@iarna/toml": "^2.2.5",
+    "@larksuiteoapi/node-sdk": "^1.59.0",
     "@lobehub/icons": "^2.45.0",
     "@mcpc-tech/acp-ai-provider": "^0.2.2",
     "@modelcontextprotocol/sdk": "^1.24.3",

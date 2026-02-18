@@ -17559,7 +17559,7 @@ ${result.logs}
                 },
                 this.port
             );
-            this.feishuBridge.start(this.app).catch(err => {
+            this.feishuBridge.start().catch(err => {
                 console.error('[FeishuBot] Failed to start:', err);
             });
         } catch (err) {
