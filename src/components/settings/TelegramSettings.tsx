@@ -21,6 +21,8 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
     const [userIdInput, setUserIdInput] = useState('');
     const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
     const [testResult, setTestResult] = useState<string>('');
+    const [detectStatus, setDetectStatus] = useState<'idle' | 'detecting'>('idle');
+    const [detectedUsers, setDetectedUsers] = useState<Array<{ id: string; firstName: string; username?: string }>>([]);
 
     const rawTelegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [], defaultModel: '' };
     const telegram = {
@@ -49,6 +51,28 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
             setTestResult(e instanceof Error ? e.message : 'Connection error');
         }
     };
+    const detectUsers = async () => {
+        if (!telegram.botToken) return;
+        setDetectStatus('detecting');
+        setDetectedUsers([]);
+        try {
+            const resp = await fetch('/api/settings/detect-telegram-users', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ botToken: telegram.botToken }),
+            });
+            const data = await resp.json();
+            if (data.ok && data.users?.length > 0) {
+                setDetectedUsers(data.users);
+            } else {
+                setDetectedUsers([]);
+            }
+        } catch {
+            /* ignore */
+        }
+        setDetectStatus('idle');
+    };
+
     const { providers } = useProviders();
 
     // Build model options from enabled providers
@@ -210,7 +234,43 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                                     <Button variant="outline" size="sm" onClick={addUserId}>
                                         Add
                                     </Button>
+                                    <Button variant="outline" size="sm" disabled={!telegram.botToken || detectStatus === 'detecting'} onClick={detectUsers}>
+                                        {detectStatus === 'detecting' ? (
+                                            <>
+                                                <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                                                Detecting...
+                                            </>
+                                        ) : (
+                                            'Detect'
+                                        )}
+                                    </Button>
                                 </div>
+                                {detectedUsers.length > 0 && (
+                                    <div className="space-y-1 mt-2">
+                                        <p className="text-xs text-muted-foreground">Detected users (click to add):</p>
+                                        <div className="flex flex-wrap gap-2">
+                                            {detectedUsers.map(u => (
+                                                <button
+                                                    key={u.id}
+                                                    onClick={() => {
+                                                        if (!telegram.allowedUserIds.includes(u.id)) {
+                                                            updateTelegram({ allowedUserIds: [...telegram.allowedUserIds, u.id] });
+                                                        }
+                                                    }}
+                                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-sm font-mono transition-colors ${
+                                                        telegram.allowedUserIds.includes(u.id)
+                                                            ? 'bg-primary/20 text-primary'
+                                                            : 'bg-muted hover:bg-muted/80 cursor-pointer'
+                                                    }`}
+                                                >
+                                                    {u.firstName}
+                                                    {u.username ? ` (@${u.username})` : ''} — {u.id}
+                                                    {telegram.allowedUserIds.includes(u.id) && <CheckCircle2 className="w-3 h-3 ml-1" />}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
                                 {telegram.allowedUserIds.length > 0 && (
                                     <div className="flex flex-wrap gap-2 mt-2">
                                         {telegram.allowedUserIds.map(id => (

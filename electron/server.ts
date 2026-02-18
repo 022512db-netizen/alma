@@ -1574,6 +1574,7 @@ export class APIServer {
         this.app.post('/api/settings/reset', this.resetSettings.bind(this));
         this.app.post('/api/settings/test-proxy', this.testProxy.bind(this));
         this.app.post('/api/settings/test-telegram', this.testTelegram.bind(this));
+        this.app.post('/api/settings/detect-telegram-users', this.detectTelegramUsers.bind(this));
 
         // Tool model routes
         this.app.get('/api/tool-model', this.getToolModel.bind(this));
@@ -7239,6 +7240,42 @@ export class APIServer {
             res.json({ ok: true, bot: meData.result, sendError: 'No chat found. Send /start to the bot first, then try again.' });
         } catch (error: unknown) {
             const msg = error instanceof Error ? error.message : 'Connection failed';
+            res.json({ ok: false, error: msg });
+        }
+    }
+
+    private async detectTelegramUsers(req: express.Request, res: express.Response) {
+        try {
+            const { botToken } = req.body ?? {};
+            if (!botToken) {
+                return res.json({ ok: false, error: 'Bot token is required' });
+            }
+            const base = `https://api.telegram.org/bot${botToken}`;
+            const updResp = await networkFetch(`${base}/getUpdates?limit=100&timeout=0`, { method: 'GET', timeout: 10000 });
+            const updData = await updResp.json();
+            if (!updData.ok) {
+                return res.json({ ok: false, error: updData.description || 'Failed to get updates' });
+            }
+            // Collect unique users from recent messages
+            const usersMap = new Map<string, { id: string; firstName: string; username?: string; isGroup: boolean }>();
+            for (const update of updData.result || []) {
+                const msg = update.message || update.edited_message;
+                if (!msg?.from) continue;
+                const from = msg.from;
+                const chatType = msg.chat?.type || 'private';
+                const uid = String(from.id);
+                if (!from.is_bot && !usersMap.has(uid)) {
+                    usersMap.set(uid, {
+                        id: uid,
+                        firstName: from.first_name || '',
+                        username: from.username,
+                        isGroup: chatType !== 'private',
+                    });
+                }
+            }
+            res.json({ ok: true, users: Array.from(usersMap.values()) });
+        } catch (error: unknown) {
+            const msg = error instanceof Error ? error.message : 'Detection failed';
             res.json({ ok: false, error: msg });
         }
     }
