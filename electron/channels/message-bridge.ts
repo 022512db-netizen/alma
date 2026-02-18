@@ -489,6 +489,23 @@ export class MessageBridge {
             // Start continuous typing indicator (no "Thinking..." message needed)
             const stopTyping = this.bot?.startTypingLoop(chatId) ?? (() => {});
 
+            // Register generation tracking IMMEDIATELY after typing starts,
+            // so generation_error can clean up typing even if server crashes during prompt building.
+            // Fields like generationTimer are set to undefined initially and updated below.
+            this.activeGenerations.set(threadId, {
+                chatId,
+                threadId,
+                userMessageId,
+                userMessageText: text,
+                accumulatedText: '',
+                toolStatus: [],
+                completed: false,
+                stopTyping,
+                isVoiceInput,
+                earlySentText: '',
+                startTime: Date.now(),
+            } as ActiveGeneration);
+
             // Generation idle timeout watchdog — checks every 30s, triggers after idle period
             // Base: 5 min; extended to 15 min when tools are in use (e.g., long-running bash commands, image processing, pip install)
             const GENERATION_IDLE_TIMEOUT_BASE_MS = 5 * 60 * 1000;
@@ -552,21 +569,11 @@ export class MessageBridge {
                 }
             }, 30_000); // Check every 30s
 
-            // Set up active generation tracking (no initial message; first message sent on first text delta)
-            this.activeGenerations.set(threadId, {
-                chatId,
-                threadId,
-                userMessageId,
-                userMessageText: text,
-                accumulatedText: '',
-                toolStatus: [],
-                completed: false,
-                stopTyping,
-                isVoiceInput,
-                generationTimer,
-                earlySentText: '',
-                startTime: Date.now(),
-            });
+            // Update generation tracking with watchdog timer (generation was registered earlier near typing start)
+            const gen = this.activeGenerations.get(threadId);
+            if (gen) {
+                gen.generationTimer = generationTimer;
+            }
 
             // Get thread to find model
             // Telegram-specific default model takes priority over thread's stored model,
