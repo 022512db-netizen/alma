@@ -491,8 +491,10 @@ export class MessageBridge {
 
             // Generation idle timeout watchdog — checks every 30s, triggers after idle period
             // Base: 5 min; extended to 15 min when tools are in use (e.g., long-running bash commands, image processing, pip install)
+            // Absolute max: 30 min regardless of activity (prevents infinite tool loops)
             const GENERATION_IDLE_TIMEOUT_BASE_MS = 5 * 60 * 1000;
             const GENERATION_IDLE_TIMEOUT_TOOL_MS = 15 * 60 * 1000;
+            const GENERATION_ABSOLUTE_MAX_MS = 30 * 60 * 1000;
             const generationStartTime = Date.now();
             const generationTimer = setInterval(async () => {
                 const gen = this.activeGenerations.get(threadId);
@@ -500,9 +502,10 @@ export class MessageBridge {
                     clearInterval(generationTimer);
                     return;
                 }
+                const totalElapsed = Date.now() - generationStartTime;
                 const idleMs = Date.now() - (gen.lastActivity || generationStartTime);
                 const timeoutMs = gen.toolStatus.length > 0 ? GENERATION_IDLE_TIMEOUT_TOOL_MS : GENERATION_IDLE_TIMEOUT_BASE_MS;
-                if (idleMs < timeoutMs) return; // Still active
+                if (idleMs < timeoutMs && totalElapsed < GENERATION_ABSOLUTE_MAX_MS) return; // Still active
                 debugLog(`[MessageBridge] Generation idle timeout for thread: ${threadId} after ${idleMs}ms idle`);
                 clearInterval(generationTimer);
                 gen.completed = true;
