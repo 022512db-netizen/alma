@@ -5325,12 +5325,11 @@ export class APIServer {
                     return res.status(404).json({ error: 'Provider not found or disabled' });
                 }
 
-                // Verify the model is enabled for this provider
-                // provider.models can be string[] or {id: string}[] depending on how they were stored
+                // Check if the model is enabled (warning only, not blocking)
                 const rawModels2 = (provider.models || []) as any[];
                 const enabledModelIds = rawModels2.map((m: any) => (typeof m === 'string' ? m : m?.id)).filter(Boolean);
                 if (!enabledModelIds.includes(modelId)) {
-                    return res.status(400).json({ error: 'Model not found or not enabled for this provider' });
+                    console.warn(`[REST] Model "${modelId}" is not in the enabled list for provider "${providerId}". Proceeding anyway.`);
                 }
 
                 // Get AI model instance
@@ -9426,12 +9425,13 @@ ${memoryList}`;
                         throw new Error('Provider not found or disabled');
                     }
 
-                    // Verify the model is enabled for this provider
-                    // provider.models can be string[] or {id: string}[] depending on how they were stored
+                    // Check if the model is enabled for this provider (warning only, not blocking)
+                    // The enabled list is a UI filter; if the user or a saved thread references a model,
+                    // we should try to use it. The provider API will reject truly invalid models.
                     const rawModels = (provider.models || []) as any[];
                     const enabledModelIds = rawModels.map((m: any) => (typeof m === 'string' ? m : m?.id)).filter(Boolean);
                     if (!enabledModelIds.includes(modelId)) {
-                        throw new Error('Model not found or not enabled for this provider');
+                        console.warn(`[Generation] Model "${modelId}" is not in the enabled list for provider "${providerId}". Proceeding anyway.`);
                     }
 
                     // Get full model data from availableModels for providerOptions and capabilities
