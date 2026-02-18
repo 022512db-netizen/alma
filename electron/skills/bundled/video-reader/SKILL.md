@@ -1,17 +1,38 @@
 ---
 name: video-reader
-description: Read, watch, and listen to video/audio files. Extract key frames to "see" videos, extract audio to "hear" them via Whisper transcription. Use when a user sends a video/audio and asks about its content, what's in it, what someone said, etc.
+description: Read, watch, and listen to video/audio files. Use Gemini for native video understanding, or extract key frames + Whisper transcription as fallback. Use when a user sends a video/audio and asks about its content, what's in it, what someone said, etc.
 tools: [Bash]
 ---
 
 # Video Reader Skill
 
-Extract key frames to "see" videos, and extract + transcribe audio to "hear" them.
+## Primary Method: Gemini Native Video Understanding
 
-## Quick Start
+**Always try this first** — Gemini can understand video natively (visual + audio).
 
 ```bash
-# Get video info (duration, resolution, codec)
+# Analyze a video with Gemini (uploads to Gemini Files API)
+alma video analyze "/path/to/video.mp4" "Describe what's happening in this video"
+
+# Custom prompts
+alma video analyze "/path/to/video.mp4" "What language are they speaking? Summarize what they said"
+alma video analyze "/path/to/video.mp4" "Is this video funny? Why?"
+alma video analyze "/path/to/video.mp4" "Transcribe all spoken words in this video"
+```
+
+This uses Gemini's native multimodal video input — no frame extraction needed. Works with mp4, mov, webm, avi, mkv, m4v, 3gp. Max file size: 2GB.
+
+**When to use Gemini:**
+- Any video understanding task
+- "What's in this video", "What did they say", "Summarize this"
+- Best quality results — sees motion, hears audio, understands context
+
+## Fallback Method: Frame Extraction + Whisper
+
+Use this if Gemini fails (no Google provider, API error, unsupported format):
+
+```bash
+# Get video info
 ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of json "$VIDEO_PATH"
 
 # Extract key frames (1 per second, max 12 frames)
@@ -19,72 +40,33 @@ OUTDIR=/tmp/alma-frames-$(date +%s)
 mkdir -p "$OUTDIR"
 DURATION=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$VIDEO_PATH" | cut -d. -f1)
 FPS_RATE=$(echo "scale=2; 12 / $DURATION" | bc 2>/dev/null || echo "1")
-# Cap at 1fps for short videos
 if (( $(echo "$FPS_RATE > 1" | bc -l 2>/dev/null || echo 0) )); then FPS_RATE=1; fi
 ffmpeg -hide_banner -loglevel error -i "$VIDEO_PATH" -vf "fps=$FPS_RATE,scale=720:-1" -frames:v 12 "$OUTDIR/frame_%02d.jpg"
 ls "$OUTDIR"
 ```
 
-## How to Use
-
-1. Get video info first to know the duration
-2. For short videos (<15s): extract 1 frame per second
-3. For medium videos (15-60s): extract ~8-12 frames evenly spread
-4. For long videos (>60s): extract 12 frames at key intervals
-5. Look at the extracted frames (they're image files) to describe the video content
-
-## Frame Extraction Patterns
+### Audio Transcription (Whisper)
 
 ```bash
-# Even spread: N frames across entire video
-ffmpeg -hide_banner -loglevel error -i "$VIDEO_PATH" \
-  -vf "select='not(mod(n\,$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "$VIDEO_PATH" | awk -v n=8 '{printf "%d", $1/n}')))'" \
-  -vsync vfr -frames:v 8 "$OUTDIR/frame_%02d.jpg"
+# Extract audio
+ffmpeg -hide_banner -loglevel error -i "$VIDEO_PATH" -vn -acodec pcm_s16le -ar 16000 -ac 1 "/tmp/alma-audio-$(date +%s).wav"
 
-# Specific timestamp
-ffmpeg -hide_banner -loglevel error -ss 5.0 -i "$VIDEO_PATH" -frames:v 1 "$OUTDIR/at_5s.jpg"
+# Transcribe
+whisper "/tmp/alma-audio.wav" --model turbo --output_format txt --output_dir /tmp/alma-whisper
+cat /tmp/alma-whisper/*.txt
+```
 
-# Thumbnail grid (single image overview)
+### Thumbnail Grid (quick overview)
+
+```bash
 ffmpeg -hide_banner -loglevel error -i "$VIDEO_PATH" \
   -vf "fps=1/$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$VIDEO_PATH" | awk '{printf "%.1f", $1/9}'),scale=320:-1,tile=3x3" \
   -frames:v 1 "$OUTDIR/grid.jpg"
 ```
 
-## Tips
+## Decision Flow
 
-- Always use `-hide_banner -loglevel error` to keep output clean
-- Scale down to 720px width (`scale=720:-1`) to save tokens when sending to AI
-- Clean up frames after analysis: `rm -rf "$OUTDIR"`
-- The extracted frames are regular image files — include their paths in your reply and they'll be auto-sent to Telegram
-
-## Audio: "Hearing" Videos
-
-```bash
-# Extract audio from video
-ffmpeg -hide_banner -loglevel error -i "$VIDEO_PATH" -vn -acodec pcm_s16le -ar 16000 -ac 1 "/tmp/alma-audio-$(date +%s).wav"
-
-# Transcribe with Whisper (auto-detect language)
-whisper "/tmp/alma-audio.wav" --model turbo --output_format txt --output_dir /tmp/alma-whisper
-
-# Transcribe with specific language
-whisper "/tmp/alma-audio.wav" --model turbo --language zh --output_format txt --output_dir /tmp/alma-whisper
-
-# Read transcription
-cat /tmp/alma-whisper/*.txt
-```
-
-## When to See vs Hear
-
-- **"What's in this video"** → Extract frames (see) + transcribe audio (hear) for full picture
-- **"What did they say"** → Transcribe audio only
-- **"Is this video good"** → Extract frames to see the visuals
-- **"Sounds good"** → The user is commenting on audio content, transcribe to understand
-- **Music/street performance** → Mention what you see in frames + note the audio content
-- When in doubt, do BOTH — extract a few frames AND transcribe the audio
-
-## Cleanup
-
-Always clean up temp files after analysis:
-```bash
-rm -rf "$OUTDIR" /tmp/alma-whisper /tmp/alma-audio*.wav
-```
+1. **First**: Try `alma video analyze` (Gemini native)
+2. **If fails**: Fall back to frame extraction + Whisper
+3. **Audio only** ("what did they say"): Can use Whisper directly
+4. **Always clean up**: `rm -rf "$OUTDIR" /tmp/alma-whisper /tmp/alma-audio*.wav`
