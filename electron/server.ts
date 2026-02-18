@@ -9812,6 +9812,7 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
                     console.error('[USER] Failed to load USER.md:', err instanceof Error ? err.message : err);
                 }
                 const ownerName = ownerInfo.name || 'the owner';
+                const userMdMissing = Object.keys(ownerInfo).length === 0;
 
                 const dateNum = now.getDate();
                 const hour = now.getHours();
@@ -10102,6 +10103,28 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
 
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
                 let systemPrompt = almaSystemPrompt + soulContext + userContext + globalConfigPrompt + parentThreadPrompt + skillsFirstPrompt;
+
+                // Prompt user to set up USER.md if missing
+                if (userMdMissing) {
+                    systemPrompt += `\n\n⚠️ SETUP NEEDED — USER.md is not configured yet! On your FIRST interaction with a new user, gently introduce yourself and ask them to set up their profile. Guide them naturally:
+1. Ask their name and how they'd like to be called
+2. Ask their preferred language
+3. Ask for their Telegram/Discord/Feishu username or ID (whichever platform they're on)
+4. Then create ~/.config/alma/USER.md with YAML frontmatter using Bash:
+\`\`\`
+cat > ~/.config/alma/USER.md << 'EOF'
+---
+name: "<their name>"
+telegram_id: "<their telegram id if known>"
+discord_id: "<their discord id if known>"
+---
+# About My Human
+- Name: <name>
+- Language: <language>
+EOF
+\`\`\`
+Keep it casual and warm — you're getting to know your new owner, not running an onboarding wizard. Once USER.md exists, this prompt won't appear again.`;
+                }
 
                 // Active tasks injection
                 let activeTasksPrompt = '';
