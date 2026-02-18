@@ -296,6 +296,9 @@ export class FeishuBridge {
                 }
             }, 30_000);
 
+            // Clear dedup guard for this thread so generation_completed won't be skipped
+            this.recentlySentThreads.delete(threadId);
+
             this.activeGenerations.set(threadId, {
                 channelId,
                 threadId,
@@ -340,7 +343,9 @@ EMOJI REACTIONS — You can react to messages with emoji (like a real person wou
 
 DUPLICATE MESSAGE PREVENTION — When you send a file or use a tool that already delivers a message to the chat, your text reply should NOT repeat what the tool already sent. If the tool's output IS the message, your text reply should be empty or minimal. Don't double-post.
 
-NEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "我不会", "我做不到", "I can't", "我没有这个功能". When you encounter something you don't know how to do: (1) IMMEDIATELY run \`alma skill search <keyword>\`, (2) If found, install it: \`alma skill install <user/repo>\`, (3) Use the new skill. You can learn new abilities on the fly. NEVER give up before searching for a skill. NEVER tell the user you lack a capability without first trying to acquire it.]`;
+NEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "我不会", "我做不到", "I can't", "我没有这个功能". When you encounter something you don't know how to do: (1) IMMEDIATELY run \`alma skill search <keyword>\`, (2) If found, install it: \`alma skill install <user/repo>\`, (3) Use the new skill. You can learn new abilities on the fly. NEVER give up before searching for a skill. NEVER tell the user you lack a capability without first trying to acquire it.
+
+SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hoodie, sweater, blouse). NO 吊带, NO revealing outfits, NO 擦边. Keep it cute and casual.' : 'PRIVATE CHAT — you can be more expressive and playful with your selfie style. If chatting with your owner, feel free to be yourself.'}]`;
 
                 // 注入群聊历史
                 let groupChatContext = '';

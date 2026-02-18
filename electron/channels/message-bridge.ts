@@ -512,6 +512,9 @@ export class MessageBridge {
             // Start continuous typing indicator (no "Thinking..." message needed)
             const stopTyping = this.bot?.startTypingLoop(chatId) ?? (() => {});
 
+            // Clear dedup guard for this thread so generation_completed won't be skipped
+            this.recentlySentThreads.delete(threadId);
+
             // Register generation tracking IMMEDIATELY after typing starts,
             // so generation_error can clean up typing even if server crashes during prompt building.
             // Fields like generationTimer are set to undefined initially and updated below.
