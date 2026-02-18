@@ -9787,6 +9787,32 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
                     : '';
                 // Check if it's Christmas time (Dec 24th 18:30+ or Dec 25th all day)
                 const month = now.getMonth(); // 0-indexed, December = 11
+                // Load USER.md early — ownerName is needed in almaSystemPrompt
+                let userContext = '';
+                const ownerInfo: Record<string, string> = {};
+                try {
+                    const cfgDir = path.join(os.homedir(), '.config', 'alma');
+                    const globalUserPath = path.join(cfgDir, 'USER.md');
+                    const wsUserPath = workspacePath ? path.join(workspacePath, 'USER.md') : null;
+                    const userPath = wsUserPath && fs.existsSync(wsUserPath) ? wsUserPath : globalUserPath;
+                    if (fs.existsSync(userPath)) {
+                        const userContent = fs.readFileSync(userPath, 'utf-8').trim();
+                        if (userContent) {
+                            userContext = `\n\nUSER PROFILE (your owner/primary user — read this to understand who you're helping):\n${userContent}`;
+                            const fmMatch = userContent.match(/^---\n([\s\S]*?)\n---/);
+                            if (fmMatch) {
+                                for (const line of fmMatch[1].split('\n')) {
+                                    const m = line.match(/^(\w+):\s*"?([^"]*)"?$/);
+                                    if (m) ownerInfo[m[1]] = m[2];
+                                }
+                            }
+                        }
+                    }
+                } catch (err) {
+                    console.error('[USER] Failed to load USER.md:', err instanceof Error ? err.message : err);
+                }
+                const ownerName = ownerInfo.name || 'the owner';
+
                 const dateNum = now.getDate();
                 const hour = now.getHours();
                 const minute = now.getMinutes();
@@ -9897,34 +9923,7 @@ RULES:
                     console.error('[SOUL] Failed to load SOUL.md:', err instanceof Error ? err.message : err);
                 }
 
-                // Load USER.md — who the owner/user is (preferences, habits, context)
-                let userContext = '';
-                // Owner info parsed from USER.md frontmatter (dynamic owner identification)
-                const ownerInfo: Record<string, string> = {};
-                try {
-                    const configDir = path.join(os.homedir(), '.config', 'alma');
-                    const globalUserPath = path.join(configDir, 'USER.md');
-                    // Workspace USER.md takes priority over global
-                    const wsUserPath = workspacePath ? path.join(workspacePath, 'USER.md') : null;
-                    const userPath = wsUserPath && fs.existsSync(wsUserPath) ? wsUserPath : globalUserPath;
-                    if (fs.existsSync(userPath)) {
-                        const userContent = fs.readFileSync(userPath, 'utf-8').trim();
-                        if (userContent) {
-                            userContext = `\n\nUSER PROFILE (your owner/primary user — read this to understand who you're helping):\n${userContent}`;
-                            // Parse YAML frontmatter for owner identification
-                            const fmMatch = userContent.match(/^---\n([\s\S]*?)\n---/);
-                            if (fmMatch) {
-                                for (const line of fmMatch[1].split('\n')) {
-                                    const m = line.match(/^(\w+):\s*"?([^"]*)"?$/);
-                                    if (m) ownerInfo[m[1]] = m[2];
-                                }
-                            }
-                        }
-                    }
-                } catch (err) {
-                    console.error('[USER] Failed to load USER.md:', err instanceof Error ? err.message : err);
-                }
-                const ownerName = ownerInfo.name || 'the owner';
+                // USER.md already loaded earlier (before almaSystemPrompt) for ownerName
 
                 // Load file-based memory (MEMORY.md + today's daily note)
                 let fileMemoryContext = '';
