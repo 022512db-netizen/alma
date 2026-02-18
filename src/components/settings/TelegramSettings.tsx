@@ -22,7 +22,11 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
     const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
     const [testResult, setTestResult] = useState<string>('');
 
-    const telegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [], defaultModel: '' };
+    const rawTelegram = settings.telegram || { enabled: false, botToken: '', allowedUserIds: [], defaultModel: '' };
+    const telegram = {
+        ...rawTelegram,
+        allowedUserIds: Array.isArray(rawTelegram.allowedUserIds) ? rawTelegram.allowedUserIds : [],
+    };
 
     const testBotToken = async () => {
         if (!telegram.botToken) return;
