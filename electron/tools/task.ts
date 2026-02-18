@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createTask, resumeTask, getTask, type SubagentType } from './taskManager';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './agentExecutor';
 import { getSubagentExecutionInfo } from './subagentContext';
+import { coercedBoolean } from './utils';
 
 const taskInputSchema = z.object({
     description: z.string().min(3).max(80).describe('A short (3-5 word) description of the task'),
@@ -17,7 +18,7 @@ const taskInputSchema = z.object({
             'Optional model to use for this agent. If not specified, inherits from parent. Prefer smaller models for quick, straightforward tasks to minimize cost and latency.'
         ),
     resume: z.string().optional().describe('Optional agent ID to resume from. If provided, the agent will continue from the previous execution transcript.'),
-    run_in_background: z.boolean().optional().describe('Set to true to run this agent in the background. Use TaskOutput to read the output later.'),
+    run_in_background: coercedBoolean().optional().describe('Set to true to run this agent in the background. Use TaskOutput to read the output later.'),
 });
 
 const taskOutputSchema = z.object({

@@ -2,7 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { resolveWorkspacePath, relativeToWorkspace, spawnCommand } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace, spawnCommand, coercedBoolean } from './utils';
 
 const grepInputSchema = z.object({
     pattern: z.string().min(1),
@@ -10,12 +10,12 @@ const grepInputSchema = z.object({
     glob: z.string().optional(),
     type: z.string().optional(),
     output_mode: z.enum(['content', 'files_with_matches', 'count']).optional().default('files_with_matches'),
-    '-i': z.boolean().optional(),
-    '-n': z.boolean().optional(),
+    '-i': coercedBoolean().optional(),
+    '-n': coercedBoolean().optional(),
     '-A': z.number().int().nonnegative().optional(),
     '-B': z.number().int().nonnegative().optional(),
     '-C': z.number().int().nonnegative().optional(),
-    multiline: z.boolean().optional(),
+    multiline: coercedBoolean().optional(),
     head_limit: z.number().int().positive().optional(),
     offset: z.number().int().nonnegative().optional().default(0),
 });

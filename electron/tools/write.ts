@@ -2,12 +2,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, relativeToWorkspace } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace, coercedBoolean } from './utils';
 
 const writeInputSchema = z.object({
     file_path: z.string(),
     content: z.string(),
-    create_directories: z.boolean().optional().default(true),
+    create_directories: coercedBoolean().optional().default(true),
 });
 
 const writeOutputSchema = z.object({

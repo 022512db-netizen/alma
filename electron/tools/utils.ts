@@ -4,6 +4,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { z } from 'zod';
 
 // AsyncLocalStorage to store the current thread's workspace
 // This allows async tool executions to maintain correct workspace context
@@ -110,6 +111,21 @@ export function nthIndexOf(source: string, search: string, occurrence: number): 
 
 export function formatDuration(start: number): number {
     return Math.round(performance.now() - start);
+}
+
+/**
+ * A Zod boolean schema that also accepts string values "true"/"false".
+ * Some AI models incorrectly pass boolean parameters as strings.
+ * Note: z.coerce.boolean() can't be used because Boolean("false") === true in JS.
+ */
+export function coercedBoolean() {
+    return z.preprocess((val) => {
+        if (typeof val === 'string') {
+            if (val === 'true') return true;
+            if (val === 'false') return false;
+        }
+        return val;
+    }, z.boolean());
 }
 
 export async function spawnCommand(command: string, args: string[], cwd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {

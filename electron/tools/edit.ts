@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, relativeToWorkspace, assertFileExists } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace, assertFileExists, coercedBoolean } from './utils';
 
 // ============================================================================
 // Fuzzy Matching Utilities (ported from avante.nvim)
@@ -110,7 +110,7 @@ const editInputSchema = z.object({
     file_path: z.string(),
     old_string: z.string().min(1),
     new_string: z.string().optional().default(''),
-    replace_all: z.boolean().optional().default(false),
+    replace_all: coercedBoolean().optional().default(false),
 });
 
 const editOutputSchema = z.object({

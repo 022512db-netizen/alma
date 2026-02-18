@@ -1,7 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand, type StreamCallback } from './shellManager';
-import { getWorkspaceRoot } from './utils';
+import { getWorkspaceRoot, coercedBoolean } from './utils';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { databaseService } from '../database-sqlite';
 import { toolHooksContext } from './toolHooks';
@@ -79,7 +79,7 @@ const bashInputSchema = z.object({
     command: z.string().min(1),
     description: z.string().optional(),
     timeout: z.number().int().positive().max(600_000).optional(),
-    run_in_background: z.boolean().optional().default(false),
+    run_in_background: coercedBoolean().optional().default(false),
 });
 
 const backgroundOutputSchema = z.object({

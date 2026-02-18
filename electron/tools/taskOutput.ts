@@ -2,10 +2,11 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { getTask } from './taskManager';
 import { waitForAgent, isAgentRunning } from './agentExecutor';
+import { coercedBoolean } from './utils';
 
 const taskOutputInputSchema = z.object({
     task_id: z.string().describe('The task ID to get output from'),
-    block: z.boolean().default(true).describe('Whether to wait for completion'),
+    block: coercedBoolean().default(true).describe('Whether to wait for completion'),
     timeout: z.number().min(0).max(600000).default(30000).describe('Max wait time in ms'),
 });
 

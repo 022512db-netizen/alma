@@ -1,6 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
+import { coercedBoolean } from './utils';
 
 // Callback to notify message bridge about thread switch
 let pendingSwitchCallback: ((threadId: string) => void) | null = null;
@@ -19,7 +20,7 @@ export function setCreateThreadBroadcastCallback(cb: ((event: string, data: Reco
 const createThreadInputSchema = z.object({
     title: z.string().describe('Title for the new thread.'),
     model: z.string().optional().describe('Model identifier to use for the thread (e.g. "gpt-5.2"). If omitted, uses the default model.'),
-    switch_to: z.boolean().optional().default(true).describe('Whether to switch the user to the new thread immediately. Defaults to true.'),
+    switch_to: coercedBoolean().optional().default(true).describe('Whether to switch the user to the new thread immediately. Defaults to true.'),
 });
 
 export const createThreadTool = tool({

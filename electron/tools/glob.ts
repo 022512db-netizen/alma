@@ -4,7 +4,7 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, relativeToWorkspace } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace, coercedBoolean } from './utils';
 
 type EntryType = 'file' | 'directory' | 'symlink' | 'other';
 
@@ -12,7 +12,7 @@ const globInputSchema = z.object({
     pattern: z.string().min(1),
     path: z.string().optional().default('.'),
     limit: z.number().int().positive().max(2000).optional().default(200),
-    includeStats: z.boolean().optional().default(true),
+    includeStats: coercedBoolean().optional().default(true),
 });
 
 const globOutputSchema = z.object({

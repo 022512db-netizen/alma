@@ -1,6 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
+import { coercedBoolean } from './utils';
 
 // Callback to broadcast thread sync events to frontend
 let broadcastCallback: ((event: string, data: Record<string, unknown>) => void) | null = null;
@@ -11,7 +12,7 @@ export function setDeleteThreadBroadcastCallback(cb: ((event: string, data: Reco
 
 const deleteThreadInputSchema = z.object({
     thread_id: z.string().describe('The ID of the thread to delete. Use ReadThread with thread_id="list" first to find thread IDs.'),
-    confirm: z.boolean().describe('Must be true to confirm deletion. This action is irreversible — all messages in the thread will be permanently removed.'),
+    confirm: coercedBoolean().describe('Must be true to confirm deletion. This action is irreversible — all messages in the thread will be permanently removed.'),
 });
 
 export const deleteThreadTool = tool({
