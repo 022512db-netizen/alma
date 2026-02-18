@@ -7244,35 +7244,69 @@ export class APIServer {
         }
     }
 
-    private async detectTelegramUsers(req: express.Request, res: express.Response) {
+    private async detectTelegramUsers(_req: express.Request, res: express.Response) {
         try {
-            const { botToken } = req.body ?? {};
-            if (!botToken) {
-                return res.json({ ok: false, error: 'Bot token is required' });
-            }
-            const base = `https://api.telegram.org/bot${botToken}`;
-            const updResp = await networkFetch(`${base}/getUpdates?limit=100&timeout=0`, { method: 'GET', timeout: 10000 });
-            const updData = await updResp.json();
-            if (!updData.ok) {
-                return res.json({ ok: false, error: updData.description || 'Failed to get updates' });
-            }
-            // Collect unique users from recent messages
-            const usersMap = new Map<string, { id: string; firstName: string; username?: string; isGroup: boolean }>();
-            for (const update of updData.result || []) {
-                const msg = update.message || update.edited_message;
-                if (!msg?.from) continue;
-                const from = msg.from;
-                const chatType = msg.chat?.type || 'private';
-                const uid = String(from.id);
-                if (!from.is_bot && !usersMap.has(uid)) {
-                    usersMap.set(uid, {
-                        id: uid,
-                        firstName: from.first_name || '',
-                        username: from.username,
-                        isGroup: chatType !== 'private',
-                    });
+            // Read from people profiles (telegram_id) + telegram bot state file
+            const usersMap = new Map<string, { id: string; firstName: string; username?: string }>();
+
+            // Source 1: People profiles with telegram_id
+            const peopleDir = path.join(os.homedir(), '.config', 'alma', 'people');
+            if (fs.existsSync(peopleDir)) {
+                for (const file of fs.readdirSync(peopleDir).filter(f => f.endsWith('.md'))) {
+                    const content = fs.readFileSync(path.join(peopleDir, file), 'utf-8');
+                    const tidMatch = content.match(/telegram_id:\s*"?(\d+)"?/);
+                    if (tidMatch) {
+                        const tid = tidMatch[1];
+                        const nameMatch = content.match(/display_name:\s*"?([^"\n]+)"?/) || content.match(/name:\s*"?([^"\n]+)"?/);
+                        const usernameMatch = content.match(/username:\s*"?([^"\n]+)"?/);
+                        if (!usersMap.has(tid)) {
+                            usersMap.set(tid, {
+                                id: tid,
+                                firstName: nameMatch?.[1]?.trim() || file.replace('.md', ''),
+                                username: usernameMatch?.[1]?.trim(),
+                            });
+                        }
+                    }
                 }
             }
+
+            // Source 2: Telegram bot state file (group histories have userId)
+            const stateFile = path.join(os.homedir(), '.config', 'alma', 'groups', 'telegram-state.json');
+            if (fs.existsSync(stateFile)) {
+                try {
+                    const state = JSON.parse(fs.readFileSync(stateFile, 'utf-8'));
+                    if (state.groupHistory) {
+                        for (const msgs of Object.values(state.groupHistory)) {
+                            for (const msg of msgs as Array<{ userId?: string; from?: string; username?: string; isBot?: boolean }>) {
+                                if (msg.userId && !msg.isBot && !usersMap.has(msg.userId)) {
+                                    usersMap.set(msg.userId, {
+                                        id: msg.userId,
+                                        firstName: msg.from || msg.userId,
+                                        username: msg.username,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                } catch {
+                    /* ignore parse errors */
+                }
+            }
+
+            // Source 3: Private chat logs directory
+            const chatsDir = path.join(os.homedir(), '.config', 'alma', 'chats');
+            if (fs.existsSync(chatsDir)) {
+                for (const file of fs.readdirSync(chatsDir).filter(f => f.endsWith('.log'))) {
+                    const chatIdMatch = file.match(/^(\d+)_/);
+                    if (chatIdMatch && !usersMap.has(chatIdMatch[1])) {
+                        usersMap.set(chatIdMatch[1], {
+                            id: chatIdMatch[1],
+                            firstName: `Chat ${chatIdMatch[1]}`,
+                        });
+                    }
+                }
+            }
+
             res.json({ ok: true, users: Array.from(usersMap.values()) });
         } catch (error: unknown) {
             const msg = error instanceof Error ? error.message : 'Detection failed';
