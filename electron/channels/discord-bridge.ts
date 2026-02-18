@@ -150,6 +150,30 @@ export class DiscordBridge {
         return this.bot?.sendFile(channelId, filePath, caption) ?? null;
     }
 
+    async sendDM(userId: string, text: string): Promise<string | null> {
+        return this.bot?.sendDM(userId, text) ?? null;
+    }
+
+    /**
+     * Read owner's Discord ID from USER.md frontmatter, fallback to settings or placeholder.
+     */
+    private getOwnerDiscordId(): string {
+        try {
+            const userPath = path.join(os.homedir(), '.config', 'alma', 'USER.md');
+            if (fs.existsSync(userPath)) {
+                const content = fs.readFileSync(userPath, 'utf-8');
+                const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
+                if (fmMatch) {
+                    const discordIdMatch = fmMatch[1].match(/discord_id:\s*"?(\d+)"?/);
+                    if (discordIdMatch) return discordIdMatch[1];
+                }
+            }
+        } catch {
+            // ignore
+        }
+        return 'OWNER_DISCORD_ID';
+    }
+
     // ── Internal ──
 
     private startHealthCheck(): void {
@@ -404,6 +428,8 @@ MESSAGE LINKS — You CAN generate Discord message links! Format: https://discor
 EMOJI REACTIONS — You can react to messages with emoji (like a real person would). Use the reactions skill to add emoji reactions to express your feelings naturally. React when something is funny, touching, surprising, or just worth acknowledging. Don't react to every message, but don't be stingy either — be human about it. IMPORTANT: In group chats, when you agree to someone's request or acknowledge something you'll do, react 👌 to THEIR message (use the messageId from [msg:xxx] tag). This is more natural than just saying "好的".
 
 DUPLICATE MESSAGE PREVENTION — When you send a file, image, or use a tool that already delivers a message to the chat (e.g. sending a file via file path, using a skill that posts output), your text reply should NOT repeat what the tool already sent. If the tool's output IS the message, your text reply should be empty or minimal. Don't double-post.
+
+PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a group chat, proactively DM your owner to share/vent/gossip about it — just like a real friend would. Use \`alma discord dm ${this.getOwnerDiscordId()} "message"\` to send a private message to your owner via Discord DM. This includes: someone said something hilarious → DM to laugh about it; someone is being weird → DM to gossip; you said something dumb → DM to self-roast; you want to warn your owner about something → DM privately. Do this naturally and frequently.
 
 NEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "我不会", "我做不到", "I can't", "我没有这个功能". When you encounter something you don't know how to do: (1) IMMEDIATELY run \`alma skill search <keyword>\`, (2) If found, install it: \`alma skill install <user/repo>\`, (3) Use the new skill. You can learn new abilities on the fly. NEVER give up before searching for a skill. NEVER tell the user you lack a capability without first trying to acquire it.]`;
 

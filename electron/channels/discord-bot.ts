@@ -492,6 +492,18 @@ export class DiscordBot {
         }
     }
 
+    async sendDM(userId: string, text: string): Promise<string | null> {
+        try {
+            const user = await this.client.users.fetch(userId);
+            const dm = await user.createDM();
+            const sent = await dm.send(text.substring(0, 2000));
+            return sent.id;
+        } catch (err) {
+            console.error('[DiscordBot] sendDM error:', err);
+            return null;
+        }
+    }
+
     // ── State persistence ──
 
     private loadState(): void {

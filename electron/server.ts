@@ -1723,6 +1723,24 @@ export class APIServer {
             }
         });
 
+        // ── Discord DM endpoint ──
+        this.app.post('/api/discord/dm', async (req, res) => {
+            try {
+                const { userId, message } = req.body;
+                if (!userId) return res.status(400).json({ error: 'userId required' });
+                if (!message) return res.status(400).json({ error: 'Message required' });
+                if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                const messageId = await this.discordBridge.sendDM(userId, message);
+                if (messageId) {
+                    res.json({ ok: true, messageId });
+                } else {
+                    res.status(500).json({ error: 'Failed to send DM — user may not share a server with the bot or has DMs disabled' });
+                }
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         this.app.get('/api/discord/stickers', async (req, res) => {
             try {
                 if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });

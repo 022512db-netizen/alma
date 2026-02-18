@@ -66,6 +66,16 @@ alma discord sticker-find <query>
 alma discord sticker <channelId> <stickerId>
 ```
 
+## Direct Messages (DM)
+
+```bash
+# Send a DM to a Discord user
+alma discord dm <userId> "Hello, this is a private message!"
+```
+
+- The user must share a server with the bot, or have DMs enabled
+- userId is the Discord numeric user ID (find in people profiles under `discord_id`)
+
 ## Bot Commands (in Discord)
 
 Users can use these commands in Discord:
