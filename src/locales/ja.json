@@ -585,6 +585,9 @@
             "ttft": "初回トークン時間",
             "tps": "トークン/秒"
         },
+        "channels": {
+            "title": "チャンネル"
+        },
         "providers": {
             "title": "プロバイダー",
             "defaultSettings": "デフォルト設定",

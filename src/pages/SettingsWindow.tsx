@@ -50,6 +50,7 @@ import {
     Send,
     Volume2,
     Users,
+    Cable,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -140,6 +141,18 @@ export function SettingsWindow() {
             component: TTSSettings,
         },
         {
+            id: 'channels',
+            name: t('settings.channels.title', 'Channels'),
+            icon: <Cable size={18} strokeWidth={1.6} />,
+            component: TelegramSettings,
+        },
+        {
+            id: 'people',
+            name: 'People',
+            icon: <Users size={18} strokeWidth={1.6} />,
+            component: PeopleSettings,
+        },
+        {
             id: 'telegram',
             name: 'Telegram',
             icon: <Send size={18} strokeWidth={1.6} />,
@@ -156,12 +169,6 @@ export function SettingsWindow() {
             name: '飞书',
             icon: <MessageCircle size={18} strokeWidth={1.6} />,
             component: FeishuSettings,
-        },
-        {
-            id: 'people',
-            name: 'People',
-            icon: <Users size={18} strokeWidth={1.6} />,
-            component: PeopleSettings,
         },
         {
             id: 'websearch',

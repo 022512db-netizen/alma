@@ -590,6 +590,9 @@
             "ttft": "TTFT",
             "tps": "TPS"
         },
+        "channels": {
+            "title": "Channels"
+        },
         "providers": {
             "title": "Providers",
             "defaultSettings": "Default Settings",

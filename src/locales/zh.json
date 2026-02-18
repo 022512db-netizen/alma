@@ -590,6 +590,9 @@
             "ttft": "首字时间",
             "tps": "生成速度"
         },
+        "channels": {
+            "title": "渠道"
+        },
         "providers": {
             "title": "提供商",
             "defaultSettings": "默认设置",
