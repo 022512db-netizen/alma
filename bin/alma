@@ -638,8 +638,9 @@ Environment:
                 console.error('Usage: alma memory search <query>');
                 process.exit(1);
             }
-            const results = await api('POST', '/api/memories/search', { query });
-            if (Array.isArray(results) && results.length > 0) {
+            const response = await api('POST', '/api/memories/search', { query });
+            const results = Array.isArray(response) ? response : response?.results || [];
+            if (results.length > 0) {
                 for (const m of results) {
                     const score = m.score != null ? ` (${(m.score * 100).toFixed(0)}%)` : '';
                     console.log(`${m.id}  ${truncate(m.content || m.text || '', 60)}${score}`);
