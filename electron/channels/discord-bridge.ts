@@ -134,6 +134,14 @@ export class DiscordBridge {
         this.bot?.clearSkippedMessages(chatId);
     }
 
+    async sendSticker(channelId: string, stickerId: string): Promise<string | null> {
+        return this.bot?.sendSticker(channelId, stickerId) ?? null;
+    }
+
+    async listStickers(guildId?: string): Promise<Array<{ id: string; name: string; guildId: string; guildName: string }>> {
+        return this.bot?.listStickers(guildId) ?? [];
+    }
+
     async sendPhoto(channelId: string, filePath: string, caption?: string): Promise<string | null> {
         return this.bot?.sendPhoto(channelId, filePath, caption) ?? null;
     }

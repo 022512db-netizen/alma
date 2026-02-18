@@ -370,6 +370,42 @@ export class DiscordBot {
         }
     }
 
+    async sendSticker(channelId: string, stickerId: string): Promise<string | null> {
+        try {
+            const channel = await this.client.channels.fetch(channelId);
+            if (!channel || !('send' in channel)) return null;
+            const sent = await (channel as TextChannel).send({ stickers: [stickerId] } as any);
+            this.addToGroupHistory(channelId, 'Alma', '[sticker]', true);
+            return sent.id;
+        } catch (err) {
+            console.error('[DiscordBot] sendSticker error:', err);
+            return null;
+        }
+    }
+
+    async listStickers(guildId?: string): Promise<Array<{ id: string; name: string; guildId: string; guildName: string }>> {
+        const results: Array<{ id: string; name: string; guildId: string; guildName: string }> = [];
+        try {
+            const guilds = guildId
+                ? [await this.client.guilds.fetch(guildId)]
+                : Array.from((await this.client.guilds.fetch()).values())
+                      .map(g => this.client.guilds.cache.get(g.id))
+                      .filter(Boolean);
+
+            for (const guild of guilds) {
+                if (!guild) continue;
+                const fullGuild = guild.stickers ? guild : await guild.fetch();
+                const stickers = await fullGuild.stickers.fetch();
+                for (const [id, sticker] of stickers) {
+                    results.push({ id, name: sticker.name, guildId: fullGuild.id, guildName: fullGuild.name });
+                }
+            }
+        } catch (err) {
+            console.error('[DiscordBot] listStickers error:', err);
+        }
+        return results;
+    }
+
     async sendPhoto(channelId: string, filePath: string, caption?: string): Promise<string | null> {
         try {
             const channel = await this.client.channels.fetch(channelId);

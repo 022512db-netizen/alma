@@ -892,7 +892,8 @@ Environment:
             const { execSync } = await import('child_process');
             const almaPath = process.argv[1];
             // Inject pose variety instruction
-            const poseVariety = 'IMPORTANT: Use a DIFFERENT pose, angle, and expression from the reference images. Only keep the same FACE and APPEARANCE — vary everything else (pose, camera angle, body language, hand position, head tilt, expression intensity). ';
+            const poseVariety =
+                'IMPORTANT: Use a DIFFERENT pose, angle, and expression from the reference images. Only keep the same FACE and APPEARANCE — vary everything else (pose, camera angle, body language, hand position, head tilt, expression intensity). ';
             const enhancedPrompt = poseVariety + prompt;
             const escapedPrompt = enhancedPrompt.replace(/"/g, '\\"');
             const refArgs = selectedRefs.map(r => `--reference "${r.replace(/"/g, '\\"')}"`).join(' ');
@@ -1907,8 +1908,64 @@ Environment:
                 console.error('Error sending Discord message:', err.message || err);
                 process.exit(1);
             }
+        } else if (subcmd === 'sticker') {
+            const channelId = args[2];
+            const stickerId = args[3];
+            if (!channelId || !stickerId) {
+                console.error('Usage: alma discord sticker <channelId> <stickerId>');
+                process.exit(1);
+            }
+            try {
+                const result = await api('POST', `/api/discord/channels/${channelId}/sticker`, { stickerId });
+                if (result?.ok || result?.messageId) {
+                    console.log(`✅ Sticker sent to Discord channel ${channelId}`);
+                } else {
+                    console.error('Failed:', result?.error || 'unknown error');
+                }
+            } catch (err) {
+                console.error('Error sending Discord sticker:', err.message || err);
+                process.exit(1);
+            }
+        } else if (subcmd === 'sticker-list') {
+            const guildId = args[2] || '';
+            try {
+                const qs = guildId ? `?guildId=${guildId}` : '';
+                const result = await api('GET', `/api/discord/stickers${qs}`);
+                if (result?.stickers) {
+                    for (const s of result.stickers) {
+                        console.log(`${s.id}\t${s.name}\t[${s.guildName}]`);
+                    }
+                    if (result.stickers.length === 0) console.log('No stickers found.');
+                } else {
+                    console.error('Failed:', result?.error || 'unknown error');
+                }
+            } catch (err) {
+                console.error('Error listing stickers:', err.message || err);
+                process.exit(1);
+            }
+        } else if (subcmd === 'sticker-find') {
+            const query = args.slice(2).join(' ').toLowerCase();
+            if (!query) {
+                console.error('Usage: alma discord sticker-find <query>');
+                process.exit(1);
+            }
+            try {
+                const result = await api('GET', `/api/discord/stickers`);
+                if (result?.stickers) {
+                    const matches = result.stickers.filter(s => s.name.toLowerCase().includes(query));
+                    for (const s of matches) {
+                        console.log(`${s.id}\t${s.name}\t[${s.guildName}]`);
+                    }
+                    if (matches.length === 0) console.log('No stickers matching query.');
+                } else {
+                    console.error('Failed:', result?.error || 'unknown error');
+                }
+            } catch (err) {
+                console.error('Error searching stickers:', err.message || err);
+                process.exit(1);
+            }
         } else {
-            console.error('Usage: alma discord <send> [args]');
+            console.error('Usage: alma discord <send|sticker|sticker-list|sticker-find> [args]');
             process.exit(1);
         }
         process.exit(0);
@@ -2355,7 +2412,10 @@ Environment:
 
             if (action === 'set') {
                 const text = args.slice(4).join(' ');
-                if (!text) { console.error('Error: rules text required'); process.exit(1); }
+                if (!text) {
+                    console.error('Error: rules text required');
+                    process.exit(1);
+                }
                 const groupsDir = pathMod.default.join(_os.homedir(), '.config', 'alma', 'groups');
                 if (!fs.existsSync(groupsDir)) fs.mkdirSync(groupsDir, { recursive: true });
                 fs.writeFileSync(rulesPath, text + '\n');
@@ -2365,7 +2425,10 @@ Environment:
 
             if (action === 'add') {
                 const text = args.slice(4).join(' ');
-                if (!text) { console.error('Error: rule text required'); process.exit(1); }
+                if (!text) {
+                    console.error('Error: rule text required');
+                    process.exit(1);
+                }
                 const groupsDir = pathMod.default.join(_os.homedir(), '.config', 'alma', 'groups');
                 if (!fs.existsSync(groupsDir)) fs.mkdirSync(groupsDir, { recursive: true });
                 const existing = fs.existsSync(rulesPath) ? fs.readFileSync(rulesPath, 'utf-8') : '';
@@ -2678,9 +2741,13 @@ Environment:
                 if (ownerId && chatId === String(ownerId)) {
                     isOwner = true;
                 }
-            } catch { /* can't verify, block by default */ }
+            } catch {
+                /* can't verify, block by default */
+            }
             if (!isOwner) {
-                console.error('❌ BLOCKED: Cannot send selfie album photos to non-owner chats. These are private face-reference images. Use `alma selfie take` to generate a new selfie instead.');
+                console.error(
+                    '❌ BLOCKED: Cannot send selfie album photos to non-owner chats. These are private face-reference images. Use `alma selfie take` to generate a new selfie instead.'
+                );
                 process.exit(1);
             }
         }
@@ -2786,8 +2853,9 @@ Environment:
                 if (fs.existsSync(indexPath)) {
                     const index = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
                     const sets = Object.keys(index);
-                    if (sets.length === 0) { console.log('No sticker sets indexed yet. Send/receive stickers to build the index.'); }
-                    else {
+                    if (sets.length === 0) {
+                        console.log('No sticker sets indexed yet. Send/receive stickers to build the index.');
+                    } else {
                         console.log(`Known sticker sets (${sets.length}):`);
                         for (const s of sets) {
                             console.log(`  ${s} — ${index[s].length} stickers`);
@@ -2800,10 +2868,16 @@ Environment:
             }
             const settings = await api('GET', '/api/settings');
             const botToken = settings?.telegram?.botToken;
-            if (!botToken) { console.error('Telegram bot not configured.'); process.exit(1); }
+            if (!botToken) {
+                console.error('Telegram bot not configured.');
+                process.exit(1);
+            }
             const resp = await fetch(`https://api.telegram.org/bot${botToken}/getStickerSet?name=${encodeURIComponent(setName)}`);
             const result = await resp.json();
-            if (!result.ok) { console.error('Failed:', result.description); process.exit(1); }
+            if (!result.ok) {
+                console.error('Failed:', result.description);
+                process.exit(1);
+            }
             const stickers = result.result.stickers || [];
             console.log(`Sticker set: ${result.result.name} (${result.result.title}) — ${stickers.length} stickers`);
             // Save to index
@@ -2812,7 +2886,13 @@ Environment:
             if (!fs.existsSync(stickerDir)) fs.mkdirSync(stickerDir, { recursive: true });
             const indexPath = _path.join(stickerDir, 'index.json');
             let index = {};
-            if (fs.existsSync(indexPath)) { try { index = JSON.parse(fs.readFileSync(indexPath, 'utf-8')); } catch { /* */ } }
+            if (fs.existsSync(indexPath)) {
+                try {
+                    index = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
+                } catch {
+                    /* */
+                }
+            }
             index[setName] = stickers.map(s => ({ emoji: s.emoji, file_id: s.file_id, is_animated: s.is_animated, is_video: s.is_video }));
             fs.writeFileSync(indexPath, JSON.stringify(index, null, 2));
             // Print stickers
@@ -2826,10 +2906,16 @@ Environment:
         if (subcmd === 'sticker-find') {
             // Find stickers by emoji across all indexed sets
             const emoji = args[2];
-            if (!emoji) { console.error('Usage: alma msg sticker-find <emoji>'); process.exit(1); }
+            if (!emoji) {
+                console.error('Usage: alma msg sticker-find <emoji>');
+                process.exit(1);
+            }
             const fs = await import('fs');
             const indexPath = _path.join(_os.homedir(), '.config', 'alma', 'stickers', 'index.json');
-            if (!fs.existsSync(indexPath)) { console.log('No sticker index. Use `alma msg sticker-search <set_name>` first.'); return; }
+            if (!fs.existsSync(indexPath)) {
+                console.log('No sticker index. Use `alma msg sticker-search <set_name>` first.');
+                return;
+            }
             const index = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
             let found = 0;
             for (const [setName, stickers] of Object.entries(index)) {
@@ -3029,10 +3115,7 @@ Environment:
             // Create dirs
             fs.mkdirSync(modelsDir, { recursive: true });
             // Copy bundled scripts if available
-            const bundledDirs = [
-                _path.join(__dirname, '..', 'electron', 'tts'),
-                _path.join(__dirname, '..', 'tts'),
-            ];
+            const bundledDirs = [_path.join(__dirname, '..', 'electron', 'tts'), _path.join(__dirname, '..', 'tts')];
             for (const dir of bundledDirs) {
                 if (fs.existsSync(_path.join(dir, 'tts_cli.py'))) {
                     for (const f of ['tts_cli.py', 'main.py', 'requirements.txt']) {
@@ -3049,7 +3132,10 @@ Environment:
                 console.log('Creating Python venv...');
                 execSync(`python3 -m venv "${venvPath}"`, { stdio: 'inherit', timeout: 60000 });
                 console.log('Installing dependencies (this may take a few minutes)...');
-                execSync(`"${_path.join(venvPath, 'bin', 'pip')}" install -r "${_path.join(ttsDir, 'requirements.txt')}"`, { stdio: 'inherit', timeout: 600000 });
+                execSync(`"${_path.join(venvPath, 'bin', 'pip')}" install -r "${_path.join(ttsDir, 'requirements.txt')}"`, {
+                    stdio: 'inherit',
+                    timeout: 600000,
+                });
             } else {
                 console.log('Venv already exists');
             }
@@ -3072,12 +3158,20 @@ Environment:
             process.exit(1);
         }
         // Parse options
-        let voice = 'vivian', emotion = '', speed = '1.0', output = `/tmp/alma-tts-${Date.now()}.wav`;
+        let voice = 'vivian',
+            emotion = '',
+            speed = '1.0',
+            output = `/tmp/alma-tts-${Date.now()}.wav`;
         for (let i = 2; i < args.length; i++) {
-            if (args[i] === '--voice' && args[i+1]) { voice = args[++i]; }
-            else if (args[i] === '--emotion' && args[i+1]) { emotion = args[++i]; }
-            else if (args[i] === '--speed' && args[i+1]) { speed = args[++i]; }
-            else if (args[i] === '--output' && args[i+1]) { output = args[++i]; }
+            if (args[i] === '--voice' && args[i + 1]) {
+                voice = args[++i];
+            } else if (args[i] === '--emotion' && args[i + 1]) {
+                emotion = args[++i];
+            } else if (args[i] === '--speed' && args[i + 1]) {
+                speed = args[++i];
+            } else if (args[i] === '--output' && args[i + 1]) {
+                output = args[++i];
+            }
         }
         const cmdArgs = [pythonPath, scriptPath, '--text', text, '--voice', voice, '--speed', speed, '--models-dir', modelsDir, '--output', output];
         if (emotion) cmdArgs.push('--emotion', emotion);
@@ -3100,10 +3194,12 @@ Environment:
         const loadState = () => {
             try {
                 if (fs.existsSync(fatiguePath)) return JSON.parse(fs.readFileSync(fatiguePath, 'utf-8'));
-            } catch { /* ignore */ }
+            } catch {
+                /* ignore */
+            }
             return { fatigue: 0, messageCount: 0, lastMessageTime: Date.now(), lastRestTime: Date.now(), manualSleep: false, manualWake: false };
         };
-        const saveState = (s) => {
+        const saveState = s => {
             const dir = _path.dirname(fatiguePath);
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
             fs.writeFileSync(fatiguePath, JSON.stringify(s, null, 2));
@@ -3178,7 +3274,10 @@ Environment:
                 const ver = execSync('claude --version 2>/dev/null', { timeout: 5000, encoding: 'utf-8' }).trim();
                 // Try a quick test to see if auth works
                 try {
-                    const result = execSync('timeout 15 claude -p "respond with only: OK" --output-format text 2>&1', { timeout: 20000, encoding: 'utf-8' }).trim();
+                    const result = execSync('timeout 15 claude -p "respond with only: OK" --output-format text 2>&1', {
+                        timeout: 20000,
+                        encoding: 'utf-8',
+                    }).trim();
                     if (result && result.includes('OK')) {
                         console.log(`Claude Code: available and authenticated (${ver})`);
                     } else {
@@ -3255,10 +3354,12 @@ Environment:
         const loadTasks = () => {
             try {
                 if (fs.existsSync(tasksFile)) return JSON.parse(fs.readFileSync(tasksFile, 'utf-8'));
-            } catch { /* ignore */ }
+            } catch {
+                /* ignore */
+            }
             return { tasks: [] };
         };
-        const saveTasks = (data) => {
+        const saveTasks = data => {
             const dir = pathMod.default.dirname(tasksFile);
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
             fs.writeFileSync(tasksFile, JSON.stringify(data, null, 2), 'utf-8');
@@ -3295,7 +3396,10 @@ Environment:
 
         if (subcmd === 'add') {
             const title = args.slice(2).join(' ');
-            if (!title) { console.error('Usage: alma tasks add <title>'); process.exit(1); }
+            if (!title) {
+                console.error('Usage: alma tasks add <title>');
+                process.exit(1);
+            }
             const data = loadTasks();
             const task = {
                 id: genId(),
@@ -3315,16 +3419,28 @@ Environment:
 
         if (subcmd === 'update') {
             const taskId = args[2];
-            if (!taskId) { console.error('Usage: alma tasks update <id> [--status <s>] [--step <n>] [--title <t>] [--steps "s1,s2,s3"] [--thread <id>]'); process.exit(1); }
+            if (!taskId) {
+                console.error('Usage: alma tasks update <id> [--status <s>] [--step <n>] [--title <t>] [--steps "s1,s2,s3"] [--thread <id>]');
+                process.exit(1);
+            }
             const data = loadTasks();
             const task = data.tasks.find(t => t.id === taskId);
-            if (!task) { console.error(`Task not found: ${taskId}`); process.exit(1); }
+            if (!task) {
+                console.error(`Task not found: ${taskId}`);
+                process.exit(1);
+            }
             for (let i = 3; i < args.length; i++) {
-                if (args[i] === '--status' && args[i + 1]) { task.status = args[++i]; }
-                else if (args[i] === '--step' && args[i + 1]) { task.currentStep = parseInt(args[++i], 10); }
-                else if (args[i] === '--title' && args[i + 1]) { task.title = args[++i]; }
-                else if (args[i] === '--steps' && args[i + 1]) { task.steps = args[++i].split(',').map(s => s.trim()); }
-                else if (args[i] === '--thread' && args[i + 1]) { task.threadId = args[++i]; }
+                if (args[i] === '--status' && args[i + 1]) {
+                    task.status = args[++i];
+                } else if (args[i] === '--step' && args[i + 1]) {
+                    task.currentStep = parseInt(args[++i], 10);
+                } else if (args[i] === '--title' && args[i + 1]) {
+                    task.title = args[++i];
+                } else if (args[i] === '--steps' && args[i + 1]) {
+                    task.steps = args[++i].split(',').map(s => s.trim());
+                } else if (args[i] === '--thread' && args[i + 1]) {
+                    task.threadId = args[++i];
+                }
             }
             task.updatedAt = new Date().toISOString();
             saveTasks(data);
@@ -3334,20 +3450,32 @@ Environment:
 
         if (subcmd === 'show') {
             const taskId = args[2];
-            if (!taskId) { console.error('Usage: alma tasks show <id>'); process.exit(1); }
+            if (!taskId) {
+                console.error('Usage: alma tasks show <id>');
+                process.exit(1);
+            }
             const data = loadTasks();
             const task = data.tasks.find(t => t.id === taskId);
-            if (!task) { console.error(`Task not found: ${taskId}`); process.exit(1); }
+            if (!task) {
+                console.error(`Task not found: ${taskId}`);
+                process.exit(1);
+            }
             console.log(JSON.stringify(task, null, 2));
             return;
         }
 
         if (subcmd === 'done') {
             const taskId = args[2];
-            if (!taskId) { console.error('Usage: alma tasks done <id>'); process.exit(1); }
+            if (!taskId) {
+                console.error('Usage: alma tasks done <id>');
+                process.exit(1);
+            }
             const data = loadTasks();
             const task = data.tasks.find(t => t.id === taskId);
-            if (!task) { console.error(`Task not found: ${taskId}`); process.exit(1); }
+            if (!task) {
+                console.error(`Task not found: ${taskId}`);
+                process.exit(1);
+            }
             task.status = 'done';
             task.updatedAt = new Date().toISOString();
             saveTasks(data);
@@ -3357,7 +3485,10 @@ Environment:
 
         if (subcmd === 'delete') {
             const taskId = args[2];
-            if (!taskId) { console.error('Usage: alma tasks delete <id>'); process.exit(1); }
+            if (!taskId) {
+                console.error('Usage: alma tasks delete <id>');
+                process.exit(1);
+            }
             const data = loadTasks();
             data.tasks = data.tasks.filter(t => t.id !== taskId);
             saveTasks(data);
@@ -3380,15 +3511,19 @@ Environment:
         if (!fs.existsSync(travelDir)) fs.mkdirSync(travelDir, { recursive: true });
 
         const loadStatus = () => {
-            try { if (fs.existsSync(statusFile)) return JSON.parse(fs.readFileSync(statusFile, 'utf-8')); } catch {}
+            try {
+                if (fs.existsSync(statusFile)) return JSON.parse(fs.readFileSync(statusFile, 'utf-8'));
+            } catch {}
             return { traveling: false, destination: null, departedAt: null, day: 0, events: [], mood: 'neutral', budget: 1000 };
         };
-        const saveStatus = (s) => fs.writeFileSync(statusFile, JSON.stringify(s, null, 2), 'utf-8');
+        const saveStatus = s => fs.writeFileSync(statusFile, JSON.stringify(s, null, 2), 'utf-8');
         const loadHistory = () => {
-            try { if (fs.existsSync(historyFile)) return JSON.parse(fs.readFileSync(historyFile, 'utf-8')); } catch {}
+            try {
+                if (fs.existsSync(historyFile)) return JSON.parse(fs.readFileSync(historyFile, 'utf-8'));
+            } catch {}
             return { trips: [] };
         };
-        const saveHistory = (h) => fs.writeFileSync(historyFile, JSON.stringify(h, null, 2), 'utf-8');
+        const saveHistory = h => fs.writeFileSync(historyFile, JSON.stringify(h, null, 2), 'utf-8');
 
         const subcmd = args[1];
 
@@ -3419,9 +3554,15 @@ Environment:
 
         if (subcmd === 'go') {
             const destination = args.slice(2).join(' ');
-            if (!destination) { console.error('Usage: alma travel go <destination>'); process.exit(1); }
+            if (!destination) {
+                console.error('Usage: alma travel go <destination>');
+                process.exit(1);
+            }
             const s = loadStatus();
-            if (s.traveling) { console.error(`Already traveling to ${s.destination}! Come home first.`); process.exit(1); }
+            if (s.traveling) {
+                console.error(`Already traveling to ${s.destination}! Come home first.`);
+                process.exit(1);
+            }
             const now = new Date().toISOString().slice(0, 10);
             s.traveling = true;
             s.destination = destination;
@@ -3437,9 +3578,15 @@ Environment:
 
         if (subcmd === 'event') {
             const summary = args.slice(2).join(' ');
-            if (!summary) { console.error('Usage: alma travel event <description>'); process.exit(1); }
+            if (!summary) {
+                console.error('Usage: alma travel event <description>');
+                process.exit(1);
+            }
             const s = loadStatus();
-            if (!s.traveling) { console.error('Not traveling. Use "alma travel go <dest>" first.'); process.exit(1); }
+            if (!s.traveling) {
+                console.error('Not traveling. Use "alma travel go <dest>" first.');
+                process.exit(1);
+            }
             const cost = Math.floor(Math.random() * 100) + 10;
             s.budget = Math.max(0, s.budget - cost);
             s.events.push({ day: s.day, summary, cost, timestamp: new Date().toISOString() });
@@ -3451,7 +3598,10 @@ Environment:
         if (subcmd === 'advance') {
             // Advance to next day
             const s = loadStatus();
-            if (!s.traveling) { console.error('Not traveling.'); process.exit(1); }
+            if (!s.traveling) {
+                console.error('Not traveling.');
+                process.exit(1);
+            }
             s.day += 1;
             saveStatus(s);
             console.log(`🌅 Day ${s.day} in ${s.destination}. Budget: ¥${s.budget}.`);
@@ -3460,7 +3610,10 @@ Environment:
 
         if (subcmd === 'mood') {
             const mood = args[2];
-            if (!mood) { console.error('Usage: alma travel mood <mood>'); process.exit(1); }
+            if (!mood) {
+                console.error('Usage: alma travel mood <mood>');
+                process.exit(1);
+            }
             const s = loadStatus();
             s.mood = mood;
             saveStatus(s);
@@ -3470,7 +3623,10 @@ Environment:
 
         if (subcmd === 'home' || subcmd === 'return') {
             const s = loadStatus();
-            if (!s.traveling) { console.error('Already at home.'); process.exit(1); }
+            if (!s.traveling) {
+                console.error('Already at home.');
+                process.exit(1);
+            }
             const now = new Date().toISOString().slice(0, 10);
             // Save trip to history
             const h = loadHistory();
@@ -3493,13 +3649,18 @@ Environment:
             s.mood = 'neutral';
             s.budget = 1000;
             saveStatus(s);
-            console.log(`🏠 Returned home from ${h.trips[h.trips.length - 1].destination}! (${h.trips[h.trips.length - 1].days} days, ¥${h.trips[h.trips.length - 1].totalSpent} spent)`);
+            console.log(
+                `🏠 Returned home from ${h.trips[h.trips.length - 1].destination}! (${h.trips[h.trips.length - 1].days} days, ¥${h.trips[h.trips.length - 1].totalSpent} spent)`
+            );
             return;
         }
 
         if (subcmd === 'history') {
             const h = loadHistory();
-            if (h.trips.length === 0) { console.log('No travel history yet.'); return; }
+            if (h.trips.length === 0) {
+                console.log('No travel history yet.');
+                return;
+            }
             for (const t of h.trips) {
                 console.log(`✈️ ${t.destination} | ${t.departedAt} — ${t.returnedAt} | ${t.days} days | ¥${t.totalSpent}`);
             }
@@ -3509,7 +3670,10 @@ Environment:
         if (subcmd === 'journal') {
             const date = args[2] || new Date().toISOString().slice(0, 10);
             const files = fs.readdirSync(travelDir).filter(f => f.endsWith('.md') && f.includes(date));
-            if (files.length === 0) { console.log(`No journal entries for ${date}.`); return; }
+            if (files.length === 0) {
+                console.log(`No journal entries for ${date}.`);
+                return;
+            }
             for (const f of files) {
                 console.log(`--- ${f} ---`);
                 console.log(fs.readFileSync(pathMod.default.join(travelDir, f), 'utf-8'));

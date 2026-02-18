@@ -1708,6 +1708,32 @@ export class APIServer {
             }
         });
 
+        // ── Discord sticker endpoints ──
+        this.app.post('/api/discord/channels/:channelId/sticker', async (req, res) => {
+            try {
+                const channelId = req.params.channelId;
+                const { stickerId } = req.body;
+                if (!channelId) return res.status(400).json({ error: 'Invalid channelId' });
+                if (!stickerId) return res.status(400).json({ error: 'stickerId required' });
+                if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                const messageId = await this.discordBridge.sendSticker(channelId, stickerId);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.get('/api/discord/stickers', async (req, res) => {
+            try {
+                if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                const guildId = req.query.guildId as string | undefined;
+                const stickers = await this.discordBridge.listStickers(guildId);
+                res.json({ ok: true, stickers });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         // ── Feishu group send endpoint ──
         this.app.post('/api/feishu/chats/:chatId/send', async (req, res) => {
             try {

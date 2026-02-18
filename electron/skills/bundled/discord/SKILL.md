@@ -1,8 +1,8 @@
 ---
 name: discord
-description: "Interact with Discord: send messages, photos, files to any channel. Manage Discord bot integration with Alma."
+description: 'Interact with Discord: send messages, photos, files to any channel. Manage Discord bot integration with Alma.'
 allowed-tools:
-  - Bash
+    - Bash
 ---
 
 # Discord Bot Skill
@@ -50,9 +50,26 @@ curl -s http://localhost:23001/api/discord/send-file \
   -d '{"channelId": "CHANNEL_ID", "filePath": "/path/to/doc.pdf", "caption": "Here you go"}'
 ```
 
+## Stickers
+
+```bash
+# List all stickers from all servers the bot is in
+alma discord sticker-list
+
+# List stickers from a specific server
+alma discord sticker-list <guildId>
+
+# Search stickers by name
+alma discord sticker-find <query>
+
+# Send a sticker to a channel
+alma discord sticker <channelId> <stickerId>
+```
+
 ## Bot Commands (in Discord)
 
 Users can use these commands in Discord:
+
 - `/help` or `!help` — Show help
 - `/new [title]` — Start a new conversation
 - `/stop` — Stop current generation
