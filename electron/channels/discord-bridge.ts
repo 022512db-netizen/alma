@@ -405,6 +405,9 @@ export class DiscordBridge {
                 }
             }, 30_000);
 
+            // Clear dedup guard for this thread so generation_completed won't be skipped
+            this.recentlySentThreads.delete(threadId);
+
             this.activeGenerations.set(threadId, {
                 channelId,
                 threadId,
@@ -720,6 +723,14 @@ NEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "我不会", 
 
     private handleWsMessage(msg: { type: string; data: Record<string, unknown> }): void {
         const { type, data } = msg;
+        const threadId = data?.threadId as string;
+
+        // Only log events for threads we're tracking
+        if (threadId && this.activeGenerations.has(threadId)) {
+            if (type === 'generation_completed' || type === 'generation_error') {
+                debugLog(`[DiscordBridge] WS event: ${type} ${threadId}`);
+            }
+        }
 
         switch (type) {
             case 'message_delta':
