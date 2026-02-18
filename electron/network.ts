@@ -1,5 +1,6 @@
 import { databaseService } from './database-sqlite';
 import { Agent, ProxyAgent, buildConnector, type Dispatcher } from 'undici';
+import * as dns from 'dns';
 import { SocksClient } from 'socks';
 
 export type ProxyType = 'http' | 'https' | 'socks5';
@@ -18,6 +19,7 @@ export interface NetworkSettings {
     timeout: number;
     retryAttempts: number;
     userAgent?: string;
+    preferIpv4?: boolean;
 }
 
 const defaultNetworkSettings: NetworkSettings = {
@@ -30,6 +32,7 @@ const defaultNetworkSettings: NetworkSettings = {
     timeout: 30_000,
     retryAttempts: 3,
     userAgent: undefined,
+    preferIpv4: false,
 };
 
 const clamp = (value: number, min: number, max: number): number => {
@@ -41,6 +44,10 @@ let cachedSettings: NetworkSettings = defaultNetworkSettings;
 let lastLoadedAt = 0;
 let cachedProxyDispatcher: Dispatcher | undefined;
 let cachedDispatcherKey: string | undefined;
+
+let cachedDnsLookup:
+    | ((hostname: string, options: dns.LookupOneOptions, callback: (err: NodeJS.ErrnoException | null, address: string, family: number) => void) => void)
+    | undefined;
 
 export function normalizeProxySettings(proxy: unknown): ProxySettings {
     if (!proxy || typeof proxy !== 'object') {
@@ -70,6 +77,7 @@ function normalizeNetworkSettings(raw: unknown): NetworkSettings {
         timeout: clamp(typeof source.timeout === 'number' ? source.timeout : Number(source.timeout), 5_000, 120_000) || defaultNetworkSettings.timeout,
         retryAttempts: clamp(typeof source.retryAttempts === 'number' ? source.retryAttempts : Number(source.retryAttempts), 0, 10) || 0,
         userAgent: typeof source.userAgent === 'string' && source.userAgent.trim().length > 0 ? source.userAgent.trim() : undefined,
+        preferIpv4: typeof source.preferIpv4 === 'boolean' ? source.preferIpv4 : defaultNetworkSettings.preferIpv4,
     };
 }
 
@@ -109,6 +117,8 @@ function disposeCachedDispatcher(): void {
             })
             .finally(() => undefined);
     }
+
+    cachedDnsLookup = undefined;
 }
 
 export function invalidateNetworkSettingsCache(): void {
@@ -194,7 +204,7 @@ function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
         return undefined;
     }
 
-    const key = JSON.stringify([proxy.type, proxy.host, proxy.port, proxy.username, proxy.password]);
+    const key = JSON.stringify([proxy.type, proxy.host, proxy.port, proxy.username, proxy.password, settings.preferIpv4]);
     if (cachedProxyDispatcher && cachedDispatcherKey === key) {
         return cachedProxyDispatcher;
     }
@@ -203,6 +213,11 @@ function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
 
     cachedDispatcherKey = key;
     cachedProxyDispatcher = createProxyDispatcher(proxy);
+
+    if (settings.preferIpv4) {
+        cachedDnsLookup = (hostname, options, callback) => dns.lookup(hostname, { ...options, family: 4, verbatim: true }, callback);
+    }
+
     return cachedProxyDispatcher;
 }
 
@@ -277,6 +292,7 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
     }
 
     const dispatcher = getProxyDispatcher(settings);
+    const dnsLookup = settings.preferIpv4 ? cachedDnsLookup : undefined;
     const retries = clamp(settings.retryAttempts, 0, 10);
     const timeoutMs = clamp(settings.timeout, 1_000, 300_000);
 
@@ -290,6 +306,7 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
                 ...init,
                 headers,
                 dispatcher,
+                dns: dnsLookup ? { lookup: dnsLookup } : undefined,
                 signal: abortController.signal,
             } as InternalRequestInit);
 
@@ -498,7 +515,9 @@ export async function testProxyConnection(proxy: ProxySettings, testUrl: string 
  */
 export class StreamChunkTimeoutError extends Error {
     constructor(timeoutMs: number) {
-        super(`Stream stalled: no data received for ${Math.round(timeoutMs / 1000)}s. This may indicate the API provider has run out of quota or encountered an internal error.`);
+        super(
+            `Stream stalled: no data received for ${Math.round(timeoutMs / 1000)}s. This may indicate the API provider has run out of quota or encountered an internal error.`
+        );
         this.name = 'StreamChunkTimeoutError';
     }
 }
@@ -516,10 +535,7 @@ const DEFAULT_STREAM_CHUNK_TIMEOUT_MS = 90_000; // 90 seconds — generous for s
  * for await (const chunk of withStreamChunkTimeout(stream)) { ... }
  * ```
  */
-export async function* withStreamChunkTimeout<T>(
-    source: AsyncIterable<T>,
-    timeoutMs: number = DEFAULT_STREAM_CHUNK_TIMEOUT_MS
-): AsyncGenerator<T> {
+export async function* withStreamChunkTimeout<T>(source: AsyncIterable<T>, timeoutMs: number = DEFAULT_STREAM_CHUNK_TIMEOUT_MS): AsyncGenerator<T> {
     const iterator = source[Symbol.asyncIterator]();
 
     while (true) {
