@@ -1123,6 +1123,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     if (earlyText) {
                         this.bot?.sendMessage(gen.chatId, earlyText).catch(() => {});
                         gen.earlySentText = earlyText;
+                        // Keep accumulatedText in sync to avoid leading-char drops when later stripping earlySentText.
+                        // Early send happens without waiting for sendMessage() resolution.
+                        gen.accumulatedText = earlyText;
                         debugLog('[MessageBridge] Sent early acknowledgment:', earlyText.substring(0, 80));
                     }
                 }
