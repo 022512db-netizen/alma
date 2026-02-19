@@ -213,9 +213,8 @@ const ANTI_DETECTION_SCRIPT = `
  * Uses session-level User-Agent spoofing like deepchat
  */
 const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> => {
-    // Use a dedicated session partition for WebSearch to avoid interfering with the main app's requests
-    // The persist: prefix ensures cookies are persisted across sessions
-    const webSearchSession = session.fromPartition('persist:websearch');
+    // Share defaultSession so cookies from WebFetch Browser login are available
+    const searchSession = session.defaultSession;
 
     const searchWindow = new BrowserWindow({
         width: 1280,
@@ -230,13 +229,13 @@ const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> 
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
-            session: webSearchSession,
+            session: searchSession,
             // Note: don't set webSecurity - follow deepchat's approach
         },
     });
 
-    // Apply proxy settings to the WebSearch session
-    await applyProxyToSession(webSearchSession);
+    // Apply proxy settings
+    await applyProxyToSession(searchSession);
 
     // Set up proxy authentication for this window
     setupProxyAuth(searchWindow.webContents);

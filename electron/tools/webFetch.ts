@@ -64,9 +64,9 @@ const getReadabilityBundle = (): string => {
  * Uses a dedicated session partition to avoid blocking the main app's network requests.
  */
 const createFetchWindow = async (): Promise<BrowserWindow> => {
-    // Use a dedicated session partition for WebFetch to avoid interfering with the main app's requests
-    // The persist: prefix ensures cookies are persisted across sessions
-    const webFetchSession = session.fromPartition('persist:webfetch');
+    // Share defaultSession with the WebFetch Browser login window
+    // so cookies (login state) are shared without needing sync
+    const fetchSession = session.defaultSession;
 
     const fetchWindow = new BrowserWindow({
         width: 1280,
@@ -81,12 +81,12 @@ const createFetchWindow = async (): Promise<BrowserWindow> => {
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
-            session: webFetchSession,
+            session: fetchSession,
         },
     });
 
-    // Apply proxy settings to the WebFetch session
-    await applyProxyToSession(webFetchSession);
+    // Apply proxy settings
+    await applyProxyToSession(fetchSession);
 
     // Set up proxy authentication for this window
     setupProxyAuth(fetchWindow.webContents);
