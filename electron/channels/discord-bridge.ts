@@ -689,7 +689,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     const defaultModel = settings_?.chat?.defaultModel;
                     const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId());
                     channelMappingService.setActiveThread('discord', channelId, 'group', thread.id);
-                    await this.bot?.sendMessage(channelId, `✅ New conversation created: "${title}"`);
+                    await this.bot?.sendMessage(channelId, `✅ New conversation created: "${title}"\n🆔 Thread: \`${thread.id}\``);
                     break;
                 }
                 case 'stop': {
