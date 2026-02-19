@@ -686,10 +686,16 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     const title = args || 'New Chat';
                     const settingsRow = databaseService.getSettings();
                     const settings_ = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                    const defaultModel = settings_?.chat?.defaultModel;
-                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId());
-                    channelMappingService.setActiveThread('discord', channelId, 'group', thread.id);
-                    await this.bot?.sendMessage(channelId, `✅ New conversation created: "${title}"\n🆔 Thread: \`${thread.id}\``);
+                    const defaultModel = settings_?.discord?.defaultModel || settings_?.chat?.defaultModel;
+
+                    // Get current thread ID for parent linkage
+                    const currentMapping = channelMappingService.getActiveMapping('discord', channelId, userId);
+                    const parentThreadId = currentMapping?.threadId;
+
+                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId(), undefined, parentThreadId);
+                    channelMappingService.setActiveThread('discord', channelId, userId, thread.id);
+                    const parentHint = parentThreadId ? ` (inherited from ${parentThreadId.slice(0, 8)}…)` : '';
+                    await this.bot?.sendMessage(channelId, `✅ New conversation created: "${title}"${parentHint}\n🆔 Thread: \`${thread.id}\``);
                     break;
                 }
                 case 'stop': {

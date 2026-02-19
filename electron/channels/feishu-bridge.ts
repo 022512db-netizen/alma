@@ -503,9 +503,14 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     const settingsRow = databaseService.getSettings();
                     const settings_ = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
                     const defaultModel = settings_?.feishu?.defaultModel || settings_?.chat?.defaultModel;
-                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId());
-                    channelMappingService.setActiveThread('feishu', channelId, 'group', thread.id);
-                    await this.bot?.sendMessage(channelId, `✅ 新对话已创建: "${title}"`);
+
+                    const currentMapping = channelMappingService.getActiveMapping('feishu', channelId, userId);
+                    const parentThreadId = currentMapping?.threadId;
+
+                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId(), undefined, parentThreadId);
+                    channelMappingService.setActiveThread('feishu', channelId, userId, thread.id);
+                    const parentHint = parentThreadId ? `（继承自 ${parentThreadId.slice(0, 8)}…）` : '';
+                    await this.bot?.sendMessage(channelId, `✅ 新对话已创建: "${title}"${parentHint}`);
                     break;
                 }
                 case 'stop': {
