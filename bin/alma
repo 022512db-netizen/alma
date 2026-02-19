@@ -2035,8 +2035,27 @@ Environment:
                 console.error('Error sending Feishu message:', err.message || err);
                 process.exit(1);
             }
+        } else if (subcmd === 'send-photo') {
+            const chatId = args[2];
+            const filePath = args[3];
+            const caption = args.slice(4).join(' ') || undefined;
+            if (!chatId || !filePath) {
+                console.error('Usage: alma feishu send-photo <chatId> <filePath> [caption]');
+                process.exit(1);
+            }
+            try {
+                const result = await api('POST', '/api/feishu/send-photo', { chatId, filePath, caption });
+                if (result?.ok) {
+                    console.log(`✅ Photo sent to Feishu chat ${chatId}`);
+                } else {
+                    console.error('Failed:', result?.error || 'unknown error');
+                }
+            } catch (err) {
+                console.error('Error:', err.message || err);
+                process.exit(1);
+            }
         } else {
-            console.error('Usage: alma feishu <send> [args]');
+            console.error('Usage: alma feishu <send|send-photo> [args]');
             process.exit(1);
         }
         process.exit(0);

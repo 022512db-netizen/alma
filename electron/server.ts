@@ -1796,6 +1796,32 @@ export class APIServer {
             }
         });
 
+        this.app.post('/api/feishu/send-photo', async (req, res) => {
+            try {
+                const { chatId, filePath, caption } = req.body;
+                if (!chatId) return res.status(400).json({ error: 'chatId required' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.feishuBridge) return res.status(400).json({ error: 'Feishu bot not active' });
+                const messageId = await this.feishuBridge.sendPhoto(chatId, filePath, caption);
+                res.json({ ok: !!messageId, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/feishu/send-file', async (req, res) => {
+            try {
+                const { chatId, filePath, caption } = req.body;
+                if (!chatId) return res.status(400).json({ error: 'chatId required' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.feishuBridge) return res.status(400).json({ error: 'Feishu bot not active' });
+                const messageId = await this.feishuBridge.sendFile(chatId, filePath, caption);
+                res.json({ ok: !!messageId, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         this.app.post('/api/feishu/messages/:messageId/reaction', async (req, res) => {
             try {
                 const { messageId } = req.params;
