@@ -93,7 +93,7 @@ const createFetchWindow = async (): Promise<BrowserWindow> => {
 
     // Session-level User-Agent spoofing to avoid anti-bot detection
     // This only affects the WebFetch session, not the main app
-    webFetchSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+    fetchSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
         const headers = {
             ...details.requestHeaders,
             'User-Agent': USER_AGENT,

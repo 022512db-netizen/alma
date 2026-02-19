@@ -242,7 +242,7 @@ const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> 
 
     // Session-level User-Agent spoofing (like deepchat)
     // This only affects the WebSearch session, not the main app
-    webSearchSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+    searchSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
         const headers = {
             ...details.requestHeaders,
             'User-Agent': USER_AGENT,
