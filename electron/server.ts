@@ -1698,11 +1698,11 @@ export class APIServer {
         this.app.post('/api/discord/channels/:channelId/send', async (req, res) => {
             try {
                 const channelId = req.params.channelId;
-                const { message } = req.body;
+                const { message, replyTo } = req.body;
                 if (!channelId) return res.status(400).json({ error: 'Invalid channelId' });
                 if (!message) return res.status(400).json({ error: 'Message required' });
                 if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
-                const messageId = await this.discordBridge.sendMessage(channelId, message);
+                const messageId = await this.discordBridge.sendMessage(channelId, message, replyTo);
                 res.json({ ok: true, messageId });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });

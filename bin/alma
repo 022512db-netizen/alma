@@ -1893,13 +1893,21 @@ Environment:
         const subcmd = args[1];
         if (subcmd === 'send') {
             const channelId = args[2];
-            const message = args.slice(3).join(' ').replace(/\\n/g, '\n');
+            // Parse --reply-to flag
+            let replyTo;
+            const replyIdx = args.indexOf('--reply-to');
+            let msgArgs = args.slice(3);
+            if (replyIdx >= 0) {
+                replyTo = args[replyIdx + 1];
+                msgArgs = [...args.slice(3, replyIdx), ...args.slice(replyIdx + 2)];
+            }
+            const message = msgArgs.join(' ').replace(/\\n/g, '\n');
             if (!channelId || !message) {
-                console.error('Usage: alma discord send <channelId> "<message>"');
+                console.error('Usage: alma discord send <channelId> "<message>" [--reply-to <messageId>]');
                 process.exit(1);
             }
             try {
-                const result = await api('POST', `/api/discord/channels/${channelId}/send`, { message });
+                const result = await api('POST', `/api/discord/channels/${channelId}/send`, { message, replyTo });
                 if (result?.ok || result?.messageId) {
                     console.log(`✅ Message sent to Discord channel ${channelId}`);
                 } else {
