@@ -433,7 +433,7 @@ export class TelegramBot {
                         const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
                         const localPath = path.join(mediaDir, `${chatId}_video_${Date.now()}.${ext}`);
                         fs.writeFileSync(localPath, buffer);
-                        groupMediaInfo += ` [video: ${localPath}]`;
+                        groupMediaInfo += ` [video: ${localPath}] [System hint: Use \`alma video analyze "${localPath}"\` for native video understanding, NOT ffmpeg]`;
                     }
                 } catch {
                     /* ignore */
@@ -622,7 +622,7 @@ export class TelegramBot {
                     let caption = msg.caption?.trim() || 'User sent a video';
                     if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
                     if (replyContext) caption = `${replyContext} ${caption}`;
-                    caption += `\n\n[Video saved at: ${localPath}]`;
+                    caption += `\n\n[Video saved at: ${localPath}]\n[System hint: To analyze this video, use \`alma video analyze "${localPath}" "your prompt here"\` — this uses Gemini native video understanding. Do NOT use ffmpeg frame extraction.]`;
                     if (!isGroup) {
                         const sn = msg.from.first_name || msg.from.username || String(userId);
                         this.appendToChatLog(
