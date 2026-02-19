@@ -8,7 +8,9 @@ tools: [Bash]
 
 ## Primary Method: Gemini Native Video Understanding
 
-**Always try this first** — Gemini can understand video natively (visual + audio).
+### 🚨 MANDATORY: Use `alma video analyze` for ALL video tasks. DO NOT use ffmpeg frame extraction unless `alma video analyze` explicitly fails. Frame extraction is a LAST RESORT, not a default.
+
+**Always use this** — Gemini can understand video natively (visual + audio).
 
 ```bash
 # Analyze a video with Gemini (uploads to Gemini Files API)
@@ -66,7 +68,9 @@ ffmpeg -hide_banner -loglevel error -i "$VIDEO_PATH" \
 
 ## Decision Flow
 
-1. **First**: Try `alma video analyze` (Gemini native)
-2. **If fails**: Fall back to frame extraction + Whisper
+1. **ALWAYS**: Use `alma video analyze` (Gemini native) — this is the ONLY correct first choice
+2. **ONLY if `alma video analyze` returns an error**: Fall back to frame extraction + Whisper
 3. **Audio only** ("what did they say"): Can use Whisper directly
 4. **Always clean up**: `rm -rf "$OUTDIR" /tmp/alma-whisper /tmp/alma-audio*.wav`
+
+⚠️ **NEVER skip step 1.** Frame extraction loses motion, audio, and context. Gemini native video understanding is dramatically better. If you find yourself writing `ffmpeg` or `ffprobe` for video analysis WITHOUT first trying `alma video analyze`, you are doing it wrong.
