@@ -11145,13 +11145,20 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         }
                     }
                     if (lastUserIdx >= 0) {
+                        // Some OpenAI-compatible backends (e.g. NVIDIA NIM + Qwen) enforce:
+                        // - "System message must be at the beginning"
+                        // So if we ever inject a system message, keep it strictly at the front.
+                        const modelIdLower = String(modelId || '').toLowerCase();
+                        const requiresSystemFirst = modelIdLower.includes('qwen3.5-397b-a17b');
+
                         // No provider SDK supports system messages interleaved with user/assistant.
                         // Anthropic: throws if system msgs separated by user/assistant
                         // Google: throws "system messages are only supported at the beginning"
                         // All others: unknown behavior, safer to merge.
-                        const supportsMultiSystem = false;
+                        const supportsMultiSystem = requiresSystemFirst;
+
                         if (supportsMultiSystem) {
-                            modelMessages.splice(lastUserIdx, 0, {
+                            modelMessages.unshift({
                                 role: 'system' as const,
                                 content: dynamicContext,
                             });

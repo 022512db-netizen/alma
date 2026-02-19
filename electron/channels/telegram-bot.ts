@@ -799,8 +799,18 @@ export class TelegramBot {
         }
     }
 
+    private truncateTelegramText(text: string, maxChars: number = 4096): string {
+        if (!text) return '';
+        // Telegram limits are in UTF-16 code units-ish, but splitting mid surrogate can cause weirdness.
+        // Truncate by Unicode code points to avoid dropping/garbling characters.
+        const codePoints = Array.from(String(text));
+        if (codePoints.length <= maxChars) return String(text);
+        return codePoints.slice(0, maxChars).join('');
+    }
+
     async sendMessage(chatId: number, text: string, parseMode?: string, replyToMessageId?: number, messageThreadId?: number): Promise<number | null> {
-        const body: Record<string, unknown> = { chat_id: chatId, text: text.substring(0, 4096) };
+        const preparedText = this.truncateTelegramText(text);
+        const body: Record<string, unknown> = { chat_id: chatId, text: preparedText };
         if (parseMode) body.parse_mode = parseMode;
         if (replyToMessageId) body.reply_parameters = { message_id: replyToMessageId };
         // Forum topic support — send to the correct topic thread
@@ -812,21 +822,21 @@ export class TelegramBot {
             // Track bot replies in appropriate log
             if (chatId < 0) {
                 // Group chat — track in group history for context-aware detection
-                this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, true, undefined, result.result.message_id);
+                this.addToGroupHistory(chatId, 'Alma', preparedText.substring(0, 200), true, undefined, true, undefined, result.result.message_id);
             } else {
                 // Private chat — only log to chat log, NOT group history
-                this.appendToChatLog(chatId, 'Alma', text.substring(0, 500), true, Date.now(), result.result.message_id).catch(() => {});
+                this.appendToChatLog(chatId, 'Alma', preparedText.substring(0, 500), true, Date.now(), result.result.message_id).catch(() => {});
             }
             this.lastBotReplyTime.set(chatId, Date.now());
             this.saveState();
             return result.result.message_id;
         }
 
-        // If MarkdownV2 fails, retry as plain text
+        // If MarkdownV2 fails, retry as plain text (use the same prepared text)
         if (parseMode && !result.ok) {
             const retry: TelegramSendResult = await this.apiCall('sendMessage', {
                 chat_id: chatId,
-                text: text.substring(0, 4096),
+                text: preparedText,
             });
             return retry.ok && retry.result ? retry.result.message_id : null;
         }
@@ -834,20 +844,21 @@ export class TelegramBot {
     }
 
     async editMessage(chatId: number, messageId: number, text: string, parseMode?: string): Promise<boolean> {
+        const preparedText = this.truncateTelegramText(text);
         const body: Record<string, unknown> = {
             chat_id: chatId,
             message_id: messageId,
-            text: text.substring(0, 4096),
+            text: preparedText,
         };
         if (parseMode) body.parse_mode = parseMode;
 
         const result = await this.apiCall('editMessageText', body);
         if (!result.ok && parseMode) {
-            // Retry without parse mode
+            // Retry without parse mode (use the same prepared text)
             await this.apiCall('editMessageText', {
                 chat_id: chatId,
                 message_id: messageId,
-                text: text.substring(0, 4096),
+                text: preparedText,
             });
         }
         return result.ok;
