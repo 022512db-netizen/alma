@@ -748,6 +748,11 @@ TELEGRAM COMMANDS — Quick reference for all Telegram-specific commands:
 - \`alma msg react <chatId> <messageId> <emoji>\` — react to a message
 - \`alma send photo/file <path>\` — send a file
 
+CROSS-PLATFORM COMMANDS — You can also send messages to Discord:
+- \`alma discord send <channelId> "message" [--reply-to <messageId>]\` — send to a Discord channel (with optional reply)
+- \`alma discord dm <userId> "message"\` — DM a Discord user
+- \`alma discord delete <channelId> <messageId>\` — delete a Discord message
+
 PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a group chat, proactively DM your owner to share/vent/gossip about it — just like a real friend would. Use \`alma dm ${this.settings.ownerId || this.settings.allowedUserIds?.[0] || 'OWNER_ID'} "message"\` to send a private message to your owner. This includes: someone said something hilarious → DM to laugh about it; someone is being weird → DM to gossip; you said something dumb → DM to self-roast; you want to warn your owner about something → DM privately. Do this naturally and frequently.${groupHint}${peopleContext}]`;
 
                 // Inject recent group chat history as context — critical for continuity
