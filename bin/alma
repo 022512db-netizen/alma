@@ -3726,6 +3726,7 @@ Environment:
 
     // ── Video Analysis (Gemini native) ──
     if (cmd === 'video') {
+        const fs = _fs;
         const subcmd = args[1];
         if (subcmd !== 'analyze' || !args[2]) {
             console.error('Usage: alma video analyze <video-path> [prompt]');
@@ -3740,7 +3741,7 @@ Environment:
         }
 
         // Find Google provider
-        const providers = await getProviders();
+        const providers = await api('GET', '/api/providers');
         const googleProvider = (providers || []).find(p => p.type === 'google' && p.apiKey && p.enabled !== false);
         if (!googleProvider) {
             console.error('No Google/Gemini provider configured. Add one in Settings > Providers.');
@@ -3749,14 +3750,14 @@ Environment:
         const apiKey = googleProvider.apiKey;
 
         // Determine MIME type
-        const ext = pathMod.default.extname(videoPath).toLowerCase();
+        const ext = _path.extname(videoPath).toLowerCase();
         const mimeMap = { '.mp4': 'video/mp4', '.avi': 'video/avi', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.m4v': 'video/mp4', '.3gp': 'video/3gpp' };
         const mimeType = mimeMap[ext] || 'video/mp4';
 
         // Check file size (Gemini limit: 2GB for File API)
         const stat = fs.statSync(videoPath);
         const sizeMB = stat.size / (1024 * 1024);
-        console.error(`Uploading ${pathMod.default.basename(videoPath)} (${sizeMB.toFixed(1)} MB)...`);
+        console.error(`Uploading ${_path.basename(videoPath)} (${sizeMB.toFixed(1)} MB)...`);
 
         // Step 1: Upload to Gemini Files API (resumable upload)
         try {
@@ -3772,7 +3773,7 @@ Environment:
                         'X-Goog-Upload-Header-Content-Type': mimeType,
                         'Content-Type': 'application/json',
                     },
-                    body: JSON.stringify({ file: { display_name: pathMod.default.basename(videoPath) } }),
+                    body: JSON.stringify({ file: { display_name: _path.basename(videoPath) } }),
                 }
             );
             const uploadUrl = initResp.headers.get('x-goog-upload-url');
