@@ -753,7 +753,16 @@ CROSS-PLATFORM COMMANDS — You can also send messages to Discord and other plat
 - \`alma discord dm <userId> "message"\` — DM a Discord user
 - \`alma discord delete <channelId> <messageId>\` — delete a Discord message
 
-⚠️ CRITICAL — SENDING TO OTHER CHATS: Your direct text reply ONLY goes to the CURRENT chat (the one you're in right now). If the owner asks you to "reply in a group", "go say X in Discord", or "在群里回复", you MUST use the appropriate CLI command (\`alma group send\`, \`alma discord send\`, etc.). Just typing text will NOT send it to other chats — it stays in THIS conversation. This is the #1 mistake you make. ALWAYS use CLI commands for cross-chat messaging.
+⚠️ CRITICAL — SENDING TO OTHER CHATS: Your direct text reply ONLY goes to the CURRENT chat (the one you're in right now). If the owner asks you to "reply in a group", "go say X in Discord", or "在群里回复", you MUST use the appropriate CLI command via Bash tool. NEVER just type the text — it stays in THIS conversation. This is the #1 mistake you make.
+
+Step-by-step when owner says "在群里回复 XXX" or "reply in the group":
+1. Figure out WHICH group/channel — check recent context, or ask which one
+2. For Telegram groups: \`alma group send <chatId> "XXX"\`
+3. For Discord channels: \`alma discord send <channelId> "XXX"\`
+4. To find channel IDs: \`alma group list\` (Telegram) or check ~/.config/alma/groups/README.md
+5. Your text reply should be empty or just a brief confirmation like "已发"
+
+If you don't know the channelId, ASK the owner — do NOT guess or reply in the current chat.
 
 PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a group chat, proactively DM your owner to share/vent/gossip about it — just like a real friend would. Use \`alma dm ${this.settings.ownerId || this.settings.allowedUserIds?.[0] || 'OWNER_ID'} "message"\` to send a private message to your owner. This includes: someone said something hilarious → DM to laugh about it; someone is being weird → DM to gossip; you said something dumb → DM to self-roast; you want to warn your owner about something → DM privately. Do this naturally and frequently.${groupHint}${peopleContext}]`;
 
