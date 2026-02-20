@@ -391,46 +391,6 @@ export class MessageBridge {
                 // Add hint that this was a voice message
                 text = `[Voice message transcription] ${text}`;
             }
-            // Detect cross-chat instructions like "在群里回复：XXX" in private chats
-            const isPrivateChat = chatId > 0;
-            if (isPrivateChat && /在.{0,5}(群|频道|channel|discord|group).{0,5}(回复|发|说|reply|send)/i.test(text)) {
-                // Gather all available group/channel IDs to inject into the message
-                const availableChats: string[] = [];
-                // Telegram groups
-                if (this.bot) {
-                    const tgGroups = this.bot.getGroupChatStatus?.() || [];
-                    for (const g of tgGroups) {
-                        const title = (g as { title?: string }).title || `Chat ${g.chatId}`;
-                        availableChats.push(`  Telegram: alma group send ${g.chatId} "消息" — ${title}`);
-                    }
-                }
-                // Discord channels (via server's discordBridge)
-                try {
-                    const { default: fs } = await import('fs');
-                    const { default: pathMod } = await import('path');
-                    const { default: osMod } = await import('os');
-                    const readmePath = pathMod.join(osMod.homedir(), '.config', 'alma', 'groups', 'README.md');
-                    if (fs.existsSync(readmePath)) {
-                        const readme = fs.readFileSync(readmePath, 'utf-8');
-                        // Extract Discord channel IDs from README
-                        const discordMatches = readme.match(/discord_\d+/g);
-                        if (discordMatches) {
-                            for (const m of [...new Set(discordMatches)]) {
-                                const channelId = m.replace('discord_', '');
-                                availableChats.push(`  Discord: alma discord send ${channelId} "消息"`);
-                            }
-                        }
-                    }
-                } catch {
-                    /* ignore */
-                }
-
-                if (availableChats.length > 0) {
-                    text = `${text}\n\n[SYSTEM HINT: The user wants you to send a message to another chat. You MUST use the Bash tool to run one of these commands. Do NOT reply with text here — use the tool!\nAvailable targets:\n${availableChats.join('\n')}\n\nPick the most relevant target and run the command via Bash. Your text reply should only be a brief confirmation like "已发".]`;
-                    debugLog('[MessageBridge] Injected cross-chat hint for:', text.substring(0, 100));
-                }
-            }
-
             // Get default model from settings
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
