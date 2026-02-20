@@ -386,10 +386,16 @@ export class DiscordBot {
 
     async listServers(): Promise<Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }>> {
         const results: Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }> = [];
-        const guilds = Array.from(this.client.guilds.cache.values());
+        const fetchedGuilds = await this.client.guilds.fetch();
+        const guilds: Array<any> = [];
+        for (const oauthGuild of fetchedGuilds.values()) {
+            const full = this.client.guilds.cache.get(oauthGuild.id) || (await oauthGuild.fetch());
+            guilds.push(full);
+        }
         for (const guild of guilds) {
             try {
-                const channels = Array.from(guild.channels.cache.values())
+                if (!guild.channels?.cache?.size) await guild.channels?.fetch();
+                const channels = Array.from((guild.channels?.cache || new Map()).values())
                     .filter(ch => ch.isTextBased() && !ch.isThread())
                     .map(ch => ({
                         id: ch.id,
