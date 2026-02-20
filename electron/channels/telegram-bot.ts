@@ -1819,7 +1819,8 @@ export class TelegramBot {
             const time = new Date(timestamp).toISOString().split('T')[1].substring(0, 8);
             const logFile = pathMod.default.join(logDir, `${chatId}_${date}.log`);
             const msgTag = messageId ? ` [msg:${messageId}]` : '';
-            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
+            const botName = from === 'Alma' ? 'Alma' : from;
+            const line = `[${time}]${msgTag} ${isBot ? `[${botName} (BOT)]` : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
             fsMod.appendFileSync(logFile, line, 'utf-8');
 
             // Update group metadata

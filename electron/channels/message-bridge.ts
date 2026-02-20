@@ -762,9 +762,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     if (recentMsgs.length > 0) {
                         const lines = recentMsgs.map(m => {
                             const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
-                            return `[${ts}] ${m.from === 'Alma' ? '[Alma]' : m.isBot ? `[${m.from} (BOT)]` : `[${m.from}]`}: ${m.text.substring(0, 300)}`;
+                            return `[${ts}] ${m.from === 'Alma' ? '[Alma (YOU)]' : m.isBot ? `[${m.from} (BOT)]` : `[${m.from}]`}: ${m.text.substring(0, 300)}`;
                         });
-                        groupChatContext = `\n\n⚠️ RECENT GROUP CHAT HISTORY (READ THIS CAREFULLY — this is what happened in the group recently, including messages you did NOT reply to. Use this to understand the full conversation context):\n${lines.join('\n')}\n---END HISTORY---`;
+                        groupChatContext = `\n\n⚠️ RECENT GROUP CHAT HISTORY (READ THIS CAREFULLY — this is what happened in the group recently, including messages you did NOT reply to. Use this to understand the full conversation context):\nNOTE: Messages marked [Alma (YOU)] are YOUR OWN previous messages. When someone says "你闭嘴" or "shut up" directed at [Alma (YOU)], they are telling YOU (Alma) to be quiet, NOT your owner. Always distinguish between commands directed at you vs at other people.\n${lines.join('\n')}\n---END HISTORY---`;
                     }
                 }
 
