@@ -291,6 +291,26 @@ export async function downloadUpdate(): Promise<{ success: boolean; error?: stri
         return { success: true };
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
+
+        // If sha512 checksum mismatch, clear cache and retry once
+        if (message.includes('sha512 checksum mismatch') || message.includes('checksum')) {
+            AUTO_UPDATE_LOGGER.warn('Checksum mismatch detected, clearing update cache and retrying...');
+            try {
+                const { rmSync } = await import('fs');
+                const cachePath = join(app.getPath('userData'), 'pending');
+                rmSync(cachePath, { recursive: true, force: true });
+                AUTO_UPDATE_LOGGER.info('Cleared update cache, retrying download...');
+                const updater2 = getAutoUpdater();
+                await updater2.checkForUpdates();
+                await updater2.downloadUpdate();
+                return { success: true };
+            } catch (retryError) {
+                const retryMessage = retryError instanceof Error ? retryError.message : 'Unknown retry error';
+                AUTO_UPDATE_LOGGER.error(`Retry after cache clear also failed: ${retryMessage}`);
+                return { success: false, error: `Checksum mismatch persists after cache clear: ${retryMessage}` };
+            }
+        }
+
         AUTO_UPDATE_LOGGER.error(`Failed to download update: ${message}`);
         return { success: false, error: message };
     }

@@ -11302,9 +11302,15 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                           forApiResponse: false,
                       })
                     : undefined;
-                const maxOutputTokens = mergedModelCapabilities?.maxOutputTokens;
+                // Only explicitly set maxOutputTokens for providers that require it
+                // (Anthropic needs explicit max_tokens, others can manage it themselves)
+                // For other providers, setting maxOutputTokens can cause "exceeds model's maximum" errors
+                // when our cached capabilities are out of date or wrong
+                const PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS = ['anthropic', 'claude-subscription'];
+                const shouldSetMaxOutputTokens = provider && PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS.includes(provider.type);
+                const maxOutputTokens = shouldSetMaxOutputTokens ? mergedModelCapabilities?.maxOutputTokens : undefined;
                 if (provider) {
-                    console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId}`);
+                    console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (explicit=${shouldSetMaxOutputTokens})`);
                 }
 
                 // Capture broadcastThreadSync for use in prepareStep callback
