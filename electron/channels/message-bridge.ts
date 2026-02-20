@@ -748,7 +748,8 @@ TELEGRAM COMMANDS — Quick reference for all Telegram-specific commands:
 - \`alma msg react <chatId> <messageId> <emoji>\` — react to a message
 - \`alma send photo/file <path>\` — send a file
 
-CROSS-PLATFORM COMMANDS — You can also send messages to Discord and other platforms:
+CROSS-PLATFORM COMMANDS — You can also interact with Discord:
+- \`alma discord list\` — list all Discord servers and channels you're in (USE THIS to find channel IDs!)
 - \`alma discord send <channelId> "message" [--reply-to <messageId>]\` — send to a Discord channel (with optional reply)
 - \`alma discord dm <userId> "message"\` — DM a Discord user
 - \`alma discord delete <channelId> <messageId>\` — delete a Discord message

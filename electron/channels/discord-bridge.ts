@@ -123,6 +123,10 @@ export class DiscordBridge {
 
     // ── Public send methods ──
 
+    async listServers() {
+        return this.bot?.listServers() ?? [];
+    }
+
     async sendMessage(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {
         return this.bot?.sendMessage(channelId, text, replyToMessageId) ?? null;
     }
@@ -471,6 +475,7 @@ DELETE MESSAGES — You can delete your own messages: \`alma discord delete <cha
 DIRECT MESSAGES — You can privately DM any user in the server: \`alma discord dm <userId> "message"\`. Use DMs when: (1) something is too private for the group, (2) you want to follow up with someone individually, (3) someone asks you to message them privately.
 
 DISCORD COMMANDS — Quick reference for all Discord-specific commands:
+- \`alma discord list\` — list all servers and channels you're in
 - \`alma discord send <channelId> "message" [--reply-to <messageId>]\` — send to a channel (use [msg:xxx] ID from chat history to reply to a specific message)
 - \`alma discord dm <userId> "message"\` — send a private DM
 - \`alma discord delete <channelId> <messageId>\` — delete a message

@@ -382,6 +382,34 @@ export class DiscordBot {
         this.skippedMessages.delete(channelId);
     }
 
+    // ── List methods ──
+
+    async listServers(): Promise<Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }>> {
+        const results: Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }> = [];
+        const guilds = Array.from(this.client.guilds.cache.values());
+        for (const guild of guilds) {
+            try {
+                const channels = Array.from(guild.channels.cache.values())
+                    .filter(ch => ch.isTextBased() && !ch.isThread())
+                    .map(ch => ({
+                        id: ch.id,
+                        name: ch.name,
+                        type: ch.type === 0 ? 'text' : ch.type === 2 ? 'voice' : ch.type === 15 ? 'forum' : String(ch.type),
+                    }))
+                    .sort((a, b) => a.name.localeCompare(b.name));
+                results.push({
+                    id: guild.id,
+                    name: guild.name,
+                    memberCount: guild.memberCount,
+                    channels,
+                });
+            } catch (err) {
+                console.error(`[DiscordBot] Failed to list channels for guild ${guild.name}:`, err);
+            }
+        }
+        return results;
+    }
+
     // ── Send methods ──
 
     async sendMessage(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {

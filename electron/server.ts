@@ -1694,6 +1694,16 @@ export class APIServer {
             }
         });
 
+        // ── Discord list servers/channels ──
+        this.app.get('/api/discord/servers', async (_req, res) => {
+            try {
+                const servers = await this.discordBridge?.listServers();
+                res.json({ servers: servers || [] });
+            } catch (err) {
+                res.status(500).json({ error: String(err) });
+            }
+        });
+
         // ── Discord group send endpoint ──
         this.app.post('/api/discord/channels/:channelId/send', async (req, res) => {
             try {

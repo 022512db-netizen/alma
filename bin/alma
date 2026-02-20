@@ -1891,6 +1891,21 @@ Environment:
     // ── Discord send ─────────────────────────────────────────────
     if (cmd === 'discord') {
         const subcmd = args[1];
+        if (subcmd === 'list' || subcmd === 'servers') {
+            const result = await api('GET', '/api/discord/servers');
+            const servers = result.servers || [];
+            if (servers.length === 0) {
+                console.log('No Discord servers connected.');
+            } else {
+                for (const s of servers) {
+                    console.log(`\n🏠 ${s.name} (ID: ${s.id}, ${s.memberCount} members)`);
+                    for (const ch of s.channels) {
+                        console.log(`  #${ch.name} — ${ch.id} (${ch.type})`);
+                    }
+                }
+            }
+            process.exit(0);
+        }
         if (subcmd === 'send') {
             const channelId = args[2];
             // Parse --reply-to flag
@@ -2008,7 +2023,7 @@ Environment:
                 process.exit(1);
             }
         } else {
-            console.error('Usage: alma discord <send|dm|delete|sticker|sticker-list|sticker-find> [args]');
+            console.error('Usage: alma discord <list|send|dm|delete|sticker|sticker-list|sticker-find> [args]');
             process.exit(1);
         }
         process.exit(0);
