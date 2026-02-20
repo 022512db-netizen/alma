@@ -14,9 +14,8 @@ const { gfm } = _require('turndown-plugin-gfm') as {
 };
 turndown.use(gfm);
 
-const USER_AGENT =
-    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-const SESSION_PARTITION = 'persist:browser-skill';
+const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+// All browser windows now share defaultSession for cookie consistency
 const MAX_NAV_TIMEOUT_MS = 30_000;
 const MAX_MARKDOWN_CHARS = 60_000;
 const MAX_SCREENSHOT_WIDTH = 1024;
@@ -120,9 +119,7 @@ const waitForPageLoad = (win: BrowserWindow, maxWaitMs = 15_000): Promise<void> 
             }
 
             try {
-                const domSize = await win.webContents.executeJavaScript(
-                    'document.body ? document.body.innerHTML.length : 0'
-                );
+                const domSize = await win.webContents.executeJavaScript('document.body ? document.body.innerHTML.length : 0');
                 const now = Date.now();
                 const networkIdle = pendingRequests === 0 && now - lastNetworkActivity >= networkIdleThreshold;
 
@@ -161,7 +158,8 @@ class BrowserManager {
             return this.window;
         }
 
-        const browserSession = session.fromPartition(SESSION_PARTITION);
+        // Use defaultSession so all windows share cookies (login state, etc.)
+        const browserSession = session.defaultSession;
         await applyProxyToSession(browserSession);
 
         // UA spoofing at session level
@@ -289,12 +287,16 @@ class BrowserManager {
                     );
                 `);
                 // Also submit the form if the element is inside one
-                await win.webContents.executeJavaScript(`
+                await win.webContents
+                    .executeJavaScript(
+                        `
                     (function() {
                         const el = document.querySelector(${JSON.stringify(selector)});
                         if (el && el.form) el.form.requestSubmit();
                     })()
-                `).catch(() => {});
+                `
+                    )
+                    .catch(() => {});
             }
             await new Promise(r => setTimeout(r, 300));
             return result;
