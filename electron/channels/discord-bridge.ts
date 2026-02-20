@@ -156,7 +156,27 @@ export class DiscordBridge {
     }
 
     async sendDM(userId: string, text: string): Promise<string | null> {
-        return this.bot?.sendDM(userId, text) ?? null;
+        const messageId = await this.bot?.sendDM(userId, text);
+        if (messageId) {
+            // Record the sent DM in the thread so the DM conversation has context
+            try {
+                const user = await this.bot?.getClient()?.users.fetch(userId);
+                const dm = await user?.createDM();
+                if (dm) {
+                    const mapping = channelMappingService.getActiveMapping('discord', dm.id, userId);
+                    if (mapping?.threadId) {
+                        // Add as assistant message to the thread
+                        databaseService.addMessage(mapping.threadId, {
+                            role: 'assistant',
+                            content: text,
+                        });
+                    }
+                }
+            } catch {
+                // Best effort — don't fail the DM send
+            }
+        }
+        return messageId ?? null;
     }
 
     async setReaction(channelId: string, messageId: string, emoji: string): Promise<boolean> {

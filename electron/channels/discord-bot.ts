@@ -384,6 +384,10 @@ export class DiscordBot {
 
     // ── List methods ──
 
+    getClient() {
+        return this.client;
+    }
+
     async listServers(): Promise<Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }>> {
         const results: Array<{ id: string; name: string; memberCount: number; channels: Array<{ id: string; name: string; type: string }> }> = [];
         const fetchedGuilds = await this.client.guilds.fetch();
@@ -575,6 +579,8 @@ export class DiscordBot {
             const user = await this.client.users.fetch(userId);
             const dm = await user.createDM();
             const sent = await dm.send(text.substring(0, 2000));
+            // Record in group history so the DM thread has context
+            this.addToGroupHistory(dm.id, 'Alma', text.substring(0, 500), true);
             return sent.id;
         } catch (err) {
             console.error('[DiscordBot] sendDM error:', err);
