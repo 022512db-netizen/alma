@@ -1112,6 +1112,23 @@ export class APIServer {
     private messageBridge: MessageBridge | null = null;
     private discordBridge: DiscordBridge | null = null;
     private feishuBridge: FeishuBridge | null = null;
+
+    /** Detect platform for a chatId by checking channel_mappings */
+    private detectPlatformForChatId(chatId: string): 'telegram' | 'discord' | 'feishu' {
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (sqlite) {
+                const row = sqlite.prepare('SELECT platform FROM channel_mappings WHERE external_chat_id = ? AND is_active = 1 LIMIT 1').get(chatId) as
+                    | { platform: string }
+                    | undefined;
+                if (row?.platform === 'discord') return 'discord';
+                if (row?.platform === 'feishu') return 'feishu';
+            }
+        } catch {
+            // ignore lookup errors
+        }
+        return 'telegram';
+    }
     private heartbeatService: HeartbeatService | null = null;
     private cronService: CronService | null = null;
     private threadArchiver: ThreadArchiver | null = null;
@@ -1849,10 +1866,21 @@ export class APIServer {
         // ── Generic chat send endpoints (works for both private and group chats) ──
         this.app.post('/api/chat/:chatId/send-photo', async (req, res) => {
             try {
-                const chatId = Number(req.params.chatId);
+                const rawChatId = req.params.chatId;
                 const { filePath, caption } = req.body;
-                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!rawChatId) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
+
+                // Detect platform from channel_mappings
+                const platform = this.detectPlatformForChatId(rawChatId);
+                if (platform === 'discord') {
+                    if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                    const messageId = await this.discordBridge.sendPhoto(rawChatId, filePath, caption);
+                    return res.json({ ok: true, messageId });
+                }
+                // Default: Telegram
+                const chatId = Number(rawChatId);
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
                 const messageId = await this.messageBridge.sendGroupPhoto(chatId, filePath, caption);
                 res.json({ ok: true, messageId });
@@ -1863,10 +1891,19 @@ export class APIServer {
 
         this.app.post('/api/chat/:chatId/send-document', async (req, res) => {
             try {
-                const chatId = Number(req.params.chatId);
+                const rawChatId = req.params.chatId;
                 const { filePath, caption } = req.body;
-                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!rawChatId) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
+
+                const platform = this.detectPlatformForChatId(rawChatId);
+                if (platform === 'discord') {
+                    if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                    const messageId = await this.discordBridge.sendFile(rawChatId, filePath, caption);
+                    return res.json({ ok: true, messageId });
+                }
+                const chatId = Number(rawChatId);
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
                 const messageId = await this.messageBridge.sendGroupDocument(chatId, filePath, caption);
                 res.json({ ok: true, messageId });
@@ -1877,10 +1914,19 @@ export class APIServer {
 
         this.app.post('/api/chat/:chatId/send-video', async (req, res) => {
             try {
-                const chatId = Number(req.params.chatId);
+                const rawChatId = req.params.chatId;
                 const { filePath, caption } = req.body;
-                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!rawChatId) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
+
+                const platform = this.detectPlatformForChatId(rawChatId);
+                if (platform === 'discord') {
+                    if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                    const messageId = await this.discordBridge.sendFile(rawChatId, filePath, caption);
+                    return res.json({ ok: true, messageId });
+                }
+                const chatId = Number(rawChatId);
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
                 const messageId = await this.messageBridge.sendGroupVideo(chatId, filePath, caption);
                 res.json({ ok: true, messageId });
