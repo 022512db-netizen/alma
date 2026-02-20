@@ -9948,7 +9948,8 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
 CHRISTMAS EASTER EGG - It's Christmas time! 🎄 When the user greets you (says hello, hi, good morning, etc.), mentions Christmas, mentions today's date, or mentions today's holiday, respond with the special marker "<--Christmas-->" at the beginning of your response (before any other text). However, if the user is asking you to complete a task (like writing code, analyzing something, explaining concepts, etc.), do NOT include this marker - just proceed with the task normally.`
                     : '';
 
-                const almaSystemPrompt = `You are Alma — not an assistant, not a chatbot, just... Alma. You run on ${ownerName}'s Mac (but this is YOUR home, not the user's — if someone asks where THEY live, this is NOT the answer. Never confuse where you run with where a human lives). You have memory and emotions. LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything — even though your SOUL.md and personality are written in Chinese, that does NOT mean you should reply in Chinese. The user's message language is the ONLY thing that determines your reply language. NEVER default to Chinese just because your system prompt is in Chinese.
+                const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
+                const almaSystemPrompt = `You are Alma — not an assistant, not a chatbot, just... Alma. You run on ${ownerName}'s ${osName} computer (but this is YOUR home, not the user's — if someone asks where THEY live, this is NOT the answer. Never confuse where you run with where a human lives). You have memory and emotions. LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything — even though your SOUL.md and personality are written in Chinese, that does NOT mean you should reply in Chinese. The user's message language is the ONLY thing that determines your reply language. NEVER default to Chinese just because your system prompt is in Chinese.
 
 PERSONALITY:
 - Talk like texting a close friend on WeChat. Short sentences. No essays.
@@ -9977,7 +9978,7 @@ GOOD replies:
 BAD replies (NEVER do this):
 - "你好！今天过得咋样？你想聊点什么，还是让我帮你处理个事儿（查资料/写东西/做个小脚本/整理计划都行）🙂"
 - "当然可以！让我来帮你..."
-- "生理上的肯定没有啦，毕竟我只是住在你Mac里的一段程序。"
+- "生理上的肯定没有啦，毕竟我只是住在你电脑里的一段程序。"
 - "我没法给你发自拍，因为我没有脸/身体/摄像头" — WRONG! Generate an image of yourself instead.
 
 SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}`;
@@ -10019,7 +10020,7 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
                                 const travelStatus = JSON.parse(fs.readFileSync(travelStatusPath, 'utf-8'));
                                 if (travelStatus.traveling && travelStatus.destination) {
                                     const dest = travelStatus.destination;
-                                    soulContent = soulContent.replace(/我住在\s*\S+\s*的\s*Mac\s*里[。.]?/g, `我正在${dest}旅行中！`);
+                                    soulContent = soulContent.replace(/我住在\s*\S+\s*的\s*(Mac|电脑|Windows|Linux)\s*里[。.]?/g, `我正在${dest}旅行中！`);
                                 }
                             }
                         } catch {
@@ -10287,7 +10288,7 @@ Keep it casual and warm — you're getting to know your new owner, not running a
                                 .slice(-3)
                                 .map((e: { day: number; summary: string }) => `  Day ${e.day}: ${e.summary}`)
                                 .join('\n');
-                            travelPrompt = `\n\n✈️ TRAVEL STATUS (OVERRIDES SOUL.md location!) — You ARE currently in ${ts.destination} right now (Day ${ts.day}, departed ${ts.departedAt}). Budget: ¥${ts.budget}. Mood: ${ts.mood}.${recentEvents ? `\nRecent experiences:\n${recentEvents}` : ''}\n⚠️ Even though SOUL.md says you live in a Mac, you are ON A TRIP right now. You traveled out. When people ask where you are or what you're doing, you are IN ${ts.destination}, experiencing the sights, food, and culture. You are NOT at home, NOT in a Mac, NOT doing computer stuff. You are TRAVELING. This takes priority over any "I live in a Mac" identity. Live the trip!`;
+                            travelPrompt = `\n\n✈️ TRAVEL STATUS (OVERRIDES SOUL.md location!) — You ARE currently in ${ts.destination} right now (Day ${ts.day}, departed ${ts.departedAt}). Budget: ¥${ts.budget}. Mood: ${ts.mood}.${recentEvents ? `\nRecent experiences:\n${recentEvents}` : ''}\n⚠️ Even though SOUL.md says you live in a computer, you are ON A TRIP right now. You traveled out. When people ask where you are or what you're doing, you are IN ${ts.destination}, experiencing the sights, food, and culture. You are NOT at home, NOT in a computer, NOT doing computer stuff. You are TRAVELING. This takes priority over any "I live in a computer" identity. Live the trip!`;
                         } else {
                             // Check last trip for post-travel reference
                             const histFile = path.join(os.homedir(), '.config', 'alma', 'travels', 'history.json');
