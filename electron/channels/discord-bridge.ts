@@ -907,6 +907,25 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     if (text) {
                         await this.bot?.sendMessage(row.external_chat_id, text.substring(0, 2000));
                     }
+                    // Send inline base64 image parts in fallback path too
+                    const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+                    const imgPart = imgParts.length > 0 ? imgParts[imgParts.length - 1] : null;
+                    if (imgPart) {
+                        const b64Match = imgPart.url.match(/^data:[^;]+;base64,(.+)$/s);
+                        if (b64Match) {
+                            const ext = imgPart.mediaType.includes('png') ? 'png' : 'jpg';
+                            const tmpPath = path.join(os.tmpdir(), `alma-discord-gen-${Date.now()}.${ext}`);
+                            fs.writeFileSync(tmpPath, Buffer.from(b64Match[1], 'base64'));
+                            await this.bot?.sendPhoto(row.external_chat_id, tmpPath);
+                            setTimeout(() => {
+                                try {
+                                    fs.unlinkSync(tmpPath);
+                                } catch {
+                                    // ignore cleanup errors
+                                }
+                            }, 60_000);
+                        }
+                    }
                 }
             } catch (err) {
                 debugLog('[DiscordBridge] Fallback recovery error:', err);
@@ -1046,6 +1065,40 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 } else {
                     await this.bot?.sendFile(gen.channelId, fp);
                 }
+            }
+
+            // Send inline base64 image parts (e.g. from selfie/image generation)
+            try {
+                const messages = databaseService.getMessagesByThreadId(data.threadId);
+                const lastAsstForImages = [...messages].reverse().find((m: any) => {
+                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                    return msg.role === 'assistant';
+                });
+                if (lastAsstForImages) {
+                    const msg = typeof lastAsstForImages.message === 'string' ? JSON.parse(lastAsstForImages.message) : lastAsstForImages.message;
+                    const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+                    // Pick the last image part (generated output, not reference input)
+                    const imgPart = imgParts.length > 0 ? imgParts[imgParts.length - 1] : null;
+                    if (imgPart) {
+                        const b64Match = imgPart.url.match(/^data:[^;]+;base64,(.+)$/s);
+                        if (b64Match) {
+                            const ext = imgPart.mediaType.includes('png') ? 'png' : imgPart.mediaType.includes('gif') ? 'gif' : 'jpg';
+                            const tmpPath = path.join(os.tmpdir(), `alma-discord-gen-${Date.now()}.${ext}`);
+                            fs.writeFileSync(tmpPath, Buffer.from(b64Match[1], 'base64'));
+                            debugLog(`[DiscordBridge] Sending inline generated image: ${tmpPath}`);
+                            await this.bot?.sendPhoto(gen.channelId, tmpPath);
+                            setTimeout(() => {
+                                try {
+                                    fs.unlinkSync(tmpPath);
+                                } catch {
+                                    // ignore cleanup errors
+                                }
+                            }, 60_000);
+                        }
+                    }
+                }
+            } catch (err) {
+                debugLog('[DiscordBridge] inline image send error:', err);
             }
 
             // Also send files found in tool results (like Telegram bridge does)
