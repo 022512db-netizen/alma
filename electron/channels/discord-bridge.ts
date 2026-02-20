@@ -494,9 +494,9 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                         const lines = recentMsgs.map(m => {
                             const ts = new Date(m.timestamp).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
                             const msgTag = m.messageId ? ` [msg:${m.messageId}]` : '';
-                            return `[${ts}]${msgTag} ${m.from === 'Alma' ? '[Alma]' : m.isBot ? `[${m.from} (BOT)]` : `[${m.from}]`}: ${m.text.substring(0, 300)}`;
+                            return `[${ts}]${msgTag} ${m.from === 'Alma' ? '[Alma (YOU)]' : m.isBot ? `[${m.from} (BOT)]` : `[${m.from}]`}: ${m.text.substring(0, 300)}`;
                         });
-                        groupChatContext = `\n\nRECENT CHAT HISTORY:\n${lines.join('\n')}\n---END HISTORY---`;
+                        groupChatContext = `\n\nRECENT CHAT HISTORY:\nNOTE: Messages marked [Alma (YOU)] are YOUR OWN previous messages. When someone directs commands at [Alma (YOU)], they are talking to YOU, not your owner.\n${lines.join('\n')}\n---END HISTORY---`;
                     }
                 }
 
@@ -1154,7 +1154,8 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             const time = new Date(timestamp).toISOString().split('T')[1].substring(0, 8);
             const logFile = path.join(logDir, `discord_${channelId}_${date}.log`);
             const msgTag = messageId ? ` [msg:${messageId}]` : '';
-            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
+            const botName = from === 'Alma' ? 'Alma' : from;
+            const line = `[${time}]${msgTag} ${isBot ? `[${botName} (BOT)]` : `[${from}]`}: ${text.replace(/\n/g, ' ')}\n`;
             fs.appendFileSync(logFile, line, 'utf-8');
         } catch {
             // ignore
