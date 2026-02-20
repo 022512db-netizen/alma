@@ -9,8 +9,9 @@ export function isWebSearchTool(part: ToolUIPart | DynamicToolUIPart): boolean {
         return part.toolName === 'WebSearch' || part.toolName === 'web_search';
     }
     // For ToolUIPart, the type is like 'tool-WebSearch' or 'tool-web_search'
+    // Some providers normalize names to lowercase: 'tool-websearch'
     const toolType = part.type;
-    return toolType === 'tool-WebSearch' || toolType === 'tool-web_search';
+    return toolType === 'tool-WebSearch' || toolType === 'tool-web_search' || toolType === 'tool-websearch';
 }
 
 /**
