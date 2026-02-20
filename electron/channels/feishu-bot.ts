@@ -350,10 +350,68 @@ export class FeishuBot {
     }
 
     async sendFile(chatId: string, filePath: string, caption?: string): Promise<string | null> {
-        // 飞书文件发送需要先上传到文件平台，这里简化为发送文件路径文本
-        const fileName = path.basename(filePath);
-        const text = caption ? `${caption}\n📎 ${fileName}` : `📎 ${fileName}`;
-        return this.sendMessage(chatId, text);
+        try {
+            const token = await this.getTenantAccessToken();
+            const fileName = path.basename(filePath);
+            const fileBuffer = fs.readFileSync(filePath);
+            const fileSize = fs.statSync(filePath).size;
+
+            // Upload file to Feishu
+            const formData = new FormData();
+            formData.append('file_type', 'stream');
+            formData.append('file_name', fileName);
+            formData.append('file', new Blob([fileBuffer]), fileName);
+
+            const uploadResp = await fetch('https://open.feishu.cn/open-apis/im/v1/files', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` },
+                body: formData,
+            });
+            const uploadData = await uploadResp.json();
+            if (uploadData.code !== 0) {
+                debugLog('[FeishuBot] File upload error:', uploadData.msg);
+                // Fallback to text message with filename
+                return this.sendMessage(chatId, caption ? `${caption}\n📎 ${fileName}` : `📎 ${fileName}`);
+            }
+
+            const fileKey = uploadData.data?.file_key;
+            if (!fileKey) {
+                return this.sendMessage(chatId, caption ? `${caption}\n📎 ${fileName}` : `📎 ${fileName}`);
+            }
+
+            // Send file message
+            const resp = await fetch('https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                    receive_id: chatId,
+                    msg_type: 'file',
+                    content: JSON.stringify({ file_key: fileKey }),
+                }),
+            });
+
+            const data = await resp.json();
+            if (data.code !== 0) {
+                debugLog('[FeishuBot] sendFile error:', data.msg);
+                return this.sendMessage(chatId, caption ? `${caption}\n📎 ${fileName}` : `📎 ${fileName}`);
+            }
+
+            if (caption) {
+                await this.sendMessage(chatId, caption);
+            }
+
+            this.addToGroupHistory(chatId, 'Alma', caption || `[file: ${fileName}]`, true);
+            debugLog(`[FeishuBot] File sent: ${fileName} (${fileSize} bytes)`);
+            return data.data?.message_id || null;
+        } catch (err) {
+            debugLog('[FeishuBot] sendFile error:', err instanceof Error ? err.message : err);
+            // Fallback
+            const fileName = path.basename(filePath);
+            return this.sendMessage(chatId, caption ? `${caption}\n📎 ${fileName}` : `📎 ${fileName}`);
+        }
     }
 
     async setReaction(messageId: string, emojiType: string): Promise<boolean> {
