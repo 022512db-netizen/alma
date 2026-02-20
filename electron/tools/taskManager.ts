@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export type SubagentType = 'general-purpose' | 'statusline-setup' | 'Explore' | 'Plan' | 'alma-guide' | 'alma-operator';
+export type SubagentType = 'general-purpose' | 'statusline-setup' | 'Explore' | 'Plan' | 'alma-guide' | 'alma-operator' | 'coder';
 
 export type TaskStatus = 'created' | 'resumed' | 'running' | 'completed' | 'failed';
 

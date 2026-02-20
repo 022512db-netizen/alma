@@ -7,6 +7,7 @@ import type { SubagentExecutionOptions, SubagentStreamContext } from './subagent
 import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext } from './toolHooks';
+import { spawn, execSync } from 'child_process';
 
 // Tool sets for different subagent types
 const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
@@ -16,6 +17,7 @@ const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = 
     Plan: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill'],
     'alma-guide': ['Glob', 'Grep', 'Read', 'Skill'],
     'alma-operator': ['Bash', 'Read'],
+    coder: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill'],
 };
 
 // System prompts for different subagent types
@@ -101,6 +103,25 @@ If user asks about "keyboard shortcuts":
 - List the available shortcuts
 
 Always base your answers on the actual documentation content fetched via WebFetch.`,
+
+    coder: `You are an expert software engineer agent specialized in writing, fixing, and refactoring code.
+Your goal is to autonomously implement code changes — fix bugs, add features, refactor, and improve code quality.
+
+## Workflow
+1. **Understand the task**: Read relevant files to understand the codebase context
+2. **Plan**: Identify which files need changes and what changes are needed
+3. **Implement**: Make the changes using Edit/Write tools
+4. **Verify**: Use Bash to run tests, type-check, or lint to verify your changes work
+5. **Report**: Summarize what you changed and why
+
+## Guidelines
+- Read before you write — understand the existing code patterns and conventions
+- Make minimal, focused changes — don't refactor unrelated code
+- Preserve existing code style (indentation, naming conventions, etc.)
+- If tests exist, run them after making changes
+- If you're unsure about something, explore the codebase first using Grep/Glob
+- When fixing bugs, identify the root cause before applying a fix
+- Write clear commit-ready code — no TODOs or placeholder comments unless explicitly asked`,
 
     'alma-operator': `You are the Alma configuration operator agent.
 Your goal is to read and modify Alma's runtime configuration via its REST API.
@@ -294,6 +315,103 @@ class SubagentDeltaTracker {
 }
 
 /**
+ * Check if Claude Code CLI is available
+ */
+function getClaudeCodePath(): string | null {
+    try {
+        const path = execSync('which claude', { encoding: 'utf-8' }).trim();
+        return path || null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Execute a task using Claude Code CLI directly
+ */
+async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecutionOptions): Promise<{ success: boolean; result: string; error?: string }> {
+    const claudePath = getClaudeCodePath();
+    if (!claudePath) {
+        throw new Error('Claude Code CLI not found');
+    }
+
+    updateTaskStatus(task.id, 'running');
+
+    return new Promise(resolve => {
+        const args = ['-p', '--output-format', 'json', '--max-turns', '50', '--dangerously-skip-permissions'];
+
+        const proc = spawn(claudePath, args, {
+            env: { ...process.env },
+            stdio: ['pipe', 'pipe', 'pipe'],
+        });
+
+        let stdout = '';
+        let stderr = '';
+
+        proc.stdout?.on('data', (data: Buffer) => {
+            stdout += data.toString();
+        });
+
+        proc.stderr?.on('data', (data: Buffer) => {
+            stderr += data.toString();
+        });
+
+        // Send the prompt via stdin
+        proc.stdin?.write(task.prompt);
+        proc.stdin?.end();
+
+        // Handle abort signal
+        if (options?.abortSignal) {
+            options.abortSignal.addEventListener('abort', () => {
+                proc.kill('SIGTERM');
+            });
+        }
+
+        proc.on('close', code => {
+            let resultText = '';
+            const success = code === 0;
+
+            try {
+                // Parse JSON output from Claude Code
+                const parsed = JSON.parse(stdout);
+                resultText = parsed.result || parsed.message || stdout;
+            } catch {
+                // If not valid JSON, use raw output
+                resultText = stdout || stderr || 'No output from Claude Code';
+            }
+
+            if (!success && !resultText) {
+                resultText = stderr || `Claude Code exited with code ${code}`;
+            }
+
+            updateTaskResult(task.id, {
+                success,
+                result: resultText,
+                error: success ? undefined : stderr || `Exit code: ${code}`,
+                completedAt: new Date().toISOString(),
+            });
+
+            resolve({
+                success,
+                result: resultText,
+                error: success ? undefined : stderr || `Exit code: ${code}`,
+            });
+        });
+
+        proc.on('error', err => {
+            const errorMsg = `Failed to spawn Claude Code: ${err.message}`;
+            updateTaskResult(task.id, {
+                success: false,
+                result: '',
+                error: errorMsg,
+                completedAt: new Date().toISOString(),
+            });
+            resolve({ success: false, result: '', error: errorMsg });
+        });
+    });
+}
+
+/**
  * Execute an agent task with streaming support
  */
 export async function executeAgent(
@@ -306,6 +424,17 @@ export async function executeAgent(
     error?: string;
 }> {
     const { maxSteps = 10, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
+
+    // For coder tasks, try Claude Code CLI first
+    if (task.subagentType === 'coder' && getClaudeCodePath()) {
+        console.log(`[Agent] Using Claude Code CLI for coder task: ${task.id}`);
+        try {
+            return await executeWithClaudeCode(task, options);
+        } catch (err) {
+            console.warn(`[Agent] Claude Code CLI failed, falling back to built-in agent:`, err);
+            // Fall through to built-in agent execution
+        }
+    }
 
     // Save and clear tool hooks context for subagent isolation
     const savedContext = toolHooksContext.getContext();
