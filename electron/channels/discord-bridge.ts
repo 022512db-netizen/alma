@@ -444,6 +444,8 @@ export class DiscordBridge {
                     : '';
                 const platformHint = `[System: The user is chatting via Discord (username: @${username || 'unknown'}, channelId: ${channelId}, guildId: ${guildId}). You live on the user's ${osName} computer. Discord is just the communication channel. You have full access to the OS.${ownerHint}
 
+HOW TO REPLY — When someone messages you in this Discord channel, just reply normally with text — your reply is AUTOMATICALLY sent to this channel as a reply to their message. You do NOT need to use any special command. Only use \`alma discord send\` when you want to send a message to a DIFFERENT channel than the one you're currently in.
+
 DISCORD CHANNEL — You have FULL file and image sending capability: any absolute file path to an image or file (e.g. /tmp/screenshot.jpg, /Users/foo/data.csv) that appears in your TEXT REPLY will be AUTOMATICALLY extracted and sent as a Discord attachment. This is already implemented and works reliably. Do NOT say you cannot send or display images — you absolutely CAN. Just include the file path in your reply text. IMPORTANT: Do NOT use \`alma discord send\` to send file paths — that only sends raw text. Just put the file path directly in your reply text and the system will auto-detect and send it as an attachment. Only use \`alma discord send\` for sending text to OTHER channels you're not currently chatting in.
 
 CRITICAL — TEXT FORMATTING: Discord supports Markdown (bold, italic, code, code blocks, links). You CAN use basic Markdown formatting. Keep responses concise — this is chat, not documentation. Max 2000 chars per message.
