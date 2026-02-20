@@ -221,6 +221,22 @@ export class DiscordBot {
                         const isBotMsg = referencedMsg.author.id === this.botId;
                         processedText = `[Replying to ${isBotMsg ? 'your' : referencedMsg.author.displayName + "'s"} message: "${quotedText}"] ${processedText}`;
                     }
+                    // Download attachments from referenced message (e.g. images user is asking about)
+                    for (const attachment of Array.from(referencedMsg.attachments.values())) {
+                        try {
+                            const ext = path.extname(attachment.name || 'file') || '.bin';
+                            const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(ext);
+                            if (isImage) {
+                                const resp = await fetch(attachment.url);
+                                const buffer = Buffer.from(await resp.arrayBuffer());
+                                const localPath = path.join(mediaDir, `discord_ref_${channelId}_${Date.now()}${ext}`);
+                                fs.writeFileSync(localPath, buffer);
+                                imagePaths.push(localPath);
+                            }
+                        } catch {
+                            // ignore download errors
+                        }
+                    }
                 } catch {
                     /* ignore */
                 }
