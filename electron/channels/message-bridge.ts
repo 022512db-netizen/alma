@@ -2341,6 +2341,9 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         // Copy bundled scripts from app resources
         // In dev: electron/tts/  In prod: resources/tts/
         const possibleBundledDirs = [
+            // Prod: extraResources copies to Resources/tts/
+            pathMod.default.join(process.resourcesPath || '', 'tts'),
+            // Dev: source tree
             pathMod.default.join(__dirname, '..', 'tts'),
             pathMod.default.join(__dirname, '..', '..', 'electron', 'tts'),
             pathMod.default.join(__dirname, '..', '..', 'resources', 'tts'),

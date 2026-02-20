@@ -32,6 +32,8 @@ extraResources:
     to: bundled-skills
   - from: bin/alma
     to: cli/alma
+  - from: electron/tts
+    to: tts
 mac:
   extraResources:
     - from: vendor/bun/darwin-${arch}
