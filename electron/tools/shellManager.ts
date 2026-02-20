@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
 import { getWorkspaceRoot } from './utils';
 import { getShellInfo } from '../shellDetector';
 
@@ -20,7 +21,7 @@ function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
           ];
 
     // Also add the alma bin dir from the running app (dev mode or packaged)
-    const appBinDir = path.resolve(new URL('.', import.meta.url).pathname, '..', '..', 'bin');
+    const appBinDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin');
 
     const envPath = process.env.PATH || '';
     const dirsToAdd = [...almaDirs, appBinDir].filter(d => !envPath.includes(d));
