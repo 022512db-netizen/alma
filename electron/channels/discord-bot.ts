@@ -222,6 +222,7 @@ export class DiscordBot {
                         processedText = `[Replying to ${isBotMsg ? 'your' : referencedMsg.author.displayName + "'s"} message: "${quotedText}"] ${processedText}`;
                     }
                     // Download attachments from referenced message (e.g. images user is asking about)
+                    console.log(`[DiscordBot] Referenced msg attachments: ${referencedMsg.attachments.size}, embeds: ${referencedMsg.embeds?.length || 0}`);
                     for (const attachment of Array.from(referencedMsg.attachments.values())) {
                         try {
                             const ext = path.extname(attachment.name || 'file') || '.bin';
@@ -232,6 +233,7 @@ export class DiscordBot {
                                 const localPath = path.join(mediaDir, `discord_ref_${channelId}_${Date.now()}${ext}`);
                                 fs.writeFileSync(localPath, buffer);
                                 imagePaths.push(localPath);
+                                console.log(`[DiscordBot] Downloaded ref image: ${localPath} (${buffer.length} bytes)`);
                             }
                         } catch {
                             // ignore download errors

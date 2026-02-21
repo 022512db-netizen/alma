@@ -27,6 +27,14 @@ const OPENAI_VOICES = [
     { id: 'shimmer', name: 'Shimmer (Bright)' },
 ];
 
+async function getApiBase(): Promise<string> {
+    if (typeof window !== 'undefined' && window.apiServer) {
+        const info = await window.apiServer.getInfo();
+        if (info?.baseURL) return info.baseURL;
+    }
+    return '';
+}
+
 export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
     const tts = settings?.tts || { provider: 'elevenlabs', apiKey: '', voiceId: '' };
     const [testing, setTesting] = useState(false);
@@ -44,10 +52,12 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
 
     useEffect(() => {
         if (tts.provider === 'local') {
-            fetch('/api/tts/local-status')
-                .then(r => r.json())
-                .then(setLocalStatus)
-                .catch(() => setLocalStatus(null));
+            getApiBase().then(base => {
+                fetch(`${base}/api/tts/local-status`)
+                    .then(r => r.json())
+                    .then(setLocalStatus)
+                    .catch(() => setLocalStatus(null));
+            });
         }
     }, [tts.provider]);
 
@@ -79,7 +89,8 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                 }
             } else {
                 // All other providers (local, openai) - use Alma's unified API
-                resp = await fetch('/api/tts/test', {
+                const base = await getApiBase();
+                resp = await fetch(`${base}/api/tts/test`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ text: '你好，这是一条测试语音。', voice: tts.voiceId }),
