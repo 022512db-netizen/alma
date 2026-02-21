@@ -113,8 +113,9 @@ class ChatAPIClient {
     }
 
     // Thread CRUD operations
-    async getAllThreads(): Promise<ChatThread[]> {
-        return this.request<ChatThread[]>('/api/threads');
+    async getAllThreads(showExternal?: boolean): Promise<ChatThread[]> {
+        const query = showExternal ? '?showExternal=true' : '';
+        return this.request<ChatThread[]>(`/api/threads${query}`);
     }
 
     async getThread(id: string): Promise<ChatThreadWithMessages> {

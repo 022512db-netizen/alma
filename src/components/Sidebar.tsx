@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { CircleX, Cog, ImageIcon, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, Music, CheckSquare, X } from 'lucide-react';
+import { CircleX, Cog, ImageIcon, MessageSquare, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, Music, CheckSquare, X } from 'lucide-react';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -45,7 +45,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const navigate = useNavigate();
     const location = useLocation();
     const { settings } = useSettings();
-    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } = useThreads();
+    const [showExternalThreads, setShowExternalThreads] = useState(() => localStorage.getItem('alma-show-external-threads') === 'true');
+    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
+        useThreads(showExternalThreads);
     const { openManager, openRunner } = usePromptAppsContext();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
@@ -648,13 +650,16 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                         className="absolute left-0 top-0 w-full pb-1"
                                         style={{ transform: `translateY(${virtualRow.start}px)` }}
                                     >
-                                        <ContextMenu modal={false} onOpenChange={(open) => {
-                                            // Prevent context menu from opening while rename input is active
-                                            // to avoid Radix focus management stealing focus from the input
-                                            if (open && editingThreadId === thread.id) {
-                                                return;
-                                            }
-                                        }}>
+                                        <ContextMenu
+                                            modal={false}
+                                            onOpenChange={open => {
+                                                // Prevent context menu from opening while rename input is active
+                                                // to avoid Radix focus management stealing focus from the input
+                                                if (open && editingThreadId === thread.id) {
+                                                    return;
+                                                }
+                                            }}
+                                        >
                                             <ContextMenuTrigger asChild disabled={editingThreadId === thread.id}>
                                                 <div
                                                     data-thread-id={thread.id}
@@ -921,6 +926,21 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                             >
                                 <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
                                 <span className="text-sm">{t('settings.title')}</span>
+                            </Button>
+                            <div className="h-px bg-border my-1" />
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    const next = !showExternalThreads;
+                                    setShowExternalThreads(next);
+                                    localStorage.setItem('alma-show-external-threads', String(next));
+                                    setIsMoreMenuOpen(false);
+                                }}
+                            >
+                                <MessageSquare size={14} />
+                                <span className="text-sm">{showExternalThreads ? 'Hide' : 'Show'} External Chats</span>
                             </Button>
                         </PopoverContent>
                     </Popover>

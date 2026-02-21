@@ -40,9 +40,9 @@ class NewChatThreadManager {
     }
 
     // Thread management
-    async getThreads(): Promise<ChatThread[]> {
+    async getThreads(showExternal?: boolean): Promise<ChatThread[]> {
         try {
-            const threads = await chatApiClient.getAllThreads();
+            const threads = await chatApiClient.getAllThreads(showExternal);
             // Sort by updatedAt descending, with id as secondary key for stable sorting
             const sortedThreads = threads.sort((a, b) => {
                 const timeDiff = new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();

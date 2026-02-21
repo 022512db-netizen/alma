@@ -23,17 +23,19 @@ export interface UseThreadsReturn {
     mutate: () => void;
 }
 
-const fetchThreads = async (): Promise<ChatThread[]> => {
-    return chatThreadManager.getThreads();
+const fetchThreads = async (key: string): Promise<ChatThread[]> => {
+    const showExternal = key.includes('showExternal=true');
+    return chatThreadManager.getThreads(showExternal);
 };
 
-export function useThreads(): UseThreadsReturn {
+export function useThreads(showExternal = false): UseThreadsReturn {
     const navigate = useNavigate();
     const [highlightedThread, setHighlightedThread] = useState<string | null>(null);
     const [generatingTitleThreadIds, setGeneratingTitleThreadIds] = useState<Set<string>>(new Set());
     const [titleGeneratedMap, setTitleGeneratedMap] = useState<Map<string, string>>(new Map());
 
-    const { data: threads = [], isLoading, error, mutate } = useSWR('threads', fetchThreads);
+    const swrKey = showExternal ? 'threads?showExternal=true' : 'threads';
+    const { data: threads = [], isLoading, error, mutate } = useSWR(swrKey, fetchThreads);
 
     // Track locally deleted threads to avoid unnecessary re-fetches during deletion animation
     const locallyDeletingThreadsRef = useRef<Set<string>>(new Set());
