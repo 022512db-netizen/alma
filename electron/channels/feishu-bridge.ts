@@ -103,8 +103,8 @@ export class FeishuBridge {
         }
 
         this.bot = new FeishuBot(this.settings, {
-            onMessage: (chatId, userId, text, username, messageId, imagePaths, isGroup) =>
-                this.handleMessage(chatId, userId, text, username, messageId, imagePaths, isGroup),
+            onMessage: (chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId) =>
+                this.handleMessage(chatId, userId, text, username, messageId, imagePaths, isGroup, replyToMessageId),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
         });
 
@@ -218,10 +218,11 @@ export class FeishuBridge {
         username?: string,
         userMessageId?: string,
         imagePaths?: string[],
-        isGroup?: boolean
+        isGroup?: boolean,
+        replyToMessageId?: string
     ): Promise<void> {
         const isGroupChat = !!isGroup;
-        debugLog('[FeishuBridge] handleMessage', { channelId, userId, text: text.substring(0, 100) });
+        debugLog('[FeishuBridge] handleMessage', { channelId, userId, text: text.substring(0, 100), replyToMessageId });
 
         // Log user message
         this.appendChatLog(channelId, username || userId, text, false, Date.now(), userMessageId);
@@ -311,6 +312,15 @@ export class FeishuBridge {
                 earlySentText: '',
                 isGroupChat,
             });
+
+            // If the user is replying to a previous message, include the replied content in prompt.
+            if (replyToMessageId && this.bot) {
+                const recent = this.bot.getRecentGroupMessages(channelId, 50);
+                const replied = [...recent].reverse().find(m => m.messageId === replyToMessageId);
+                if (replied?.text) {
+                    text = `（你回复了：${replied.text}）\n${text}`;
+                }
+            }
 
             // Channel-specific default model takes priority over thread's stored model,
             // so changing the default model in Feishu settings takes effect immediately

@@ -64,13 +64,31 @@ export class FeishuBot {
     private static readonly STATE_FILE = path.join(os.homedir(), '.config', 'alma', 'groups', 'feishu-state.json');
     private stateSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
-    private onMessage: (chatId: string, userId: string, text: string, username?: string, messageId?: string, imagePaths?: string[], isGroup?: boolean) => void;
+    private onMessage: (
+        chatId: string,
+        userId: string,
+        text: string,
+        username?: string,
+        messageId?: string,
+        imagePaths?: string[],
+        isGroup?: boolean,
+        replyToMessageId?: string
+    ) => void;
     private onCommand: (chatId: string, userId: string, command: string, args: string) => void;
 
     constructor(
         settings: FeishuSettings,
         opts: {
-            onMessage: (chatId: string, userId: string, text: string, username?: string, messageId?: string, imagePaths?: string[], isGroup?: boolean) => void;
+            onMessage: (
+                chatId: string,
+                userId: string,
+                text: string,
+                username?: string,
+                messageId?: string,
+                imagePaths?: string[],
+                isGroup?: boolean,
+                replyToMessageId?: string
+            ) => void;
             onCommand: (chatId: string, userId: string, command: string, args: string) => void;
         }
     ) {
@@ -200,7 +218,19 @@ export class FeishuBot {
             }
         }
 
-        this.onMessage(chatId, userId, text, undefined, messageId, imagePaths.length > 0 ? imagePaths : undefined, isGroup);
+        // Reply context: if the user is replying to a message, include the replied message id
+        const replyToMessageId = message.parent_id || message.root_id;
+
+        // If replying, try to include the quoted message content in the prompt
+        if (replyToMessageId) {
+            const history = this.groupHistory.get(chatId) || [];
+            const replied = history.find(m => m.messageId === replyToMessageId);
+            if (replied?.text) {
+                text = `${text}\n\n[Replying to ${replied.from}'s message: "${replied.text}"]`;
+            }
+        }
+
+        this.onMessage(chatId, userId, text, undefined, messageId, imagePaths.length > 0 ? imagePaths : undefined, isGroup, replyToMessageId);
     }
 
     private extractPostText(content: any): string {
