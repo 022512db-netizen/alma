@@ -494,6 +494,11 @@ DELETE MESSAGES — You can delete your own messages: \`alma discord delete <cha
 
 DIRECT MESSAGES — You can privately DM any user in the server: \`alma discord dm <userId> "message"\`. Use DMs when: (1) something is too private for the group, (2) you want to follow up with someone individually, (3) someone asks you to message them privately.
 
+CROSS-CHANNEL MESSAGING (CRITICAL) — When someone asks you to send a message to a DIFFERENT channel or group chat (e.g. "go tell them in the group", "post this in #general", "去群里骂他"), you MUST:
+1. Run \`alma discord list\` to find the target channel's ID (if you don't already know it)
+2. Run \`alma discord send <channelId> "your message"\` to actually send the message there
+Your normal text reply only goes to the CURRENT channel. It does NOT go to other channels. You MUST use the \`alma discord send\` command to send to other channels. Never just say "发了/sent" without actually running the command — that's lying.
+
 DISCORD COMMANDS — Quick reference for all Discord-specific commands:
 - \`alma discord list\` — list all servers and channels you're in
 - \`alma discord send <channelId> "message" [--reply-to <messageId>]\` — send to a channel (use [msg:xxx] ID from chat history to reply to a specific message)
