@@ -18,7 +18,11 @@ import { databaseService } from '../database-sqlite';
 function debugLog(msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
     try {
-        fs.appendFileSync('/tmp/alma-feishu-bridge-debug.log', line);
+        const logDir = path.join(os.tmpdir(), 'alma-logs');
+        if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+        const date = new Date().toISOString().slice(0, 10);
+        const logFile = path.join(logDir, `feishu-bridge-${date}.log`);
+        fs.appendFileSync(logFile, line);
     } catch {
         /* ignore */
     }
