@@ -41,7 +41,10 @@ def main():
         info = api.repo_info(repo_id)
         total_size = sum(s.size for s in info.siblings if s.size)
     except Exception:
-        total_size = int(2.2 * 1024 * 1024 * 1024)  # fallback ~2.2GB
+        pass
+    # Fallback when API doesn't report sizes (common with xet/LFS files)
+    if total_size <= 0:
+        total_size = int(2.2 * 1024 * 1024 * 1024)  # ~2.2GB
 
     report({"status": "downloading", "message": "Starting model download...",
             "total": total_size, "downloaded": 0, "speed": 0})
@@ -49,12 +52,16 @@ def main():
     # Monitor download progress in background
     done = threading.Event()
 
-    def get_dir_size(path):
+    def get_dir_size(dirpath):
         total = 0
-        if not os.path.exists(path):
+        if not os.path.exists(dirpath):
             return 0
-        for root, _, files in os.walk(path):
+        for root, dirs, files in os.walk(dirpath):
+            # Skip hidden dirs like .cache to avoid counting temp download files
+            dirs[:] = [d for d in dirs if not d.startswith('.')]
             for f in files:
+                if f.startswith('.'):
+                    continue
                 try:
                     total += os.path.getsize(os.path.join(root, f))
                 except OSError:
@@ -86,7 +93,6 @@ def main():
         snapshot_download(
             repo_id=repo_id,
             local_dir=target,
-            local_dir_use_symlinks=False,
         )
         done.set()
         final_size = get_dir_size(target)
