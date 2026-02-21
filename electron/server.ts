@@ -2077,10 +2077,19 @@ export class APIServer {
 
         this.app.post('/api/chat/:chatId/send-voice', async (req, res) => {
             try {
-                const chatId = Number(req.params.chatId);
+                const rawChatId = req.params.chatId;
                 const { filePath } = req.body;
-                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
+                if (!rawChatId) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
+
+                const platform = this.detectPlatformForChatId(rawChatId);
+                if (platform === 'discord') {
+                    if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                    const messageId = await this.discordBridge.sendFile(rawChatId, filePath, undefined);
+                    return res.json({ ok: true, messageId });
+                }
+                const chatId = Number(rawChatId);
+                if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
                 const fs = await import('fs');
                 const audioBuffer = fs.readFileSync(filePath);
