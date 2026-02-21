@@ -63,15 +63,21 @@ def main():
                 local_dir_use_symlinks=False,
             )
 
-            # Basic integrity check: ensure we have at least one weight file at the model root.
+            # Basic integrity check: ensure we have at least one weight file either at the model root
+            # OR under known subfolders (some layouts place weights under speech_tokenizer/).
             def _has_weight_files(p):
-                for name in os.listdir(p):
-                    if name.endswith((".safetensors", ".npz", ".bin")):
-                        return True
+                for root, _, files in os.walk(p):
+                    # keep it shallow-ish to avoid scanning huge caches
+                    rel = os.path.relpath(root, p)
+                    if rel != "." and rel.count(os.sep) >= 3:
+                        continue
+                    for name in files:
+                        if name.endswith((".safetensors", ".npz", ".bin")):
+                            return True
                 return False
 
             if os.path.isdir(target) and not _has_weight_files(target):
-                # Sometimes partial downloads can leave only submodules (e.g. speech_tokenizer) behind.
+                # Sometimes partial downloads can leave only non-weight assets behind.
                 # Remove and retry once.
                 shutil.rmtree(target, ignore_errors=True)
                 snapshot_download(
