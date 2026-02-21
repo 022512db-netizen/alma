@@ -60,7 +60,25 @@ def main():
             snapshot_download(
                 repo_id="mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit",
                 local_dir=target,
+                local_dir_use_symlinks=False,
             )
+
+            # Basic integrity check: ensure we have at least one weight file at the model root.
+            def _has_weight_files(p):
+                for name in os.listdir(p):
+                    if name.endswith((".safetensors", ".npz", ".bin")):
+                        return True
+                return False
+
+            if os.path.isdir(target) and not _has_weight_files(target):
+                # Sometimes partial downloads can leave only submodules (e.g. speech_tokenizer) behind.
+                # Remove and retry once.
+                shutil.rmtree(target, ignore_errors=True)
+                snapshot_download(
+                    repo_id="mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit",
+                    local_dir=target,
+                    local_dir_use_symlinks=False,
+                )
             model_path = get_model_path(args.model)
         except Exception as e:
             print(f"Error downloading model: {e}", file=sys.stderr)
