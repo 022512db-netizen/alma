@@ -4674,17 +4674,18 @@ export class APIServer {
                 break;
             }
             case 'copilot': {
-                // GitHub Copilot uses OpenAI-compatible API with dynamic token
+                // GitHub Copilot uses OpenAI SDK with dynamic token
                 // The token is fetched from the copilotService which handles OAuth
                 const copilotToken = await copilotService.getToken();
-                const copilot = createOpenAICompatible({
+                const copilot = createOpenAI({
                     name: 'github-copilot',
                     apiKey: copilotToken.token,
                     baseURL: 'https://api.githubcopilot.com',
                     headers: COPILOT_REQUEST_HEADERS,
                     fetch: networkFetch,
                 });
-                model = copilot(modelId);
+                const useResponses = await copilotService.isModelUsingResponses(modelId);
+                model = useResponses ? copilot.responses(modelId) : copilot.chat(modelId);
                 break;
             }
             case 'claude-subscription': {
@@ -11185,7 +11186,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                 // OpenAI provider options
                 // Reference: opencode's implementation in transform.ts
-                const isOpenAIProvider = provider?.type === 'openai' || pluginSdkType === 'openai';
+                const isOpenAIProvider = provider?.type === 'openai' || provider?.type === 'copilot' || pluginSdkType === 'openai';
                 if (isOpenAIProvider) {
                     providerOptions.openai = {
                         ...(providerOptions.openai || {}),
@@ -11215,6 +11216,20 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                 reasoningSummary: 'auto',
                             };
                             console.log(`[ProviderOptions] Set OpenAI Responses API options for plugin: ${providerId}`);
+                        }
+                    }
+
+                    // Additional options for Copilot providers using Responses API
+                    if (provider?.type === 'copilot') {
+                        const copilotUseResponses = await copilotService.isModelUsingResponses(modelId);
+                        if (copilotUseResponses) {
+                            providerOptions.openai = {
+                                ...providerOptions.openai,
+                                store: false,
+                                include: ['reasoning.encrypted_content'],
+                                reasoningSummary: 'auto',
+                            };
+                            console.log(`[ProviderOptions] Set OpenAI Responses API options for copilot model: ${modelId}`);
                         }
                     }
                 }

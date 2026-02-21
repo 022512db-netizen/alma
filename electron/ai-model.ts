@@ -90,16 +90,17 @@ export async function getAIModel(provider: Provider, modelId: string) {
             return azure(modelId);
         }
         case 'copilot': {
-            // GitHub Copilot uses OpenAI-compatible API with dynamic token
+            // GitHub Copilot uses OpenAI SDK with dynamic token
             const copilotToken = await copilotService.getToken();
-            const copilot = createOpenAICompatible({
+            const copilot = createOpenAI({
                 name: 'github-copilot',
                 apiKey: copilotToken.token,
                 baseURL: 'https://api.githubcopilot.com',
                 headers: COPILOT_REQUEST_HEADERS,
                 fetch: networkFetch,
             });
-            return copilot(modelId);
+            const useResponses = await copilotService.isModelUsingResponses(modelId);
+            return useResponses ? copilot.responses(modelId) : copilot.chat(modelId);
         }
         case 'moonshot': {
             // Moonshot uses OpenAI-compatible API

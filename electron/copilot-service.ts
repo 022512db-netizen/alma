@@ -477,6 +477,20 @@ class CopilotService {
     }
 
     /**
+     * Check if a model should use the Responses API based on its supported_endpoints.
+     * Uses the cached models list (no extra API calls).
+     */
+    async isModelUsingResponses(modelId: string): Promise<boolean> {
+        try {
+            const models = await this.getModels();
+            const model = models.find(m => m.id === modelId);
+            return model?.useResponses ?? false;
+        } catch {
+            return false;
+        }
+    }
+
+    /**
      * Clear the models cache (call this after login/logout)
      */
     clearModelsCache(): void {
