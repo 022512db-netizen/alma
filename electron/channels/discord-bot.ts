@@ -8,6 +8,15 @@
 
 import { Client, GatewayIntentBits, Message, Partials, TextChannel, AttachmentBuilder } from 'discord.js';
 import * as fs from 'fs';
+
+function botDebugLog(msg: string, ...args: unknown[]) {
+    const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
+    try {
+        fs.appendFileSync('/tmp/alma-discord-bot-debug.log', line);
+    } catch {
+        /* */
+    }
+}
 import * as path from 'path';
 import * as os from 'os';
 
@@ -108,7 +117,13 @@ export class DiscordBot {
             console.log(`[DiscordBot] Logged in as ${this.client.user?.tag} (ID: ${this.botId})`);
         });
 
-        this.client.on('messageCreate', msg => this.handleMessage(msg));
+        this.client.on('messageCreate', msg => {
+            fs.appendFileSync(
+                '/tmp/alma-ref-debug.log',
+                `${new Date().toISOString()} MSG_CREATE id=${msg.id} ref=${msg.reference?.messageId ?? 'none'} ch=${msg.channel.id}\n`
+            );
+            this.handleMessage(msg);
+        });
 
         this.client.on('error', err => {
             console.error('[DiscordBot] Client error:', err.message);
@@ -212,6 +227,10 @@ export class DiscordBot {
                 processedText = processedText.replace(new RegExp(`<@!?${this.client.user.id}>`, 'g'), '').trim();
             }
 
+            fs.appendFileSync(
+                '/tmp/alma-ref-debug.log',
+                `${new Date().toISOString()} BEFORE_REF hasRef=${!!msg.reference?.messageId} refMsgId=${msg.reference?.messageId}\n`
+            );
             // Build reply context
             if (msg.reference?.messageId) {
                 try {
@@ -222,7 +241,10 @@ export class DiscordBot {
                         processedText = `[Replying to ${isBotMsg ? 'your' : referencedMsg.author.displayName + "'s"} message: "${quotedText}"] ${processedText}`;
                     }
                     // Download attachments from referenced message (e.g. images user is asking about)
-                    console.log(`[DiscordBot] Referenced msg attachments: ${referencedMsg.attachments.size}, embeds: ${referencedMsg.embeds?.length || 0}`);
+                    fs.appendFileSync(
+                        '/tmp/alma-ref-debug.log',
+                        `${new Date().toISOString()} REF msgId=${msg.reference.messageId} attachments=${referencedMsg.attachments.size} embeds=${referencedMsg.embeds?.length || 0}\n`
+                    );
                     for (const attachment of Array.from(referencedMsg.attachments.values())) {
                         try {
                             const ext = path.extname(attachment.name || 'file') || '.bin';
@@ -233,7 +255,7 @@ export class DiscordBot {
                                 const localPath = path.join(mediaDir, `discord_ref_${channelId}_${Date.now()}${ext}`);
                                 fs.writeFileSync(localPath, buffer);
                                 imagePaths.push(localPath);
-                                console.log(`[DiscordBot] Downloaded ref image: ${localPath} (${buffer.length} bytes)`);
+                                botDebugLog(`[DiscordBot] Downloaded ref image: ${localPath} (${buffer.length} bytes)`);
                             }
                         } catch {
                             // ignore download errors
@@ -266,6 +288,7 @@ export class DiscordBot {
                 return;
             }
 
+            botDebugLog(`[DiscordBot] Calling onMessage with ${imagePaths.length} images, hasRef: ${!!msg.reference?.messageId}`);
             this.onMessage(channelId, userId, processedText, username, msg.id, imagePaths.length > 0 ? imagePaths : undefined, isGuild);
         } else if (isGuild) {
             // Debounced detection for undirected group messages

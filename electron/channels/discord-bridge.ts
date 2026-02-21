@@ -655,6 +655,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
 
                 // Add images
+                debugLog(`[DiscordBridge] handleMessage imagePaths: ${imagePaths?.length ?? 0}`);
                 if (imagePaths && imagePaths.length > 0) {
                     for (const imgPath of imagePaths) {
                         try {
