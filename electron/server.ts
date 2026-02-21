@@ -5010,6 +5010,9 @@ export class APIServer {
                                 case 'moonshot':
                                     baseURL = linkedProvider.baseURL || 'https://api.moonshot.cn/v1';
                                     break;
+                                case 'copilot':
+                                    baseURL = 'https://api.githubcopilot.com';
+                                    break;
                                 case 'custom':
                                     // Custom providers must have baseURL configured
                                     baseURL = linkedProvider.baseURL || '';
@@ -5020,9 +5023,11 @@ export class APIServer {
                             // Point Codex to our local Responses API proxy
                             // The proxy will convert Responses API → Chat Completions API
                             // Path-based routing: /proxy/{providerId}/v1/responses
+                            // Use proxy base URL; the proxy will forward to the linked provider.
                             apiProviderEnv = {
                                 OPENAI_BASE_URL: `http://localhost:${this.port}/proxy/${linkedProvider.id}`,
-                                OPENAI_API_KEY: linkedProvider.apiKey,
+                                // Special-case Copilot: it needs a short-lived OAuth token, not the stored "apiKey" field.
+                                OPENAI_API_KEY: linkedProvider.type === 'copilot' ? (await copilotService.getToken()).token : linkedProvider.apiKey,
                             };
                             // Store linkedProviderId for model mapping in Responses API proxy
                             codexLinkedProviderId = linkedProvider.id;
@@ -5729,6 +5734,9 @@ export class APIServer {
                 case 'moonshot':
                     baseUrl = provider.baseURL || 'https://api.moonshot.cn/v1';
                     break;
+                case 'copilot':
+                    baseUrl = 'https://api.githubcopilot.com';
+                    break;
                 case 'custom':
                     baseUrl = provider.baseURL || '';
                     break;
@@ -5739,9 +5747,15 @@ export class APIServer {
                     baseUrl = provider.baseURL || 'https://api.openai.com/v1';
             }
 
-            // Extract API key from Authorization header
+            // Extract API key from Authorization header.
+            // NOTE: For Copilot we ignore the incoming API key and fetch a short-lived OAuth token.
             const authHeader = req.headers.authorization;
-            const apiKey = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+            let apiKey = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+
+            if (provider.type === 'copilot') {
+                const copilotToken = await copilotService.getToken();
+                apiKey = copilotToken.token;
+            }
 
             if (!apiKey) {
                 return res.status(401).json({
