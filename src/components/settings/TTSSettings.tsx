@@ -32,7 +32,7 @@ async function getApiBase(): Promise<string> {
         const info = await window.apiServer.getInfo();
         if (info?.baseURL) return info.baseURL;
     }
-    return '';
+    throw new Error('API server not available');
 }
 
 export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
@@ -52,12 +52,14 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
 
     useEffect(() => {
         if (tts.provider === 'local') {
-            getApiBase().then(base => {
-                fetch(`${base}/api/tts/local-status`)
-                    .then(r => r.json())
-                    .then(setLocalStatus)
-                    .catch(() => setLocalStatus(null));
-            });
+            getApiBase()
+                .then(base =>
+                    fetch(`${base}/api/tts/local-status`)
+                        .then(r => r.json())
+                        .then(setLocalStatus)
+                        .catch(() => setLocalStatus(null))
+                )
+                .catch(() => setLocalStatus(null));
         }
     }, [tts.provider]);
 
@@ -96,8 +98,9 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                     body: JSON.stringify({ text: '你好，这是一条测试语音。', voice: tts.voiceId }),
                 });
                 if (!resp.ok) {
-                    const data = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
-                    throw new Error(data.error || `HTTP ${resp.status}`);
+                    const text = await resp.text().catch(() => '');
+                    const data = text ? (JSON.parse(text) as { error?: string }) : null;
+                    throw new Error(data?.error || text || `HTTP ${resp.status}`);
                 }
             }
             const blob = await resp.blob();
