@@ -2057,6 +2057,8 @@ export class APIServer {
                     proxyEnv.http_proxy = proxyUrl;
                     proxyEnv.https_proxy = proxyUrl;
                 }
+                // Disable hf-xet protocol so downloads use standard HTTPS (works with proxies)
+                proxyEnv.HF_HUB_ENABLE_HF_TRANSFER = '0';
 
                 // Create venv & install deps
                 const venvPath = path.join(ttsDir, '.venv');

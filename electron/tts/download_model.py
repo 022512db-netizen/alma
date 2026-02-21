@@ -33,6 +33,24 @@ def main():
             report({"status": "success", "message": "Model already downloaded.", "done": True})
             return
 
+    # Use HF mirror if HF_ENDPOINT is set (e.g. for China), or auto-detect
+    hf_endpoint = os.environ.get("HF_ENDPOINT", "")
+    if not hf_endpoint:
+        # Auto-detect: try the official endpoint first with a short timeout
+        try:
+            import urllib.request
+            req = urllib.request.Request("https://huggingface.co", method="HEAD")
+            urllib.request.urlopen(req, timeout=5)
+        except Exception:
+            # Official endpoint unreachable, use mirror
+            hf_endpoint = "https://hf-mirror.com"
+            os.environ["HF_ENDPOINT"] = hf_endpoint
+            report({"status": "progress",
+                    "message": "Using HuggingFace mirror (hf-mirror.com)..."})
+
+    # Disable hf-xet transfer to use standard HTTPS (works better with proxies)
+    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
+
     # Get repo size
     total_size = 0
     try:
