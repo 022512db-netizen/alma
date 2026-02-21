@@ -1966,6 +1966,87 @@ export class APIServer {
             }
         });
 
+        // Trigger local TTS setup (create venv, install deps, copy scripts)
+        this.app.post('/api/tts/setup', async (_req, res) => {
+            res.setHeader('Content-Type', 'text/event-stream');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Connection', 'keep-alive');
+            res.flushHeaders();
+
+            const sendEvent = (data: { status: string; message: string; done?: boolean; error?: boolean }) => {
+                res.write(`data: ${JSON.stringify(data)}\n\n`);
+            };
+
+            try {
+                const { execSync } = await import('child_process');
+                const ttsDir = path.join(os.homedir(), '.config', 'alma', 'tts');
+                const modelsDir = path.join(ttsDir, 'models');
+
+                // Check prerequisites
+                const isAppleSilicon = process.arch === 'arm64' && process.platform === 'darwin';
+                if (!isAppleSilicon) {
+                    sendEvent({ status: 'error', message: 'Requires Apple Silicon Mac (M1/M2/M3/M4).', done: true, error: true });
+                    res.end();
+                    return;
+                }
+
+                try {
+                    execSync('python3 --version', { timeout: 5000, encoding: 'utf-8' });
+                } catch {
+                    sendEvent({ status: 'error', message: 'Python 3 not found. Install via: brew install python3', done: true, error: true });
+                    res.end();
+                    return;
+                }
+
+                // Create dirs
+                sendEvent({ status: 'progress', message: 'Creating directories...' });
+                fs.mkdirSync(modelsDir, { recursive: true });
+
+                // Copy bundled scripts
+                sendEvent({ status: 'progress', message: 'Copying TTS scripts...' });
+                const bundledDirs = [
+                    path.join(process.resourcesPath || '', 'tts'),
+                    path.join(app.getAppPath(), 'electron', 'tts'),
+                    path.join(app.getAppPath(), '..', 'electron', 'tts'),
+                ];
+                let scriptsCopied = false;
+                for (const dir of bundledDirs) {
+                    if (fs.existsSync(path.join(dir, 'tts_cli.py'))) {
+                        for (const f of ['tts_cli.py', 'main.py', 'requirements.txt']) {
+                            const src = path.join(dir, f);
+                            if (fs.existsSync(src)) fs.copyFileSync(src, path.join(ttsDir, f));
+                        }
+                        scriptsCopied = true;
+                        break;
+                    }
+                }
+                if (!scriptsCopied) {
+                    sendEvent({ status: 'error', message: 'TTS scripts not found in app bundle.', done: true, error: true });
+                    res.end();
+                    return;
+                }
+
+                // Create venv & install deps
+                const venvPath = path.join(ttsDir, '.venv');
+                if (!fs.existsSync(path.join(venvPath, 'bin', 'python3'))) {
+                    sendEvent({ status: 'progress', message: 'Creating Python virtual environment...' });
+                    execSync(`python3 -m venv "${venvPath}"`, { timeout: 60000 });
+
+                    sendEvent({ status: 'progress', message: 'Installing dependencies (this may take a few minutes)...' });
+                    execSync(`"${path.join(venvPath, 'bin', 'pip')}" install -r "${path.join(ttsDir, 'requirements.txt')}"`, {
+                        timeout: 600000,
+                    });
+                } else {
+                    sendEvent({ status: 'progress', message: 'Virtual environment already exists.' });
+                }
+
+                sendEvent({ status: 'success', message: 'Setup complete. Model will auto-download on first use (~2.2GB).', done: true });
+            } catch (error: unknown) {
+                sendEvent({ status: 'error', message: error instanceof Error ? error.message : 'Setup failed', done: true, error: true });
+            }
+            res.end();
+        });
+
         this.app.post('/api/tts/test', async (req, res) => {
             try {
                 const { text = '你好，这是一条测试语音。', voice } = req.body;

@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
-import { Volume2, Check, AlertCircle, Loader2 } from 'lucide-react';
+import { Volume2, Check, AlertCircle, Loader2, Download } from 'lucide-react';
 
 interface TTSSettingsProps {
     settings: AppSettings;
@@ -49,19 +49,61 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         hasVenv: boolean;
         hasModel: boolean;
     } | null>(null);
+    const [settingUp, setSettingUp] = useState(false);
+    const [setupMessage, setSetupMessage] = useState('');
+    const [setupError, setSetupError] = useState('');
+
+    const refreshLocalStatus = async () => {
+        try {
+            const base = await getApiBase();
+            const r = await fetch(`${base}/api/tts/local-status`);
+            const data = await r.json();
+            setLocalStatus(data);
+        } catch {
+            setLocalStatus(null);
+        }
+    };
 
     useEffect(() => {
         if (tts.provider === 'local') {
-            getApiBase()
-                .then(base =>
-                    fetch(`${base}/api/tts/local-status`)
-                        .then(r => r.json())
-                        .then(setLocalStatus)
-                        .catch(() => setLocalStatus(null))
-                )
-                .catch(() => setLocalStatus(null));
+            refreshLocalStatus();
         }
     }, [tts.provider]);
+
+    const runSetup = async () => {
+        setSettingUp(true);
+        setSetupMessage('Starting setup...');
+        setSetupError('');
+        try {
+            const base = await getApiBase();
+            const resp = await fetch(`${base}/api/tts/setup`, { method: 'POST' });
+            const reader = resp.body?.getReader();
+            if (!reader) throw new Error('No response stream');
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let chunk = await reader.read();
+            while (!chunk.done) {
+                buffer += decoder.decode(chunk.value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+                for (const line of lines) {
+                    if (line.startsWith('data: ')) {
+                        const data = JSON.parse(line.slice(6)) as { status: string; message: string; done?: boolean; error?: boolean };
+                        setSetupMessage(data.message);
+                        if (data.error) {
+                            setSetupError(data.message);
+                        }
+                    }
+                }
+                chunk = await reader.read();
+            }
+            await refreshLocalStatus();
+        } catch (err) {
+            setSetupError(err instanceof Error ? err.message : 'Setup failed');
+        } finally {
+            setSettingUp(false);
+        }
+    };
 
     const updateTts = (updates: Partial<typeof tts>) => {
         onUpdate({ tts: { ...tts, ...updates } } as Partial<AppSettings>);
@@ -145,8 +187,7 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                     <div className="space-y-2">
                         <p className="text-sm text-muted-foreground">
                             Uses Qwen3-TTS running locally on Apple Silicon. No API key needed, no internet required. Model auto-downloads on first use
-                            (~2.2GB). Tip: you can run <code>alma tts setup</code> in Terminal to pre-download the model and set up the Python environment
-                            (recommended).
+                            (~2.2GB). Click &quot;Setup Now&quot; below to pre-download and set up the Python environment.
                         </p>
                         {localStatus && !localStatus.available && (
                             <div className="flex items-center gap-2 text-sm text-destructive">
@@ -160,12 +201,31 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                             </div>
                         )}
                         {localStatus?.available && !localStatus.ready && (
-                            <div className="flex items-center gap-2 text-sm text-yellow-600">
-                                <Loader2 className="h-4 w-4" />
-                                <span>
-                                    Setup incomplete.{!localStatus.hasVenv && ' Venv not created.'}
-                                    {!localStatus.hasModel && ' Model not downloaded.'} Will auto-setup on first use.
-                                </span>
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2 text-sm text-yellow-600">
+                                    <Loader2 className="h-4 w-4" />
+                                    <span>
+                                        Setup incomplete.{!localStatus.hasVenv && ' Venv not created.'}
+                                        {!localStatus.hasModel && ' Model not downloaded.'}
+                                    </span>
+                                </div>
+                                <Button onClick={runSetup} disabled={settingUp} variant="outline" size="sm">
+                                    {settingUp ? (
+                                        <>
+                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {setupMessage}
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Download className="mr-2 h-4 w-4" /> Setup Now
+                                        </>
+                                    )}
+                                </Button>
+                                {setupError && !settingUp && (
+                                    <div className="flex items-center gap-2 text-sm text-destructive">
+                                        <AlertCircle className="h-4 w-4" />
+                                        <span>{setupError}</span>
+                                    </div>
+                                )}
                             </div>
                         )}
                         {localStatus?.ready && (
