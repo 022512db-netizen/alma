@@ -142,13 +142,18 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                     <div className="space-y-2">
                         <p className="text-sm text-muted-foreground">
                             Uses Qwen3-TTS running locally on Apple Silicon. No API key needed, no internet required. Model auto-downloads on first use
-                            (~2.2GB).
+                            (~2.2GB). Tip: you can run <code>alma tts setup</code> in Terminal to pre-download the model and set up the Python environment
+                            (recommended).
                         </p>
                         {localStatus && !localStatus.available && (
                             <div className="flex items-center gap-2 text-sm text-destructive">
                                 <AlertCircle className="h-4 w-4" />
                                 {!localStatus.isAppleSilicon && <span>Requires Apple Silicon Mac (M1/M2/M3/M4).</span>}
-                                {localStatus.isAppleSilicon && !localStatus.hasPython && <span>Python 3 not found. Install via: brew install python3</span>}
+                                {localStatus.isAppleSilicon && !localStatus.hasPython && (
+                                    <span>
+                                        Python 3 not found. Install via: <code>brew install python3</code>
+                                    </span>
+                                )}
                             </div>
                         )}
                         {localStatus?.available && !localStatus.ready && (
