@@ -571,9 +571,30 @@ Environment:
             const messages = await api('GET', `/api/threads/${id}/messages?limit=${limit}`);
             if (Array.isArray(messages)) {
                 for (const m of messages) {
-                    const role = (m.role || 'unknown').padEnd(10);
-                    const content = truncate(typeof m.content === 'string' ? m.content : JSON.stringify(m.content), 80);
-                    console.log(`${role} ${content}`);
+                    // Parse message: could be raw DB row with .message JSON string, or already parsed
+                    let role = m.role || 'unknown';
+                    let content = '';
+                    try {
+                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                        if (msg) {
+                            role = msg.role || role;
+                            if (msg.parts && Array.isArray(msg.parts)) {
+                                content = msg.parts
+                                    .filter(p => p.type === 'text')
+                                    .map(p => p.text)
+                                    .join(' ');
+                            } else if (msg.content) {
+                                content = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
+                            }
+                        }
+                    } catch {
+                        // Fallback to direct fields
+                        content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
+                    }
+                    if (!content && m.content) {
+                        content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
+                    }
+                    console.log(`${role.padEnd(10)} ${truncate(content || '(empty)', 80)}`);
                 }
                 console.log(`\n(${messages.length} messages)`);
             } else {
