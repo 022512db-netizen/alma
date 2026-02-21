@@ -1966,19 +1966,19 @@ export class APIServer {
             }
         });
 
-        // Trigger local TTS setup (create venv, install deps, copy scripts)
+        // Trigger local TTS setup (create venv, install deps, copy scripts, download model)
         this.app.post('/api/tts/setup', async (_req, res) => {
             res.setHeader('Content-Type', 'text/event-stream');
             res.setHeader('Cache-Control', 'no-cache');
             res.setHeader('Connection', 'keep-alive');
             res.flushHeaders();
 
-            const sendEvent = (data: { status: string; message: string; done?: boolean; error?: boolean }) => {
+            const sendEvent = (data: Record<string, unknown>) => {
                 res.write(`data: ${JSON.stringify(data)}\n\n`);
             };
 
             try {
-                const { execSync } = await import('child_process');
+                const { execSync, spawn } = await import('child_process');
                 const ttsDir = path.join(os.homedir(), '.config', 'alma', 'tts');
                 const modelsDir = path.join(ttsDir, 'models');
 
@@ -2002,7 +2002,7 @@ export class APIServer {
                 sendEvent({ status: 'progress', message: 'Creating directories...' });
                 fs.mkdirSync(modelsDir, { recursive: true });
 
-                // Copy bundled scripts
+                // Copy bundled scripts (including download_model.py)
                 sendEvent({ status: 'progress', message: 'Copying TTS scripts...' });
                 const bundledDirs = [
                     path.join(process.resourcesPath || '', 'tts'),
@@ -2012,7 +2012,7 @@ export class APIServer {
                 let scriptsCopied = false;
                 for (const dir of bundledDirs) {
                     if (fs.existsSync(path.join(dir, 'tts_cli.py'))) {
-                        for (const f of ['tts_cli.py', 'main.py', 'requirements.txt']) {
+                        for (const f of ['tts_cli.py', 'main.py', 'requirements.txt', 'download_model.py']) {
                             const src = path.join(dir, f);
                             if (fs.existsSync(src)) fs.copyFileSync(src, path.join(ttsDir, f));
                         }
@@ -2026,6 +2026,20 @@ export class APIServer {
                     return;
                 }
 
+                // Build proxy env for HuggingFace model downloads
+                const settings = databaseService.getSettings();
+                const proxyEnv: Record<string, string> = { ...(process.env as Record<string, string>) };
+                const proxySettings = settings?.network?.proxy;
+                if (proxySettings?.enabled && proxySettings?.host && proxySettings?.port) {
+                    const auth = proxySettings.username ? `${proxySettings.username}:${proxySettings.password || ''}@` : '';
+                    const scheme = proxySettings.type === 'socks5' ? 'socks5' : proxySettings.type || 'http';
+                    const proxyUrl = `${scheme}://${auth}${proxySettings.host}:${proxySettings.port}`;
+                    proxyEnv.HTTP_PROXY = proxyUrl;
+                    proxyEnv.HTTPS_PROXY = proxyUrl;
+                    proxyEnv.http_proxy = proxyUrl;
+                    proxyEnv.https_proxy = proxyUrl;
+                }
+
                 // Create venv & install deps
                 const venvPath = path.join(ttsDir, '.venv');
                 if (!fs.existsSync(path.join(venvPath, 'bin', 'python3'))) {
@@ -2035,12 +2049,60 @@ export class APIServer {
                     sendEvent({ status: 'progress', message: 'Installing dependencies (this may take a few minutes)...' });
                     execSync(`"${path.join(venvPath, 'bin', 'pip')}" install -r "${path.join(ttsDir, 'requirements.txt')}"`, {
                         timeout: 600000,
+                        env: proxyEnv,
                     });
                 } else {
                     sendEvent({ status: 'progress', message: 'Virtual environment already exists.' });
                 }
 
-                sendEvent({ status: 'success', message: 'Setup complete. Model will auto-download on first use (~2.2GB).', done: true });
+                // Download model via Python script with progress reporting
+                sendEvent({ status: 'progress', message: 'Preparing model download...' });
+                const pythonPath = path.join(venvPath, 'bin', 'python3');
+                const downloadScript = path.join(ttsDir, 'download_model.py');
+
+                await new Promise<void>((resolve, reject) => {
+                    const proc = spawn(pythonPath, [downloadScript, modelsDir], {
+                        env: proxyEnv,
+                        stdio: ['ignore', 'pipe', 'pipe'],
+                    });
+
+                    let stderrOutput = '';
+                    let buffer = '';
+
+                    proc.stdout.on('data', (chunk: Buffer) => {
+                        buffer += chunk.toString();
+                        const lines = buffer.split('\n');
+                        buffer = lines.pop() || '';
+                        for (const line of lines) {
+                            if (line.trim()) {
+                                try {
+                                    const data = JSON.parse(line);
+                                    sendEvent(data);
+                                } catch {
+                                    // ignore non-JSON lines
+                                }
+                            }
+                        }
+                    });
+
+                    proc.stderr.on('data', (chunk: Buffer) => {
+                        stderrOutput += chunk.toString();
+                    });
+
+                    proc.on('close', code => {
+                        if (code === 0) {
+                            resolve();
+                        } else {
+                            reject(new Error(stderrOutput || `Download process exited with code ${code}`));
+                        }
+                    });
+
+                    proc.on('error', err => {
+                        reject(err);
+                    });
+                });
+
+                sendEvent({ status: 'success', message: 'Setup complete! TTS is ready to use.', done: true });
             } catch (error: unknown) {
                 sendEvent({ status: 'error', message: error instanceof Error ? error.message : 'Setup failed', done: true, error: true });
             }

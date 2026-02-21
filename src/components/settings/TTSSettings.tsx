@@ -3,6 +3,7 @@ import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { AppSettings } from '@/types';
 import { Volume2, Check, AlertCircle, Loader2, Download } from 'lucide-react';
 
@@ -35,6 +36,29 @@ async function getApiBase(): Promise<string> {
     throw new Error('API server not available');
 }
 
+function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatSpeed(bytesPerSec: number): string {
+    if (bytesPerSec < 1024) return `${bytesPerSec.toFixed(0)} B/s`;
+    if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(1)} KB/s`;
+    return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+}
+
+interface SetupEvent {
+    status: string;
+    message?: string;
+    done?: boolean;
+    error?: boolean;
+    downloaded?: number;
+    total?: number;
+    speed?: number;
+}
+
 export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
     const tts = settings?.tts || { provider: 'elevenlabs', apiKey: '', voiceId: '' };
     const [testing, setTesting] = useState(false);
@@ -52,6 +76,11 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
     const [settingUp, setSettingUp] = useState(false);
     const [setupMessage, setSetupMessage] = useState('');
     const [setupError, setSetupError] = useState('');
+    const [downloadProgress, setDownloadProgress] = useState<{
+        downloaded: number;
+        total: number;
+        speed: number;
+    } | null>(null);
 
     const refreshLocalStatus = async () => {
         try {
@@ -70,10 +99,30 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         }
     }, [tts.provider]);
 
+    const handleSetupEvent = (data: SetupEvent) => {
+        if (data.status === 'downloading' && data.total && data.total > 0) {
+            setDownloadProgress({
+                downloaded: data.downloaded || 0,
+                total: data.total,
+                speed: data.speed || 0,
+            });
+            setSetupMessage('Downloading model...');
+        } else if (data.message) {
+            setSetupMessage(data.message);
+        }
+        if (data.error) {
+            setSetupError(data.message || 'Setup failed');
+        }
+        if (data.done) {
+            setDownloadProgress(null);
+        }
+    };
+
     const runSetup = async () => {
         setSettingUp(true);
         setSetupMessage('Starting setup...');
         setSetupError('');
+        setDownloadProgress(null);
         try {
             const base = await getApiBase();
             const resp = await fetch(`${base}/api/tts/setup`, { method: 'POST' });
@@ -88,10 +137,11 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                 buffer = lines.pop() || '';
                 for (const line of lines) {
                     if (line.startsWith('data: ')) {
-                        const data = JSON.parse(line.slice(6)) as { status: string; message: string; done?: boolean; error?: boolean };
-                        setSetupMessage(data.message);
-                        if (data.error) {
-                            setSetupError(data.message);
+                        try {
+                            const data = JSON.parse(line.slice(6)) as SetupEvent;
+                            handleSetupEvent(data);
+                        } catch {
+                            // ignore parse errors
                         }
                     }
                 }
@@ -102,6 +152,7 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
             setSetupError(err instanceof Error ? err.message : 'Setup failed');
         } finally {
             setSettingUp(false);
+            setDownloadProgress(null);
         }
     };
 
@@ -159,6 +210,8 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         }
     };
 
+    const progressPercent = downloadProgress && downloadProgress.total > 0 ? Math.min(100, (downloadProgress.downloaded / downloadProgress.total) * 100) : 0;
+
     return (
         <div className="space-y-6">
             <div>
@@ -186,8 +239,8 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                 {tts.provider === 'local' && (
                     <div className="space-y-2">
                         <p className="text-sm text-muted-foreground">
-                            Uses Qwen3-TTS running locally on Apple Silicon. No API key needed, no internet required. Model auto-downloads on first use
-                            (~2.2GB). Click &quot;Setup Now&quot; below to pre-download and set up the Python environment.
+                            Uses Qwen3-TTS running locally on Apple Silicon. No API key needed, no internet required. Click &quot;Setup Now&quot; to install
+                            dependencies and download the model (~2.2GB).
                         </p>
                         {localStatus && !localStatus.available && (
                             <div className="flex items-center gap-2 text-sm text-destructive">
@@ -201,18 +254,20 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                             </div>
                         )}
                         {localStatus?.available && !localStatus.ready && (
-                            <div className="space-y-2">
-                                <div className="flex items-center gap-2 text-sm text-yellow-600">
-                                    <Loader2 className="h-4 w-4" />
-                                    <span>
-                                        Setup incomplete.{!localStatus.hasVenv && ' Venv not created.'}
-                                        {!localStatus.hasModel && ' Model not downloaded.'}
-                                    </span>
-                                </div>
+                            <div className="space-y-3">
+                                {!settingUp && (
+                                    <div className="flex items-center gap-2 text-sm text-yellow-600">
+                                        <Loader2 className="h-4 w-4" />
+                                        <span>
+                                            Setup incomplete.{!localStatus.hasVenv && ' Venv not created.'}
+                                            {!localStatus.hasModel && ' Model not downloaded.'}
+                                        </span>
+                                    </div>
+                                )}
                                 <Button onClick={runSetup} disabled={settingUp} variant="outline" size="sm">
                                     {settingUp ? (
                                         <>
-                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {setupMessage}
+                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {downloadProgress ? 'Downloading model...' : setupMessage}
                                         </>
                                     ) : (
                                         <>
@@ -220,6 +275,20 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                                         </>
                                     )}
                                 </Button>
+                                {settingUp && downloadProgress && (
+                                    <div className="space-y-1.5">
+                                        <Progress value={progressPercent} className="h-2" />
+                                        <div className="flex justify-between text-xs text-muted-foreground">
+                                            <span>
+                                                {formatBytes(downloadProgress.downloaded)} / {formatBytes(downloadProgress.total)}
+                                            </span>
+                                            <span>
+                                                {progressPercent.toFixed(1)}%{' \u00B7 '}
+                                                {formatSpeed(downloadProgress.speed)}
+                                            </span>
+                                        </div>
+                                    </div>
+                                )}
                                 {setupError && !settingUp && (
                                     <div className="flex items-center gap-2 text-sm text-destructive">
                                         <AlertCircle className="h-4 w-4" />
