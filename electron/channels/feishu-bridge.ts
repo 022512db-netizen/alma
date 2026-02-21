@@ -699,9 +699,12 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         }
 
         // === Commitment Detection ===
+        // Temporarily disabled for Feishu bridge: in practice this follow-up injection can
+        // cause disconnect/reconnect churn and make the bot appear to "randomly not reply".
         const responseText = gen.accumulatedText?.trim() || '';
         let hasCommitment = false;
-        if (!gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0) {
+        const enableCommitmentFollowup = false;
+        if (enableCommitmentFollowup && !gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0) {
             hasCommitment = await this.detectCommitment(responseText);
             if (hasCommitment) {
                 debugLog('[FeishuBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
