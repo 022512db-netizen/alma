@@ -1037,7 +1037,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             }
 
             // Extract file paths and send as attachments
-            const filePathRegex = /(?:^|\s)(\/[\w./-]+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|ogg|opus|aac|pdf|zip|csv|xlsx))\b/gi;
+            const filePathRegex = /([/~](?:[^\s`"'<>()[\]{}])+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|ogg|opus|aac|pdf|zip|csv|xlsx))/gi;
             const filePaths: string[] = [];
             let match;
             while ((match = filePathRegex.exec(finalText)) !== null) {
