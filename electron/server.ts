@@ -1969,7 +1969,7 @@ export class APIServer {
         this.app.post('/api/tts/test', async (req, res) => {
             try {
                 const { text = '你好，这是一条测试语音。', voice } = req.body;
-                const settings = this.settingsService.getSettings();
+                const settings = databaseService.getSettings();
                 const provider = settings.tts?.provider || 'local';
 
                 if (provider === 'local') {
