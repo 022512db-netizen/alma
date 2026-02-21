@@ -2162,7 +2162,7 @@ export class APIServer {
 
                     const { execSync } = await import('child_process');
                     execSync(`${python} ${script} --text ${JSON.stringify(text)} --voice ${voiceId} --output ${outputPath}`, {
-                        timeout: 30000,
+                        timeout: 120000,
                         encoding: 'utf-8',
                         env: proxyEnv,
                     });
