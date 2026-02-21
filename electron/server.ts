@@ -1950,7 +1950,25 @@ export class APIServer {
                 })();
                 const isAppleSilicon = process.arch === 'arm64' && process.platform === 'darwin';
                 const hasVenv = fs.existsSync(path.join(ttsDir, '.venv', 'bin', 'python3'));
-                const hasModel = fs.existsSync(path.join(ttsDir, 'models', 'CustomVoice-1.7B'));
+                const hasModel = (() => {
+                    const modelDir = path.join(ttsDir, 'models', 'CustomVoice-1.7B');
+                    if (!fs.existsSync(modelDir)) return false;
+                    // Check for actual weight files, not just directory existence
+                    const findWeights = (dir: string): boolean => {
+                        try {
+                            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                                if (entry.isFile() && /\.(safetensors|npz|bin)$/.test(entry.name)) return true;
+                                if (entry.isDirectory() && !entry.name.startsWith('.')) {
+                                    if (findWeights(path.join(dir, entry.name))) return true;
+                                }
+                            }
+                        } catch {
+                            // ignore
+                        }
+                        return false;
+                    };
+                    return findWeights(modelDir);
+                })();
                 const hasScript = fs.existsSync(path.join(ttsDir, 'tts_cli.py'));
                 res.json({
                     available: hasPython && isAppleSilicon,
