@@ -27,6 +27,19 @@ import {
     browserEvalTool,
     browserCloseTool,
 } from './browser';
+import {
+    chromeRelayListTabsTool,
+    chromeRelayNavigateTool,
+    chromeRelayClickTool,
+    chromeRelayTypeTool,
+    chromeRelayScreenshotTool,
+    chromeRelayReadTool,
+    chromeRelayReadDomTool,
+    chromeRelayEvalTool,
+    chromeRelayScrollTool,
+    chromeRelayBackTool,
+    chromeRelayForwardTool,
+} from './chromeRelay';
 // Screenshot is now a skill (uses Bash + screencapture), not a built-in tool
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
@@ -65,6 +78,18 @@ const rawBuiltInTools = {
     BrowserReload: browserReloadTool,
     BrowserEval: browserEvalTool,
     BrowserClose: browserCloseTool,
+    // Chrome Relay (control user's real Chrome browser via extension)
+    ChromeRelayListTabs: chromeRelayListTabsTool,
+    ChromeRelayNavigate: chromeRelayNavigateTool,
+    ChromeRelayClick: chromeRelayClickTool,
+    ChromeRelayType: chromeRelayTypeTool,
+    ChromeRelayScreenshot: chromeRelayScreenshotTool,
+    ChromeRelayRead: chromeRelayReadTool,
+    ChromeRelayReadDom: chromeRelayReadDomTool,
+    ChromeRelayEval: chromeRelayEvalTool,
+    ChromeRelayScroll: chromeRelayScrollTool,
+    ChromeRelayBack: chromeRelayBackTool,
+    ChromeRelayForward: chromeRelayForwardTool,
     // System
     AttemptCompletion: attemptCompletionTool,
     SlashCommand: slashCommandTool,

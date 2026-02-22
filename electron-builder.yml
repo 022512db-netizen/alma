@@ -34,6 +34,8 @@ extraResources:
     to: cli/alma
   - from: electron/tts
     to: tts
+  - from: electron/chrome-extension
+    to: chrome-extension
 mac:
   extraResources:
     - from: vendor/bun/darwin-${arch}

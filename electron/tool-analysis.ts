@@ -45,6 +45,20 @@ const TOOL_DESCRIPTIONS = {
     BrowserEval: 'Execute JavaScript in the browser page context for advanced interactions',
     BrowserClose: 'Close the browser window when done browsing',
 
+    // Chrome Relay Tools (control user's real Chrome browser with sessions/cookies intact)
+    ChromeRelayListTabs:
+        "List all open tabs in the user's real Chrome browser - use when the user wants to interact with their actual Chrome browser with existing sessions, cookies, and logins",
+    ChromeRelayNavigate: "Navigate a tab in the user's Chrome browser to a URL",
+    ChromeRelayClick: 'Click an element in a Chrome browser tab by CSS selector',
+    ChromeRelayType: 'Type text into input fields in a Chrome browser tab',
+    ChromeRelayScreenshot: 'Take a screenshot of a Chrome browser tab for visual analysis',
+    ChromeRelayRead: 'Read Chrome browser tab content as markdown text',
+    ChromeRelayReadDom: 'Read interactive DOM elements in a Chrome browser tab',
+    ChromeRelayEval: 'Execute JavaScript in a Chrome browser tab context',
+    ChromeRelayScroll: 'Scroll a Chrome browser tab up or down',
+    ChromeRelayBack: 'Go back in a Chrome browser tab history',
+    ChromeRelayForward: 'Go forward in a Chrome browser tab history',
+
     // Tool Discovery
     ToolSearch:
         'Search and discover available tools by name or description - useful when user asks what tools are available, wants to find specific MCP tools, or needs to explore tool capabilities',

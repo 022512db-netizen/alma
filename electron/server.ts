@@ -118,6 +118,7 @@ import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
+import { chromeRelayManager } from './tools/chromeRelayManager';
 import { previewServerManager } from './previewServerManager';
 import { bunRuntime } from './bunRuntime';
 import * as gitService from './gitService';
@@ -1618,6 +1619,33 @@ export class APIServer {
         this.app.get('/api/tool-model', this.getToolModel.bind(this));
         this.app.get('/api/tool-model/memory', this.getMemoryToolModelEndpoint.bind(this));
         this.app.post('/api/tool-model/test', this.testToolModel.bind(this));
+
+        // Chrome Relay routes
+        this.app.get('/api/chrome-relay/status', (_req, res) => {
+            res.json({
+                connected: chromeRelayManager.isConnected(),
+                attachedTabs: chromeRelayManager.getAttachedTabs(),
+                extensionPath: chromeRelayManager.getExtensionPath(),
+            });
+        });
+        this.app.get('/api/chrome-relay/token', (_req, res) => {
+            res.json({ token: chromeRelayManager.getToken() });
+        });
+        this.app.post('/api/chrome-relay/token/regenerate', (_req, res) => {
+            const token = chromeRelayManager.generateToken();
+            res.json({ token });
+        });
+        this.app.post('/api/chrome-relay/launch-chrome', async (_req, res) => {
+            try {
+                await chromeRelayManager.launchChromeWithExtension();
+                res.json({ success: true });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to launch Chrome' });
+            }
+        });
+        this.app.get('/api/chrome-relay/extension-path', (_req, res) => {
+            res.json({ path: chromeRelayManager.getExtensionPath() });
+        });
 
         // Health check
         this.app.get('/api/health', (_req, res) => {
@@ -8334,6 +8362,26 @@ export class APIServer {
                 ws.on('close', () => {
                     this.mcpResourcesSyncClients.delete(ws);
                     console.log('MCP Resources sync client disconnected');
+                });
+            } else if (path === '/ws/browser-relay') {
+                // Chrome Browser Relay WebSocket
+                const token = url.searchParams.get('token');
+                if (!chromeRelayManager.validateToken(token || '')) {
+                    ws.close(4001, 'Invalid token');
+                    return;
+                }
+                console.log('Chrome Relay extension connected');
+                chromeRelayManager.handleConnection(ws);
+                ws.on('message', data => {
+                    try {
+                        chromeRelayManager.handleMessage(JSON.parse(data.toString()));
+                    } catch (error) {
+                        console.error('Chrome Relay message error:', error);
+                    }
+                });
+                ws.on('close', () => {
+                    chromeRelayManager.handleDisconnect();
+                    console.log('Chrome Relay extension disconnected');
                 });
             } else if (path.startsWith('/ws/terminal/')) {
                 // Terminal WebSocket

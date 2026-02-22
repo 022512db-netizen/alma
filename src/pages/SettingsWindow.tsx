@@ -24,6 +24,7 @@ import { TTSSettings } from '@/components/settings/TTSSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { DataSettings } from '@/components/settings/DataSettings';
 import { UsageSettings } from '@/components/settings/UsageSettings';
+import { ChromeRelaySettings } from '@/components/settings/ChromeRelaySettings';
 import {
     Bot,
     Cog,
@@ -47,6 +48,7 @@ import {
     Volume2,
     Users,
     Cable,
+    MonitorSmartphone,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -153,6 +155,12 @@ export function SettingsWindow() {
             name: t('settings.webSearch.title'),
             icon: <Search size={18} strokeWidth={1.6} />,
             component: WebSearchSettings as unknown as SettingsTab['component'],
+        },
+        {
+            id: 'chromeRelay',
+            name: 'Chrome Relay',
+            icon: <MonitorSmartphone size={18} strokeWidth={1.6} />,
+            component: ChromeRelaySettings as unknown as SettingsTab['component'],
         },
         {
             id: 'ui',
