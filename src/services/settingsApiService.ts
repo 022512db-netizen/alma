@@ -232,6 +232,21 @@ export class SettingsAPIService {
         return await response.json();
     }
 
+    async getFeishuStatus(): Promise<{
+        running: boolean;
+        startedAt: number | null;
+        lastEventTime: number | null;
+        logFile: string;
+        bridgeLogFile: string;
+    }> {
+        await this.ensureInitialized();
+        const response = await fetch(`${this.baseURL}/api/feishu/status`);
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return await response.json();
+    }
+
     async testProxy(proxy: AppSettings['network']['proxy']): Promise<ProxyTestResult> {
         await this.ensureInitialized();
         const response = await fetch(`${this.baseURL}/api/settings/test-proxy`, {

@@ -59,6 +59,8 @@ export class FeishuBot {
     private tokenCache: TokenCache | null = null;
     private botOpenId: string | null = null;
     private running = false;
+    private startedAt: number | null = null;
+    private lastEventTime: number | null = null;
     private groupHistory: Map<string, GroupMessage[]> = new Map();
     private lastBotReplyTime: Map<string, number> = new Map();
     private skippedMessages: Map<string, GroupMessage[]> = new Map();
@@ -132,6 +134,8 @@ export class FeishuBot {
     // ── Event Handler ──
 
     private async handleMessageEvent(event: any): Promise<void> {
+        this.lastEventTime = Date.now();
+
         const sender = event.sender;
         const message = event.message;
 
@@ -595,6 +599,7 @@ export class FeishuBot {
     async start(): Promise<void> {
         if (this.running) return;
         this.running = true;
+        this.startedAt = Date.now();
 
         // 获取机器人自身信息
         try {
@@ -658,5 +663,21 @@ export class FeishuBot {
 
     getBotOpenId(): string | null {
         return this.botOpenId;
+    }
+
+    getStatus(): {
+        running: boolean;
+        startedAt: number | null;
+        lastEventTime: number | null;
+        logFile: string;
+    } {
+        const date = new Date().toISOString().slice(0, 10);
+        const logFile = path.join(os.tmpdir(), 'alma-logs', `feishu-bot-${date}.log`);
+        return {
+            running: this.running,
+            startedAt: this.startedAt,
+            lastEventTime: this.lastEventTime,
+            logFile,
+        };
     }
 }

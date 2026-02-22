@@ -72,6 +72,10 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         isAppleSilicon: boolean;
         hasVenv: boolean;
         hasModel: boolean;
+        isSettingUp?: boolean;
+        setupProgress?: { downloaded: number; total: number; speed: number } | null;
+        setupMessage?: string;
+        setupError?: string;
     } | null>(null);
     const [settingUp, setSettingUp] = useState(false);
     const [setupMessage, setSetupMessage] = useState('');
@@ -98,6 +102,47 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
             refreshLocalStatus();
         }
     }, [tts.provider]);
+
+    // Poll for setup progress when a setup is active (reconnect on re-mount)
+    const isSettingUp = localStatus?.isSettingUp ?? false;
+    useEffect(() => {
+        if (!isSettingUp) return;
+
+        // Reconnect local UI state to the running backend setup
+        setSettingUp(true);
+        setSetupError('');
+
+        // Seed UI from the initial status that triggered this effect
+        const poll = async () => {
+            try {
+                const base = await getApiBase();
+                const r = await fetch(`${base}/api/tts/local-status`);
+                const data = await r.json();
+                setLocalStatus(data);
+                if (data.isSettingUp) {
+                    setSetupMessage(data.setupMessage || 'Downloading model...');
+                    if (data.setupProgress && data.setupProgress.total > 0) {
+                        setDownloadProgress(data.setupProgress);
+                    }
+                } else {
+                    // Setup finished while we were polling
+                    setSettingUp(false);
+                    setDownloadProgress(null);
+                    if (data.setupError) {
+                        setSetupError(data.setupError);
+                    }
+                }
+            } catch {
+                // ignore poll errors
+            }
+        };
+
+        // Immediately poll once to seed UI, then continue at interval
+        poll();
+        const interval = setInterval(poll, 1000);
+
+        return () => clearInterval(interval);
+    }, [isSettingUp]);
 
     const handleSetupEvent = (data: SetupEvent) => {
         if (data.status === 'downloading' && data.total && data.total > 0) {
@@ -126,6 +171,11 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         try {
             const base = await getApiBase();
             const resp = await fetch(`${base}/api/tts/setup`, { method: 'POST' });
+            if (resp.status === 409) {
+                // Already running — refresh status to pick up polling
+                await refreshLocalStatus();
+                return;
+            }
             const reader = resp.body?.getReader();
             if (!reader) throw new Error('No response stream');
             const decoder = new TextDecoder();
@@ -253,7 +303,7 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                                 )}
                             </div>
                         )}
-                        {localStatus?.available && !localStatus.ready && (
+                        {localStatus?.available && (!localStatus.ready || localStatus.isSettingUp) && (
                             <div className="space-y-3">
                                 {!settingUp && (
                                     <div className="flex items-center gap-2 text-sm text-yellow-600">
@@ -297,7 +347,7 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                                 )}
                             </div>
                         )}
-                        {localStatus?.ready && (
+                        {localStatus?.ready && !localStatus.isSettingUp && (
                             <div className="flex items-center gap-2 text-sm text-green-600">
                                 <Check className="h-4 w-4" />
                                 <span>Ready — local TTS fully set up.</span>

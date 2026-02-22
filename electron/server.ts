@@ -1145,6 +1145,27 @@ export class APIServer {
             speed: number; // bytes per second
         }
     >();
+    private ttsSetupState: {
+        active: boolean;
+        proc: import('child_process').ChildProcess | null;
+        startedAt: number;
+        progress: number;
+        downloaded: number;
+        total: number;
+        speed: number;
+        message: string;
+        error: string;
+    } = {
+        active: false,
+        proc: null,
+        startedAt: 0,
+        progress: 0,
+        downloaded: 0,
+        total: 0,
+        speed: 0,
+        message: '',
+        error: '',
+    };
 
     constructor(port: number = 23001) {
         this.port = port;
@@ -1808,6 +1829,20 @@ export class APIServer {
             }
         });
 
+        // ── Feishu status endpoint ──
+        this.app.get('/api/feishu/status', (_req, res) => {
+            if (!this.feishuBridge) {
+                return res.json({
+                    running: false,
+                    startedAt: null,
+                    lastEventTime: null,
+                    logFile: '',
+                    bridgeLogFile: '',
+                });
+            }
+            res.json(this.feishuBridge.getStatus());
+        });
+
         // ── Feishu group send endpoint ──
         this.app.post('/api/feishu/chats/:chatId/send', async (req, res) => {
             try {
@@ -1970,6 +2005,26 @@ export class APIServer {
                     return findWeights(modelDir);
                 })();
                 const hasScript = fs.existsSync(path.join(ttsDir, 'tts_cli.py'));
+
+                // Crash detection: auto-reset stale setup state
+                if (this.ttsSetupState.active) {
+                    const elapsed = Date.now() - this.ttsSetupState.startedAt;
+                    const procDead = this.ttsSetupState.proc && this.ttsSetupState.proc.exitCode !== null;
+                    if (procDead || elapsed > 30 * 60 * 1000) {
+                        this.ttsSetupState = {
+                            active: false,
+                            proc: null,
+                            startedAt: 0,
+                            progress: 0,
+                            downloaded: 0,
+                            total: 0,
+                            speed: 0,
+                            message: '',
+                            error: procDead ? 'Setup process crashed' : 'Setup timed out',
+                        };
+                    }
+                }
+
                 res.json({
                     available: hasPython && isAppleSilicon,
                     ready: hasPython && isAppleSilicon && hasVenv && hasModel && hasScript,
@@ -1978,6 +2033,16 @@ export class APIServer {
                     hasVenv,
                     hasModel,
                     hasScript,
+                    isSettingUp: this.ttsSetupState.active,
+                    setupProgress: this.ttsSetupState.active
+                        ? {
+                              downloaded: this.ttsSetupState.downloaded,
+                              total: this.ttsSetupState.total,
+                              speed: this.ttsSetupState.speed,
+                          }
+                        : null,
+                    setupMessage: this.ttsSetupState.active ? this.ttsSetupState.message : '',
+                    setupError: this.ttsSetupState.error,
                 });
             } catch (error: unknown) {
                 res.status(500).json({ error: error instanceof Error ? error.message : 'unknown' });
@@ -1986,13 +2051,42 @@ export class APIServer {
 
         // Trigger local TTS setup (create venv, install deps, copy scripts, download model)
         this.app.post('/api/tts/setup', async (_req, res) => {
+            // Guard: reject if already running
+            if (this.ttsSetupState.active && this.ttsSetupState.proc && this.ttsSetupState.proc.exitCode === null) {
+                res.status(409).json({ error: 'already_running', message: 'TTS setup is already in progress' });
+                return;
+            }
+
             res.setHeader('Content-Type', 'text/event-stream');
             res.setHeader('Cache-Control', 'no-cache');
             res.setHeader('Connection', 'keep-alive');
             res.flushHeaders();
 
+            // Reset and activate setup state
+            this.ttsSetupState = {
+                active: true,
+                proc: null,
+                startedAt: Date.now(),
+                progress: 0,
+                downloaded: 0,
+                total: 0,
+                speed: 0,
+                message: 'Starting setup...',
+                error: '',
+            };
+
             const sendEvent = (data: Record<string, unknown>) => {
                 res.write(`data: ${JSON.stringify(data)}\n\n`);
+                // Mirror to ttsSetupState
+                if (data.message) this.ttsSetupState.message = data.message as string;
+                if (data.status === 'downloading' && typeof data.total === 'number' && (data.total as number) > 0) {
+                    this.ttsSetupState.downloaded = (data.downloaded as number) || 0;
+                    this.ttsSetupState.total = data.total as number;
+                    this.ttsSetupState.speed = (data.speed as number) || 0;
+                    this.ttsSetupState.progress =
+                        this.ttsSetupState.total > 0 ? Math.min(100, (this.ttsSetupState.downloaded / this.ttsSetupState.total) * 100) : 0;
+                }
+                if (data.error) this.ttsSetupState.error = (data.message as string) || 'Setup failed';
             };
 
             try {
@@ -2085,6 +2179,7 @@ export class APIServer {
                         env: proxyEnv,
                         stdio: ['ignore', 'pipe', 'pipe'],
                     });
+                    this.ttsSetupState.proc = proc;
 
                     let stderrOutput = '';
                     let buffer = '';
@@ -2123,8 +2218,35 @@ export class APIServer {
                 });
 
                 sendEvent({ status: 'success', message: 'Setup complete! TTS is ready to use.', done: true });
+                this.ttsSetupState = {
+                    active: false,
+                    proc: null,
+                    startedAt: 0,
+                    progress: 0,
+                    downloaded: 0,
+                    total: 0,
+                    speed: 0,
+                    message: '',
+                    error: '',
+                };
             } catch (error: unknown) {
-                sendEvent({ status: 'error', message: error instanceof Error ? error.message : 'Setup failed', done: true, error: true });
+                sendEvent({
+                    status: 'error',
+                    message: error instanceof Error ? error.message : 'Setup failed',
+                    done: true,
+                    error: true,
+                });
+                this.ttsSetupState = {
+                    active: false,
+                    proc: null,
+                    startedAt: 0,
+                    progress: 0,
+                    downloaded: 0,
+                    total: 0,
+                    speed: 0,
+                    message: '',
+                    error: error instanceof Error ? error.message : 'Setup failed',
+                };
             }
             res.end();
         });

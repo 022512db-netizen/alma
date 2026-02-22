@@ -131,6 +131,24 @@ export class FeishuBridge {
         return this.bot?.isRunning() ?? false;
     }
 
+    getStatus(): {
+        running: boolean;
+        startedAt: number | null;
+        lastEventTime: number | null;
+        logFile: string;
+        bridgeLogFile: string;
+    } {
+        const botStatus = this.bot?.getStatus() ?? {
+            running: false,
+            startedAt: null,
+            lastEventTime: null,
+            logFile: '',
+        };
+        const date = new Date().toISOString().slice(0, 10);
+        const bridgeLogFile = path.join(os.tmpdir(), 'alma-logs', `feishu-bridge-${date}.log`);
+        return { ...botStatus, bridgeLogFile };
+    }
+
     updateSettings(settings: FeishuSettings, port: number): void {
         this.settings = settings;
         this.port = port;

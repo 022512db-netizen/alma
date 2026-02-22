@@ -1,13 +1,14 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
 import { useProviders } from '@/hooks';
-import { apiClient, ModelWithCapabilities } from '@/services';
+import { apiClient, settingsApiService, ModelWithCapabilities } from '@/services';
 import { type ProviderType } from '@/components/ui/provider-logo';
-import { Eye, EyeOff, Bot, Cpu, Globe } from 'lucide-react';
+import { Eye, EyeOff, Bot, Cpu, Globe, Activity, FolderOpen } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 
 interface FeishuSettingsProps {
@@ -15,11 +16,52 @@ interface FeishuSettingsProps {
     onUpdate: (updates: Partial<AppSettings>) => void;
 }
 
+interface FeishuStatus {
+    running: boolean;
+    startedAt: number | null;
+    lastEventTime: number | null;
+    logFile: string;
+    bridgeLogFile: string;
+}
+
+function formatTimeAgo(timestamp: number | null): string {
+    if (!timestamp) return '—';
+    const seconds = Math.floor((Date.now() - timestamp) / 1000);
+    if (seconds < 60) return `${seconds}s ago`;
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ${minutes % 60}m ago`;
+    const days = Math.floor(hours / 24);
+    return `${days}d ${hours % 24}h ago`;
+}
+
 export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
     const [showAppSecret, setShowAppSecret] = useState(false);
+    const [status, setStatus] = useState<FeishuStatus | null>(null);
 
     const feishu = settings.feishu || { enabled: false, appId: '', appSecret: '', verificationToken: '', encryptKey: '', defaultModel: '' };
     const { providers } = useProviders();
+
+    // Fetch bot status
+    const fetchStatus = useCallback(async () => {
+        try {
+            const s = await settingsApiService.getFeishuStatus();
+            setStatus(s);
+        } catch {
+            setStatus(null);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!feishu.enabled) {
+            setStatus(null);
+            return;
+        }
+        fetchStatus();
+        const timer = setInterval(fetchStatus, 5000);
+        return () => clearInterval(timer);
+    }, [feishu.enabled, fetchStatus]);
 
     // Build model options from enabled providers
     const [providerModels, setProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
@@ -76,6 +118,12 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
 
     const updateFeishu = (updates: Partial<typeof feishu>) => {
         onUpdate({ feishu: { ...feishu, ...updates } });
+    };
+
+    const openLogFile = (logPath: string) => {
+        if (logPath) {
+            window.systemFile?.showItemInFolder(logPath);
+        }
     };
 
     return (
@@ -173,6 +221,78 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                     )}
                 </div>
             </Card>
+
+            {/* Bot Status */}
+            {feishu.enabled && status && (
+                <Card className="p-5">
+                    <div className="flex items-center gap-3 mb-4">
+                        <Activity size={20} className="text-muted-foreground" />
+                        <h3 className="text-lg font-medium">运行状态</h3>
+                    </div>
+
+                    <div className="space-y-3">
+                        {/* Running status */}
+                        <div className="flex items-center justify-between">
+                            <Label className="text-sm text-muted-foreground">连接状态</Label>
+                            <div className="flex items-center gap-2">
+                                <span className={`inline-block h-2 w-2 rounded-full ${status.running ? 'bg-green-500' : 'bg-red-500'}`} />
+                                <span className="text-sm font-medium">{status.running ? '运行中' : '已停止'}</span>
+                            </div>
+                        </div>
+
+                        {/* Started at */}
+                        {status.startedAt && (
+                            <div className="flex items-center justify-between">
+                                <Label className="text-sm text-muted-foreground">启动时间</Label>
+                                <span className="text-sm font-mono">
+                                    {new Date(status.startedAt).toLocaleString()}
+                                </span>
+                            </div>
+                        )}
+
+                        {/* Last event time */}
+                        <div className="flex items-center justify-between">
+                            <Label className="text-sm text-muted-foreground">最后事件</Label>
+                            <span className={`text-sm font-mono ${
+                                status.lastEventTime && (Date.now() - status.lastEventTime) > 30 * 60 * 1000
+                                    ? 'text-yellow-500'
+                                    : ''
+                            }`}>
+                                {status.lastEventTime
+                                    ? `${new Date(status.lastEventTime).toLocaleTimeString()} (${formatTimeAgo(status.lastEventTime)})`
+                                    : '暂无事件'}
+                            </span>
+                        </div>
+
+                        {/* Log files */}
+                        <div className="flex items-center justify-between pt-2 border-t border-border">
+                            <Label className="text-sm text-muted-foreground">调试日志</Label>
+                            <div className="flex gap-2">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 text-xs gap-1"
+                                    onClick={() => openLogFile(status.logFile)}
+                                    disabled={!status.logFile}
+                                >
+                                    <FolderOpen size={12} />
+                                    Bot 日志
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 text-xs gap-1"
+                                    onClick={() => openLogFile(status.bridgeLogFile)}
+                                    disabled={!status.bridgeLogFile}
+                                >
+                                    <FolderOpen size={12} />
+                                    Bridge 日志
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                </Card>
+            )}
 
             {/* Setup Guide */}
             {feishu.enabled && (
