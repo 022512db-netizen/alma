@@ -6973,6 +6973,15 @@ export class APIServer {
                 success: compactionResult.success,
             });
 
+            // Broadcast updated context usage so UI immediately reflects the reduced token count
+            const compactedUsagePercent = contextWindow > 0 ? (compactionResult.compactedTokenCount / contextWindow) * 100 : 0;
+            this.broadcastThreadSync('context_usage_update', {
+                threadId,
+                usagePercent: Math.round(compactedUsagePercent * 10) / 10,
+                totalTokens: compactionResult.compactedTokenCount,
+                contextWindow,
+            });
+
             res.json({
                 success: compactionResult.success,
                 compactedCount: compactionResult.compactedMessageCount,
@@ -7423,23 +7432,36 @@ export class APIServer {
             }
 
             // Try to get actual token usage from the last assistant message's usage metadata
-            // But only if there are no compacted messages (otherwise the usage is stale)
+            // Only use stored usage if the message was generated AFTER the latest compaction
+            // (pre-compaction usage is stale and reflects the old, larger context)
             let totalTokens: number | undefined;
-            const hasCompactedMessages = messages.some(m => m.metadata?.isCompacted);
 
-            if (!hasCompactedMessages) {
-                for (let i = messages.length - 1; i >= 0; i--) {
-                    const msg = messages[i];
-                    const usage = msg.metadata?.usage;
-                    if (msg.message.role === 'assistant' && usage?.inputTokens) {
-                        totalTokens = usage.inputTokens + (usage.outputTokens ?? 0);
-                        break;
-                    }
+            // Find the index of the latest compaction indicator
+            let lastCompactionIndex = -1;
+            for (let i = messages.length - 1; i >= 0; i--) {
+                if (messages[i].metadata?.isCompactionIndicator) {
+                    lastCompactionIndex = i;
+                    break;
                 }
             }
 
-            // Fall back to character-based estimation if no API usage data available
-            // or if we have compacted messages (stale usage data)
+            // Look for the last non-compacted, non-indicator assistant message with usage data
+            for (let i = messages.length - 1; i >= 0; i--) {
+                const msg = messages[i];
+                if (msg.metadata?.isCompacted) continue;
+                if (msg.metadata?.isCompactionIndicator) continue;
+                const usage = msg.metadata?.usage;
+                if (msg.message.role === 'assistant' && usage?.inputTokens) {
+                    // Only use this usage if it comes after the last compaction
+                    // (meaning it was generated with the post-compact context)
+                    if (lastCompactionIndex === -1 || i > lastCompactionIndex) {
+                        totalTokens = usage.inputTokens + (usage.outputTokens ?? 0);
+                    }
+                    break;
+                }
+            }
+
+            // Fall back to character-based estimation if no valid API usage data available
             if (totalTokens === undefined) {
                 totalTokens = estimateTotalContextTokens('', effectiveMessages);
             }
@@ -12762,16 +12784,16 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             }
 
                             // Prefer actual token usage from API response (input + output), fall back to estimation
-                            // But skip API usage if there are compacted messages (the API usage is for THIS request,
-                            // but we want to show total context including what was already in context before this turn)
-                            const hasCompactedMessages = dbMessages.some(m => m.metadata?.isCompacted);
+                            // totalUsage is from the CURRENT generation response, so it already reflects
+                            // the post-compaction message set (compacted messages were filtered before sending to LLM).
+                            // It's always accurate regardless of whether compaction has happened.
                             let contextTokens: number;
 
-                            if (totalUsage?.inputTokens != null && !hasCompactedMessages) {
-                                // Use API value only if no compaction has happened
+                            if (totalUsage?.inputTokens != null) {
+                                // Use API value - always accurate for the current generation response
                                 contextTokens = totalUsage.inputTokens + (totalUsage.outputTokens ?? 0);
                             } else {
-                                // Use estimation on filtered messages when compaction is active
+                                // Fall back to estimation when no API usage data available
                                 contextTokens = estimateTotalContextTokens(systemPrompt, effectiveMessages);
                             }
 
