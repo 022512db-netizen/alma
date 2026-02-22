@@ -262,6 +262,8 @@ export const createResponseParamsSchema = z.object({
         )
         .optional(),
     top_p: z.number().min(0).max(1).default(1),
+    store: z.boolean().optional(),
+    previous_response_id: z.string().nullable().optional(),
 });
 
 export type CreateResponseParams = z.infer<typeof createResponseParamsSchema>;
@@ -317,6 +319,11 @@ export async function handleResponsesApiRequest(req: Request, res: ExpressRespon
     console.log(`[Responses API] Validation took ${Date.now() - startTime}ms`);
 
     const body = parseResult.data;
+    if (body.previous_response_id) {
+        console.warn(
+            `[Responses API] previous_response_id="${body.previous_response_id}" was provided but is not supported by the proxy. Full conversation history must be sent in the input array.`
+        );
+    }
     console.log(`[Responses API] Request body:`, JSON.stringify(body).slice(0, 500));
 
     // Run all requests as stream internally

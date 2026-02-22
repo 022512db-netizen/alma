@@ -11519,6 +11519,15 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     }
                 }
 
+                // Additional options for custom providers using Responses API (api_format=openai-responses)
+                if (provider?.type === 'custom' && (provider?.apiFormat === 'openai-responses' || provider?.isResponseAPI)) {
+                    providerOptions.openai = {
+                        ...(providerOptions.openai || {}),
+                        store: false,
+                    };
+                    console.log(`[ProviderOptions] Set store=false for custom openai-responses provider: ${providerId}`);
+                }
+
                 // Merge user-configured providerOptions from model settings
                 // User options override auto-generated options (deep merge)
                 if (enabledModel?.providerOptions && Object.keys(enabledModel.providerOptions).length > 0) {
