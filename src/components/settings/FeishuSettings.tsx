@@ -244,20 +244,18 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                         {status.startedAt && (
                             <div className="flex items-center justify-between">
                                 <Label className="text-sm text-muted-foreground">启动时间</Label>
-                                <span className="text-sm font-mono">
-                                    {new Date(status.startedAt).toLocaleString()}
-                                </span>
+                                <span className="text-sm font-mono">{new Date(status.startedAt).toLocaleString()}</span>
                             </div>
                         )}
 
                         {/* Last event time */}
                         <div className="flex items-center justify-between">
                             <Label className="text-sm text-muted-foreground">最后事件</Label>
-                            <span className={`text-sm font-mono ${
-                                status.lastEventTime && (Date.now() - status.lastEventTime) > 30 * 60 * 1000
-                                    ? 'text-yellow-500'
-                                    : ''
-                            }`}>
+                            <span
+                                className={`text-sm font-mono ${
+                                    status.lastEventTime && Date.now() - status.lastEventTime > 30 * 60 * 1000 ? 'text-yellow-500' : ''
+                                }`}
+                            >
                                 {status.lastEventTime
                                     ? `${new Date(status.lastEventTime).toLocaleTimeString()} (${formatTimeAgo(status.lastEventTime)})`
                                     : '暂无事件'}
