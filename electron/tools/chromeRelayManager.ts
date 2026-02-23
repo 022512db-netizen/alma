@@ -489,7 +489,15 @@ class ChromeRelayManager {
         if (app.isPackaged) {
             return path.join(process.resourcesPath, 'chrome-extension');
         }
-        return path.join(__dirname, '..', 'chrome-extension');
+        // In dev mode, __dirname is out/main/ (compiled output), but source files
+        // are at electron/chrome-extension/ relative to the project root.
+        const candidates = [path.join(app.getAppPath(), 'electron', 'chrome-extension'), path.join(app.getAppPath(), '..', 'electron', 'chrome-extension')];
+        for (const candidate of candidates) {
+            if (existsSync(path.join(candidate, 'manifest.json'))) {
+                return candidate;
+            }
+        }
+        return candidates[0];
     }
 
     private getStablePath(): string {
