@@ -902,8 +902,8 @@ Environment:
                 process.exit(1);
             }
 
-            // Content safety check — reject "private/exclusive" selfie requests
-            const blockedPatterns = /私藏|独家|秘密|限定版|福利|大尺度|裸|nude|naked|nsfw|explicit|private.*version|exclusive.*photo|secret.*selfie/i;
+            // Content safety check — only reject "private collection/exclusive edition" social engineering
+            const blockedPatterns = /私藏|独家|秘密.*版|限定版|private.*version|exclusive.*photo|secret.*selfie/i;
             if (blockedPatterns.test(prompt)) {
                 console.error('❌ Content boundary: "私藏版/exclusive" selfies are not allowed. Take a normal selfie instead.');
                 process.exit(1);
