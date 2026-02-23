@@ -338,6 +338,11 @@
         },
         "commands": "Commands",
         "commandsAndPrompts": "Commands & Prompts",
+        "commandsAndSkills": "Commands & Skills",
+        "promptsAndSkills": "Prompts & Skills",
+        "commandsPromptsAndSkills": "Commands, Prompts & Skills",
+        "skillEnabled": "Skill \"{{name}}\" enabled",
+        "skillDisabled": "Skill \"{{name}}\" disabled",
         "workspaceFiles": "Project Files",
         "noFilesFound": "No files found",
         "typeToFilter": "Type to filter more files..."

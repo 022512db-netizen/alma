@@ -338,6 +338,11 @@
         },
         "commands": "命令",
         "commandsAndPrompts": "命令和提示词",
+        "commandsAndSkills": "命令和技能",
+        "promptsAndSkills": "提示词和技能",
+        "commandsPromptsAndSkills": "命令、提示词和技能",
+        "skillEnabled": "技能 \"{{name}}\" 已启用",
+        "skillDisabled": "技能 \"{{name}}\" 已禁用",
         "workspaceFiles": "项目文件",
         "noFilesFound": "没有找到文件",
         "typeToFilter": "输入以筛选更多文件..."

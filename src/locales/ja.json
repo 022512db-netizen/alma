@@ -338,6 +338,11 @@
         },
         "commands": "コマンド",
         "commandsAndPrompts": "コマンド＆プロンプト",
+        "commandsAndSkills": "コマンド＆スキル",
+        "promptsAndSkills": "プロンプト＆スキル",
+        "commandsPromptsAndSkills": "コマンド、プロンプト＆スキル",
+        "skillEnabled": "スキル「{{name}}」を有効にしました",
+        "skillDisabled": "スキル「{{name}}」を無効にしました",
         "workspaceFiles": "プロジェクトファイル",
         "noFilesFound": "ファイルが見つかりません",
         "typeToFilter": "入力してファイルを絞り込む..."

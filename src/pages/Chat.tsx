@@ -18,7 +18,7 @@ import type {
     RetrievedMemory,
     QueuedMessage,
 } from '@/types/chat';
-import { useI18n, useSettings, usePrompts, useMCPServers, useMCPClientTools, useThreadTodos } from '@/hooks';
+import { useI18n, useSettings, usePrompts, useSkills, useMCPServers, useMCPClientTools, useThreadTodos } from '@/hooks';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon } from 'lucide-react';
@@ -415,6 +415,7 @@ export function Chat({
     const [promptsPickerOpen, setPromptsPickerOpen] = useState(false);
     const [promptsSearchValue, setPromptsSearchValue] = useState('');
     const { prompts } = usePrompts();
+    const { enabledSkills } = useSkills();
     // Ref to store pending prompt content for immediate submission (bypasses async state update)
     const pendingPromptContentRef = useRef<string | null>(null);
     // Ref to store sendMessage function for stable callback reference
@@ -789,7 +790,7 @@ export function Chat({
             // Detect "/" trigger for prompts picker
             // Only trigger when "/" is at start or after whitespace, and there are prompts, plugin commands, or built-in commands available
             const match = value.match(/(?:^|\s)\/(\S*)$/);
-            if (match && (prompts.length > 0 || pluginCommands.length > 0 || builtInCommands.length > 0)) {
+            if (match && (prompts.length > 0 || pluginCommands.length > 0 || builtInCommands.length > 0 || enabledSkills.length > 0)) {
                 setPromptsSearchValue(match[1] || '');
                 setPromptsPickerOpen(true);
             } else {
@@ -808,7 +809,7 @@ export function Chat({
                 setFilesSearchValue('');
             }
         },
-        [threadId, saveThreadState, prompts.length, pluginCommands.length, builtInCommands.length, workspaceId, fileTree.length]
+        [threadId, saveThreadState, prompts.length, pluginCommands.length, builtInCommands.length, enabledSkills.length, workspaceId, fileTree.length]
     );
 
     // Stable callback for textarea onChange to avoid unnecessary re-renders
@@ -817,6 +818,15 @@ export function Chat({
             handleInputChange(e.target.value);
         },
         [handleInputChange]
+    );
+
+    const handleSkillsChange = useCallback(
+        async (skillIds: SkillSelectionMode) => {
+            if (threadId) {
+                await chatThreadManager.updateThread(threadId, { skillIds });
+            }
+        },
+        [threadId]
     );
 
     // Handle prompt/command selection from picker
@@ -898,9 +908,42 @@ export function Chat({
                         form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
                     }
                 }, 50);
+            } else if (result.type === 'skill') {
+                // For skills: toggle skill on/off for the current thread
+                const skill = result.skill;
+                const currentSkillIds = currentThread?.skillIds;
+                const isAutoMode = currentSkillIds === AUTO_SKILL_SELECTION || currentSkillIds === undefined;
+
+                let updatedIds: SkillSelectionMode;
+                let enabled: boolean;
+
+                if (isAutoMode) {
+                    // Switch from auto mode to manual with just this skill
+                    updatedIds = [skill.id];
+                    enabled = true;
+                } else {
+                    const currentIds = currentSkillIds as string[];
+                    if (currentIds.includes(skill.id)) {
+                        // Toggle off
+                        updatedIds = currentIds.filter(id => id !== skill.id);
+                        enabled = false;
+                    } else {
+                        // Toggle on
+                        updatedIds = [...currentIds, skill.id];
+                        enabled = true;
+                    }
+                }
+
+                handleSkillsChange(updatedIds);
+                toast.success(enabled ? t('chat.skillEnabled', { name: skill.name }) : t('chat.skillDisabled', { name: skill.name }));
+
+                // Clear input and close picker, do NOT auto-submit
+                setInput(baseInput);
+                setPromptsPickerOpen(false);
+                setPromptsSearchValue('');
             }
         },
-        [input, executePluginCommand]
+        [input, executePluginCommand, currentThread?.skillIds, handleSkillsChange, t]
     );
 
     // Handle file selection from workspace files picker
@@ -1121,15 +1164,6 @@ export function Chat({
         async (value: boolean) => {
             if (threadId) {
                 await chatThreadManager.updateThread(threadId, { enableArtifacts: value });
-            }
-        },
-        [threadId]
-    );
-
-    const handleSkillsChange = useCallback(
-        async (skillIds: SkillSelectionMode) => {
-            if (threadId) {
-                await chatThreadManager.updateThread(threadId, { skillIds });
             }
         },
         [threadId]
@@ -2385,6 +2419,7 @@ export function Chat({
                             acpCommands={acpCommands}
                             pluginCommands={pluginCommands}
                             builtInCommands={builtInCommands}
+                            skills={enabledSkills}
                         />
                         {/* Workspace Files Picker */}
                         <WorkspaceFilesPicker

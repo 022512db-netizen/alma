@@ -1,10 +1,11 @@
 import { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 import { Popover, PopoverContent, PopoverAnchor } from '@/components/ui/popover';
 import { usePrompts, useI18n, type PluginCommand } from '@/hooks';
-import { Sparkles, Terminal, Plug } from 'lucide-react';
+import { Sparkles, Terminal, Plug, Wand2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Prompt } from '@/types/prompt';
 import type { ACPAvailableCommand } from '@/types/acp';
+import type { Skill } from '@/types/skill';
 
 /**
  * Built-in command definition
@@ -21,7 +22,8 @@ type PickerItem =
     | { type: 'prompt'; data: Prompt }
     | { type: 'acp-command'; data: ACPAvailableCommand }
     | { type: 'plugin-command'; data: PluginCommand }
-    | { type: 'built-in-command'; data: BuiltInCommand };
+    | { type: 'built-in-command'; data: BuiltInCommand }
+    | { type: 'skill'; data: Skill };
 
 export interface PromptSelectResult {
     type: 'prompt';
@@ -43,7 +45,12 @@ export interface BuiltInCommandSelectResult {
     command: BuiltInCommand;
 }
 
-export type PickerSelectResult = PromptSelectResult | ACPCommandSelectResult | PluginCommandSelectResult | BuiltInCommandSelectResult;
+export interface SkillSelectResult {
+    type: 'skill';
+    skill: Skill;
+}
+
+export type PickerSelectResult = PromptSelectResult | ACPCommandSelectResult | PluginCommandSelectResult | BuiltInCommandSelectResult | SkillSelectResult;
 
 export interface PromptsPickerProps {
     open: boolean;
@@ -56,9 +63,20 @@ export interface PromptsPickerProps {
     pluginCommands?: PluginCommand[];
     /** Built-in commands */
     builtInCommands?: BuiltInCommand[];
+    /** Enabled skills */
+    skills?: Skill[];
 }
 
-export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCommands = [], pluginCommands = [], builtInCommands = [] }: PromptsPickerProps) {
+export function PromptsPicker({
+    open,
+    onOpenChange,
+    onSelect,
+    searchValue,
+    acpCommands = [],
+    pluginCommands = [],
+    builtInCommands = [],
+    skills = [],
+}: PromptsPickerProps) {
     const { t } = useI18n();
     const { prompts } = usePrompts();
     const [selectedIndex, setSelectedIndex] = useState(0);
@@ -94,9 +112,20 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
             )
             .map(c => ({ type: 'plugin-command' as const, data: c }));
 
-        // Show built-in commands first, then ACP commands, then plugin commands, then prompts
-        return [...filteredBuiltInCommands, ...filteredACPCommands, ...filteredPluginCommands, ...filteredPrompts];
-    }, [prompts, acpCommands, pluginCommands, builtInCommands, searchValue]);
+        // Filter skills
+        const filteredSkills: PickerItem[] = skills
+            .filter(
+                s =>
+                    !searchValue ||
+                    s.name.toLowerCase().includes(search) ||
+                    s.description.toLowerCase().includes(search) ||
+                    `skills:${s.name}`.toLowerCase().includes(search)
+            )
+            .map(s => ({ type: 'skill' as const, data: s }));
+
+        // Show built-in commands first, then ACP commands, then plugin commands, then skills, then prompts
+        return [...filteredBuiltInCommands, ...filteredACPCommands, ...filteredPluginCommands, ...filteredSkills, ...filteredPrompts];
+    }, [prompts, acpCommands, pluginCommands, builtInCommands, skills, searchValue]);
 
     // Reset selection when filtered list changes or picker opens
     useEffect(() => {
@@ -122,6 +151,8 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                 onSelect({ type: 'acp-command', command: item.data });
             } else if (item.type === 'plugin-command') {
                 onSelect({ type: 'plugin-command', command: item.data });
+            } else if (item.type === 'skill') {
+                onSelect({ type: 'skill', skill: item.data });
             } else {
                 onSelect({ type: 'built-in-command', command: item.data });
             }
@@ -181,14 +212,30 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
     }, [open, onOpenChange, filteredItems, selectedIndex, handleSelect]);
 
     // Don't render if there are no items to show
-    if (prompts.length === 0 && acpCommands.length === 0 && pluginCommands.length === 0 && builtInCommands.length === 0) {
+    if (prompts.length === 0 && acpCommands.length === 0 && pluginCommands.length === 0 && builtInCommands.length === 0 && skills.length === 0) {
         return null;
     }
 
     // Determine header text based on what we're showing
     const hasCommands = acpCommands.length > 0 || pluginCommands.length > 0 || builtInCommands.length > 0;
     const hasPrompts = prompts.length > 0;
-    const headerText = hasCommands && hasPrompts ? t('chat.commandsAndPrompts') : hasCommands ? t('chat.commands') : t('settings.prompts.title');
+    const hasSkills = skills.length > 0;
+    let headerText: string;
+    if (hasCommands && hasPrompts && hasSkills) {
+        headerText = t('chat.commandsPromptsAndSkills');
+    } else if (hasCommands && hasSkills) {
+        headerText = t('chat.commandsAndSkills');
+    } else if (hasPrompts && hasSkills) {
+        headerText = t('chat.promptsAndSkills');
+    } else if (hasCommands && hasPrompts) {
+        headerText = t('chat.commandsAndPrompts');
+    } else if (hasSkills) {
+        headerText = t('chat.skills.title');
+    } else if (hasCommands) {
+        headerText = t('chat.commands');
+    } else {
+        headerText = t('settings.prompts.title');
+    }
 
     return (
         <Popover open={open} onOpenChange={onOpenChange}>
@@ -218,7 +265,9 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                                               ? `acp-${item.data.name}`
                                               : item.type === 'plugin-command'
                                                 ? `plugin-${item.data.id}`
-                                                : `builtin-${item.data.id}`
+                                                : item.type === 'skill'
+                                                  ? `skill-${item.data.id}`
+                                                  : `builtin-${item.data.id}`
                                     }
                                     data-index={index}
                                     onClick={() => handleSelect(item)}
@@ -261,6 +310,16 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                                                 <p className="text-xs text-gray-500 truncate mt-0.5">
                                                     {item.data.description || item.data.title || 'Plugin command'}
                                                 </p>
+                                            </div>
+                                        </>
+                                    ) : item.type === 'skill' ? (
+                                        <>
+                                            <Wand2 size={14} className="text-purple-500 flex-shrink-0" />
+                                            <div className="flex-1 min-w-0">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-mono text-xs text-primary">/skills:{item.data.name}</span>
+                                                </div>
+                                                <p className="text-xs text-gray-500 truncate mt-0.5">{item.data.description}</p>
                                             </div>
                                         </>
                                     ) : (
