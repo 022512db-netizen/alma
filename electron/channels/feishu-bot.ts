@@ -141,6 +141,10 @@ export class FeishuBot {
 
         if (!sender || !message) return;
 
+        debugLog(
+            `[FeishuBot] Received message: type=${message.message_type}, chatType=${message.chat_type}, chatId=${message.chat_id}, content=${message.content?.substring(0, 200)}`
+        );
+
         // 忽略机器人自己的消息
         if (sender.sender_type === 'app') return;
 
@@ -163,16 +167,26 @@ export class FeishuBot {
             } else if (messageType === 'image') {
                 // 下载图片
                 const imageKey = content.image_key;
+                debugLog(`[FeishuBot] Image message received, image_key=${imageKey}`);
                 if (imageKey) {
-                    const localPath = await this.downloadImage(imageKey);
+                    const localPath = await this.downloadImage(imageKey, messageId);
+                    debugLog(`[FeishuBot] Image downloaded: ${localPath}`);
                     if (localPath) imagePaths.push(localPath);
                 }
                 text = '[图片]';
             } else if (messageType === 'file') {
                 text = `[文件: ${content.file_name || 'unknown'}]`;
             } else if (messageType === 'post') {
-                // 富文本消息，提取纯文本
-                text = this.extractPostText(content);
+                // 富文本消息，提取文本和图片
+                const postContent = this.extractPostContent(content);
+                text = postContent.text;
+                for (const imgKey of postContent.imageKeys) {
+                    debugLog(`[FeishuBot] Post image found, image_key=${imgKey}`);
+                    const localPath = await this.downloadImage(imgKey, messageId);
+                    debugLog(`[FeishuBot] Post image downloaded: ${localPath}`);
+                    if (localPath) imagePaths.push(localPath);
+                }
+                if (!text && imagePaths.length > 0) text = '[图片]';
             } else {
                 text = `[${messageType}]`;
             }
@@ -241,9 +255,10 @@ export class FeishuBot {
         this.onMessage(chatId, userId, text, undefined, messageId, imagePaths.length > 0 ? imagePaths : undefined, isGroup, replyToMessageId);
     }
 
-    private extractPostText(content: any): string {
+    private extractPostContent(content: any): { text: string; imageKeys: string[] } {
         // 富文本 post 格式: { title, content: [[{tag, text}, ...], ...] }
         const parts: string[] = [];
+        const imageKeys: string[] = [];
         if (content.title) parts.push(content.title);
         if (Array.isArray(content.content)) {
             for (const line of content.content) {
@@ -252,27 +267,47 @@ export class FeishuBot {
                         if (item.tag === 'text' && item.text) parts.push(item.text);
                         else if (item.tag === 'at' && item.user_name) parts.push(`@${item.user_name}`);
                         else if (item.tag === 'a' && item.text) parts.push(item.text);
+                        else if (item.tag === 'img' && item.image_key) imageKeys.push(item.image_key);
                     }
                 }
             }
         }
-        return parts.join(' ').trim();
+        return { text: parts.join(' ').trim(), imageKeys };
     }
 
     // ── Image Download ──
 
-    private async downloadImage(imageKey: string): Promise<string | null> {
+    private async downloadImage(imageKey: string, messageId?: string): Promise<string | null> {
         try {
             const token = await this.getTenantAccessToken();
             const mediaDir = path.join(os.homedir(), '.config', 'alma', 'groups', 'media');
             if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
 
-            const resp = await fetch(`https://open.feishu.cn/open-apis/im/v1/images/${imageKey}`, {
-                headers: { Authorization: `Bearer ${token}` },
-            });
+            let resp: Response | null = null;
+
+            // For user-sent images, use message-resource API (im/v1/messages/{messageId}/resources/{fileKey})
+            if (messageId) {
+                debugLog(`[FeishuBot] Downloading image via message-resource API: messageId=${messageId}, fileKey=${imageKey}`);
+                resp = await fetch(`https://open.feishu.cn/open-apis/im/v1/messages/${messageId}/resources/${imageKey}?type=image`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                });
+                if (!resp.ok) {
+                    const errBody = await resp.text().catch(() => '');
+                    debugLog(`[FeishuBot] message-resource download failed: ${resp.status} ${errBody}`);
+                    resp = null;
+                }
+            }
+
+            // Fallback: try image API (only works for bot-uploaded images)
+            if (!resp) {
+                resp = await fetch(`https://open.feishu.cn/open-apis/im/v1/images/${imageKey}`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                });
+            }
 
             if (!resp.ok) {
-                debugLog('[FeishuBot] Failed to download image:', resp.status);
+                const errBody = await resp.text().catch(() => '');
+                debugLog('[FeishuBot] Failed to download image:', resp.status, errBody);
                 return null;
             }
 

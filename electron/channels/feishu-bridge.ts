@@ -244,7 +244,7 @@ export class FeishuBridge {
         replyToMessageId?: string
     ): Promise<void> {
         const isGroupChat = !!isGroup;
-        debugLog('[FeishuBridge] handleMessage', { channelId, userId, text: text.substring(0, 100), replyToMessageId });
+        debugLog('[FeishuBridge] handleMessage', { channelId, userId, text: text.substring(0, 100), replyToMessageId, imagePaths: imagePaths || [] });
 
         // Log user message
         this.appendChatLog(channelId, username || userId, text, false, Date.now(), userMessageId);
