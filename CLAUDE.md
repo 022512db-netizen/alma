@@ -4,6 +4,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Core Architecture Principle
+
+**Alma must be skill-first architecture! Never depend on or add any built-in tools — this is how it evolves itself.** Skills are self-contained and use CLI commands (e.g. `alma browser`) via `Bash`, never depend on AI tool selection or add new built-in tools.
+
 ## Important: Check Postmortem Reports First
 
 **Before investigating issues, fixing bugs, or implementing new features**, always search the `postmortem/` directory for related postmortem reports. These reports document past incidents with:
