@@ -11084,7 +11084,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                 // Keep messages as-is (no longer injecting system messages into the array)
                 let messagesWithMemory = messages;
-                console.log('System prompt:', systemPrompt);
+                // Avoid logging the full system prompt (can be huge and may contain sensitive context)
+                console.log('[Prompt] System prompt length:', systemPrompt.length);
 
                 // === AUTO COMPACT: Setup (hoist variables for prepareStep access) ===
                 const settingsResult = databaseService.getSettings();
