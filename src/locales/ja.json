@@ -1220,7 +1220,9 @@
             "projectSkills": "プロジェクトスキル",
             "viewContent": "内容を表示",
             "deleteConfirmTitle": "スキルを削除",
-            "deleteConfirmDesc": "\"{{name}}\"を削除してもよろしいですか？この操作は取り消せません。"
+            "deleteConfirmDesc": "\"{{name}}\"を削除してもよろしいですか？この操作は取り消せません。",
+            "searchPlaceholder": "名前、説明、パスでスキルを検索…（/ または ⌘F）",
+            "noResults": "一致するスキルがありません"
         },
         "hooks": {
             "title": "フック",

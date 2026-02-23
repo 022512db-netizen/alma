@@ -1225,7 +1225,9 @@
             "projectSkills": "Project Skills",
             "viewContent": "View Content",
             "deleteConfirmTitle": "Delete Skill",
-            "deleteConfirmDesc": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone."
+            "deleteConfirmDesc": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
+            "searchPlaceholder": "Search skills by name, description, or path... (/ or ⌘F)",
+            "noResults": "No skills match your search"
         },
         "hooks": {
             "title": "Hooks",

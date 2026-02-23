@@ -1225,7 +1225,9 @@
             "projectSkills": "项目技能",
             "viewContent": "查看内容",
             "deleteConfirmTitle": "删除技能",
-            "deleteConfirmDesc": "确定要删除 \"{{name}}\" 吗？此操作无法撤销。"
+            "deleteConfirmDesc": "确定要删除 \"{{name}}\" 吗？此操作无法撤销。",
+            "searchPlaceholder": "搜索技能名称、描述或路径…（/ 或 ⌘F）",
+            "noResults": "没有匹配的技能"
         },
         "hooks": {
             "title": "钩子",

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useSkills, useSkillsPath, useI18n } from '@/hooks';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -16,7 +17,7 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Sparkles, Trash2, RefreshCw, FolderOpen, Loader2, ChevronDown, User, FolderGit2, Terminal, Store } from 'lucide-react';
+import { Sparkles, Trash2, RefreshCw, FolderOpen, Loader2, ChevronDown, User, FolderGit2, Terminal, Store, Search } from 'lucide-react';
 import type { Skill } from '@/types/skill';
 
 export function SkillsSettings() {
@@ -28,6 +29,41 @@ export function SkillsSettings() {
     const [skillToDelete, setSkillToDelete] = useState<Skill | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [expandedSkill, setExpandedSkill] = useState<string | null>(null);
+    const [searchQuery, setSearchQuery] = useState('');
+    const searchInputRef = useRef<HTMLInputElement>(null);
+
+    // Keyboard shortcut: "/" or Cmd/Ctrl+F to focus search
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement;
+            const isInputFocused = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
+
+            if (e.key === '/' && !isInputFocused) {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+            } else if (e.key === 'f' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, []);
+
+    const filterSkills = useCallback(
+        (skillList: Skill[]) => {
+            if (!searchQuery.trim()) return skillList;
+            const q = searchQuery.toLowerCase();
+            return skillList.filter(s => s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q) || s.path.toLowerCase().includes(q));
+        },
+        [searchQuery]
+    );
+
+    const filteredPersonal = useMemo(() => filterSkills(personalSkills), [filterSkills, personalSkills]);
+    const filteredClaudeCode = useMemo(() => filterSkills(claudeCodeSkills), [filterSkills, claudeCodeSkills]);
+    const filteredMarketplace = useMemo(() => filterSkills(marketplaceSkills), [filterSkills, marketplaceSkills]);
+    const filteredProject = useMemo(() => filterSkills(projectSkills), [filterSkills, projectSkills]);
+    const totalFiltered = filteredPersonal.length + filteredClaudeCode.length + filteredMarketplace.length + filteredProject.length;
 
     const handleDelete = async () => {
         if (!skillToDelete) return;
@@ -137,6 +173,25 @@ export function SkillsSettings() {
                 </div>
             </div>
 
+            {/* Search */}
+            {skills.length > 0 && (
+                <div className="relative pr-4">
+                    <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                        ref={searchInputRef}
+                        value={searchQuery}
+                        onChange={e => setSearchQuery(e.target.value)}
+                        placeholder={t('settings.skills.searchPlaceholder')}
+                        className="pl-8 h-8 text-sm"
+                    />
+                    {searchQuery && (
+                        <span className="absolute right-6 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                            {totalFiltered}/{skills.length}
+                        </span>
+                    )}
+                </div>
+            )}
+
             {/* Skills List */}
             {skills.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
@@ -147,59 +202,67 @@ export function SkillsSettings() {
             ) : (
                 <ScrollArea className="h-[500px] pr-4">
                     <div className="space-y-6">
+                        {/* No results */}
+                        {searchQuery && totalFiltered === 0 && (
+                            <div className="text-center py-8 text-muted-foreground">
+                                <Search size={32} className="mx-auto mb-2 opacity-50" />
+                                <p className="text-sm">{t('settings.skills.noResults')}</p>
+                            </div>
+                        )}
+
                         {/* Personal Skills */}
-                        {personalSkills.length > 0 && (
+                        {filteredPersonal.length > 0 && (
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                     <User size={14} />
                                     <span>{t('settings.skills.personalSkills')}</span>
                                     <Badge variant="secondary" className="text-xs">
-                                        {personalSkills.length}
+                                        {filteredPersonal.length}
                                     </Badge>
                                 </div>
-                                <div className="space-y-2">{personalSkills.map(renderSkillCard)}</div>
+                                <div className="space-y-2">{filteredPersonal.map(renderSkillCard)}</div>
                             </div>
                         )}
 
                         {/* Claude Code Skills */}
-                        {claudeCodeSkills.length > 0 && (
+                        {filteredClaudeCode.length > 0 && (
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                     <Terminal size={14} />
                                     <span>{t('settings.skills.claudeCodeSkills')}</span>
                                     <Badge variant="secondary" className="text-xs">
-                                        {claudeCodeSkills.length}
+                                        {filteredClaudeCode.length}
                                     </Badge>
                                 </div>
-                                <div className="space-y-2">{claudeCodeSkills.map(renderSkillCard)}</div>
+                                <div className="space-y-2">{filteredClaudeCode.map(renderSkillCard)}</div>
                             </div>
                         )}
 
                         {/* Marketplace Skills */}
-                        {marketplaceSkills.length > 0 && (
+                        {filteredMarketplace.length > 0 && (
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                     <Store size={14} />
                                     <span>{t('settings.skills.marketplaceSkills')}</span>
                                     <Badge variant="secondary" className="text-xs">
-                                        {marketplaceSkills.length}
+                                        {filteredMarketplace.length}
                                     </Badge>
                                 </div>
-                                <div className="space-y-2">{marketplaceSkills.map(renderSkillCard)}</div>
+                                <div className="space-y-2">{filteredMarketplace.map(renderSkillCard)}</div>
                             </div>
                         )}
 
                         {/* Project Skills */}
-                        {projectSkills.length > 0 && (
+                        {filteredProject.length > 0 && (
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                                     <FolderGit2 size={14} />
                                     <span>{t('settings.skills.projectSkills')}</span>
                                     <Badge variant="secondary" className="text-xs">
-                                        {projectSkills.length}
+                                        {filteredProject.length}
                                     </Badge>
                                 </div>
-                                <div className="space-y-2">{projectSkills.map(renderSkillCard)}</div>
+                                <div className="space-y-2">{filteredProject.map(renderSkillCard)}</div>
                             </div>
                         )}
                     </div>
