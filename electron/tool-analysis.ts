@@ -51,8 +51,10 @@ const TOOL_DESCRIPTIONS = {
     ChromeRelayNavigate: "Navigate a tab in the user's Chrome browser to a URL",
     ChromeRelayClick: 'Click an element in a Chrome browser tab by CSS selector',
     ChromeRelayType: 'Type text into input fields in a Chrome browser tab',
-    ChromeRelayScreenshot: 'Take a screenshot of a Chrome browser tab for visual analysis',
-    ChromeRelayRead: 'Read Chrome browser tab content as markdown text',
+    ChromeRelayScreenshot:
+        'Take a visual screenshot of a Chrome browser tab. Only use when you need to see the visual layout, images, or UI appearance. For reading text content, prefer ChromeRelayRead instead',
+    ChromeRelayRead:
+        'Read and extract text content from a Chrome browser tab as clean markdown. This is the preferred tool when the user wants to read, summarize, or understand page content',
     ChromeRelayReadDom: 'Read interactive DOM elements in a Chrome browser tab',
     ChromeRelayEval: 'Execute JavaScript in a Chrome browser tab context',
     ChromeRelayScroll: 'Scroll a Chrome browser tab up or down',

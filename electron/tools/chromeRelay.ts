@@ -118,7 +118,8 @@ const chromeRelayScreenshotOutput = z.object({
 });
 
 export const chromeRelayScreenshotTool = tool<z.infer<typeof chromeRelayScreenshotInput>, z.infer<typeof chromeRelayScreenshotOutput>>({
-    description: 'Take a screenshot of a Chrome browser tab. Returns a base64-encoded image for visual analysis.',
+    description:
+        'Take a visual screenshot of a Chrome browser tab. Returns a base64-encoded image. Use this only when visual layout or images matter. For reading text content, use ChromeRelayRead instead.',
     inputSchema: zodSchema(chromeRelayScreenshotInput),
     outputSchema: zodSchema(chromeRelayScreenshotOutput),
     execute: async ({ tabId }) => {
@@ -152,7 +153,8 @@ const chromeRelayReadOutput = z.object({
 });
 
 export const chromeRelayReadTool = tool<z.infer<typeof chromeRelayReadInput>, z.infer<typeof chromeRelayReadOutput>>({
-    description: 'Read the content of a Chrome browser tab as markdown. Uses Mozilla Readability for clean article extraction.',
+    description:
+        'Read and extract text content from a Chrome browser tab as clean markdown. This is the PREFERRED tool for reading, summarizing, or understanding page content. Uses Mozilla Readability for clean article extraction. Prefer this over ChromeRelayScreenshot when the user wants to read or understand text content.',
     inputSchema: zodSchema(chromeRelayReadInput),
     outputSchema: zodSchema(chromeRelayReadOutput),
     execute: async ({ tabId }) => {
