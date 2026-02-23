@@ -493,7 +493,7 @@ class ChromeRelayManager {
     }
 
     private getStablePath(): string {
-        return path.join(os.homedir(), '.alma', 'chrome-extension');
+        return path.join(os.homedir(), 'alma', 'chrome-extension');
     }
 
     getExtensionPath(): string {
