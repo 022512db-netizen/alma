@@ -288,7 +288,9 @@ export class DiscordBot {
                 return;
             }
 
-            botDebugLog(`[DiscordBot] Calling onMessage with ${imagePaths.length} images, hasRef: ${!!msg.reference?.messageId}`);
+            botDebugLog(
+                `[DiscordBot] Calling onMessage with ${imagePaths.length} images, hasRef: ${!!msg.reference?.messageId}, isGuild: ${isGuild}, isDM: ${isDM}, channelType: ${msg.channel.type}`
+            );
             this.onMessage(channelId, userId, processedText, username, msg.id, imagePaths.length > 0 ? imagePaths : undefined, isGuild);
         } else if (isGuild) {
             // Debounced detection for undirected group messages

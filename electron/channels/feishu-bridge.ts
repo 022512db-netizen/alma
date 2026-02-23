@@ -249,6 +249,36 @@ export class FeishuBridge {
         // Log user message
         this.appendChatLog(channelId, username || userId, text, false, Date.now(), userMessageId);
 
+        // NSFW selfie shortcut — bypass LLM content filter for owner in DM
+        if (!isGroupChat) {
+            const ownerInfo = this.getOwnerInfo();
+            const isOwner = ownerInfo.feishuId && userId === ownerInfo.feishuId;
+            const plainText = text.replace(/\[msg:[^\]]*\]\s*/g, '').trim();
+            const nsfwSelfiePattern = /nsfw.*自拍|nsfw.*selfie|自拍.*nsfw|selfie.*nsfw/i;
+            if (isOwner && nsfwSelfiePattern.test(plainText)) {
+                debugLog('[FeishuBridge] NSFW selfie request detected from owner in DM, using local model');
+                try {
+                    const { execSync } = await import('child_process');
+                    const prompt =
+                        'beautiful young asian woman with long black hair, big eyes, round face, natural makeup, wearing black lace camisole, sensual pose, soft warm bedroom lighting, candid photo, real skin texture, shot on iphone';
+                    const output = execSync(`/usr/local/bin/alma selfie local "${prompt}"`, {
+                        encoding: 'utf-8',
+                        timeout: 180000,
+                    });
+                    const filePath = output
+                        .trim()
+                        .split('\n')
+                        .find(l => l.includes('/tmp/') || l.includes('.png') || l.includes('.jpg'));
+                    if (filePath && fs.existsSync(filePath.trim())) {
+                        await this.sendPhoto(channelId, filePath.trim(), '来啦~ 😏');
+                        return;
+                    }
+                } catch (err) {
+                    debugLog('[FeishuBridge] NSFW selfie local generation failed:', err instanceof Error ? err.message : err);
+                }
+            }
+        }
+
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
