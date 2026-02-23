@@ -47,6 +47,35 @@ Alma includes 20+ built-in tools that enable the AI to perform actions beyond te
 | **Recall** | Retrieve from memory system |
 | **ToolSearch** | Discover available tools |
 
+### Browser
+
+| Tool | Description |
+|------|-------------|
+| **BrowserOpen** | Open a visible browser window and navigate |
+| **BrowserClick** | Click an element by CSS selector |
+| **BrowserType** | Type text into input fields |
+| **BrowserScreenshot** | Take a screenshot of the browser |
+| **BrowserRead** | Read page content as Markdown |
+| **BrowserReadDom** | List interactive DOM elements |
+| **BrowserEval** | Execute JavaScript in the page |
+
+### Chrome Relay
+
+Control your real Chrome browser with existing sessions. Requires the [Chrome Relay extension](/features/chrome-relay).
+
+| Tool | Description |
+|------|-------------|
+| **ChromeRelayListTabs** | List all open Chrome tabs |
+| **ChromeRelayNavigate** | Navigate a Chrome tab to a URL |
+| **ChromeRelayClick** | Click an element in a Chrome tab |
+| **ChromeRelayType** | Type text in a Chrome tab |
+| **ChromeRelayScreenshot** | Screenshot a Chrome tab |
+| **ChromeRelayRead** | Read Chrome tab content as Markdown |
+| **ChromeRelayReadDom** | List interactive elements in a Chrome tab |
+| **ChromeRelayEval** | Execute JavaScript in a Chrome tab |
+| **ChromeRelayScroll** | Scroll a Chrome tab |
+| **ChromeRelayBack** / **Forward** | Navigate history |
+
 ### Extensions
 
 | Tool | Description |

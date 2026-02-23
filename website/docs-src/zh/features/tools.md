@@ -45,6 +45,35 @@ Alma 包含 20+ 内置工具，让 AI 能够执行超越文本生成的操作。
 | **Recall** | 从记忆系统检索 |
 | **ToolSearch** | 发现可用工具 |
 
+### 浏览器
+
+| 工具 | 描述 |
+|------|------|
+| **BrowserOpen** | 打开浏览器窗口并导航 |
+| **BrowserClick** | 通过 CSS 选择器点击元素 |
+| **BrowserType** | 在输入框中输入文字 |
+| **BrowserScreenshot** | 截取浏览器截图 |
+| **BrowserRead** | 将页面内容读取为 Markdown |
+| **BrowserReadDom** | 列出可交互的 DOM 元素 |
+| **BrowserEval** | 在页面中执行 JavaScript |
+
+### Chrome 浏览器中继
+
+控制你真实的 Chrome 浏览器，保留已有的登录状态。需要安装 [Chrome Relay 扩展](/zh/features/chrome-relay)。
+
+| 工具 | 描述 |
+|------|------|
+| **ChromeRelayListTabs** | 列出所有打开的 Chrome 标签页 |
+| **ChromeRelayNavigate** | 导航 Chrome 标签页到指定 URL |
+| **ChromeRelayClick** | 在 Chrome 标签页中点击元素 |
+| **ChromeRelayType** | 在 Chrome 标签页中输入文字 |
+| **ChromeRelayScreenshot** | 截取 Chrome 标签页截图 |
+| **ChromeRelayRead** | 将 Chrome 标签页内容读取为 Markdown |
+| **ChromeRelayReadDom** | 列出 Chrome 标签页中的可交互元素 |
+| **ChromeRelayEval** | 在 Chrome 标签页中执行 JavaScript |
+| **ChromeRelayScroll** | 滚动 Chrome 标签页 |
+| **ChromeRelayBack** / **Forward** | 浏览器前进/后退 |
+
 ### 扩展
 
 | 工具 | 描述 |
