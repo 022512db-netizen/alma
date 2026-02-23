@@ -925,9 +925,10 @@ Selfie rule: ${isGroupChat ? 'group = normal outfit' : 'private = more playful'}
         let hasCommitment = false;
         if (!gen.isCommitmentFollowup && responseText.length > 0) {
             // Check if AI used a "substantive" tool that actually sends messages elsewhere
-            // (e.g., Bash with "alma discord send" or "alma group send")
-            // Lightweight tools like reactions/emoji/skill-loading don't count
-            let hadSubstantiveSend = false;
+            // Lightweight tools (reactions, emoji, skill-loading, ToolSearch) don't count
+            // as fulfilling a commitment — only substantive tools (Bash, etc.) do
+            const LIGHTWEIGHT_TOOLS = new Set(['tool-Skill', 'tool-ToolSearch', 'tool-Reactions', 'tool-reactions']);
+            let hadSubstantiveToolCall = false;
             if (gen.hadToolCalls) {
                 try {
                     const msgs = databaseService.getMessagesByThreadId(data.threadId);
@@ -938,16 +939,23 @@ Selfie rule: ${isGroupChat ? 'group = normal outfit' : 'private = more playful'}
                     if (lastAsst) {
                         const msg = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
                         const toolParts = (msg.parts || []).filter((p: any) => (p.type || '').startsWith('tool-'));
-                        hadSubstantiveSend = toolParts.some((tp: any) => {
-                            const cmd = tp.input?.command || '';
-                            return /alma\s+(discord\s+send|discord\s+dm|group\s+send|dm)\s/.test(cmd);
+                        hadSubstantiveToolCall = toolParts.some((tp: any) => {
+                            const toolType = tp.type || '';
+                            // Skip step-start and lightweight tools
+                            if (toolType === 'step-start' || LIGHTWEIGHT_TOOLS.has(toolType)) return false;
+                            // Also check if it's a Bash call that only runs reactions/curl to reaction API
+                            if (toolType === 'tool-Bash') {
+                                const cmd = tp.input?.command || '';
+                                if (/\/api\/discord\/reaction|\/api\/reaction\/set/.test(cmd)) return false;
+                            }
+                            return true;
                         });
                     }
                 } catch {
                     /* ignore */
                 }
             }
-            if (!hadSubstantiveSend) {
+            if (!hadSubstantiveToolCall) {
                 hasCommitment = await this.detectCommitment(responseText);
                 if (hasCommitment) {
                     debugLog('[DiscordBridge] Commitment detected (no substantive cross-channel send found). Text:', responseText.substring(0, 80));
