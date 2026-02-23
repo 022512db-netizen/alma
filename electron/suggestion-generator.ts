@@ -91,9 +91,9 @@ Examples that should return EMPTY (no suggestions):
 - "Shall I explain further?" → {} (question but no explicit choices listed — do NOT infer yes/no)
 - "Would you like me to help with that?" → {} (no explicit choices)
 - "Have you tried restarting?" → {} (diagnostic question)
-- "这样可以吗？" → {} (conversational check-in)
-- "你觉得怎么样？" → {} (asking for opinion, no options)
-- "需要我解释一下吗？" → {} (question without listed choices)
+- "Does that work?" → {} (conversational check-in)
+- "What do you think?" → {} (asking for opinion, no options)
+- "Want me to explain?" → {} (question without listed choices)
 - "Here's what I found: 1. File A 2. File B 3. File C" → {} (informational list, not asking to choose)
 - "I've completed the task. Let me know if you need anything else." → {} (task done)
 
