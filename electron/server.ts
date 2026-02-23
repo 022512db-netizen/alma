@@ -1647,6 +1647,127 @@ export class APIServer {
             res.json({ path: chromeRelayManager.getExtensionPath() });
         });
 
+        // Chrome Relay browser operation routes
+        this.app.post('/api/chrome-relay/tabs', async (_req, res) => {
+            try {
+                const tabs = await chromeRelayManager.listTabs();
+                res.json({ tabs });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to list tabs' });
+            }
+        });
+        this.app.post('/api/chrome-relay/tabs/create', async (req, res) => {
+            try {
+                const tab = await chromeRelayManager.createTab(req.body?.url);
+                res.json(tab);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to create tab' });
+            }
+        });
+        this.app.post('/api/chrome-relay/navigate', async (req, res) => {
+            try {
+                const { tabId, url } = req.body;
+                const result = await chromeRelayManager.navigate(tabId, url);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to navigate' });
+            }
+        });
+        this.app.post('/api/chrome-relay/click', async (req, res) => {
+            try {
+                const { tabId, selector } = req.body;
+                const result = await chromeRelayManager.click(tabId, selector);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to click' });
+            }
+        });
+        this.app.post('/api/chrome-relay/type', async (req, res) => {
+            try {
+                const { tabId, selector, text, pressEnter } = req.body;
+                const result = await chromeRelayManager.type(tabId, selector, text, pressEnter);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to type' });
+            }
+        });
+        this.app.post('/api/chrome-relay/screenshot', async (req, res) => {
+            try {
+                const { tabId } = req.body || {};
+                const result = await chromeRelayManager.screenshot(tabId);
+                if (!result.success || !result.image_base64) {
+                    res.status(500).json({ error: result.error || 'Screenshot failed' });
+                    return;
+                }
+                const buf = Buffer.from(result.image_base64, 'base64');
+                const filePath = path.join(os.tmpdir(), `alma-screenshot-${Date.now()}.png`);
+                fs.writeFileSync(filePath, buf);
+                res.json({
+                    path: filePath,
+                    url: result.url,
+                    title: result.title,
+                    width: result.width,
+                    height: result.height,
+                });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to take screenshot' });
+            }
+        });
+        this.app.post('/api/chrome-relay/read', async (req, res) => {
+            try {
+                const { tabId } = req.body;
+                const result = await chromeRelayManager.readContent(tabId);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to read content' });
+            }
+        });
+        this.app.post('/api/chrome-relay/read-dom', async (req, res) => {
+            try {
+                const { tabId } = req.body;
+                const result = await chromeRelayManager.readDom(tabId);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to read DOM' });
+            }
+        });
+        this.app.post('/api/chrome-relay/eval', async (req, res) => {
+            try {
+                const { tabId, code } = req.body;
+                const result = await chromeRelayManager.evaluate(tabId, code);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to evaluate' });
+            }
+        });
+        this.app.post('/api/chrome-relay/scroll', async (req, res) => {
+            try {
+                const { tabId, direction, amount } = req.body;
+                const result = await chromeRelayManager.scroll(tabId, direction, amount);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to scroll' });
+            }
+        });
+        this.app.post('/api/chrome-relay/back', async (req, res) => {
+            try {
+                const { tabId } = req.body;
+                const result = await chromeRelayManager.goBack(tabId);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to go back' });
+            }
+        });
+        this.app.post('/api/chrome-relay/forward', async (req, res) => {
+            try {
+                const { tabId } = req.body;
+                const result = await chromeRelayManager.goForward(tabId);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to go forward' });
+            }
+        });
+
         // Health check
         this.app.get('/api/health', (_req, res) => {
             res.json({ status: 'ok', timestamp: new Date().toISOString() });
