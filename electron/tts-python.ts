@@ -88,14 +88,23 @@ export function resolvePythonPath(ttsDir: string): string | null {
         }
     }
 
-    // 3. System python3
+    // 3. System python3 (must be >= 3.10 for mlx-audio)
     try {
         const cmd = isWin ? 'where python' : 'which python3';
         const result = execSync(cmd, { encoding: 'utf-8', timeout: 5000 }).trim();
         if (result) {
-            // Verify it actually works
-            execSync(`"${result.split('\n')[0]}" --version`, { timeout: 5000, encoding: 'utf-8' });
-            return result.split('\n')[0];
+            const pythonExe = result.split('\n')[0];
+            const versionOutput = execSync(`"${pythonExe}" --version`, { timeout: 5000, encoding: 'utf-8' }).trim();
+            // Parse version: "Python 3.x.y" → check major.minor >= 3.10
+            const match = versionOutput.match(/Python\s+(\d+)\.(\d+)/);
+            if (match) {
+                const major = parseInt(match[1], 10);
+                const minor = parseInt(match[2], 10);
+                if (major >= 3 && minor >= 10) {
+                    return pythonExe;
+                }
+                // Python too old (e.g. 3.9), skip — will trigger uv download
+            }
         }
     } catch {
         // not found

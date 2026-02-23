@@ -2299,7 +2299,10 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             if (!fs.existsSync(pythonPath)) {
                 debugLog('[MessageBridge] Creating Qwen3-TTS venv...');
                 try {
-                    execSync(`python3 -m venv "${pathMod.default.join(ttsDir, '.venv')}"`, { timeout: 60000, env: proxyEnv });
+                    // Use tts-python helper to get a suitable Python (>= 3.10)
+                    const { resolvePythonPath, ensurePython } = await import('../tts-python');
+                    const suitablePython = resolvePythonPath(ttsDir) || (await ensurePython(ttsDir, msg => debugLog(`[MessageBridge] ${msg}`), proxyEnv));
+                    execSync(`"${suitablePython}" -m venv "${pathMod.default.join(ttsDir, '.venv')}"`, { timeout: 60000, env: proxyEnv });
                     const pipPath = pathMod.default.join(ttsDir, '.venv', 'bin', 'pip');
                     const reqPath = pathMod.default.join(ttsDir, 'requirements.txt');
                     if (fs.existsSync(reqPath)) {
