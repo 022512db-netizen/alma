@@ -917,12 +917,41 @@ Selfie rule: ${isGroupChat ? 'group = normal outfit' : 'private = more playful'}
         }
 
         // === Commitment Detection ===
+        // Check if AI promised to do something but didn't actually execute it.
+        // We run commitment detection even when hadToolCalls is true, because
+        // lightweight tool calls (reactions, emoji) don't count as fulfilling
+        // a cross-channel send commitment. Only skip for commitment follow-ups.
         const responseText = gen.accumulatedText?.trim() || '';
         let hasCommitment = false;
-        if (!gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0) {
-            hasCommitment = await this.detectCommitment(responseText);
-            if (hasCommitment) {
-                debugLog('[DiscordBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
+        if (!gen.isCommitmentFollowup && responseText.length > 0) {
+            // Check if AI used a "substantive" tool that actually sends messages elsewhere
+            // (e.g., Bash with "alma discord send" or "alma group send")
+            // Lightweight tools like reactions/emoji/skill-loading don't count
+            let hadSubstantiveSend = false;
+            if (gen.hadToolCalls) {
+                try {
+                    const msgs = databaseService.getMessagesByThreadId(data.threadId);
+                    const lastAsst = [...msgs].reverse().find((m: any) => {
+                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                        return msg.role === 'assistant';
+                    });
+                    if (lastAsst) {
+                        const msg = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
+                        const toolParts = (msg.parts || []).filter((p: any) => (p.type || '').startsWith('tool-'));
+                        hadSubstantiveSend = toolParts.some((tp: any) => {
+                            const cmd = tp.input?.command || '';
+                            return /alma\s+(discord\s+send|discord\s+dm|group\s+send|dm)\s/.test(cmd);
+                        });
+                    }
+                } catch {
+                    /* ignore */
+                }
+            }
+            if (!hadSubstantiveSend) {
+                hasCommitment = await this.detectCommitment(responseText);
+                if (hasCommitment) {
+                    debugLog('[DiscordBridge] Commitment detected (no substantive cross-channel send found). Text:', responseText.substring(0, 80));
+                }
             }
         }
 
@@ -1100,7 +1129,7 @@ Selfie rule: ${isGroupChat ? 'group = normal outfit' : 'private = more playful'}
                             parts: [
                                 {
                                     type: 'text',
-                                    text: '[System: You just promised to do something in your last message. Execute it NOW using your tools. Do not reply with more text about what you will do — just do it. After completing, send a brief confirmation of what you did.]',
+                                    text: '[System: You just promised to do something in your last message but did NOT actually execute it. You MUST execute it NOW using tools. CRITICAL: If you promised to tell/message someone in another channel, use `alma discord send <channelId> "message"` via Bash — your text reply here does NOT reach other channels. Do NOT just type the message. Execute the command. After completing, send a brief confirmation.]',
                                 },
                             ],
                         },
