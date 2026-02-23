@@ -42,6 +42,10 @@ mac:
       to: bun
       filter:
         - "**/*"
+    - from: vendor/uv/darwin-${arch}
+      to: uv
+      filter:
+        - "**/*"
   icon: public/AppIcons/alma.icns
   identity: EFC178AB995E84BF989204E183F764BD8FCB9BB6
   notarize: true
@@ -63,6 +67,10 @@ win:
       to: bun
       filter:
         - "**/*"
+    - from: vendor/uv/win32-${arch}
+      to: uv
+      filter:
+        - "**/*"
   icon: public/AppIcons/alma.ico
   target:
     - target: nsis
@@ -78,6 +86,10 @@ linux:
   extraResources:
     - from: vendor/bun/linux-${arch}
       to: bun
+      filter:
+        - "**/*"
+    - from: vendor/uv/linux-${arch}
+      to: uv
       filter:
         - "**/*"
   icon: public/AppIcons/alma.png

@@ -69,6 +69,7 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         available: boolean;
         ready: boolean;
         hasPython: boolean;
+        hasUv: boolean;
         isAppleSilicon: boolean;
         hasVenv: boolean;
         hasModel: boolean;
@@ -296,11 +297,17 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                             <div className="flex items-center gap-2 text-sm text-destructive">
                                 <AlertCircle className="h-4 w-4" />
                                 {!localStatus.isAppleSilicon && <span>Requires Apple Silicon Mac (M1/M2/M3/M4).</span>}
-                                {localStatus.isAppleSilicon && !localStatus.hasPython && (
+                                {localStatus.isAppleSilicon && !localStatus.hasPython && !localStatus.hasUv && (
                                     <span>
                                         Python 3 not found. Install via: <code>brew install python3</code>
                                     </span>
                                 )}
+                            </div>
+                        )}
+                        {localStatus && localStatus.isAppleSilicon && !localStatus.hasPython && localStatus.hasUv && (
+                            <div className="flex items-center gap-2 text-sm text-blue-600">
+                                <AlertCircle className="h-4 w-4" />
+                                <span>Python will be automatically installed during setup.</span>
                             </div>
                         )}
                         {localStatus?.available && (!localStatus.ready || localStatus.isSettingUp) && (

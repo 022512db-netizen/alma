@@ -2273,8 +2273,9 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             const pathMod = await import('path');
             const fs = await import('fs');
 
+            const { resolvePythonPath: resolvePython } = await import('../tts-python');
             const ttsDir = pathMod.default.join(os.default.homedir(), '.config', 'alma', 'tts');
-            const pythonPath = pathMod.default.join(ttsDir, '.venv', 'bin', 'python3');
+            const pythonPath = resolvePython(ttsDir) || pathMod.default.join(ttsDir, '.venv', 'bin', 'python3');
             const scriptPath = pathMod.default.join(ttsDir, 'tts_cli.py');
             const proxyEnv = this.getProxyEnv();
 

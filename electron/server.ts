@@ -6,6 +6,7 @@ import path from 'path';
 import JSZip from 'jszip';
 import { app } from 'electron';
 import { getAppInfo, checkForUpdatesManually, downloadUpdate, quitAndInstall } from './auto-updater';
+import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv } from './tts-python';
 import cors from 'cors';
 import mammoth from 'mammoth';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -2152,16 +2153,9 @@ export class APIServer {
         // Check local TTS availability
         this.app.get('/api/tts/local-status', async (_req, res) => {
             try {
-                const { execSync } = await import('child_process');
                 const ttsDir = path.join(os.homedir(), '.config', 'alma', 'tts');
-                const hasPython = (() => {
-                    try {
-                        execSync('python3 --version', { timeout: 5000, encoding: 'utf-8' });
-                        return true;
-                    } catch {
-                        return false;
-                    }
-                })();
+                const hasPython = hasSystemPython();
+                const hasUv = resolveUvPath() !== null;
                 const isAppleSilicon = process.arch === 'arm64' && process.platform === 'darwin';
                 const hasVenv = fs.existsSync(path.join(ttsDir, '.venv', 'bin', 'python3'));
                 const hasModel = (() => {
@@ -2205,9 +2199,10 @@ export class APIServer {
                 }
 
                 res.json({
-                    available: hasPython && isAppleSilicon,
-                    ready: hasPython && isAppleSilicon && hasVenv && hasModel && hasScript,
+                    available: isAppleSilicon && (hasPython || hasUv),
+                    ready: isAppleSilicon && (hasPython || hasUv) && hasVenv && hasModel && hasScript,
                     hasPython,
+                    hasUv,
                     isAppleSilicon,
                     hasVenv,
                     hasModel,
@@ -2269,7 +2264,7 @@ export class APIServer {
             };
 
             try {
-                const { execSync, spawn } = await import('child_process');
+                const { spawn } = await import('child_process');
                 const ttsDir = path.join(os.homedir(), '.config', 'alma', 'tts');
                 const modelsDir = path.join(ttsDir, 'models');
 
@@ -2277,14 +2272,6 @@ export class APIServer {
                 const isAppleSilicon = process.arch === 'arm64' && process.platform === 'darwin';
                 if (!isAppleSilicon) {
                     sendEvent({ status: 'error', message: 'Requires Apple Silicon Mac (M1/M2/M3/M4).', done: true, error: true });
-                    res.end();
-                    return;
-                }
-
-                try {
-                    execSync('python3 --version', { timeout: 5000, encoding: 'utf-8' });
-                } catch {
-                    sendEvent({ status: 'error', message: 'Python 3 not found. Install via: brew install python3', done: true, error: true });
                     res.end();
                     return;
                 }
@@ -2333,28 +2320,30 @@ export class APIServer {
                 // Disable hf-xet protocol so downloads use standard HTTPS (works with proxies)
                 proxyEnv.HF_HUB_ENABLE_HF_TRANSFER = '0';
 
+                // Ensure Python is available (auto-downloads via uv if needed)
+                const pythonPath = await ensurePython(
+                    ttsDir,
+                    msg => {
+                        sendEvent({ status: 'progress', message: msg });
+                    },
+                    proxyEnv
+                );
+
                 // Create venv & install deps
-                const venvPath = path.join(ttsDir, '.venv');
-                if (!fs.existsSync(path.join(venvPath, 'bin', 'python3'))) {
-                    sendEvent({ status: 'progress', message: 'Creating Python virtual environment...' });
-                    execSync(`python3 -m venv "${venvPath}"`, { timeout: 60000 });
-
-                    sendEvent({ status: 'progress', message: 'Installing dependencies (this may take a few minutes)...' });
-                    execSync(`"${path.join(venvPath, 'bin', 'pip')}" install -r "${path.join(ttsDir, 'requirements.txt')}"`, {
-                        timeout: 600000,
-                        env: proxyEnv,
-                    });
-                } else {
-                    sendEvent({ status: 'progress', message: 'Virtual environment already exists.' });
-                }
-
+                const venvPython = await ensureVenv(
+                    ttsDir,
+                    pythonPath,
+                    msg => {
+                        sendEvent({ status: 'progress', message: msg });
+                    },
+                    proxyEnv
+                );
                 // Download model via Python script with progress reporting
                 sendEvent({ status: 'progress', message: 'Preparing model download...' });
-                const pythonPath = path.join(venvPath, 'bin', 'python3');
                 const downloadScript = path.join(ttsDir, 'download_model.py');
 
                 await new Promise<void>((resolve, reject) => {
-                    const proc = spawn(pythonPath, [downloadScript, modelsDir], {
+                    const proc = spawn(venvPython, [downloadScript, modelsDir], {
                         env: proxyEnv,
                         stdio: ['ignore', 'pipe', 'pipe'],
                     });
@@ -2438,12 +2427,12 @@ export class APIServer {
 
                 if (provider === 'local') {
                     const ttsDir = path.join(os.homedir(), '.config', 'alma', 'tts');
-                    const python = path.join(ttsDir, '.venv', 'bin', 'python3');
+                    const python = resolvePythonPath(ttsDir);
                     const script = path.join(ttsDir, 'tts_cli.py');
                     const outputPath = path.join(os.tmpdir(), `alma-tts-test-${Date.now()}.wav`);
                     const voiceId = voice || settings.tts?.voiceId || 'serena';
 
-                    if (!fs.existsSync(python) || !fs.existsSync(script)) {
+                    if (!python || !fs.existsSync(script)) {
                         res.status(400).json({ error: 'Local TTS not set up. Model download required (~2.2GB).' });
                         return;
                     }
@@ -2462,7 +2451,7 @@ export class APIServer {
                     }
 
                     const { execSync } = await import('child_process');
-                    execSync(`${python} ${script} --text ${JSON.stringify(text)} --voice ${voiceId} --output ${outputPath}`, {
+                    execSync(`"${python}" "${script}" --text ${JSON.stringify(text)} --voice ${voiceId} --output "${outputPath}"`, {
                         timeout: 120000,
                         encoding: 'utf-8',
                         env: proxyEnv,
