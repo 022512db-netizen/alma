@@ -73,13 +73,16 @@ function updateBadge() {
 
 // --- WebSocket Connection ---
 
-function connect() {
+// silent=true: background reconnect, don't flicker badge to "..."
+function connect(silent = false) {
   if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) {
     return;
   }
 
   connectionState = 'connecting';
-  updateBadge();
+  if (!silent) {
+    updateBadge();
+  }
 
   const url = `ws://127.0.0.1:${config.port}/ws/browser-relay?token=${encodeURIComponent(config.token)}`;
 
@@ -87,6 +90,10 @@ function connect() {
     ws = new WebSocket(url);
   } catch (e) {
     console.error('[Alma Relay] Failed to create WebSocket:', e);
+    connectionState = 'disconnected';
+    if (!silent) {
+      updateBadge();
+    }
     scheduleReconnect();
     return;
   }
@@ -105,10 +112,15 @@ function connect() {
   };
 
   ws.onclose = (event) => {
+    const wasConnected = connectionState === 'connected';
     console.log('[Alma Relay] WebSocket closed:', event.code, event.reason);
     connectionState = 'disconnected';
     ws = null;
-    updateBadge();
+    // Only update badge if we were previously connected (lost connection)
+    // or if this was a non-silent attempt. Avoid flicker during background retries.
+    if (wasConnected || !silent) {
+      updateBadge();
+    }
     stopPingTimer();
     scheduleReconnect();
   };
@@ -131,7 +143,8 @@ function disconnect() {
 function scheduleReconnect() {
   setTimeout(() => {
     if (connectionState === 'disconnected') {
-      connect();
+      // Silent reconnect: don't flicker the badge
+      connect(true);
     }
   }, reconnectDelay);
 
@@ -180,7 +193,8 @@ function setupAlarms() {
     if (alarm.name === KEEPALIVE_INTERVAL_NAME) {
       // This fires periodically to keep the service worker alive
       if (connectionState === 'disconnected') {
-        connect();
+        // Silent reconnect from alarm: don't flicker badge
+        connect(true);
       } else if (ws && ws.readyState === WebSocket.OPEN) {
         send({ type: 'ping' });
       }
@@ -423,7 +437,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'reconnect') {
     disconnect();
-    loadConfig().then(() => connect());
+    // Explicit reconnect from user: show "..." badge
+    loadConfig().then(() => connect(false));
     sendResponse({ ok: true });
     return true;
   }
