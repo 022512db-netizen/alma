@@ -473,6 +473,8 @@ Reply normally with text (keep it short). Match the user's language. Discord sup
 CROSS-CHANNEL MESSAGING — Your text reply ONLY goes to THIS channel (${channelId}). To send to a DIFFERENT channel or DM:
 - \`alma discord send <channelId> "message" [--reply-to <messageId>]\` — send to another channel
 - \`alma discord dm <userId> "message"\` — DM a user
+- \`alma discord send-photo <channelId> <filePath> [caption]\` — send a photo to another channel
+- \`alma discord send-file <channelId> <filePath> [caption]\` — send a file to another channel
 - \`alma discord list\` — find channel IDs
 When the owner says "在群里发/回复" or "go post in the group", you MUST use \`alma discord send\` — just typing text stays in THIS conversation.
 

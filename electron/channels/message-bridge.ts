@@ -752,6 +752,8 @@ CROSS-PLATFORM COMMANDS — You can also interact with Discord:
 - \`alma discord list\` — list all Discord servers and channels you're in (USE THIS to find channel IDs!)
 - \`alma discord send <channelId> "message" [--reply-to <messageId>]\` — send to a Discord channel (with optional reply)
 - \`alma discord dm <userId> "message"\` — DM a Discord user
+- \`alma discord send-photo <channelId> <filePath> [caption]\` — send a photo to a Discord channel
+- \`alma discord send-file <channelId> <filePath> [caption]\` — send a file to a Discord channel
 - \`alma discord delete <channelId> <messageId>\` — delete a Discord message
 
 ⚠️ CRITICAL — SENDING TO OTHER CHATS: Your direct text reply ONLY goes to the CURRENT chat (the one you're in right now). If the owner asks you to "reply in a group", "go say X in Discord", or "在群里回复", you MUST use the appropriate CLI command via Bash tool. NEVER just type the text — it stays in THIS conversation. This is the #1 mistake you make.

@@ -1968,6 +1968,26 @@ Environment:
                 console.error('Error sending Discord message:', err.message || err);
                 process.exit(1);
             }
+        } else if (subcmd === 'send-photo' || subcmd === 'send-file') {
+            const channelId = args[2];
+            const filePath = args[3];
+            const caption = args.slice(4).join(' ') || undefined;
+            if (!channelId || !filePath) {
+                console.error(`Usage: alma discord ${subcmd} <channelId> <filePath> [caption]`);
+                process.exit(1);
+            }
+            try {
+                const endpoint = subcmd === 'send-photo' ? 'send-photo' : 'send-file';
+                const result = await api('POST', `/api/discord/channels/${channelId}/${endpoint}`, { filePath, caption });
+                if (result?.ok || result?.messageId) {
+                    console.log(`✅ ${subcmd === 'send-photo' ? 'Photo' : 'File'} sent to Discord channel ${channelId}`);
+                } else {
+                    console.error('Failed:', result?.error || 'unknown error');
+                }
+            } catch (err) {
+                console.error(`Error sending Discord ${subcmd}:`, err.message || err);
+                process.exit(1);
+            }
         } else if (subcmd === 'sticker') {
             const channelId = args[2];
             const stickerId = args[3];
@@ -2059,7 +2079,7 @@ Environment:
                 process.exit(1);
             }
         } else {
-            console.error('Usage: alma discord <list|send|dm|delete|sticker|sticker-list|sticker-find> [args]');
+            console.error('Usage: alma discord <list|send|send-photo|send-file|dm|delete|sticker|sticker-list|sticker-find> [args]');
             process.exit(1);
         }
         process.exit(0);

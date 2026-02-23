@@ -1906,6 +1906,36 @@ export class APIServer {
             }
         });
 
+        // ── Discord send-photo endpoint ──
+        this.app.post('/api/discord/channels/:channelId/send-photo', async (req, res) => {
+            try {
+                const channelId = req.params.channelId;
+                const { filePath, caption } = req.body;
+                if (!channelId) return res.status(400).json({ error: 'Invalid channelId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                const messageId = await this.discordBridge.sendPhoto(channelId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        // ── Discord send-file endpoint ──
+        this.app.post('/api/discord/channels/:channelId/send-file', async (req, res) => {
+            try {
+                const channelId = req.params.channelId;
+                const { filePath, caption } = req.body;
+                if (!channelId) return res.status(400).json({ error: 'Invalid channelId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+                if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                const messageId = await this.discordBridge.sendFile(channelId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         // ── Discord sticker endpoints ──
         this.app.post('/api/discord/channels/:channelId/sticker', async (req, res) => {
             try {
