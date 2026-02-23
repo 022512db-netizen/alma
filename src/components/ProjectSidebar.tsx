@@ -1052,7 +1052,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                             >
                                                 <div
                                                     className={cn(
-                                                        'group flex items-center justify-between px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
+                                                        'group flex items-center justify-between gap-1.5 px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
                                                         isGroupCollapsed
                                                             ? 'border-transparent hover:border-border/20 hover:bg-foreground/[0.025]'
                                                             : 'border-border/20 bg-foreground/[0.03]'
