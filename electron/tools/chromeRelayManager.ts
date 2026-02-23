@@ -485,20 +485,34 @@ class ChromeRelayManager {
     // Extension path management
     // -------------------------
 
-    getExtensionPath(): string {
+    private getBundledExtensionPath(): string {
         if (app.isPackaged) {
             return path.join(process.resourcesPath, 'chrome-extension');
         }
         return path.join(__dirname, '..', 'chrome-extension');
     }
 
+    private getStablePath(): string {
+        return path.join(os.homedir(), '.alma', 'chrome-extension');
+    }
+
+    getExtensionPath(): string {
+        // Always return the user-friendly stable path (~/.alma/chrome-extension/)
+        // Auto-copy from bundled path if not yet copied
+        const stablePath = this.getStablePath();
+        if (!existsSync(path.join(stablePath, 'manifest.json'))) {
+            this.copyExtensionToStablePath(23001);
+        }
+        return stablePath;
+    }
+
     copyExtensionToStablePath(port: number): string {
-        const stablePath = path.join(os.homedir(), '.alma', 'chrome-extension');
+        const stablePath = this.getStablePath();
 
         // Ensure target directory exists
         mkdirSync(stablePath, { recursive: true });
 
-        const sourcePath = this.getExtensionPath();
+        const sourcePath = this.getBundledExtensionPath();
 
         if (existsSync(sourcePath)) {
             // Copy all files from source to stable path
