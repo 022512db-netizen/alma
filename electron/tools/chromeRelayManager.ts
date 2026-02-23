@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { databaseService } from '../database-sqlite';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -466,19 +467,51 @@ class ChromeRelayManager {
 
     generateToken(): string {
         authToken = randomBytes(32).toString('hex');
+        this.persistToken(authToken);
         return authToken;
     }
 
     validateToken(token: string): boolean {
+        if (!authToken) {
+            this.loadToken();
+        }
         if (!authToken) return false;
         return token === authToken;
     }
 
     getToken(): string {
         if (!authToken) {
+            this.loadToken();
+        }
+        if (!authToken) {
             this.generateToken();
         }
         return authToken!;
+    }
+
+    private loadToken(): void {
+        try {
+            const settings = databaseService.getSettings();
+            if (settings) {
+                const data = JSON.parse(settings.settingsData);
+                if (data.chromeRelayAuthToken) {
+                    authToken = data.chromeRelayAuthToken;
+                }
+            }
+        } catch {
+            // Ignore errors during load
+        }
+    }
+
+    private persistToken(token: string): void {
+        try {
+            const settings = databaseService.getSettings();
+            const data = settings ? JSON.parse(settings.settingsData) : {};
+            data.chromeRelayAuthToken = token;
+            databaseService.saveSettings(JSON.stringify(data));
+        } catch {
+            // Ignore errors during persist
+        }
     }
 
     // -------------------------
