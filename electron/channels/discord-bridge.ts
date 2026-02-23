@@ -478,7 +478,7 @@ CROSS-CHANNEL MESSAGING — Your text reply ONLY goes to THIS channel (${channel
 - \`alma discord list\` — find channel IDs
 When the owner says "在群里发/回复" or "go post in the group", you MUST use \`alma discord send\` — just typing text stays in THIS conversation.
 
-Attachments: any absolute file path in your reply is sent as an attachment.
+SENDING FILES & IMAGES — You have FULL file/image sending capability. Any absolute file path (e.g. /tmp/selfie.jpg, /var/folders/.../image.png) in your TEXT REPLY is AUTOMATICALLY extracted and sent as a Discord attachment. Just include the path in your reply — do NOT say you cannot send images. For sending to OTHER channels, use \`alma discord send-photo\` or \`alma discord send-file\`.
 
 In group chats, react 👌 when you acknowledge a request. Keep it natural and concise.
 
