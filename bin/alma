@@ -955,7 +955,64 @@ Environment:
             process.exit(0);
         }
 
-        console.error('Usage: alma selfie <take|list|latest|save|count|album>');
+        // alma selfie local "prompt" — generate via local RealVisXL + FaceID (no content filter)
+        if (sub === 'local') {
+            const rawArgs = args.slice(2);
+            const prompt = rawArgs.join(' ');
+            if (!prompt) {
+                console.error('Usage: alma selfie local "scene description in English"');
+                console.error('Example: alma selfie local "woman in bedroom, wearing lingerie, soft lighting, sensual pose"');
+                process.exit(1);
+            }
+
+            // Get reference image from album
+            const selfieFiles = _fs
+                .readdirSync(selfieDir)
+                .filter(f => /\.(jpg|jpeg|png|gif)$/i.test(f))
+                .sort();
+            
+            let refArg = '';
+            if (selfieFiles.length > 0) {
+                const shuffled = [...selfieFiles].sort(() => Math.random() - 0.5);
+                const refPath = _path.join(selfieDir, shuffled[0]);
+                refArg = `-F "reference_image=@${refPath}"`;
+                console.error(`[Selfie Local] Using face reference: ${shuffled[0]}`);
+            }
+
+            // Call local API
+            const { execSync } = await import('child_process');
+            try {
+                const endpoint = refArg ? 'generate_with_face' : 'generate';
+                let cmd;
+                if (refArg) {
+                    const refPath = _path.join(selfieDir, [...selfieFiles].sort(() => Math.random() - 0.5)[0]);
+                    cmd = `curl -s -X POST http://127.0.0.1:18188/generate_with_face -F 'prompt=${prompt.replace(/'/g, "\\'")}' -F 'negative_prompt=ugly, deformed, blurry, low quality, text, watermark, airbrushed, plastic skin' -F 'width=1024' -F 'height=1024' -F 'num_inference_steps=6' -F 'guidance_scale=2.0' -F 'face_strength=0.7' -F "reference_image=@${refPath}"`;
+                } else {
+                    cmd = `curl -s -X POST http://127.0.0.1:18188/generate -H "Content-Type: application/json" -d '{"prompt":"${prompt.replace(/"/g, '\\"')}","negative_prompt":"ugly, deformed, blurry, low quality, text, watermark","width":1024,"height":1024,"num_inference_steps":6,"guidance_scale":2.0}'`;
+                }
+                console.error(`[Selfie Local] Generating with local model...`);
+                const output = execSync(cmd, { encoding: 'utf-8', timeout: 180000 });
+                const result = JSON.parse(output);
+                if (result.file_path) {
+                    console.log(result.file_path);
+                    console.error(`[Selfie Local] Generated in ${result.elapsed_seconds}s -> ${result.file_path}`);
+                } else {
+                    console.error('❌ Local generation failed:', output);
+                    process.exit(1);
+                }
+            } catch (err) {
+                if (err.message?.includes('ECONNREFUSED') || err.stderr?.includes('ECONNREFUSED') || err.stderr?.includes('Connection refused')) {
+                    console.error('❌ Local image server not running. Start it with:');
+                    console.error('   cd ~/.config/alma/z-image-turbo && nohup python3 server_realvis.py > /tmp/z-image-turbo.log 2>&1 &');
+                } else {
+                    console.error('❌ Local generation failed:', err.stderr || err.message);
+                }
+                process.exit(1);
+            }
+            process.exit(0);
+        }
+
+        console.error('Usage: alma selfie <take|local|list|latest|save|count|album>');
         process.exit(1);
     }
 
