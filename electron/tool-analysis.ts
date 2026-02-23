@@ -2,6 +2,7 @@ import { generateText } from 'ai';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
+import { chromeRelayManager } from './tools/chromeRelayManager';
 
 // Check if running on macOS
 const isMacOS = process.platform === 'darwin';
@@ -31,19 +32,20 @@ const TOOL_DESCRIPTIONS = {
     Skill: 'Invoke saved skills or workflows - the primary way to access extended capabilities like web search, memory, voice, reactions, notebooks, todos, and more',
     SlashCommand: 'Execute custom slash commands - useful when user types slash commands',
 
-    // Browser Interaction Tools
+    // Browser Interaction Tools (built-in clean browser, no user sessions)
+    // NOTE: When Chrome Relay is connected, prefer ChromeRelay tools instead
     BrowserOpen:
-        'Open a visible browser window to navigate and interact with web pages - use for form filling, clicking buttons, logging in, multi-step web flows, or any task requiring visual web interaction',
-    BrowserClick: 'Click an element in the browser by CSS selector',
-    BrowserType: 'Type text into input fields in the browser',
-    BrowserScreenshot: 'Take a screenshot of the browser window for visual analysis',
-    BrowserRead: 'Read browser page content as markdown text',
-    BrowserReadDom: 'Read all interactive DOM elements (buttons, links, inputs, etc.) to discover what can be clicked or typed into',
-    BrowserBack: 'Go back to the previous page in browser history',
-    BrowserForward: 'Go forward to the next page in browser history',
-    BrowserReload: 'Reload the current browser page',
-    BrowserEval: 'Execute JavaScript in the browser page context for advanced interactions',
-    BrowserClose: 'Close the browser window when done browsing',
+        'Open a built-in browser window (clean, no user sessions). If Chrome Relay is connected, prefer ChromeRelay tools instead for access to user sessions and cookies',
+    BrowserClick: 'Click an element in the built-in browser by CSS selector',
+    BrowserType: 'Type text into input fields in the built-in browser',
+    BrowserScreenshot: 'Take a screenshot of the built-in browser window',
+    BrowserRead: 'Read built-in browser page content as markdown text',
+    BrowserReadDom: 'Read all interactive DOM elements in the built-in browser',
+    BrowserBack: 'Go back to the previous page in built-in browser history',
+    BrowserForward: 'Go forward to the next page in built-in browser history',
+    BrowserReload: 'Reload the current built-in browser page',
+    BrowserEval: 'Execute JavaScript in the built-in browser page context',
+    BrowserClose: 'Close the built-in browser window when done browsing',
 
     // Chrome Relay Tools (control user's real Chrome browser with sessions/cookies intact)
     ChromeRelayListTabs:
@@ -125,6 +127,8 @@ const MACOS_OSASCRIPT_EXAMPLES = isMacOS
     : '';
 
 function buildToolAnalysisPrompt(mcpTools?: MCPToolInfo[]): string {
+    const chromeRelayConnected = chromeRelayManager.isConnected();
+
     const toolDescriptions = Object.entries(TOOL_DESCRIPTIONS)
         .map(([name, desc]) => `- ${name}: ${desc}`)
         .join('\n');
@@ -161,7 +165,9 @@ Guidelines:
 10. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them
 11. IMPORTANT: When selecting Task, you MUST also include TaskOutput - they always go together
 12. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput
-13. For interactive web tasks (filling forms, logging in, clicking buttons, navigating multi-page flows), include all Browser tools: BrowserOpen, BrowserClick, BrowserType, BrowserScreenshot, BrowserRead, BrowserReadDom, BrowserBack, BrowserForward, BrowserReload, BrowserEval, BrowserClose. Do NOT use Browser tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
+13. For interactive web tasks (filling forms, logging in, clicking buttons, navigating multi-page flows), prefer ChromeRelay tools if Chrome Relay is connected (see status below), otherwise use Browser tools. Do NOT use Browser/ChromeRelay tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
+
+IMPORTANT - Chrome Relay Status: ${chromeRelayConnected ? "CONNECTED - Chrome Relay is currently connected to the user's real Chrome browser. For ALL browser interaction tasks (navigating, clicking, typing, reading pages, screenshots), you MUST prefer ChromeRelay tools (ChromeRelayListTabs, ChromeRelayNavigate, ChromeRelayClick, ChromeRelayType, ChromeRelayScreenshot, ChromeRelayRead, ChromeRelayReadDom, ChromeRelayEval, ChromeRelayScroll, ChromeRelayBack, ChromeRelayForward) over the built-in Browser tools. ChromeRelay tools give access to the user's existing sessions, cookies, and logins. Only use built-in Browser tools if the user explicitly asks for a clean browser without their sessions." : 'NOT CONNECTED - Chrome Relay is not connected. Use built-in Browser tools (BrowserOpen, BrowserClick, etc.) for interactive web tasks.'}
 
 Example responses:
 - User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}
@@ -186,11 +192,21 @@ Example responses:
 - User asks "How do I configure memory in Alma?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma usage require Task agent with alma-guide subagent"}
 - User asks "What features does Alma have?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma features require Task agent with alma-guide subagent"}
 - User asks "How to set up a custom provider in Alma?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma configuration require Task agent with alma-guide subagent"}
-- User asks "What keyboard shortcuts are available?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma shortcuts require Task agent with alma-guide subagent"}
+- User asks "What keyboard shortcuts are available?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma shortcuts require Task agent with alma-guide subagent"}${
+        chromeRelayConnected
+            ? `
+- User asks "Log into my Jira and create a ticket": {"tools": ["ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "Chrome Relay is connected - use ChromeRelay tools for interactive web tasks with user sessions"}
+- User asks "Fill out the registration form on example.com": {"tools": ["ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "Chrome Relay is connected - prefer ChromeRelay for form interaction with user sessions"}
+- User asks "Open google.com and search for something": {"tools": ["ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "Chrome Relay is connected - use ChromeRelay for browsing with user sessions"}
+- User asks "Help me navigate this website": {"tools": ["ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward"], "reasoning": "Chrome Relay is connected - use ChromeRelay for website navigation with user sessions"}
+- User asks "Read the content of my browser tab": {"tools": ["ChromeRelayListTabs", "ChromeRelayRead"], "reasoning": "Chrome Relay is connected - use ChromeRelayRead to extract text content from user's Chrome tab"}
+- User asks "What's on my current browser page?": {"tools": ["ChromeRelayListTabs", "ChromeRelayRead"], "reasoning": "Chrome Relay is connected - reading page content prefers ChromeRelayRead over screenshot"}`
+            : `
 - User asks "Log into my Jira and create a ticket": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Interactive web form filling requires browser tools"}
 - User asks "Fill out the registration form on example.com": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Form interaction requires browser tools"}
 - User asks "Open google.com and search for something": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Interactive browsing with visual interaction requires browser tools"}
-- User asks "Help me navigate this website": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Website navigation and interaction requires browser tools"}${MACOS_OSASCRIPT_EXAMPLES}`;
+- User asks "Help me navigate this website": {"tools": ["BrowserOpen", "BrowserClick", "BrowserType", "BrowserScreenshot", "BrowserRead", "BrowserReadDom", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserEval", "BrowserClose"], "reasoning": "Website navigation and interaction requires browser tools"}`
+    }${MACOS_OSASCRIPT_EXAMPLES}`;
 }
 
 export interface AnalyzeToolsOptions {
@@ -312,6 +328,32 @@ Analyze this message and return the appropriate tools as JSON.`;
         const hasTaskOutput = validBuiltInTools.includes('TaskOutput');
         if (hasTask && !hasTaskOutput) {
             validBuiltInTools.push('TaskOutput');
+        }
+
+        // When Chrome Relay is connected and Browser tools were selected,
+        // also include corresponding ChromeRelay tools as a safety net
+        if (chromeRelayManager.isConnected()) {
+            const hasBrowserTools = validBuiltInTools.some(t => t.startsWith('Browser'));
+            if (hasBrowserTools) {
+                const chromeRelayTools: AnalyzableToolKey[] = [
+                    'ChromeRelayListTabs',
+                    'ChromeRelayNavigate',
+                    'ChromeRelayClick',
+                    'ChromeRelayType',
+                    'ChromeRelayScreenshot',
+                    'ChromeRelayRead',
+                    'ChromeRelayReadDom',
+                    'ChromeRelayEval',
+                    'ChromeRelayScroll',
+                    'ChromeRelayBack',
+                    'ChromeRelayForward',
+                ];
+                for (const tool of chromeRelayTools) {
+                    if (!validBuiltInTools.includes(tool)) {
+                        validBuiltInTools.push(tool);
+                    }
+                }
+            }
         }
 
         const totalToolCount = validBuiltInTools.length + validMcpTools.length;
