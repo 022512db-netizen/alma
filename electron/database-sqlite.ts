@@ -792,6 +792,10 @@ export class DatabaseService {
                 "UPDATE providers SET api_format = CASE WHEN is_response_api = 1 THEN 'openai-responses' ELSE 'openai-chat' END WHERE type = 'custom' AND api_format IS NULL"
             );
         } catch {}
+        // Migration: Add copilot_account_id column for multi-account GitHub Copilot support
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN copilot_account_id TEXT');
+        } catch {}
         // Migration: Add install_url column to plugins table for update checks
         try {
             this.sqlite.exec('ALTER TABLE plugins ADD COLUMN install_url TEXT');

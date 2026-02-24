@@ -4382,8 +4382,8 @@ export class APIServer {
                     break;
                 }
                 case 'copilot': {
-                    // GitHub Copilot - dynamically fetch models from API
-                    const copilotModels = await copilotService.getModels();
+                    // GitHub Copilot - dynamically fetch models from API (use provider's linked account if set)
+                    const copilotModels = await copilotService.getModels(provider.copilotAccountId ?? undefined);
                     modelsWithCapabilities = await Promise.all(
                         copilotModels.map(async model => ({
                             id: model.id,
@@ -5144,8 +5144,10 @@ export class APIServer {
             }
             case 'copilot': {
                 // GitHub Copilot uses OpenAI SDK with dynamic token
-                // The token is fetched from the copilotService which handles OAuth
-                const copilotToken = await copilotService.getToken();
+                // Use provider's linked account if set, otherwise fall back to first available
+                const copilotToken = provider.copilotAccountId
+                    ? await copilotService.getTokenForAccount(provider.copilotAccountId)
+                    : await copilotService.getToken();
                 const copilot = createOpenAI({
                     name: 'github-copilot',
                     apiKey: copilotToken.token,
@@ -5497,7 +5499,13 @@ export class APIServer {
                             apiProviderEnv = {
                                 OPENAI_BASE_URL: `http://localhost:${this.port}/proxy/${linkedProvider.id}`,
                                 // Special-case Copilot: it needs a short-lived OAuth token, not the stored "apiKey" field.
-                                OPENAI_API_KEY: linkedProvider.type === 'copilot' ? (await copilotService.getToken()).token : linkedProvider.apiKey,
+                                OPENAI_API_KEY:
+                                    linkedProvider.type === 'copilot'
+                                        ? (linkedProvider.copilotAccountId
+                                              ? await copilotService.getTokenForAccount(linkedProvider.copilotAccountId)
+                                              : await copilotService.getToken()
+                                          ).token
+                                        : linkedProvider.apiKey,
                             };
                             // Store linkedProviderId for model mapping in Responses API proxy
                             codexLinkedProviderId = linkedProvider.id;
@@ -6223,7 +6231,9 @@ export class APIServer {
             let apiKey = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
 
             if (provider.type === 'copilot') {
-                const copilotToken = await copilotService.getToken();
+                const copilotToken = provider.copilotAccountId
+                    ? await copilotService.getTokenForAccount(provider.copilotAccountId)
+                    : await copilotService.getToken();
                 apiKey = copilotToken.token;
             }
 

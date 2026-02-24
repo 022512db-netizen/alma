@@ -246,16 +246,27 @@ export interface CopilotUserResponse {
     avatar: string;
 }
 
+// Copilot account info (multi-account support)
+export interface CopilotAccountInfo {
+    id: string; // GitHub username
+    username: string;
+    avatar: string;
+}
+
 // Expose GitHub Copilot OAuth API
 contextBridge.exposeInMainWorld('copilot', {
     getAuthMessage: (headers?: Record<string, string>) => ipcRenderer.invoke('copilot-get-auth-message', headers) as Promise<CopilotAuthResponse>,
     getCopilotToken: (deviceCode: string, headers?: Record<string, string>) =>
         ipcRenderer.invoke('copilot-get-copilot-token', deviceCode, headers) as Promise<CopilotTokenResponse>,
-    saveCopilotToken: (accessToken: string) => ipcRenderer.invoke('copilot-save-copilot-token', accessToken) as Promise<void>,
+    saveCopilotToken: (accessToken: string) => ipcRenderer.invoke('copilot-save-copilot-token', accessToken) as Promise<CopilotAccountInfo>,
     getToken: (headers?: Record<string, string>) => ipcRenderer.invoke('copilot-get-token', headers) as Promise<CopilotApiTokenResponse>,
-    logout: () => ipcRenderer.invoke('copilot-logout') as Promise<void>,
+    getTokenForAccount: (accountId: string, headers?: Record<string, string>) =>
+        ipcRenderer.invoke('copilot-get-token-for-account', accountId, headers) as Promise<CopilotApiTokenResponse>,
+    logout: (accountId?: string) => ipcRenderer.invoke('copilot-logout', accountId) as Promise<void>,
     getUser: (accessToken: string) => ipcRenderer.invoke('copilot-get-user', accessToken) as Promise<CopilotUserResponse>,
     isAuthenticated: () => ipcRenderer.invoke('copilot-is-authenticated') as Promise<boolean>,
+    listAccounts: () => ipcRenderer.invoke('copilot-list-accounts') as Promise<CopilotAccountInfo[]>,
+    removeAccount: (accountId: string) => ipcRenderer.invoke('copilot-remove-account', accountId) as Promise<void>,
 });
 
 // Claude Subscribe (Pro/Max) OAuth types

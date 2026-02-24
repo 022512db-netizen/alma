@@ -1973,14 +1973,26 @@ export function NewProvidersSettings() {
                                                         <GithubCopilotSettings
                                                             providerId={provider.id}
                                                             isAuthed={!!provider.apiKey}
-                                                            onAuthSuccess={() => {
-                                                                // After successful auth, set a placeholder API key
+                                                            copilotAccountId={provider.copilotAccountId ?? undefined}
+                                                            onAuthSuccess={accountId => {
+                                                                // After successful auth, set a placeholder API key and link account
                                                                 // The actual token is managed by copilotService
                                                                 handleApiKeyChange(provider.id, 'copilot-oauth-token');
+                                                                // Save the copilotAccountId on the provider
+                                                                apiClient.updateProvider(provider.id, { copilotAccountId: accountId }).then(() => {
+                                                                    setProviders(prev =>
+                                                                        prev.map(p => (p.id === provider.id ? { ...p, copilotAccountId: accountId } : p))
+                                                                    );
+                                                                });
                                                                 fetchProviderModels(provider.id);
                                                             }}
                                                             onLogout={() => {
                                                                 handleApiKeyChange(provider.id, '');
+                                                                // Clear the copilotAccountId on the provider
+                                                                apiClient.updateProvider(provider.id, { copilotAccountId: null });
+                                                                setProviders(prev =>
+                                                                    prev.map(p => (p.id === provider.id ? { ...p, copilotAccountId: null } : p))
+                                                                );
                                                             }}
                                                         />
                                                     ) : predefinedProvider.type === 'claude-subscription' ? (

@@ -2,62 +2,73 @@ import { useState, useCallback, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Check, Copy, ExternalLink, Github, Loader2, LogOut, User } from 'lucide-react';
+import { Check, Copy, ExternalLink, Github, Loader2, LogOut, Plus, User, Users, X } from 'lucide-react';
 import { writeTextToClipboard } from '@/lib/clipboard';
 
 interface GithubCopilotSettingsProps {
     providerId: string;
     isAuthed: boolean;
-    onAuthSuccess: () => void;
+    copilotAccountId?: string;
+    onAuthSuccess: (accountId: string) => void;
     onLogout: () => void;
 }
 
-interface CopilotUserInfo {
+interface CopilotAccountInfo {
+    id: string;
     username: string;
     avatar: string;
 }
 
-type AuthStep = 'idle' | 'getting_code' | 'waiting_auth' | 'getting_token' | 'success' | 'error';
+type AddAccountStep = 'getting_code' | 'waiting_auth' | 'getting_token' | 'error';
 
-export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initialIsAuthed, onAuthSuccess, onLogout }: GithubCopilotSettingsProps) {
-    // providerId is passed for future use (e.g., multiple Copilot accounts)
+export function GithubCopilotSettings({
+    providerId: _providerId,
+    isAuthed: initialIsAuthed,
+    copilotAccountId,
+    onAuthSuccess,
+    onLogout,
+}: GithubCopilotSettingsProps) {
     void _providerId;
 
-    const [authStep, setAuthStep] = useState<AuthStep>('idle');
-    const [deviceCode, setDeviceCode] = useState<string>('');
-    const [userCode, setUserCode] = useState<string>('');
-    const [verificationUri, setVerificationUri] = useState<string>('');
-    const [copied, setCopied] = useState(false);
-    const [error, setError] = useState<string>('');
     const [isAuthed, setIsAuthed] = useState(initialIsAuthed);
-    const [userInfo, setUserInfo] = useState<CopilotUserInfo | null>(null);
     const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+    // Multi-account state
+    const [accounts, setAccounts] = useState<CopilotAccountInfo[]>([]);
+    const [linkedAccount, setLinkedAccount] = useState<CopilotAccountInfo | null>(null);
+    const [showAccountPicker, setShowAccountPicker] = useState(false);
+    // "Add account" OAuth flow — separate from main auth state
+    const [addAccountStep, setAddAccountStep] = useState<AddAccountStep | null>(null);
+    const [deviceCode, setDeviceCode] = useState('');
+    const [userCode, setUserCode] = useState('');
+    const [verificationUri, setVerificationUri] = useState('');
+    const [copied, setCopied] = useState(false);
+    const [error, setError] = useState('');
 
     // Check initial authentication status
     useEffect(() => {
         const checkAuth = async () => {
             try {
+                // isAuthenticated() triggers legacy token migration, so call it first
                 const authenticated = await window.copilot?.isAuthenticated();
                 setIsAuthed(authenticated || false);
-                if (authenticated) {
-                    // Try to get user info
-                    try {
-                        const tokenResponse = await window.copilot?.getToken();
-                        if (tokenResponse && !tokenResponse.error) {
-                            // Token is valid, we're authenticated
-                            setAuthStep('success');
-                            // If parent doesn't know about auth yet, notify it
-                            // so it can set the placeholder apiKey and fetch models
-                            if (!initialIsAuthed) {
-                                onAuthSuccess();
-                            }
-                        }
-                    } catch {
-                        // Token might be expired, but we're still "authenticated"
-                        setAuthStep('success');
-                        if (!initialIsAuthed) {
-                            onAuthSuccess();
-                        }
+
+                if (!authenticated) return;
+
+                // Load accounts after migration has happened
+                const allAccounts = (await window.copilot?.listAccounts()) || [];
+                setAccounts(allAccounts);
+
+                if (copilotAccountId) {
+                    const found = allAccounts.find(a => a.id === copilotAccountId);
+                    setLinkedAccount(found || null);
+                    if (!initialIsAuthed) {
+                        onAuthSuccess(copilotAccountId);
+                    }
+                } else if (allAccounts.length > 0) {
+                    // Legacy: authenticated but no copilotAccountId on provider yet
+                    setLinkedAccount(allAccounts[0]);
+                    if (!initialIsAuthed) {
+                        onAuthSuccess(allAccounts[0].id);
                     }
                 }
             } catch (err) {
@@ -67,12 +78,25 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
             }
         };
         checkAuth();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // Step 1: Get device code
-    const handleStartAuth = useCallback(async () => {
-        setAuthStep('getting_code');
+    const reloadAccounts = useCallback(async () => {
+        try {
+            const allAccounts = (await window.copilot?.listAccounts()) || [];
+            setAccounts(allAccounts);
+            return allAccounts;
+        } catch {
+            return [];
+        }
+    }, []);
+
+    // ── Add account OAuth flow ──────────────────────────────────────────
+
+    const handleStartAddAccount = useCallback(async () => {
+        setAddAccountStep('getting_code');
         setError('');
+        setShowAccountPicker(false);
 
         try {
             const response = await window.copilot?.getAuthMessage();
@@ -80,18 +104,17 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
                 setDeviceCode(response.device_code);
                 setUserCode(response.user_code);
                 setVerificationUri(response.verification_uri);
-                setAuthStep('waiting_auth');
+                setAddAccountStep('waiting_auth');
             } else {
                 throw new Error('Failed to get device code');
             }
         } catch (err) {
             console.error('Failed to get device code:', err);
             setError(err instanceof Error ? err.message : 'Failed to start authentication');
-            setAuthStep('error');
+            setAddAccountStep('error');
         }
     }, []);
 
-    // Step 2: Copy user code
     const handleCopyCode = useCallback(async () => {
         try {
             await writeTextToClipboard(userCode);
@@ -102,40 +125,33 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
         }
     }, [userCode]);
 
-    // Step 3: Open verification URL
     const handleOpenVerificationUrl = useCallback(() => {
         if (verificationUri) {
             window.systemFile?.openExternal(verificationUri);
         }
     }, [verificationUri]);
 
-    // Step 4: Get token after user authorizes
-    const handleGetToken = useCallback(async () => {
+    const handleCompleteAuth = useCallback(async () => {
         if (!deviceCode) return;
 
-        setAuthStep('getting_token');
+        setAddAccountStep('getting_token');
         setError('');
 
         try {
-            // Poll for access token
             const tokenResponse = await window.copilot?.getCopilotToken(deviceCode);
 
             if (tokenResponse?.access_token) {
-                // Save the access token
-                await window.copilot?.saveCopilotToken(tokenResponse.access_token);
+                const accountInfo = await window.copilot?.saveCopilotToken(tokenResponse.access_token);
 
-                // Get user info
-                const user = await window.copilot?.getUser(tokenResponse.access_token);
-                if (user) {
-                    setUserInfo({
-                        username: user.login,
-                        avatar: user.avatar,
-                    });
+                if (accountInfo) {
+                    setLinkedAccount(accountInfo);
+                    setIsAuthed(true);
+                    setAddAccountStep(null);
+                    await reloadAccounts();
+                    onAuthSuccess(accountInfo.id);
+                } else {
+                    throw new Error('Failed to save token');
                 }
-
-                setIsAuthed(true);
-                setAuthStep('success');
-                onAuthSuccess();
             } else if (tokenResponse?.error) {
                 throw new Error(tokenResponse.error_description || tokenResponse.error);
             } else {
@@ -144,34 +160,150 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
         } catch (err) {
             console.error('Failed to get token:', err);
             setError(err instanceof Error ? err.message : 'Failed to complete authentication');
-            setAuthStep('error');
+            setAddAccountStep('error');
         }
-    }, [deviceCode, onAuthSuccess]);
+    }, [deviceCode, onAuthSuccess, reloadAccounts]);
 
-    // Logout
+    const handleCancelAddAccount = useCallback(() => {
+        setAddAccountStep(null);
+        setError('');
+        setDeviceCode('');
+        setUserCode('');
+        setVerificationUri('');
+    }, []);
+
+    // ── Account switching ───────────────────────────────────────────────
+
+    const handlePickAccount = useCallback(
+        (account: CopilotAccountInfo) => {
+            setLinkedAccount(account);
+            setIsAuthed(true);
+            setShowAccountPicker(false);
+            setAddAccountStep(null);
+            onAuthSuccess(account.id);
+        },
+        [onAuthSuccess]
+    );
+
     const handleLogout = useCallback(async () => {
         try {
-            await window.copilot?.logout();
             setIsAuthed(false);
-            setUserInfo(null);
-            setAuthStep('idle');
-            setDeviceCode('');
-            setUserCode('');
-            setVerificationUri('');
+            setLinkedAccount(null);
+            setAddAccountStep(null);
             onLogout();
         } catch (err) {
             console.error('Failed to logout:', err);
         }
     }, [onLogout]);
 
-    // Reset to try again
-    const handleReset = useCallback(() => {
-        setAuthStep('idle');
-        setError('');
-        setDeviceCode('');
-        setUserCode('');
-        setVerificationUri('');
-    }, []);
+    const handleRemoveAccount = useCallback(
+        async (accountId: string) => {
+            try {
+                await window.copilot?.removeAccount(accountId);
+                const remaining = await reloadAccounts();
+                if (linkedAccount?.id === accountId) {
+                    if (remaining.length > 0) {
+                        // Switch to another account
+                        setLinkedAccount(remaining[0]);
+                        onAuthSuccess(remaining[0].id);
+                    } else {
+                        handleLogout();
+                    }
+                }
+            } catch (err) {
+                console.error('Failed to remove account:', err);
+            }
+        },
+        [linkedAccount, handleLogout, reloadAccounts, onAuthSuccess]
+    );
+
+    // ── OAuth flow UI (shared between initial auth and add-account) ─────
+
+    const renderOAuthFlow = () => {
+        if (!addAccountStep) return null;
+
+        return (
+            <div className="space-y-4">
+                {/* Cancel bar */}
+                <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">{isAuthed ? 'Add another GitHub account' : 'Connect GitHub account'}</span>
+                    <Button variant="ghost" size="sm" onClick={handleCancelAddAccount}>
+                        <X className="h-4 w-4" />
+                    </Button>
+                </div>
+
+                {addAccountStep === 'getting_code' && (
+                    <div className="flex items-center justify-center py-4">
+                        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                        <span className="ml-2 text-sm text-muted-foreground">Getting authorization code...</span>
+                    </div>
+                )}
+
+                {addAccountStep === 'waiting_auth' && (
+                    <div className="space-y-4">
+                        <div className="rounded-lg border p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <span className="text-sm font-medium">Step 1: Copy this code</span>
+                                <Badge variant="outline">Required</Badge>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <code className="flex-1 px-4 py-3 bg-muted rounded-md text-center text-lg font-mono font-bold tracking-widest">{userCode}</code>
+                                <Button variant="outline" size="icon" onClick={handleCopyCode}>
+                                    {copied ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4" />}
+                                </Button>
+                            </div>
+                        </div>
+
+                        <div className="rounded-lg border p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <span className="text-sm font-medium">Step 2: Open GitHub & paste the code</span>
+                                <Badge variant="outline">Required</Badge>
+                            </div>
+                            <Button variant="outline" onClick={handleOpenVerificationUrl} className="w-full">
+                                <ExternalLink className="h-4 w-4 mr-2" />
+                                Open GitHub Verification Page
+                            </Button>
+                        </div>
+
+                        <div className="rounded-lg border p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <span className="text-sm font-medium">Step 3: Click here after authorizing</span>
+                                <Badge variant="outline">Final step</Badge>
+                            </div>
+                            <Button onClick={handleCompleteAuth} className="w-full">
+                                I've Authorized on GitHub
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
+                {addAccountStep === 'getting_token' && (
+                    <div className="flex items-center justify-center py-4">
+                        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                        <span className="ml-2 text-sm text-muted-foreground">Completing authentication...</span>
+                    </div>
+                )}
+
+                {addAccountStep === 'error' && (
+                    <div className="space-y-3">
+                        <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-4">
+                            <p className="text-sm text-red-600 dark:text-red-400">{error || 'An error occurred during authentication'}</p>
+                        </div>
+                        <div className="flex gap-2">
+                            <Button variant="outline" onClick={handleStartAddAccount} className="flex-1">
+                                Try Again
+                            </Button>
+                            <Button variant="outline" onClick={handleCancelAddAccount} className="flex-1">
+                                Cancel
+                            </Button>
+                        </div>
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    // ── Render ───────────────────────────────────────────────────────────
 
     if (isCheckingAuth) {
         return (
@@ -182,39 +314,103 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
         );
     }
 
-    // Show authenticated state
-    if (isAuthed && authStep === 'success') {
+    // Authenticated: always show account card, plus optional add-account flow below
+    if (isAuthed && linkedAccount) {
         return (
             <div className="space-y-4">
-                <div className="flex items-center gap-4 p-4 rounded-lg border bg-muted/30 border-border/50">
+                {/* Current account card */}
+                <div className="space-y-3 p-4 rounded-lg border bg-muted/30 border-border/50">
                     <div className="flex items-center gap-3">
-                        <Avatar className="h-10 w-10">
-                            <AvatarImage src={userInfo?.avatar} alt={userInfo?.username} />
+                        <Avatar className="h-10 w-10 shrink-0">
+                            <AvatarImage src={linkedAccount.avatar} alt={linkedAccount.username} />
                             <AvatarFallback>
                                 <User className="h-5 w-5" />
                             </AvatarFallback>
                         </Avatar>
-                        <div>
+                        <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
                                 <Badge variant="secondary" className="text-xs font-medium">
                                     <Check className="h-3 w-3 mr-1 text-emerald-600 dark:text-emerald-400" />
                                     Authenticated
                                 </Badge>
                             </div>
-                            {userInfo?.username && <p className="text-sm text-muted-foreground mt-1">Signed in as @{userInfo.username}</p>}
+                            <p className="text-sm text-muted-foreground mt-1 truncate">Signed in as @{linkedAccount.username}</p>
                         </div>
                     </div>
-                    <Button variant="outline" size="sm" onClick={handleLogout} className="ml-auto">
-                        <LogOut className="h-4 w-4 mr-2" />
-                        Logout
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        {accounts.length > 1 && (
+                            <Button variant="outline" size="sm" onClick={() => setShowAccountPicker(!showAccountPicker)}>
+                                <Users className="h-4 w-4 mr-2" />
+                                Switch
+                            </Button>
+                        )}
+                        {!addAccountStep && (
+                            <Button variant="outline" size="sm" onClick={handleStartAddAccount}>
+                                <Plus className="h-4 w-4 mr-2" />
+                                Add Account
+                            </Button>
+                        )}
+                        <Button variant="outline" size="sm" onClick={handleLogout}>
+                            <LogOut className="h-4 w-4 mr-2" />
+                            Disconnect
+                        </Button>
+                    </div>
                 </div>
-                <p className="text-xs text-muted-foreground">Your GitHub Copilot subscription is connected. You can now use Copilot models in your chats.</p>
+
+                {/* Account picker */}
+                {showAccountPicker && (
+                    <div className="rounded-lg border p-4 space-y-3">
+                        <span className="text-sm font-medium">Switch GitHub Account</span>
+                        <div className="space-y-2">
+                            {accounts.map(account => (
+                                <div
+                                    key={account.id}
+                                    className={`flex items-center gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
+                                        linkedAccount.id === account.id ? 'border-primary/50 bg-primary/5' : 'border-border/50 hover:bg-muted/50'
+                                    }`}
+                                    onClick={() => handlePickAccount(account)}
+                                >
+                                    <Avatar className="h-8 w-8 shrink-0">
+                                        <AvatarImage src={account.avatar} alt={account.username} />
+                                        <AvatarFallback>
+                                            <User className="h-4 w-4" />
+                                        </AvatarFallback>
+                                    </Avatar>
+                                    <span className="flex-1 text-left text-sm font-medium truncate">@{account.username}</span>
+                                    {linkedAccount.id === account.id && (
+                                        <Badge variant="secondary" className="text-xs shrink-0">
+                                            Active
+                                        </Badge>
+                                    )}
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 px-2 shrink-0 text-muted-foreground hover:text-destructive"
+                                        onClick={e => {
+                                            e.stopPropagation();
+                                            handleRemoveAccount(account.id);
+                                        }}
+                                    >
+                                        <LogOut className="h-3 w-3" />
+                                    </Button>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Add account OAuth flow — shown below the card */}
+                {renderOAuthFlow()}
+
+                <p className="text-xs text-muted-foreground">
+                    Your GitHub Copilot subscription is connected. You can now use Copilot models in your chats.
+                    {accounts.length > 1 && ` (${accounts.length} accounts available)`}
+                </p>
             </div>
         );
     }
 
-    // Show OAuth flow steps
+    // Not authenticated: show initial connect UI
     return (
         <div className="space-y-4">
             <div className="rounded-lg border p-4 bg-muted/30">
@@ -229,74 +425,49 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
                 </div>
             </div>
 
-            {authStep === 'idle' && (
-                <Button onClick={handleStartAuth} className="w-full">
+            {/* If there are existing accounts, show option to pick one */}
+            {accounts.length > 0 && !addAccountStep && (
+                <div className="rounded-lg border p-4 space-y-3">
+                    <span className="text-sm font-medium">Use an existing account</span>
+                    <div className="space-y-2">
+                        {accounts.map(account => (
+                            <div
+                                key={account.id}
+                                className="flex items-center gap-3 p-3 rounded-md border border-border/50 cursor-pointer hover:bg-muted/50 transition-colors"
+                                onClick={() => handlePickAccount(account)}
+                            >
+                                <Avatar className="h-8 w-8 shrink-0">
+                                    <AvatarImage src={account.avatar} alt={account.username} />
+                                    <AvatarFallback>
+                                        <User className="h-4 w-4" />
+                                    </AvatarFallback>
+                                </Avatar>
+                                <span className="flex-1 text-left text-sm font-medium truncate">@{account.username}</span>
+                                <Button variant="outline" size="sm">
+                                    Use
+                                </Button>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="relative">
+                        <div className="absolute inset-0 flex items-center">
+                            <span className="w-full border-t" />
+                        </div>
+                        <div className="relative flex justify-center text-xs uppercase">
+                            <span className="bg-background px-2 text-muted-foreground">or</span>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* OAuth flow or connect button */}
+            {addAccountStep ? (
+                renderOAuthFlow()
+            ) : (
+                <Button onClick={handleStartAddAccount} className="w-full">
                     <Github className="h-4 w-4 mr-2" />
-                    Connect GitHub Account
+                    {accounts.length > 0 ? 'Connect Another GitHub Account' : 'Connect GitHub Account'}
                 </Button>
-            )}
-
-            {authStep === 'getting_code' && (
-                <div className="flex items-center justify-center py-4">
-                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                    <span className="ml-2 text-sm text-muted-foreground">Getting authorization code...</span>
-                </div>
-            )}
-
-            {authStep === 'waiting_auth' && (
-                <div className="space-y-4">
-                    <div className="rounded-lg border p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium">Step 1: Copy this code</span>
-                            <Badge variant="outline">Required</Badge>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <code className="flex-1 px-4 py-3 bg-muted rounded-md text-center text-lg font-mono font-bold tracking-widest">{userCode}</code>
-                            <Button variant="outline" size="icon" onClick={handleCopyCode}>
-                                {copied ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4" />}
-                            </Button>
-                        </div>
-                    </div>
-
-                    <div className="rounded-lg border p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium">Step 2: Open GitHub & paste the code</span>
-                            <Badge variant="outline">Required</Badge>
-                        </div>
-                        <Button variant="outline" onClick={handleOpenVerificationUrl} className="w-full">
-                            <ExternalLink className="h-4 w-4 mr-2" />
-                            Open GitHub Verification Page
-                        </Button>
-                    </div>
-
-                    <div className="rounded-lg border p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium">Step 3: Click here after authorizing</span>
-                            <Badge variant="outline">Final step</Badge>
-                        </div>
-                        <Button onClick={handleGetToken} className="w-full">
-                            I've Authorized on GitHub
-                        </Button>
-                    </div>
-                </div>
-            )}
-
-            {authStep === 'getting_token' && (
-                <div className="flex items-center justify-center py-4">
-                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                    <span className="ml-2 text-sm text-muted-foreground">Completing authentication...</span>
-                </div>
-            )}
-
-            {authStep === 'error' && (
-                <div className="space-y-3">
-                    <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-4">
-                        <p className="text-sm text-red-600 dark:text-red-400">{error || 'An error occurred during authentication'}</p>
-                    </div>
-                    <Button variant="outline" onClick={handleReset} className="w-full">
-                        Try Again
-                    </Button>
-                </div>
             )}
         </div>
     );

@@ -1878,8 +1878,12 @@ ipcMain.handle('copilot-get-token', async (_, headers?: Record<string, string>) 
     return copilotService.getToken(headers);
 });
 
-ipcMain.handle('copilot-logout', async () => {
-    const result = await copilotService.logout();
+ipcMain.handle('copilot-get-token-for-account', async (_, accountId: string, headers?: Record<string, string>) => {
+    return copilotService.getTokenForAccount(accountId, headers);
+});
+
+ipcMain.handle('copilot-logout', async (_, accountId?: string) => {
+    const result = await copilotService.logout(accountId);
     // Clear models cache after logout
     copilotService.clearModelsCache();
     return result;
@@ -1891,6 +1895,15 @@ ipcMain.handle('copilot-get-user', async (_, accessToken: string) => {
 
 ipcMain.handle('copilot-is-authenticated', async () => {
     return copilotService.isAuthenticated();
+});
+
+ipcMain.handle('copilot-list-accounts', async () => {
+    return copilotService.listAccounts();
+});
+
+ipcMain.handle('copilot-remove-account', async (_, accountId: string) => {
+    await copilotService.removeAccount(accountId);
+    copilotService.clearModelsCache();
 });
 
 // Claude Subscribe (Pro/Max) OAuth IPC handlers

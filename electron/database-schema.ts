@@ -358,6 +358,8 @@ export const providers = sqliteTable('providers', {
         haikuModel?: string; // ANTHROPIC_DEFAULT_HAIKU_MODEL
         subagentModel?: string; // CLAUDE_CODE_SUBAGENT_MODEL
     }>(),
+    // GitHub Copilot multi-account: links this provider to a specific GitHub account
+    copilotAccountId: text('copilot_account_id'),
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

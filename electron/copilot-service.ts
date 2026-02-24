@@ -12,7 +12,8 @@ const CONFIG = {
         COPILOT_TOKEN: 'https://api.github.com/copilot_internal/v2/token',
         COPILOT_MODELS: 'https://api.githubcopilot.com/models',
     },
-    TOKEN_FILE_NAME: '.copilot_token',
+    ACCOUNTS_DIR_NAME: '.copilot_accounts',
+    LEGACY_TOKEN_FILE_NAME: '.copilot_token',
     POLLING: {
         MAX_ATTEMPTS: 12,
         INITIAL_DELAY_MS: 5000,
@@ -78,6 +79,13 @@ export interface CopilotModel {
     useResponses?: boolean;
 }
 
+/** Stored metadata for a GitHub account */
+export interface CopilotAccountInfo {
+    id: string; // GitHub username (unique identifier)
+    username: string;
+    avatar: string;
+}
+
 // Raw model response from Copilot API
 interface CopilotModelApiResponse {
     id: string;
@@ -114,20 +122,230 @@ class CopilotServiceError extends Error {
 
 class CopilotService {
     private headers: Record<string, string>;
-    private tokenFilePath: string;
-    private cachedCopilotToken: CopilotTokenResponse | null = null;
+    private accountsDir: string;
+    private legacyTokenFilePath: string;
+    // Per-account cached Copilot API tokens (short-lived bearer tokens)
+    private cachedCopilotTokens: Map<string, CopilotTokenResponse> = new Map();
     private cachedModels: CopilotModel[] | null = null;
     private modelsCacheTime: number = 0;
     private static readonly MODELS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+    private migrationDone = false;
 
     constructor() {
         this.headers = { ...CONFIG.DEFAULT_HEADERS };
-        this.tokenFilePath = this.getTokenFilePath();
+        this.accountsDir = path.join(app.getPath('userData'), CONFIG.ACCOUNTS_DIR_NAME);
+        this.legacyTokenFilePath = path.join(app.getPath('userData'), CONFIG.LEGACY_TOKEN_FILE_NAME);
     }
 
-    private getTokenFilePath(): string {
-        return path.join(app.getPath('userData'), CONFIG.TOKEN_FILE_NAME);
+    // =========================================================================
+    // Directory and file helpers
+    // =========================================================================
+
+    private async ensureAccountsDir(): Promise<void> {
+        if (!fs.existsSync(this.accountsDir)) {
+            await fs.promises.mkdir(this.accountsDir, { recursive: true });
+        }
     }
+
+    private getAccountTokenPath(accountId: string): string {
+        return path.join(this.accountsDir, `${accountId}.token`);
+    }
+
+    private getAccountMetaPath(accountId: string): string {
+        return path.join(this.accountsDir, `${accountId}.json`);
+    }
+
+    // =========================================================================
+    // Legacy migration: .copilot_token → .copilot_accounts/
+    // =========================================================================
+
+    /**
+     * Migrate legacy single-file token to multi-account storage.
+     * On first call, if a .copilot_token file exists but no accounts dir,
+     * we create a "default" account from the legacy token and fetch user info.
+     */
+    private async migrateLegacyToken(): Promise<void> {
+        if (this.migrationDone) return;
+        this.migrationDone = true;
+
+        try {
+            await fs.promises.access(this.legacyTokenFilePath);
+        } catch {
+            // No legacy token file, nothing to migrate
+            return;
+        }
+
+        // Check if we already have accounts
+        const accounts = await this.listAccounts();
+        if (accounts.length > 0) {
+            // Already migrated, clean up legacy file
+            try {
+                await fs.promises.unlink(this.legacyTokenFilePath);
+            } catch {
+                // ignore
+            }
+            return;
+        }
+
+        // Read legacy token
+        try {
+            const encryptedToken = await fs.promises.readFile(this.legacyTokenFilePath);
+            let accessToken: string;
+
+            if (!safeStorage.isEncryptionAvailable()) {
+                accessToken = encryptedToken.toString('utf8');
+            } else {
+                accessToken = safeStorage.decryptString(Buffer.from(encryptedToken));
+            }
+
+            if (!accessToken) return;
+
+            // Try to get user info for this token
+            let username = 'default';
+            let avatar = '';
+            try {
+                const user = await this.getUser(accessToken);
+                username = user.login;
+                avatar = user.avatar;
+            } catch {
+                // Can't get user info, use defaults
+            }
+
+            // Save as a new account
+            await this.saveAccountToken(username, accessToken);
+            await this.saveAccountMeta({ id: username, username, avatar });
+
+            // Remove legacy file
+            try {
+                await fs.promises.unlink(this.legacyTokenFilePath);
+            } catch {
+                // ignore
+            }
+
+            console.log(`[Copilot] Migrated legacy token to account: ${username}`);
+        } catch (error) {
+            console.error('[Copilot] Failed to migrate legacy token:', error);
+        }
+    }
+
+    // =========================================================================
+    // Account token storage (encrypted)
+    // =========================================================================
+
+    private async saveAccountToken(accountId: string, accessToken: string): Promise<void> {
+        await this.ensureAccountsDir();
+        const tokenPath = this.getAccountTokenPath(accountId);
+
+        if (!safeStorage.isEncryptionAvailable()) {
+            await fs.promises.writeFile(tokenPath, accessToken, 'utf8');
+            return;
+        }
+
+        const encrypted = safeStorage.encryptString(accessToken);
+        await fs.promises.writeFile(tokenPath, encrypted);
+    }
+
+    private async getAccountAccessToken(accountId: string): Promise<string | null> {
+        const tokenPath = this.getAccountTokenPath(accountId);
+        try {
+            await fs.promises.access(tokenPath);
+            const data = await fs.promises.readFile(tokenPath);
+
+            if (!safeStorage.isEncryptionAvailable()) {
+                return data.toString('utf8');
+            }
+            return safeStorage.decryptString(Buffer.from(data));
+        } catch {
+            return null;
+        }
+    }
+
+    // =========================================================================
+    // Account metadata storage
+    // =========================================================================
+
+    private async saveAccountMeta(info: CopilotAccountInfo): Promise<void> {
+        await this.ensureAccountsDir();
+        const metaPath = this.getAccountMetaPath(info.id);
+        await fs.promises.writeFile(metaPath, JSON.stringify(info), 'utf8');
+    }
+
+    async getAccountMeta(accountId: string): Promise<CopilotAccountInfo | null> {
+        const metaPath = this.getAccountMetaPath(accountId);
+        try {
+            const data = await fs.promises.readFile(metaPath, 'utf8');
+            return JSON.parse(data) as CopilotAccountInfo;
+        } catch {
+            return null;
+        }
+    }
+
+    // =========================================================================
+    // Public: Multi-account management
+    // =========================================================================
+
+    /**
+     * List all stored GitHub accounts.
+     */
+    async listAccounts(): Promise<CopilotAccountInfo[]> {
+        await this.ensureAccountsDir();
+        try {
+            const files = await fs.promises.readdir(this.accountsDir);
+            const metaFiles = files.filter(f => f.endsWith('.json'));
+            const accounts: CopilotAccountInfo[] = [];
+
+            for (const file of metaFiles) {
+                try {
+                    const data = await fs.promises.readFile(path.join(this.accountsDir, file), 'utf8');
+                    accounts.push(JSON.parse(data) as CopilotAccountInfo);
+                } catch {
+                    // Skip corrupt metadata files
+                }
+            }
+
+            return accounts;
+        } catch {
+            return [];
+        }
+    }
+
+    /**
+     * Remove a specific account (token + metadata).
+     */
+    async removeAccount(accountId: string): Promise<void> {
+        this.cachedCopilotTokens.delete(accountId);
+
+        const tokenPath = this.getAccountTokenPath(accountId);
+        const metaPath = this.getAccountMetaPath(accountId);
+
+        try {
+            await fs.promises.unlink(tokenPath);
+        } catch {
+            // ignore
+        }
+        try {
+            await fs.promises.unlink(metaPath);
+        } catch {
+            // ignore
+        }
+    }
+
+    /**
+     * Check if a specific account is authenticated (has a stored token).
+     */
+    async isAccountAuthenticated(accountId: string): Promise<boolean> {
+        const tokenPath = this.getAccountTokenPath(accountId);
+        try {
+            await fs.promises.access(tokenPath);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    // =========================================================================
+    // Public: OAuth flow (unchanged from before)
+    // =========================================================================
 
     private updateHeaders(customHeaders?: Record<string, string>): void {
         this.headers = {
@@ -142,7 +360,6 @@ class CopilotService {
 
     /**
      * Step 1: Get device code for OAuth flow
-     * Returns device_code and user_code for the user to authorize
      */
     async getAuthMessage(customHeaders?: Record<string, string>): Promise<AuthResponse> {
         try {
@@ -172,7 +389,6 @@ class CopilotService {
 
     /**
      * Step 2: Poll for access token after user authorizes
-     * Uses exponential backoff while waiting for user to complete authorization
      */
     async getCopilotToken(deviceCode: string, customHeaders?: Record<string, string>): Promise<TokenResponse> {
         this.updateHeaders(customHeaders);
@@ -202,13 +418,11 @@ class CopilotService {
                 }
 
                 if (data.error === 'authorization_pending') {
-                    // User hasn't authorized yet, continue polling
                     currentDelay = Math.min(currentDelay * 2, CONFIG.POLLING.MAX_DELAY_MS);
                     continue;
                 }
 
                 if (data.error === 'slow_down') {
-                    // Need to slow down polling
                     currentDelay = Math.min(currentDelay * 2, CONFIG.POLLING.MAX_DELAY_MS);
                     continue;
                 }
@@ -235,81 +449,68 @@ class CopilotService {
         throw new CopilotServiceError('Authorization timed out. Please try again.');
     }
 
+    // =========================================================================
+    // Public: Save token for an account (called after OAuth completes)
+    // =========================================================================
+
     /**
-     * Save access token securely using Electron's safeStorage
+     * Save access token for a specific account.
+     * The accountId is the GitHub username.
      */
-    async saveCopilotToken(accessToken: string): Promise<void> {
+    async saveCopilotToken(accessToken: string, accountId?: string): Promise<CopilotAccountInfo> {
         try {
-            if (!safeStorage.isEncryptionAvailable()) {
-                // Fallback to plain storage if encryption is not available
-                await fs.promises.writeFile(this.tokenFilePath, accessToken, 'utf8');
-                return;
-            }
+            // Get user info to determine the account ID
+            const user = await this.getUser(accessToken);
+            const id = accountId || user.login;
 
-            const encryptedToken = safeStorage.encryptString(accessToken);
-            const dir = path.dirname(this.tokenFilePath);
+            await this.saveAccountToken(id, accessToken);
+            const info: CopilotAccountInfo = {
+                id,
+                username: user.login,
+                avatar: user.avatar,
+            };
+            await this.saveAccountMeta(info);
 
-            if (!fs.existsSync(dir)) {
-                await fs.promises.mkdir(dir, { recursive: true });
-            }
-
-            await fs.promises.writeFile(this.tokenFilePath, encryptedToken);
+            return info;
         } catch (error) {
             console.error('Failed to save copilot token:', error);
             throw new CopilotServiceError('Failed to save token', error);
         }
     }
 
-    /**
-     * Check if user is authenticated (has saved token)
-     */
+    // =========================================================================
+    // Public: Check if ANY account is authenticated (backward compat)
+    // =========================================================================
+
     async isAuthenticated(): Promise<boolean> {
-        try {
-            await fs.promises.access(this.tokenFilePath);
-            return true;
-        } catch {
-            return false;
-        }
+        await this.migrateLegacyToken();
+        const accounts = await this.listAccounts();
+        return accounts.length > 0;
     }
 
-    /**
-     * Get the stored access token
-     */
-    private async getStoredAccessToken(): Promise<string | null> {
-        try {
-            await fs.promises.access(this.tokenFilePath);
-            const encryptedToken = await fs.promises.readFile(this.tokenFilePath);
-
-            if (!safeStorage.isEncryptionAvailable()) {
-                // Fallback: read as plain text
-                return encryptedToken.toString('utf8');
-            }
-
-            return safeStorage.decryptString(Buffer.from(encryptedToken));
-        } catch {
-            return null;
-        }
-    }
+    // =========================================================================
+    // Public: Get Copilot API token for a specific account
+    // =========================================================================
 
     /**
-     * Step 3: Exchange access token for Copilot API token
-     * The Copilot token is short-lived and needs to be refreshed
+     * Get Copilot API bearer token for a specific account.
+     * If no accountId is provided, uses the first available account.
      */
-    async getToken(customHeaders?: Record<string, string>): Promise<CopilotTokenResponse> {
+    async getTokenForAccount(accountId: string, customHeaders?: Record<string, string>): Promise<CopilotTokenResponse> {
         try {
             this.updateHeaders(customHeaders);
-            const accessToken = await this.getStoredAccessToken();
+            const accessToken = await this.getAccountAccessToken(accountId);
 
             if (!accessToken) {
-                throw new CopilotServiceError('No access token found. Please authenticate first.');
+                throw new CopilotServiceError(`No access token found for account "${accountId}". Please authenticate first.`);
             }
 
-            // Check if we have a cached token that's still valid
-            if (this.cachedCopilotToken) {
+            // Check cached token
+            const cached = this.cachedCopilotTokens.get(accountId);
+            if (cached) {
                 const now = Math.floor(Date.now() / 1000);
-                // Refresh 5 minutes before expiry
-                if (this.cachedCopilotToken.expires_at - now > 300) {
-                    return this.cachedCopilotToken;
+                if (cached.expires_at - now > 300) {
+                    return cached;
                 }
             }
 
@@ -323,8 +524,7 @@ class CopilotService {
 
             if (!response.ok) {
                 if (response.status === 401) {
-                    // Token is invalid, clear it
-                    await this.logout();
+                    await this.removeAccount(accountId);
                     throw new CopilotServiceError('Access token expired. Please re-authenticate.');
                 }
                 throw new Error(`HTTP error: ${response.status}`);
@@ -336,9 +536,7 @@ class CopilotService {
                 throw new CopilotServiceError(`Failed to get Copilot token: ${data.error}`);
             }
 
-            // Cache the token
-            this.cachedCopilotToken = data;
-
+            this.cachedCopilotTokens.set(accountId, data);
             return data;
         } catch (error) {
             if (error instanceof CopilotServiceError) {
@@ -350,8 +548,22 @@ class CopilotService {
     }
 
     /**
-     * Get GitHub user information
+     * Backward-compatible getToken: uses the first available account.
+     * Prefer getTokenForAccount() with an explicit accountId.
      */
+    async getToken(customHeaders?: Record<string, string>): Promise<CopilotTokenResponse> {
+        await this.migrateLegacyToken();
+        const accounts = await this.listAccounts();
+        if (accounts.length === 0) {
+            throw new CopilotServiceError('No access token found. Please authenticate first.');
+        }
+        return this.getTokenForAccount(accounts[0].id, customHeaders);
+    }
+
+    // =========================================================================
+    // Public: Get GitHub user information
+    // =========================================================================
+
     async getUser(accessToken: string): Promise<UserResponse> {
         try {
             const response = await net.fetch(CONFIG.API_URLS.GITHUB_USER, {
@@ -383,17 +595,23 @@ class CopilotService {
         }
     }
 
+    // =========================================================================
+    // Public: Logout
+    // =========================================================================
+
     /**
-     * Logout - clear stored tokens
+     * Logout a specific account. If no accountId, removes all accounts (backward compat).
      */
-    async logout(): Promise<void> {
+    async logout(accountId?: string): Promise<void> {
         try {
-            this.cachedCopilotToken = null;
-            try {
-                await fs.promises.access(this.tokenFilePath);
-                await fs.promises.unlink(this.tokenFilePath);
-            } catch {
-                // Token file doesn't exist, nothing to delete
+            if (accountId) {
+                await this.removeAccount(accountId);
+            } else {
+                // Legacy behavior: remove all accounts
+                const accounts = await this.listAccounts();
+                for (const account of accounts) {
+                    await this.removeAccount(account.id);
+                }
             }
         } catch (error) {
             console.error('Failed to logout:', error);
@@ -401,30 +619,32 @@ class CopilotService {
         }
     }
 
+    // =========================================================================
+    // Public: Models (uses any available account for the API call)
+    // =========================================================================
+
     /**
-     * Get available Copilot models from the API (with caching)
-     * Returns cached models if available and not expired, otherwise fetches fresh data
+     * Get available Copilot models (with caching).
+     * Optionally specify an accountId to use a specific account's token.
      */
-    async getModels(): Promise<CopilotModel[]> {
-        // Return cached models if still valid
+    async getModels(accountId?: string): Promise<CopilotModel[]> {
         const now = Date.now();
         if (this.cachedModels && now - this.modelsCacheTime < CopilotService.MODELS_CACHE_TTL_MS) {
             return this.cachedModels;
         }
 
-        const models = await this.fetchModels();
+        const models = await this.fetchModels(accountId);
         this.cachedModels = models;
         this.modelsCacheTime = now;
         return models;
     }
 
     /**
-     * Fetch fresh models from the API (bypasses cache)
-     * Fetches models from https://api.githubcopilot.com/models and filters for chat-enabled models
+     * Fetch fresh models from the API (bypasses cache).
      */
-    async fetchModels(): Promise<CopilotModel[]> {
+    async fetchModels(accountId?: string): Promise<CopilotModel[]> {
         try {
-            const copilotToken = await this.getToken();
+            const copilotToken = accountId ? await this.getTokenForAccount(accountId) : await this.getToken();
 
             const response = await net.fetch(CONFIG.API_URLS.COPILOT_MODELS, {
                 method: 'GET',
@@ -477,8 +697,7 @@ class CopilotService {
     }
 
     /**
-     * Check if a model should use the Responses API based on its supported_endpoints.
-     * Uses the cached models list (no extra API calls).
+     * Check if a model should use the Responses API.
      */
     async isModelUsingResponses(modelId: string): Promise<boolean> {
         try {
@@ -491,7 +710,7 @@ class CopilotService {
     }
 
     /**
-     * Clear the models cache (call this after login/logout)
+     * Clear the models cache (call this after login/logout).
      */
     clearModelsCache(): void {
         this.cachedModels = null;

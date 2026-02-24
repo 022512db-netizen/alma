@@ -120,6 +120,8 @@ export interface ProviderConfig {
         haikuModel?: string; // ANTHROPIC_DEFAULT_HAIKU_MODEL
         subagentModel?: string; // CLAUDE_CODE_SUBAGENT_MODEL
     } | null;
+    // GitHub Copilot multi-account: links this provider to a specific GitHub account
+    copilotAccountId?: string | null;
     models: string[]; // Enabled model IDs (references availableModels)
     availableModels?: ProviderModel[]; // All available models with full data (single source of truth)
     enabled: boolean;

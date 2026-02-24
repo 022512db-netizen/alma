@@ -43,6 +43,12 @@ interface CopilotUserResponse {
     avatar: string;
 }
 
+interface CopilotAccountInfo {
+    id: string;
+    username: string;
+    avatar: string;
+}
+
 interface ClaudeSubscriptionAuthUrl {
     authUrl: string;
     codeVerifier: string;
@@ -138,11 +144,14 @@ interface Window {
     copilot?: {
         getAuthMessage: (headers?: Record<string, string>) => Promise<CopilotAuthResponse>;
         getCopilotToken: (deviceCode: string, headers?: Record<string, string>) => Promise<CopilotTokenResponse>;
-        saveCopilotToken: (accessToken: string) => Promise<void>;
+        saveCopilotToken: (accessToken: string) => Promise<CopilotAccountInfo>;
         getToken: (headers?: Record<string, string>) => Promise<CopilotApiTokenResponse>;
-        logout: () => Promise<void>;
+        getTokenForAccount: (accountId: string, headers?: Record<string, string>) => Promise<CopilotApiTokenResponse>;
+        logout: (accountId?: string) => Promise<void>;
         getUser: (accessToken: string) => Promise<CopilotUserResponse>;
         isAuthenticated: () => Promise<boolean>;
+        listAccounts: () => Promise<CopilotAccountInfo[]>;
+        removeAccount: (accountId: string) => Promise<void>;
     };
     claudeSubscription?: {
         getAuthUrl: () => Promise<ClaudeSubscriptionAuthUrl>;
