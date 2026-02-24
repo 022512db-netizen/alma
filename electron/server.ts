@@ -13980,13 +13980,29 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         return path.join(os.homedir(), '.config', 'alma', 'people');
     }
 
+    /**
+     * Find avatar file for a person. Priority: manual upload > platform-specific auto-cached.
+     */
+    private findPersonAvatarPath(name: string): string | null {
+        const dir = this.getPeopleDir();
+        // Manual upload (highest priority)
+        const manualPath = path.join(dir, `${name}.avatar.jpg`);
+        if (fs.existsSync(manualPath)) return manualPath;
+        // Platform-specific auto-cached avatars
+        for (const platform of ['discord', 'telegram', 'feishu']) {
+            const platformPath = path.join(dir, `${name}.avatar.${platform}.jpg`);
+            if (fs.existsSync(platformPath)) return platformPath;
+        }
+        return null;
+    }
+
     private readPersonFile(name: string): { name: string; content: string; frontmatter: Record<string, string>; hasAvatar: boolean } | null {
         const dir = this.getPeopleDir();
         const filePath = path.join(dir, `${name}.md`);
         if (!fs.existsSync(filePath)) return null;
         const raw = fs.readFileSync(filePath, 'utf-8');
         const { frontmatter, content } = this.parseFrontmatter(raw);
-        const hasAvatar = fs.existsSync(path.join(dir, `${name}.avatar.jpg`));
+        const hasAvatar = !!this.findPersonAvatarPath(name);
         return { name, content, frontmatter, hasAvatar };
     }
 
@@ -14042,9 +14058,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             const { name } = req.params;
             const dir = this.getPeopleDir();
             const mdPath = path.join(dir, `${name}.md`);
-            const avatarPath = path.join(dir, `${name}.avatar.jpg`);
             if (fs.existsSync(mdPath)) fs.unlinkSync(mdPath);
-            if (fs.existsSync(avatarPath)) fs.unlinkSync(avatarPath);
+            // Clean up all avatar files (manual + platform-specific)
+            for (const suffix of ['avatar.jpg', 'avatar.discord.jpg', 'avatar.telegram.jpg', 'avatar.feishu.jpg']) {
+                const p = path.join(dir, `${name}.${suffix}`);
+                if (fs.existsSync(p)) fs.unlinkSync(p);
+            }
             res.json({ success: true });
         } catch (error) {
             console.error('Error deleting person:', error);
@@ -14055,8 +14074,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
     private async getPersonAvatar(req: express.Request, res: express.Response) {
         try {
             const { name } = req.params;
-            const avatarPath = path.join(this.getPeopleDir(), `${name}.avatar.jpg`);
-            if (!fs.existsSync(avatarPath)) return res.status(404).json({ error: 'Avatar not found' });
+            const avatarPath = this.findPersonAvatarPath(name);
+            if (!avatarPath) return res.status(404).json({ error: 'Avatar not found' });
             res.setHeader('Content-Type', 'image/jpeg');
             res.send(fs.readFileSync(avatarPath));
         } catch (error) {
@@ -14085,8 +14104,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
     private async deletePersonAvatar(req: express.Request, res: express.Response) {
         try {
             const { name } = req.params;
-            const avatarPath = path.join(this.getPeopleDir(), `${name}.avatar.jpg`);
-            if (fs.existsSync(avatarPath)) fs.unlinkSync(avatarPath);
+            const dir = this.getPeopleDir();
+            // Delete all avatar files (manual + platform-specific)
+            for (const suffix of ['avatar.jpg', 'avatar.discord.jpg', 'avatar.telegram.jpg', 'avatar.feishu.jpg']) {
+                const p = path.join(dir, `${name}.${suffix}`);
+                if (fs.existsSync(p)) fs.unlinkSync(p);
+            }
             res.json({ success: true });
         } catch (error) {
             console.error('Error deleting avatar:', error);

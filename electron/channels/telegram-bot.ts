@@ -1035,7 +1035,7 @@ export class TelegramBot {
 
             if (!fsMod.existsSync(profilePath)) {
                 // Create new profile with YAML frontmatter
-                const avatarPath = pathMod.default.join(profileDir, `${safeName}.avatar.jpg`);
+                const avatarPath = pathMod.default.join(profileDir, `${safeName}.avatar.telegram.jpg`);
                 const lines = [
                     '---',
                     `telegram_id: ${userId}`,
@@ -1150,7 +1150,7 @@ export class TelegramBot {
     }
 
     /**
-     * Download and cache a user's profile photo to ~/.config/alma/people/<name>.avatar.jpg
+     * Download and cache a user's profile photo to ~/.config/alma/people/<name>.avatar.telegram.jpg
      */
     async cacheUserAvatar(userId: number, name: string): Promise<string | null> {
         try {
@@ -1164,7 +1164,7 @@ export class TelegramBot {
                 .replace('@', '')
                 .toLowerCase()
                 .replace(/[^a-z0-9_-]/g, '_');
-            const avatarPath = pathMod.default.join(profileDir, `${safeName}.avatar.jpg`);
+            const avatarPath = pathMod.default.join(profileDir, `${safeName}.avatar.telegram.jpg`);
 
             // Skip if cached recently (< 1 day)
             if (fsMod.existsSync(avatarPath)) {

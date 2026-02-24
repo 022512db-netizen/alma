@@ -86,8 +86,8 @@ export class DiscordBridge {
         this.bot = new DiscordBot(this.settings.botToken, {
             allowedGuildIds: this.settings.allowedGuildIds,
             allowedChannelIds: this.settings.allowedChannelIds,
-            onMessage: (channelId, userId, text, username, messageId, imagePaths, isGuild) =>
-                this.handleMessage(channelId, userId, text, username, messageId, imagePaths, isGuild),
+            onMessage: (channelId, userId, text, username, messageId, imagePaths, isGuild, avatarUrl) =>
+                this.handleMessage(channelId, userId, text, username, messageId, imagePaths, isGuild, avatarUrl),
             onCommand: (channelId, userId, command, args) => this.handleCommand(channelId, userId, command, args),
             onShouldRespond: (channelId, senderName, text, history) => this.checkShouldRespond(channelId, senderName, text, history),
         });
@@ -338,7 +338,8 @@ export class DiscordBridge {
         username?: string,
         userMessageId?: string,
         imagePaths?: string[],
-        isGuild?: boolean
+        isGuild?: boolean,
+        avatarUrl?: string
     ): Promise<void> {
         const isGroupChat = !!isGuild;
         debugLog('[DiscordBridge] handleMessage', { channelId, userId, text: text.substring(0, 100) });
@@ -545,21 +546,27 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                         if (safeName) {
                             // Check if any existing profile already has this discord_id
                             const existingFiles = fs.readdirSync(peopleDir).filter((f: string) => f.endsWith('.md'));
-                            let exists = false;
+                            let existingProfileName = '';
                             for (const f of existingFiles) {
                                 const content = fs.readFileSync(path.join(peopleDir, f), 'utf-8');
                                 if (content.includes(`discord_id: "${userId}"`) || content.includes(`discord_id: ${userId}`)) {
-                                    exists = true;
+                                    existingProfileName = f.replace(/\.md$/, '');
                                     break;
                                 }
                             }
-                            if (!exists) {
+                            if (!existingProfileName) {
                                 const profilePath = path.join(peopleDir, `${safeName}.md`);
                                 if (!fs.existsSync(profilePath)) {
                                     const content = `---\ndiscord_id: "${userId}"\ndiscord_username: "${username || ''}"\n---\nDiscord user. First seen in Discord chat.`;
                                     fs.writeFileSync(profilePath, content);
                                     console.log(`[Discord] Auto-created profile for ${safeName} (discord_id: ${userId})`);
                                 }
+                            }
+
+                            // Cache Discord avatar
+                            const profileName = existingProfileName || safeName;
+                            if (avatarUrl && profileName) {
+                                this.cacheDiscordAvatar(profileName, avatarUrl).catch(() => {});
                             }
                         }
                     } catch {
@@ -1264,6 +1271,34 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         this.activeGenerations.delete(data.threadId);
 
         await this.bot?.sendMessage(gen.channelId, `❌ Error: ${data.error || 'Generation failed'}`).catch(() => {});
+    }
+
+    /**
+     * Download and cache a Discord user's avatar to ~/.config/alma/people/<name>.avatar.discord.jpg
+     */
+    private async cacheDiscordAvatar(profileName: string, avatarUrl: string): Promise<void> {
+        try {
+            const peopleDir = path.join(os.homedir(), '.config', 'alma', 'people');
+            if (!fs.existsSync(peopleDir)) fs.mkdirSync(peopleDir, { recursive: true });
+            const avatarPath = path.join(peopleDir, `${profileName}.avatar.discord.jpg`);
+
+            // Skip if cached recently (< 1 day)
+            if (fs.existsSync(avatarPath)) {
+                const stat = fs.statSync(avatarPath);
+                if (Date.now() - stat.mtimeMs < 24 * 60 * 60 * 1000) return;
+            }
+
+            const { networkFetch } = await import('../network');
+            const resp = await networkFetch(avatarUrl);
+            if (!resp.ok) return;
+            const buffer = Buffer.from(await resp.arrayBuffer());
+            if (buffer.length > 0) {
+                fs.writeFileSync(avatarPath, buffer);
+                console.log(`[DiscordBridge] Cached avatar for ${profileName} at ${avatarPath}`);
+            }
+        } catch (err) {
+            console.error(`[DiscordBridge] Failed to cache avatar for ${profileName}:`, err instanceof Error ? err.message : err);
+        }
     }
 
     /**

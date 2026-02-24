@@ -65,7 +65,8 @@ export class DiscordBot {
         username?: string,
         messageId?: string,
         imagePaths?: string[],
-        isGuild?: boolean
+        isGuild?: boolean,
+        avatarUrl?: string
     ) => void;
     private onCommand: (channelId: string, userId: string, command: string, args: string) => void;
     private onShouldRespond: (channelId: string, senderName: string, text: string, history: GroupMessage[]) => Promise<boolean>;
@@ -82,7 +83,8 @@ export class DiscordBot {
                 username?: string,
                 messageId?: string,
                 imagePaths?: string[],
-                isGuild?: boolean
+                isGuild?: boolean,
+                avatarUrl?: string
             ) => void;
             onCommand: (channelId: string, userId: string, command: string, args: string) => void;
             onShouldRespond: (channelId: string, senderName: string, text: string, history: GroupMessage[]) => Promise<boolean>;
@@ -291,7 +293,8 @@ export class DiscordBot {
             botDebugLog(
                 `[DiscordBot] Calling onMessage with ${imagePaths.length} images, hasRef: ${!!msg.reference?.messageId}, isGuild: ${isGuild}, isDM: ${isDM}, channelType: ${msg.channel.type}`
             );
-            this.onMessage(channelId, userId, processedText, username, msg.id, imagePaths.length > 0 ? imagePaths : undefined, isGuild);
+            const avatarUrl = msg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
+            this.onMessage(channelId, userId, processedText, username, msg.id, imagePaths.length > 0 ? imagePaths : undefined, isGuild, avatarUrl);
         } else if (isGuild) {
             // Debounced detection for undirected group messages
             this.queueForDetection(channelId, senderName, text, msg);
@@ -347,7 +350,8 @@ export class DiscordBot {
                             })
                             .join('\n');
 
-                        this.onMessage(channelId, userId, processedText, username, lastMsg.id, undefined, isGuild);
+                        const avatarUrl = lastMsg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
+                        this.onMessage(channelId, userId, processedText, username, lastMsg.id, undefined, !!lastMsg.guild, avatarUrl);
                     }
                 } catch (err) {
                     console.error('[DiscordBot] Detection error:', err);
