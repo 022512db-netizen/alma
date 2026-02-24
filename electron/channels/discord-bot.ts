@@ -621,6 +621,33 @@ export class DiscordBot {
         }
     }
 
+    async fetchMessages(
+        channelId: string,
+        limit: number = 20,
+        aroundMessageId?: string
+    ): Promise<Array<{ id: string; author: string; authorId: string; content: string; timestamp: string; attachments: string[] }>> {
+        try {
+            const channel = await this.client.channels.fetch(channelId);
+            if (!channel || !('messages' in channel)) return [];
+            const options: any = { limit };
+            if (aroundMessageId) options.around = aroundMessageId;
+            const messages = await (channel as TextChannel).messages.fetch(options);
+            return messages
+                .map(m => ({
+                    id: m.id,
+                    author: m.author.displayName || m.author.username,
+                    authorId: m.author.id,
+                    content: m.content,
+                    timestamp: m.createdAt.toISOString(),
+                    attachments: m.attachments.map(a => a.url),
+                }))
+                .reverse();
+        } catch (err) {
+            console.error('[DiscordBot] fetchMessages error:', err);
+            return [];
+        }
+    }
+
     async sendDM(userId: string, text: string): Promise<string | null> {
         try {
             const user = await this.client.users.fetch(userId);

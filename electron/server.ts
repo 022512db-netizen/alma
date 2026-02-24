@@ -1986,6 +1986,20 @@ export class APIServer {
             }
         });
 
+        this.app.get('/api/discord/channels/:channelId/messages', async (req, res) => {
+            try {
+                const { channelId } = req.params;
+                const limit = parseInt(req.query.limit as string) || 20;
+                const around = req.query.around as string | undefined;
+                if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
+                const messages = await this.discordBridge.fetchMessages(channelId, limit, around);
+                res.json({ ok: true, messages });
+            } catch (error: unknown) {
+                const msg = error instanceof Error ? error.message : 'Unknown error';
+                res.status(500).json({ error: msg });
+            }
+        });
+
         this.app.get('/api/discord/stickers', async (req, res) => {
             try {
                 if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });

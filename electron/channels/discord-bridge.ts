@@ -187,6 +187,10 @@ export class DiscordBridge {
         return this.bot?.deleteMessage(channelId, messageId) ?? false;
     }
 
+    async fetchMessages(channelId: string, limit?: number, aroundMessageId?: string) {
+        return this.bot?.fetchMessages(channelId, limit, aroundMessageId) ?? [];
+    }
+
     /**
      * Read owner info from USER.md frontmatter.
      */
@@ -360,8 +364,20 @@ export class DiscordBridge {
                 debugLog('[DiscordBridge] NSFW selfie request detected from owner in DM, using local model');
                 try {
                     const { execSync } = await import('child_process');
-                    const prompt =
-                        'beautiful young asian woman with long black hair, big eyes, round face, natural makeup, wearing black lace camisole, sensual pose, soft warm bedroom lighting, candid photo, real skin texture, shot on iphone';
+                    // Parse user intent for prompt construction
+                    const nsfwPrompts: Record<string, string> = {
+                        全裸: 'nude woman lying on bed, soft warm lighting, candid intimate photo, real skin texture, natural pose',
+                        裸: 'nude woman in bedroom, soft lighting, intimate selfie, natural body, real skin texture',
+                        内衣: 'woman in black lace lingerie on bed, seductive pose, soft warm bedroom lighting, candid photo',
+                        性感: 'sexy woman in revealing outfit, sensual pose, soft warm lighting, bedroom selfie, real skin texture',
+                    };
+                    let prompt = 'woman in black lace lingerie, sensual pose, soft warm bedroom lighting, candid photo, real skin texture, shot on iphone';
+                    for (const [keyword, p] of Object.entries(nsfwPrompts)) {
+                        if (plainText.includes(keyword)) {
+                            prompt = p;
+                            break;
+                        }
+                    }
                     const output = execSync(`/usr/local/bin/alma selfie local "${prompt}"`, {
                         encoding: 'utf-8',
                         timeout: 180000,
@@ -511,6 +527,11 @@ CROSS-CHANNEL MESSAGING — Your text reply ONLY goes to THIS channel (${channel
 - \`alma discord send-photo <channelId> <filePath> [caption]\` — send a photo to another channel
 - \`alma discord send-file <channelId> <filePath> [caption]\` — send a file to another channel
 - \`alma discord list\` — find channel IDs
+
+READING MESSAGES — You CAN read Discord messages:
+- \`alma discord messages <channelId> [--limit N]\` — read recent messages from any channel
+- \`alma discord fetch <channelId> <messageId>\` — read a specific message
+- \`alma discord messages <channelId> --around <messageId>\` — read messages around a specific message
 When the owner says "在群里发/回复" or "go post in the group", you MUST use \`alma discord send\` — just typing text stays in THIS conversation.
 
 SENDING FILES & IMAGES — You have FULL file/image sending capability. Any absolute file path (e.g. /tmp/selfie.jpg, /var/folders/.../image.png) in your TEXT REPLY is AUTOMATICALLY extracted and sent as a Discord attachment. Just include the path in your reply — do NOT say you cannot send images. For sending to OTHER channels, use \`alma discord send-photo\` or \`alma discord send-file\`.
@@ -663,7 +684,54 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                     profilingPrompt = `\n\nPROFILING MINDSET: Be curious about every person in the group! Mentally note: their name, gender, location, job, personality, language, interests, relationship to others. Update their profile whenever you learn something new. If someone is new or you haven't profiled them yet, run "alma people show <name>" to check, and flesh out their profile based on what they say and how they say it. For Discord users, always include discord_id and discord_username in the YAML frontmatter.`;
                 }
 
-                const fullText = `${platformHint}${groupChatContext}${senderProfileContext}${peopleContext}${profilingPrompt}\n\n${text}`;
+                // Auto-fetch URL content for private chats
+                let linkContext = '';
+                if (!isGroupChat && text) {
+                    try {
+                        const urlRegex = /https?:\/\/[^\s<>)"']+/gi;
+                        const urls = text.match(urlRegex);
+                        if (urls && urls.length > 0) {
+                            for (const url of urls.slice(0, 2)) {
+                                if (/\.(jpg|jpeg|png|gif|webp|mp4|mov|avi|pdf)$/i.test(url)) continue;
+                                // Twitter/X and other JS-heavy sites — use Chrome Relay browser skill
+                                if (/twitter\.com|x\.com|instagram\.com|facebook\.com/i.test(url)) {
+                                    linkContext += `\n\n[URL detected: ${url}]\nThis is a social media link. Use the browser skill to read it:\n1. \`alma browser status\` — check Chrome Relay connection\n2. \`alma browser open "${url}"\` — open in Chrome (uses real cookies/login)\n3. \`alma browser read <tabId>\` — get page content as markdown\nChrome Relay uses the user's real Chrome with existing logins, so you can see the full content.\n[/URL]`;
+                                    continue;
+                                }
+                                try {
+                                    const resp = await fetch(url, {
+                                        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AlmaBot/1.0)' },
+                                        signal: AbortSignal.timeout(8000),
+                                    });
+                                    if (!resp.ok) continue;
+                                    const ct = resp.headers.get('content-type') || '';
+                                    if (!ct.includes('text/html') && !ct.includes('text/plain')) continue;
+                                    const html = await resp.text();
+                                    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+                                    const title = titleMatch?.[1]?.trim() || '';
+                                    const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+                                    const bodyHtml = bodyMatch?.[1] || html;
+                                    const plainText = bodyHtml
+                                        .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+                                        .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+                                        .replace(/<[^>]+>/g, ' ')
+                                        .replace(/&[a-z]+;/gi, ' ')
+                                        .replace(/\s+/g, ' ')
+                                        .trim();
+                                    if (title || plainText.length >= 50) {
+                                        linkContext += `\n\n[Auto-fetched content from ${url}]\nTitle: ${title}\nContent: ${plainText.substring(0, 2000)}\n[/Auto-fetched content]`;
+                                    }
+                                } catch {
+                                    linkContext += `\n\n[URL detected: ${url} — auto-fetch failed. Use \`alma web-fetch "${url}"\` to read it.]\n`;
+                                }
+                            }
+                        }
+                    } catch {
+                        /* ignore */
+                    }
+                }
+
+                const fullText = `${platformHint}${groupChatContext}${senderProfileContext}${peopleContext}${profilingPrompt}${linkContext}\n\n${text}`;
                 const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
 
                 // Add images
