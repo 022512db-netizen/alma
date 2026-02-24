@@ -912,7 +912,7 @@ export function Chat({
                 // For skills: toggle skill on/off for the current thread
                 const skill = result.skill;
                 const currentSkillIds = currentThread?.skillIds;
-                const isAutoMode = currentSkillIds === AUTO_SKILL_SELECTION || currentSkillIds === undefined;
+                const isAutoMode = currentSkillIds === AUTO_SKILL_SELECTION || currentSkillIds == null;
 
                 let updatedIds: SkillSelectionMode;
                 let enabled: boolean;
