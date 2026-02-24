@@ -188,6 +188,7 @@ export class DiscordBot {
 
         // Download attachments
         const imagePaths: string[] = [];
+        const audioPaths: string[] = [];
         const mediaDir = path.join(os.homedir(), '.config', 'alma', 'groups', 'media');
         if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
 
@@ -197,13 +198,40 @@ export class DiscordBot {
                 const buffer = Buffer.from(await resp.arrayBuffer());
                 const ext = path.extname(attachment.name || 'file') || '.bin';
                 const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(ext);
+                const isAudio = /\.(ogg|mp3|wav|m4a|opus|flac|aac|weba)$/i.test(ext) || (attachment.contentType && attachment.contentType.startsWith('audio/'));
                 const localPath = path.join(mediaDir, `discord_${channelId}_${Date.now()}${ext}`);
                 fs.writeFileSync(localPath, buffer);
                 if (isImage) {
                     imagePaths.push(localPath);
+                } else if (isAudio) {
+                    audioPaths.push(localPath);
                 }
             } catch {
                 // ignore download errors
+            }
+        }
+
+        // Transcribe audio attachments with Whisper
+        const transcriptions: string[] = [];
+        for (const audioPath of audioPaths) {
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-var-requires
+                const { execSync } = require('child_process');
+                execSync(`whisper "${audioPath}" --model turbo --language zh --output_format txt --output_dir /tmp 2>/dev/null`, {
+                    timeout: 60000,
+                    encoding: 'utf-8',
+                });
+                const txtPath = audioPath.replace(/\.[^.]+$/, '.txt');
+                const tmpTxtPath = path.join('/tmp', path.basename(audioPath).replace(/\.[^.]+$/, '.txt'));
+                const transcriptFile = fs.existsSync(tmpTxtPath) ? tmpTxtPath : txtPath;
+                if (fs.existsSync(transcriptFile)) {
+                    const transcript = fs.readFileSync(transcriptFile, 'utf-8').trim();
+                    if (transcript) {
+                        transcriptions.push(transcript);
+                    }
+                }
+            } catch {
+                // Whisper failed, ignore
             }
         }
 
@@ -290,8 +318,16 @@ export class DiscordBot {
                 return;
             }
 
+            // Inject audio transcriptions
+            if (transcriptions.length > 0) {
+                const transcriptText = transcriptions.join('\n');
+                processedText = processedText
+                    ? `${processedText}\n\n[Voice message transcription]: ${transcriptText}`
+                    : `[Voice message transcription]: ${transcriptText}`;
+            }
+
             botDebugLog(
-                `[DiscordBot] Calling onMessage with ${imagePaths.length} images, hasRef: ${!!msg.reference?.messageId}, isGuild: ${isGuild}, isDM: ${isDM}, channelType: ${msg.channel.type}`
+                `[DiscordBot] Calling onMessage with ${imagePaths.length} images, ${audioPaths.length} audio, hasRef: ${!!msg.reference?.messageId}, isGuild: ${isGuild}, isDM: ${isDM}, channelType: ${msg.channel.type}`
             );
             const avatarUrl = msg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
             this.onMessage(channelId, userId, processedText, username, msg.id, imagePaths.length > 0 ? imagePaths : undefined, isGuild, avatarUrl);

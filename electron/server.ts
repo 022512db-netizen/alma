@@ -6,7 +6,7 @@ import path from 'path';
 import JSZip from 'jszip';
 import { app } from 'electron';
 import { getAppInfo, checkForUpdatesManually, downloadUpdate, quitAndInstall } from './auto-updater';
-import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv } from './tts-python';
+import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv, hasVenvDeps } from './tts-python';
 import cors from 'cors';
 import mammoth from 'mammoth';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -2172,6 +2172,7 @@ export class APIServer {
                 const hasUv = resolveUvPath() !== null;
                 const isAppleSilicon = process.arch === 'arm64' && process.platform === 'darwin';
                 const hasVenv = fs.existsSync(path.join(ttsDir, '.venv', 'bin', 'python3'));
+                const hasDeps = hasVenv && hasVenvDeps(ttsDir);
                 const hasModel = (() => {
                     const modelDir = path.join(ttsDir, 'models', 'CustomVoice-1.7B');
                     if (!fs.existsSync(modelDir)) return false;
@@ -2214,11 +2215,12 @@ export class APIServer {
 
                 res.json({
                     available: isAppleSilicon && (hasPython || hasUv),
-                    ready: isAppleSilicon && (hasPython || hasUv) && hasVenv && hasModel && hasScript,
+                    ready: isAppleSilicon && (hasPython || hasUv) && hasVenv && hasDeps && hasModel && hasScript,
                     hasPython,
                     hasUv,
                     isAppleSilicon,
                     hasVenv,
+                    hasDeps,
                     hasModel,
                     hasScript,
                     isSettingUp: this.ttsSetupState.active,

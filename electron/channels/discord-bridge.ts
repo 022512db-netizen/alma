@@ -60,6 +60,7 @@ interface ActiveGeneration {
     isCommitmentFollowup?: boolean;
     isGroupChat?: boolean;
     startTime?: number;
+    isVoiceMessage?: boolean;
 }
 
 export class DiscordBridge {
@@ -495,6 +496,7 @@ export class DiscordBridge {
                 generationTimer,
                 earlySentText: '',
                 isGroupChat,
+                isVoiceMessage: text.includes('[Voice message transcription]'),
             });
 
             // Channel-specific default model takes priority over thread's stored model,
@@ -533,6 +535,11 @@ READING MESSAGES — You CAN read Discord messages:
 - \`alma discord fetch <channelId> <messageId>\` — read a specific message
 - \`alma discord messages <channelId> --around <messageId>\` — read messages around a specific message
 When the owner says "在群里发/回复" or "go post in the group", you MUST use \`alma discord send\` — just typing text stays in THIS conversation.
+
+VOICE MESSAGES — You can receive and send voice messages:
+- Incoming voice messages are automatically transcribed (via Whisper) and shown as [Voice message transcription].
+- When the user sends a voice message, reply with voice too! Use \`alma tts "你的回复文本"\` to generate a voice reply, then include the output file path in your response so it gets sent as an audio attachment.
+- Or use the voice skill if available.
 
 SENDING FILES & IMAGES — You have FULL file/image sending capability. Any absolute file path (e.g. /tmp/selfie.jpg, /var/folders/.../image.png) in your TEXT REPLY is AUTOMATICALLY extracted and sent as a Discord attachment. Just include the path in your reply — do NOT say you cannot send images. For sending to OTHER channels, use \`alma discord send-photo\` or \`alma discord send-file\`.
 
@@ -1172,6 +1179,35 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                     const chunk = cleanedText.substring(i, i + 2000);
                     const replyTo = i === 0 && gen.isGroupChat ? gen.userMessageId : undefined;
                     await this.bot?.sendMessage(gen.channelId, chunk, replyTo);
+                }
+            }
+
+            // Auto TTS: if user sent a voice message, also reply with voice
+            if (gen.isVoiceMessage && cleanedText && cleanedText.length < 500) {
+                try {
+                    const ttsOutputPath = `/tmp/alma-tts-${Date.now()}.wav`;
+                    // eslint-disable-next-line @typescript-eslint/no-var-requires
+                    const { execSync } = require('child_process');
+                    execSync(`alma tts "${cleanedText.replace(/"/g, '\\"')}" --output "${ttsOutputPath}"`, {
+                        timeout: 30000,
+                        encoding: 'utf-8',
+                    });
+                    if (fs.existsSync(ttsOutputPath)) {
+                        // Convert to ogg for smaller size
+                        const oggPath = ttsOutputPath.replace('.wav', '.ogg');
+                        try {
+                            execSync(`ffmpeg -y -i "${ttsOutputPath}" -c:a libopus "${oggPath}" 2>/dev/null`, { timeout: 10000 });
+                            if (fs.existsSync(oggPath)) {
+                                await this.bot?.sendFile(gen.channelId, oggPath);
+                                fs.unlinkSync(oggPath);
+                            }
+                        } catch {
+                            await this.bot?.sendFile(gen.channelId, ttsOutputPath);
+                        }
+                        fs.unlinkSync(ttsOutputPath);
+                    }
+                } catch (err) {
+                    debugLog('[DiscordBridge] Auto TTS failed:', err);
                 }
             }
 

@@ -165,9 +165,22 @@ export async function ensurePython(ttsDir: string, onProgress: (msg: string) => 
 }
 
 /**
+ * Check whether dependencies were fully installed in the venv.
+ * A marker file (.deps-installed) is written after successful pip install.
+ */
+export function hasVenvDeps(ttsDir: string): boolean {
+    const venvPath = path.join(ttsDir, '.venv');
+    return fs.existsSync(path.join(venvPath, '.deps-installed'));
+}
+
+/**
  * Create venv and install dependencies.
  * Uses uv for fast installation when available, falls back to pip.
  * Returns the path to the venv Python binary.
+ *
+ * Uses a marker file (.deps-installed) to track whether dependencies were
+ * successfully installed. If the venv exists but the marker is missing
+ * (e.g. previous install was interrupted), deps will be re-installed.
  */
 export async function ensureVenv(ttsDir: string, pythonPath: string, onProgress: (msg: string) => void, proxyEnv: NodeJS.ProcessEnv): Promise<string> {
     const isWin = process.platform === 'win32';
@@ -176,8 +189,12 @@ export async function ensureVenv(ttsDir: string, pythonPath: string, onProgress:
     const venvPath = path.join(ttsDir, '.venv');
     const venvPython = path.join(venvPath, binDir, pythonBin);
     const requirementsPath = path.join(ttsDir, 'requirements.txt');
+    const depsMarker = path.join(venvPath, '.deps-installed');
 
-    if (fs.existsSync(venvPython)) {
+    const venvExists = fs.existsSync(venvPython);
+    const depsInstalled = fs.existsSync(depsMarker);
+
+    if (venvExists && depsInstalled) {
         onProgress('Virtual environment already exists.');
         return venvPython;
     }
@@ -185,13 +202,15 @@ export async function ensureVenv(ttsDir: string, pythonPath: string, onProgress:
     const uvPath = resolveUvPath();
 
     if (uvPath) {
-        // Use uv for fast venv creation and dependency install
-        onProgress('Creating Python virtual environment (uv)...');
-        execSync(`"${uvPath}" venv --python "${pythonPath}" "${venvPath}"`, {
-            timeout: 60000,
-            encoding: 'utf-8',
-            env: proxyEnv,
-        });
+        if (!venvExists) {
+            // Create the venv only if it doesn't exist yet
+            onProgress('Creating Python virtual environment (uv)...');
+            execSync(`"${uvPath}" venv --python "${pythonPath}" "${venvPath}"`, {
+                timeout: 60000,
+                encoding: 'utf-8',
+                env: proxyEnv,
+            });
+        }
 
         onProgress('Installing dependencies with uv (this is fast)...');
         execSync(`"${uvPath}" pip install -r "${requirementsPath}" --python "${venvPython}"`, {
@@ -200,9 +219,11 @@ export async function ensureVenv(ttsDir: string, pythonPath: string, onProgress:
             env: proxyEnv,
         });
     } else {
-        // Fallback to standard python3 -m venv + pip
-        onProgress('Creating Python virtual environment...');
-        execSync(`"${pythonPath}" -m venv "${venvPath}"`, { timeout: 60000 });
+        if (!venvExists) {
+            // Fallback to standard python3 -m venv + pip
+            onProgress('Creating Python virtual environment...');
+            execSync(`"${pythonPath}" -m venv "${venvPath}"`, { timeout: 60000 });
+        }
 
         onProgress('Installing dependencies (this may take a few minutes)...');
         const pipPath = path.join(venvPath, binDir, isWin ? 'pip.exe' : 'pip');
@@ -212,6 +233,9 @@ export async function ensureVenv(ttsDir: string, pythonPath: string, onProgress:
             env: proxyEnv,
         });
     }
+
+    // Mark deps as successfully installed
+    fs.writeFileSync(depsMarker, new Date().toISOString(), 'utf-8');
 
     return venvPython;
 }

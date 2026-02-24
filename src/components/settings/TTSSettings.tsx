@@ -72,6 +72,7 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         hasUv: boolean;
         isAppleSilicon: boolean;
         hasVenv: boolean;
+        hasDeps: boolean;
         hasModel: boolean;
         isSettingUp?: boolean;
         setupProgress?: { downloaded: number; total: number; speed: number } | null;
@@ -317,6 +318,7 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                                         <Loader2 className="h-4 w-4" />
                                         <span>
                                             Setup incomplete.{!localStatus.hasVenv && ' Venv not created.'}
+                                            {localStatus.hasVenv && !localStatus.hasDeps && ' Dependencies not installed.'}
                                             {!localStatus.hasModel && ' Model not downloaded.'}
                                         </span>
                                     </div>

@@ -51,6 +51,19 @@ def main():
     # Disable hf-xet transfer to use standard HTTPS (works better with proxies)
     os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
 
+    # Verify huggingface_hub is available before proceeding
+    try:
+        import huggingface_hub  # noqa: F401
+    except ImportError:
+        report({
+            "status": "error",
+            "message": "Missing Python dependency: huggingface_hub. "
+                       "Please re-run TTS setup from Alma settings to install dependencies.",
+            "done": True,
+            "error": True,
+        })
+        sys.exit(1)
+
     # Get repo size
     total_size = 0
     try:
