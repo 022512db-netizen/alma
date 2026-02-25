@@ -1,4 +1,4 @@
-import { app, BrowserWindow, screen, session } from 'electron';
+import { app, BrowserWindow, session } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { applyProxyToSession, setupProxyAuth } from '../network';
@@ -169,17 +169,15 @@ class BrowserManager {
             });
         });
 
-        // Create visible window, centered on screen
-        const primaryDisplay = screen.getPrimaryDisplay();
-        const { width: screenW, height: screenH } = primaryDisplay.workAreaSize;
+        // Create window off-screen so it doesn't disrupt the user's view
         const winW = 1280;
         const winH = 800;
 
         this.window = new BrowserWindow({
             width: winW,
             height: winH,
-            x: Math.round((screenW - winW) / 2),
-            y: Math.round((screenH - winH) / 2),
+            x: -winW - 100,
+            y: -winH - 100,
             show: false,
             title: 'Alma Browser',
             webPreferences: {
@@ -231,10 +229,6 @@ class BrowserManager {
         }
 
         await waitForPageLoad(win);
-
-        if (!win.isDestroyed()) {
-            win.show();
-        }
 
         const title = await win.webContents.executeJavaScript('document.title');
         const currentUrl = win.webContents.getURL();
