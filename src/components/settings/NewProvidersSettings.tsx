@@ -1091,7 +1091,7 @@ export function NewProvidersSettings() {
         () =>
             [...customProvidersList].sort((a, b) => {
                 if (a.enabled === b.enabled) {
-                    return a.name.localeCompare(b.name);
+                    return (a.name ?? '').localeCompare(b.name ?? '');
                 }
                 return a.enabled ? -1 : 1;
             }),
@@ -1102,7 +1102,7 @@ export function NewProvidersSettings() {
         () =>
             [...customACPProvidersList].sort((a, b) => {
                 if (a.enabled === b.enabled) {
-                    return a.name.localeCompare(b.name);
+                    return (a.name ?? '').localeCompare(b.name ?? '');
                 }
                 return a.enabled ? -1 : 1;
             }),
@@ -1113,7 +1113,7 @@ export function NewProvidersSettings() {
         () =>
             [...pluginProvidersList].sort((a, b) => {
                 if (a.enabled === b.enabled) {
-                    return a.name.localeCompare(b.name);
+                    return (a.name ?? '').localeCompare(b.name ?? '');
                 }
                 return a.enabled ? -1 : 1;
             }),
@@ -1124,19 +1124,19 @@ export function NewProvidersSettings() {
         const normalizedProviderSearch = deferredProviderSearchQuery.trim().toLowerCase();
         const filteredPredefinedProviders = sortedPredefinedProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            return provider.name.toLowerCase().includes(normalizedProviderSearch);
+            return (provider.name ?? '').toLowerCase().includes(normalizedProviderSearch);
         });
         const filteredCustomProviders = sortedCustomProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            return provider.name.toLowerCase().includes(normalizedProviderSearch);
+            return (provider.name ?? '').toLowerCase().includes(normalizedProviderSearch);
         });
         const filteredCustomACPProviders = sortedCustomACPProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            return provider.name.toLowerCase().includes(normalizedProviderSearch);
+            return (provider.name ?? '').toLowerCase().includes(normalizedProviderSearch);
         });
         const filteredPluginProviders = sortedPluginProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            return provider.name.toLowerCase().includes(normalizedProviderSearch);
+            return (provider.name ?? '').toLowerCase().includes(normalizedProviderSearch);
         });
 
         return [
