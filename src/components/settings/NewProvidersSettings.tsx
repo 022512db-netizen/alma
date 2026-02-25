@@ -55,6 +55,16 @@ import { ProviderLogo } from '@/components/ui/provider-logo';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
 import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
 import { Checkbox } from '@/components/ui/checkbox';
+import * as Sentry from '@sentry/electron/renderer';
+
+/** Safely get provider name, reporting to Sentry if undefined (DB schema says NOT NULL). */
+function safeProviderName(provider: { id?: string; name?: string; type?: string }): string {
+    if (provider.name != null) return provider.name;
+    Sentry.captureException(new Error('Provider has undefined name'), {
+        extra: { providerId: provider.id, providerType: provider.type },
+    });
+    return '';
+}
 
 // ACP authentication method options per command
 interface ACPAuthMethod {
@@ -1091,7 +1101,7 @@ export function NewProvidersSettings() {
         () =>
             [...customProvidersList].sort((a, b) => {
                 if (a.enabled === b.enabled) {
-                    return (a.name ?? '').localeCompare(b.name ?? '');
+                    return safeProviderName(a).localeCompare(safeProviderName(b));
                 }
                 return a.enabled ? -1 : 1;
             }),
@@ -1102,7 +1112,7 @@ export function NewProvidersSettings() {
         () =>
             [...customACPProvidersList].sort((a, b) => {
                 if (a.enabled === b.enabled) {
-                    return (a.name ?? '').localeCompare(b.name ?? '');
+                    return safeProviderName(a).localeCompare(safeProviderName(b));
                 }
                 return a.enabled ? -1 : 1;
             }),
@@ -1113,7 +1123,7 @@ export function NewProvidersSettings() {
         () =>
             [...pluginProvidersList].sort((a, b) => {
                 if (a.enabled === b.enabled) {
-                    return (a.name ?? '').localeCompare(b.name ?? '');
+                    return safeProviderName(a).localeCompare(safeProviderName(b));
                 }
                 return a.enabled ? -1 : 1;
             }),
@@ -1124,19 +1134,19 @@ export function NewProvidersSettings() {
         const normalizedProviderSearch = deferredProviderSearchQuery.trim().toLowerCase();
         const filteredPredefinedProviders = sortedPredefinedProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            return (provider.name ?? '').toLowerCase().includes(normalizedProviderSearch);
+            return safeProviderName(provider).toLowerCase().includes(normalizedProviderSearch);
         });
         const filteredCustomProviders = sortedCustomProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            return (provider.name ?? '').toLowerCase().includes(normalizedProviderSearch);
+            return safeProviderName(provider).toLowerCase().includes(normalizedProviderSearch);
         });
         const filteredCustomACPProviders = sortedCustomACPProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            return (provider.name ?? '').toLowerCase().includes(normalizedProviderSearch);
+            return safeProviderName(provider).toLowerCase().includes(normalizedProviderSearch);
         });
         const filteredPluginProviders = sortedPluginProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            return (provider.name ?? '').toLowerCase().includes(normalizedProviderSearch);
+            return safeProviderName(provider).toLowerCase().includes(normalizedProviderSearch);
         });
 
         return [
