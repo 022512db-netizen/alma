@@ -839,7 +839,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                 case 'model': {
                     const settingsRow = databaseService.getSettings();
                     const settings_ = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                    const model = settings_?.chat?.defaultModel || 'Not set';
+                    const model = settings_?.discord?.defaultModel || settings_?.chat?.defaultModel || 'Not set';
                     await this.bot?.sendMessage(channelId, `🤖 Current model: ${model}`);
                     break;
                 }
