@@ -379,7 +379,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                                             <CommandItem
                                                 key={model.value}
                                                 value={model.value}
-                                                keywords={[model.modelId, model.name, model.providerName]}
+                                                keywords={[model.modelId, model.name, model.providerName].filter(Boolean)}
                                                 onSelect={() => {
                                                     onChange(model.value);
                                                     setIsOpen(false);
