@@ -11,54 +11,55 @@ import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { cn } from '@/lib/utils';
 import '@xterm/xterm/css/xterm.css';
 
-const TERMINAL_THEMES = {
-    dark: {
-        background: '#1e1e1e',
-        foreground: '#d4d4d4',
-        cursor: '#d4d4d4',
-        cursorAccent: '#1e1e1e',
-        selectionBackground: '#264f78',
-        black: '#000000',
-        red: '#cd3131',
-        green: '#0dbc79',
-        yellow: '#e5e510',
-        blue: '#2472c8',
-        magenta: '#bc3fbc',
-        cyan: '#11a8cd',
-        white: '#e5e5e5',
-        brightBlack: '#666666',
-        brightRed: '#f14c4c',
-        brightGreen: '#23d18b',
-        brightYellow: '#f5f543',
-        brightBlue: '#3b8eea',
-        brightMagenta: '#d670d6',
-        brightCyan: '#29b8db',
-        brightWhite: '#ffffff',
-    },
-    light: {
-        background: '#ffffff',
-        foreground: '#383a42',
-        cursor: '#383a42',
-        cursorAccent: '#ffffff',
-        selectionBackground: '#add6ff',
-        black: '#000000',
-        red: '#e45649',
-        green: '#50a14f',
-        yellow: '#c18401',
-        blue: '#4078f2',
-        magenta: '#a626a4',
-        cyan: '#0184bc',
-        white: '#383a42',
-        brightBlack: '#4f525e',
-        brightRed: '#e06c75',
-        brightGreen: '#98c379',
-        brightYellow: '#d19a66',
-        brightBlue: '#61afef',
-        brightMagenta: '#c678dd',
-        brightCyan: '#56b6c2',
-        brightWhite: '#ffffff',
-    },
-};
+/**
+ * Build xterm theme by reading current CSS variables from the document.
+ * Maps --syntax-* variables (from base16) to ANSI terminal colors,
+ * so the terminal automatically matches any active theme (base46, custom, or plugin).
+ */
+function buildTerminalThemeFromCSS(isDark: boolean) {
+    const style = getComputedStyle(document.documentElement);
+    const get = (name: string, fallback: string): string => {
+        const value = style.getPropertyValue(name).trim();
+        return value || fallback;
+    };
+
+    const background = get('--background', isDark ? '#282c34' : '#ffffff');
+    const foreground = get('--foreground', isDark ? '#dcdfe4' : '#1a1a1a');
+    const selection = get('--syntax-selection', isDark ? '#3e4451' : '#add6ff');
+
+    // Map --syntax-* (base16) CSS variables to ANSI terminal colors
+    const red = get('--syntax-variable', isDark ? '#e06c75' : '#e45649');
+    const green = get('--syntax-string', isDark ? '#98c379' : '#50a14f');
+    const yellow = get('--syntax-class', isDark ? '#e5c07b' : '#c18401');
+    const blue = get('--syntax-function', isDark ? '#61afef' : '#4078f2');
+    const magenta = get('--syntax-keyword', isDark ? '#c678dd' : '#a626a4');
+    const cyan = get('--syntax-regex', isDark ? '#56b6c2' : '#0184bc');
+    const brightBlack = get('--syntax-comment', isDark ? '#5c6370' : '#a0a1a7');
+
+    return {
+        background,
+        foreground,
+        cursor: foreground,
+        cursorAccent: background,
+        selectionBackground: selection,
+        black: isDark ? background : '#000000',
+        red,
+        green,
+        yellow,
+        blue,
+        magenta,
+        cyan,
+        white: foreground,
+        brightBlack,
+        brightRed: red,
+        brightGreen: green,
+        brightYellow: yellow,
+        brightBlue: blue,
+        brightMagenta: magenta,
+        brightCyan: cyan,
+        brightWhite: isDark ? '#ffffff' : foreground,
+    };
+}
 
 interface TerminalInstance {
     xterm: XTerm;
@@ -156,7 +157,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                 cursorBlink: true,
                 fontSize: terminalFontSize,
                 fontFamily: terminalFontFamily,
-                theme: isDark ? TERMINAL_THEMES.dark : TERMINAL_THEMES.light,
+                theme: buildTerminalThemeFromCSS(isDark),
                 allowProposedApi: true,
             });
 
@@ -213,12 +214,33 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
         }
     }, [terminalSessions, cleanupTerminalInstance]);
 
-    // Update theme for all terminals
+    // Update theme for all terminals when CSS variables change
+    // MutationObserver covers all theme sources: base46, custom, plugin, light/dark toggle
     useEffect(() => {
-        const theme = isDark ? TERMINAL_THEMES.dark : TERMINAL_THEMES.light;
-        for (const instance of terminalsRef.current.values()) {
-            instance.xterm.options.theme = theme;
-        }
+        const applyTheme = () => {
+            const theme = buildTerminalThemeFromCSS(isDark);
+            for (const instance of terminalsRef.current.values()) {
+                instance.xterm.options.theme = theme;
+            }
+        };
+
+        applyTheme();
+
+        let rafId: number;
+        const observer = new MutationObserver(() => {
+            cancelAnimationFrame(rafId);
+            rafId = requestAnimationFrame(applyTheme);
+        });
+
+        observer.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['style', 'class'],
+        });
+
+        return () => {
+            cancelAnimationFrame(rafId);
+            observer.disconnect();
+        };
     }, [isDark]);
 
     // Update font settings for all terminals
@@ -391,11 +413,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
             </div>
 
             {/* Terminal area */}
-            <div
-                ref={containerRef}
-                className="flex-1 relative overflow-hidden"
-                style={{ backgroundColor: isDark ? TERMINAL_THEMES.dark.background : TERMINAL_THEMES.light.background }}
-            >
+            <div ref={containerRef} className="flex-1 relative overflow-hidden" style={{ backgroundColor: 'var(--background)' }}>
                 {terminalSessions.map(session => (
                     <div
                         key={session.id}
