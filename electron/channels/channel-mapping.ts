@@ -7,6 +7,44 @@
 
 import { databaseService } from '../database-sqlite';
 
+/**
+ * Resolve the workspace ID for a given channel/chat.
+ * Priority: channelWorkspaceMap[channelId] → general.defaultWorkspaceId → built-in default workspace.
+ * If the resolved workspace no longer exists, falls back to the next level.
+ */
+export function getWorkspaceIdForChannel(platform: 'telegram' | 'discord' | 'feishu', externalChatId: string): string | undefined {
+    try {
+        const settingsResult = databaseService.getSettings();
+        if (settingsResult?.settingsData) {
+            const settings = JSON.parse(settingsResult.settingsData);
+
+            // 1. Check channel-specific workspace binding
+            const channelMap = settings?.[platform]?.channelWorkspaceMap;
+            if (channelMap) {
+                const boundWorkspaceId = channelMap[externalChatId];
+                if (boundWorkspaceId) {
+                    const workspace = databaseService.getWorkspaceById(boundWorkspaceId);
+                    if (workspace) return boundWorkspaceId;
+                    // Bound workspace was deleted, fall through to default
+                }
+            }
+
+            // 2. Check global default workspace
+            const defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
+            if (defaultWorkspaceId) {
+                const workspace = databaseService.getWorkspaceById(defaultWorkspaceId);
+                if (workspace) return defaultWorkspaceId;
+            }
+        }
+
+        // 3. Fall back to built-in default workspace
+        const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
+        return defaultWorkspace.id;
+    } catch {
+        return undefined;
+    }
+}
+
 export interface ChannelMapping {
     id: string;
     platform: 'telegram' | 'discord' | 'feishu';
@@ -27,7 +65,8 @@ export class ChannelMappingService {
         platform: 'telegram' | 'discord' | 'feishu',
         externalChatId: string,
         externalUserId: string,
-        defaultModel?: string
+        defaultModel?: string,
+        workspaceId?: string
     ): Promise<{ threadId: string; isNew: boolean }> {
         // Try to find active mapping
         const existing = databaseService.getActiveChannelMapping(platform, externalChatId, externalUserId);
@@ -35,8 +74,8 @@ export class ChannelMappingService {
             return { threadId: existing.threadId, isNew: false };
         }
 
-        // Create a new Alma thread
-        const thread = databaseService.createThread('Telegram Chat', defaultModel);
+        // Create a new Alma thread with the resolved workspace
+        const thread = databaseService.createThread('Telegram Chat', defaultModel, workspaceId);
 
         // Create channel mapping
         const mappingId = crypto.randomUUID();

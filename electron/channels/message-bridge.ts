@@ -17,29 +17,6 @@ import { setPendingSendVoiceCallback } from '../tools/sendVoice'; // kept for cl
 import { setPendingSwitchCallback } from '../tools/createThread';
 // Settings management now handled via self-management skill (not dedicated tools)
 
-/**
- * Get the default workspace ID from settings, falling back to the built-in default workspace.
- */
-function getDefaultWorkspaceId(): string | undefined {
-    try {
-        const settingsResult = databaseService.getSettings();
-        if (settingsResult?.settingsData) {
-            const settings = JSON.parse(settingsResult.settingsData);
-            const defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
-            if (defaultWorkspaceId) {
-                const workspace = databaseService.getWorkspaceById(defaultWorkspaceId);
-                if (workspace) return defaultWorkspaceId;
-            }
-        }
-        // Fallback: use the built-in default workspace
-        const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
-        return defaultWorkspace.id;
-    } catch (e) {
-        debugLog('[MessageBridge] Failed to get default workspace ID:', e);
-        return undefined;
-    }
-}
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function debugLog(msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
@@ -50,7 +27,7 @@ function debugLog(msg: string, ...args: unknown[]) {
     }
     console.log(msg, ...args);
 }
-import { channelMappingService } from './channel-mapping';
+import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 
 interface ActiveGeneration {
@@ -401,12 +378,27 @@ export class MessageBridge {
             // For group chats, use a shared userId so all members share one thread
             const isGroupChat = chatId < 0;
             const mappingUserId = isGroupChat ? 'group' : String(userId);
+            const channelWorkspaceId = getWorkspaceIdForChannel('telegram', String(chatId));
             // eslint-disable-next-line prefer-const
-            let { threadId, isNew } = await channelMappingService.getOrCreateMapping('telegram', String(chatId), mappingUserId, defaultModel);
+            let { threadId, isNew } = await channelMappingService.getOrCreateMapping(
+                'telegram',
+                String(chatId),
+                mappingUserId,
+                defaultModel,
+                channelWorkspaceId
+            );
 
             // If new thread and we have a username, set a better title
             if (isNew && username) {
                 databaseService.updateThread(threadId, { title: `Telegram: ${username}` });
+            }
+
+            // Lazy update: if workspace binding changed, update existing thread
+            if (!isNew && channelWorkspaceId) {
+                const existingThread = databaseService.getThreadById(threadId);
+                if (existingThread && existingThread.workspaceId !== channelWorkspaceId) {
+                    databaseService.updateThread(threadId, { workspaceId: channelWorkspaceId });
+                }
             }
 
             // If already generating, create a new thread and let AI use ReadThread tool for context
@@ -421,7 +413,7 @@ export class MessageBridge {
                 const newThread = databaseService.createThread(
                     username ? `Telegram: ${username}` : 'Telegram Chat',
                     defaultModel,
-                    getDefaultWorkspaceId(),
+                    channelWorkspaceId,
                     undefined,
                     busyThreadId
                 );
@@ -1000,7 +992,13 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     const currentMapping = channelMappingService.getActiveMapping('telegram', String(chatId), cmdMappingUserId);
                     const parentThreadId = currentMapping?.threadId;
 
-                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId(), undefined, parentThreadId);
+                    const thread = databaseService.createThread(
+                        title,
+                        defaultModel,
+                        getWorkspaceIdForChannel('telegram', String(chatId)),
+                        undefined,
+                        parentThreadId
+                    );
 
                     // Set as active
                     channelMappingService.setActiveThread('telegram', String(chatId), cmdMappingUserId, thread.id);

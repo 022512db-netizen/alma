@@ -10,6 +10,7 @@ import { apiClient, settingsApiService, ModelWithCapabilities } from '@/services
 import { type ProviderType } from '@/components/ui/provider-logo';
 import { Eye, EyeOff, Bot, Cpu, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
+import { ChannelWorkspaceBindings } from './ChannelWorkspaceBindings';
 
 interface TelegramSettingsProps {
     settings: AppSettings;
@@ -308,6 +309,16 @@ export function TelegramSettings({ settings, onUpdate }: TelegramSettingsProps) 
                     )}
                 </div>
             </Card>
+
+            {telegram.enabled && (
+                <ChannelWorkspaceBindings
+                    platform="telegram"
+                    bindings={telegram.channelWorkspaceMap || {}}
+                    onChange={map => updateTelegram({ channelWorkspaceMap: map })}
+                    channelLabel="Chat ID"
+                    channelPlaceholder="e.g. 123456789"
+                />
+            )}
         </div>
     );
 }

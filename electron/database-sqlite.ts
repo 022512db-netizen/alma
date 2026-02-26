@@ -2722,6 +2722,29 @@ export class DatabaseService {
         return this.db.select().from(channelMappings).where(eq(channelMappings.threadId, threadId)).all();
     }
 
+    /**
+     * Get distinct channels for a platform with their most recent thread title for display.
+     */
+    getDistinctChannels(platform: string): Array<{ externalChatId: string; label: string; lastActive: string }> {
+        if (!this.db) throw new Error('Database not initialized');
+        const sqlite = this.getSqlite();
+        const rows = sqlite
+            .prepare(
+                `SELECT cm.external_chat_id, ct.title, cm.updated_at
+                 FROM channel_mappings cm
+                 LEFT JOIN chat_threads ct ON cm.thread_id = ct.id
+                 WHERE cm.platform = ?
+                 GROUP BY cm.external_chat_id
+                 ORDER BY cm.updated_at DESC`
+            )
+            .all(platform) as Array<{ external_chat_id: string; title: string | null; updated_at: string }>;
+        return rows.map(r => ({
+            externalChatId: r.external_chat_id,
+            label: r.title || r.external_chat_id,
+            lastActive: r.updated_at,
+        }));
+    }
+
     getChannelMappingsForUser(platform: string, externalUserId: string): ChannelMapping[] {
         if (!this.db) throw new Error('Database not initialized');
         return this.db

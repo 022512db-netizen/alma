@@ -166,6 +166,7 @@ export interface AppSettings {
         botToken: string;
         allowedUserIds: string[]; // Telegram user IDs allowed to use the bot (empty = all)
         defaultModel?: string;
+        channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
     };
 
     // Discord settings
@@ -175,6 +176,7 @@ export interface AppSettings {
         allowedGuildIds?: string[];
         allowedChannelIds?: string[];
         defaultModel?: string;
+        channelWorkspaceMap?: Record<string, string>; // channelId -> workspaceId binding
     };
 
     // Feishu (飞书) settings
@@ -185,6 +187,7 @@ export interface AppSettings {
         verificationToken?: string;
         encryptKey?: string;
         defaultModel?: string;
+        channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
     };
 
     // TTS settings (for text-to-speech in Telegram)

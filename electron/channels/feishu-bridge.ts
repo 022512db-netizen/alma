@@ -12,7 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { FeishuBot, type FeishuSettings } from './feishu-bot';
-import { channelMappingService } from './channel-mapping';
+import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 
 function debugLog(msg: string, ...args: unknown[]) {
@@ -27,24 +27,6 @@ function debugLog(msg: string, ...args: unknown[]) {
         /* ignore */
     }
     console.log(msg, ...args);
-}
-
-function getDefaultWorkspaceId(): string | undefined {
-    try {
-        const settingsResult = databaseService.getSettings();
-        if (settingsResult?.settingsData) {
-            const settings = JSON.parse(settingsResult.settingsData);
-            const defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
-            if (defaultWorkspaceId) {
-                const workspace = databaseService.getWorkspaceById(defaultWorkspaceId);
-                if (workspace) return defaultWorkspaceId;
-            }
-        }
-        const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
-        return defaultWorkspace.id;
-    } catch {
-        return undefined;
-    }
 }
 
 interface ActiveGeneration {
@@ -286,11 +268,20 @@ export class FeishuBridge {
             const defaultModel = feishuDefaultModel || settings?.chat?.defaultModel;
 
             const mappingUserId = isGroupChat ? 'group' : userId;
+            const channelWorkspaceId = getWorkspaceIdForChannel('feishu', channelId);
             // eslint-disable-next-line prefer-const
-            let { threadId, isNew } = await channelMappingService.getOrCreateMapping('feishu', channelId, mappingUserId, defaultModel);
+            let { threadId, isNew } = await channelMappingService.getOrCreateMapping('feishu', channelId, mappingUserId, defaultModel, channelWorkspaceId);
 
             if (isNew) {
                 databaseService.updateThread(threadId, { title: `Feishu: ${username || channelId}` });
+            }
+
+            // Lazy update: if workspace binding changed, update existing thread
+            if (!isNew && channelWorkspaceId) {
+                const existingThread = databaseService.getThreadById(threadId);
+                if (existingThread && existingThread.workspaceId !== channelWorkspaceId) {
+                    databaseService.updateThread(threadId, { workspaceId: channelWorkspaceId });
+                }
             }
 
             // 如果当前线程正在生成，创建新线程
@@ -301,7 +292,7 @@ export class FeishuBridge {
                 const newThread = databaseService.createThread(
                     username ? `Feishu: ${username}` : 'Feishu Chat',
                     defaultModel,
-                    getDefaultWorkspaceId(),
+                    channelWorkspaceId,
                     undefined,
                     busyThreadId
                 );
@@ -569,7 +560,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     const currentMapping = channelMappingService.getActiveMapping('feishu', channelId, userId);
                     const parentThreadId = currentMapping?.threadId;
 
-                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId(), undefined, parentThreadId);
+                    const thread = databaseService.createThread(title, defaultModel, getWorkspaceIdForChannel('feishu', channelId), undefined, parentThreadId);
                     channelMappingService.setActiveThread('feishu', channelId, userId, thread.id);
                     const parentHint = parentThreadId ? `（继承自 ${parentThreadId.slice(0, 8)}…）` : '';
                     await this.bot?.sendMessage(channelId, `✅ 新对话已创建: "${title}"${parentHint}`);

@@ -12,7 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { DiscordBot, type DiscordSettings } from './discord-bot';
-import { channelMappingService } from './channel-mapping';
+import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 
 function debugLog(msg: string, ...args: unknown[]) {
@@ -23,24 +23,6 @@ function debugLog(msg: string, ...args: unknown[]) {
         /* ignore */
     }
     console.log(msg, ...args);
-}
-
-function getDefaultWorkspaceId(): string | undefined {
-    try {
-        const settingsResult = databaseService.getSettings();
-        if (settingsResult?.settingsData) {
-            const settings = JSON.parse(settingsResult.settingsData);
-            const defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
-            if (defaultWorkspaceId) {
-                const workspace = databaseService.getWorkspaceById(defaultWorkspaceId);
-                if (workspace) return defaultWorkspaceId;
-            }
-        }
-        const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
-        return defaultWorkspace.id;
-    } catch {
-        return undefined;
-    }
 }
 
 interface ActiveGeneration {
@@ -414,12 +396,21 @@ export class DiscordBridge {
 
             // Use 'group' userId for guild channels (shared thread per channel), actual userId for DMs
             const mappingUserId = isGroupChat ? 'group' : userId;
+            const channelWorkspaceId = getWorkspaceIdForChannel('discord', channelId);
 
             // eslint-disable-next-line prefer-const
-            let { threadId, isNew } = await channelMappingService.getOrCreateMapping('discord', channelId, mappingUserId, defaultModel);
+            let { threadId, isNew } = await channelMappingService.getOrCreateMapping('discord', channelId, mappingUserId, defaultModel, channelWorkspaceId);
 
             if (isNew && username) {
                 databaseService.updateThread(threadId, { title: `Discord: ${username}` });
+            }
+
+            // Lazy update: if workspace binding changed, update existing thread
+            if (!isNew && channelWorkspaceId) {
+                const existingThread = databaseService.getThreadById(threadId);
+                if (existingThread && existingThread.workspaceId !== channelWorkspaceId) {
+                    databaseService.updateThread(threadId, { workspaceId: channelWorkspaceId });
+                }
             }
 
             // If already generating, create a new thread
@@ -430,7 +421,7 @@ export class DiscordBridge {
                 const newThread = databaseService.createThread(
                     username ? `Discord: ${username}` : 'Discord Chat',
                     defaultModel,
-                    getDefaultWorkspaceId(),
+                    channelWorkspaceId,
                     undefined,
                     busyThreadId
                 );
@@ -816,7 +807,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                     const currentMapping = channelMappingService.getActiveMapping('discord', channelId, userId);
                     const parentThreadId = currentMapping?.threadId;
 
-                    const thread = databaseService.createThread(title, defaultModel, getDefaultWorkspaceId(), undefined, parentThreadId);
+                    const thread = databaseService.createThread(title, defaultModel, getWorkspaceIdForChannel('discord', channelId), undefined, parentThreadId);
                     channelMappingService.setActiveThread('discord', channelId, userId, thread.id);
                     const parentHint = parentThreadId ? ` (inherited from ${parentThreadId.slice(0, 8)}…)` : '';
                     await this.bot?.sendMessage(channelId, `✅ New conversation created: "${title}"${parentHint}\n🆔 Thread: \`${thread.id}\``);

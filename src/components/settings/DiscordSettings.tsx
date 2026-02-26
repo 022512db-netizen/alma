@@ -10,6 +10,7 @@ import { apiClient, ModelWithCapabilities } from '@/services';
 import { type ProviderType } from '@/components/ui/provider-logo';
 import { Eye, EyeOff, Bot, Shield, Hash, Cpu } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
+import { ChannelWorkspaceBindings } from './ChannelWorkspaceBindings';
 
 interface DiscordSettingsProps {
     settings: AppSettings;
@@ -304,6 +305,14 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                             <li>Copy the generated URL and open it to invite the bot to your server</li>
                         </ol>
                     </Card>
+
+                    <ChannelWorkspaceBindings
+                        platform="discord"
+                        bindings={discord.channelWorkspaceMap || {}}
+                        onChange={map => updateDiscord({ channelWorkspaceMap: map })}
+                        channelLabel="Channel ID"
+                        channelPlaceholder="e.g. 987654321"
+                    />
                 </>
             )}
         </div>

@@ -10,6 +10,7 @@ import { apiClient, settingsApiService, ModelWithCapabilities } from '@/services
 import { type ProviderType } from '@/components/ui/provider-logo';
 import { Eye, EyeOff, Bot, Cpu, Globe, Activity, FolderOpen } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
+import { ChannelWorkspaceBindings } from './ChannelWorkspaceBindings';
 
 interface FeishuSettingsProps {
     settings: AppSettings;
@@ -325,6 +326,16 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                         <li>将机器人添加到群聊或直接发送私聊消息测试</li>
                     </ol>
                 </Card>
+            )}
+
+            {feishu.enabled && (
+                <ChannelWorkspaceBindings
+                    platform="feishu"
+                    bindings={feishu.channelWorkspaceMap || {}}
+                    onChange={map => updateFeishu({ channelWorkspaceMap: map })}
+                    channelLabel="Chat ID"
+                    channelPlaceholder="e.g. oc_xxxxx"
+                />
             )}
         </div>
     );

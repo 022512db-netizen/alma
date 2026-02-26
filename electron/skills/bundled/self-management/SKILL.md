@@ -148,6 +148,32 @@ To change voice: `alma config set tts.voiceId "<voice_id>"`
 | `telegram.enabled`      | `true` / `false`       | Enable Telegram bot         |
 | `telegram.defaultModel` | `providerId:modelName` | Override model for Telegram |
 
+### Channel Workspace Binding
+
+Bind specific Discord channels / Telegram chats / Feishu chats to workspaces so tools (Bash, Read, Write) run in the correct project directory. Unbound channels use the global default workspace.
+
+| Path | Values | Description |
+| --- | --- | --- |
+| `discord.channelWorkspaceMap.<channelId>` | workspace ID | Bind a Discord channel to a workspace |
+| `telegram.channelWorkspaceMap.<chatId>` | workspace ID | Bind a Telegram chat to a workspace |
+| `feishu.channelWorkspaceMap.<chatId>` | workspace ID | Bind a Feishu chat to a workspace |
+
+```bash
+# List available workspaces (get IDs)
+alma workspace list
+
+# Bind current Discord channel to a workspace
+alma config set discord.channelWorkspaceMap.<channelId> <workspaceId>
+
+# Check current binding
+alma config get discord.channelWorkspaceMap
+
+# Remove a binding (revert to default workspace)
+alma config set discord.channelWorkspaceMap.<channelId> null
+```
+
+The channelId is available in the system prompt (e.g. `channelId: 987654321`). The binding takes effect on the next message.
+
 ## Examples
 
 **"Always reply with voice from now on":**

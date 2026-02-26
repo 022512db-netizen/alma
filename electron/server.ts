@@ -1882,6 +1882,20 @@ export class APIServer {
             }
         });
 
+        // ── Known channels per platform (for workspace binding UI) ──
+        this.app.get('/api/channels/:platform', (req, res) => {
+            try {
+                const platform = req.params.platform;
+                if (!['telegram', 'discord', 'feishu'].includes(platform)) {
+                    return res.status(400).json({ error: 'Invalid platform' });
+                }
+                const channels = databaseService.getDistinctChannels(platform);
+                res.json({ channels });
+            } catch (err: any) {
+                res.status(500).json({ error: err.message });
+            }
+        });
+
         // ── Discord list servers/channels ──
         this.app.get('/api/discord/servers', async (_req, res) => {
             try {
