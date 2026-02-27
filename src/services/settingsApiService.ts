@@ -69,6 +69,7 @@ const defaultSettings: AppSettings = {
             labels: {},
         },
         projectSidebarSections: {},
+        projectSidebarOrder: [],
     },
     network: {
         proxy: {

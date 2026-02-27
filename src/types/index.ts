@@ -71,6 +71,8 @@ export interface AppSettings {
         };
         // Project sidebar section collapse states (persisted across restarts)
         projectSidebarSections?: Record<string, boolean>; // Workspace ID -> collapsed state
+        // Project sidebar custom order (Workspace IDs, and optional '__uncategorized__')
+        projectSidebarOrder?: string[];
     };
 
     // Network settings

@@ -178,8 +178,12 @@ interface ProjectGroup {
 }
 
 // Virtual list item types for flattened rendering
-type VirtualItem = { type: 'group-header'; workspaceId: string; workspace: Workspace | null } | { type: 'thread'; thread: ChatThread; workspaceId: string };
+type VirtualItem =
+    | { type: 'group-header'; workspaceId: string; workspace: Workspace | null }
+    | { type: 'group-empty'; workspaceId: string }
+    | { type: 'thread'; thread: ChatThread; workspaceId: string };
 const PROJECT_GROUP_HEADER_HEIGHT = 34;
+const PROJECT_EMPTY_ROW_HEIGHT = 28;
 const PROJECT_THREAD_ROW_HEIGHT = 40;
 
 export function ProjectSidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: ProjectSidebarProps) {
@@ -238,6 +242,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     const [selectedThreadIds, setSelectedThreadIds] = useState<Set<string>>(new Set());
     const [, setLastSelectedIndex] = useState<number | null>(null);
     const [batchDeleteConfirm, setBatchDeleteConfirm] = useState(false);
+    const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
+    const [localProjectOrder, setLocalProjectOrder] = useState<string[] | null>(null);
+    const isProjectDraggingRef = useRef(false);
+    const initialProjectOrderRef = useRef<string[]>([]);
 
     // Auto-update state
     const [updateStatus, setUpdateStatus] = useState<AutoUpdateStatusPayload | null>(null);
@@ -646,7 +654,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     }, [workspaces]);
 
     // Group threads by workspace (with worktrees grouped under parent)
-    const projectGroups = useMemo(() => {
+    const baseProjectGroups = useMemo(() => {
         const renderedThreads = threads.filter(thread => !removedThreadIds.has(thread.id) && !animationCompletedIdsRef.current.has(thread.id));
 
         // Add deleting threads back
@@ -737,6 +745,24 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         return result;
     }, [threads, workspaces, workspaceById, removedThreadIds, deletingThreadIds]);
 
+    const projectGroups = useMemo(() => {
+        const order = localProjectOrder ?? settings?.ui?.projectSidebarOrder ?? [];
+        if (order.length === 0) return baseProjectGroups;
+
+        const priorityMap = new Map(order.map((id, index) => [id, index]));
+        return [...baseProjectGroups].sort((a, b) => {
+            const idA = a.workspace?.id ?? '__uncategorized__';
+            const idB = b.workspace?.id ?? '__uncategorized__';
+            const rankA = priorityMap.get(idA);
+            const rankB = priorityMap.get(idB);
+
+            if (rankA !== undefined && rankB !== undefined) return rankA - rankB;
+            if (rankA !== undefined) return -1;
+            if (rankB !== undefined) return 1;
+            return 0;
+        });
+    }, [baseProjectGroups, localProjectOrder, settings?.ui?.projectSidebarOrder]);
+
     // Flatten project groups into a single list for virtualization
     const virtualItems = useMemo(() => {
         const items: VirtualItem[] = [];
@@ -749,9 +775,13 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
 
             // Add threads if not collapsed
             if (!isCollapsed) {
-                group.threads.forEach(thread => {
-                    items.push({ type: 'thread', thread, workspaceId });
-                });
+                if (group.threads.length === 0) {
+                    items.push({ type: 'group-empty', workspaceId });
+                } else {
+                    group.threads.forEach(thread => {
+                        items.push({ type: 'thread', thread, workspaceId });
+                    });
+                }
             }
         });
         return items;
@@ -773,19 +803,101 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         [projectGroups]
     );
 
+    const currentProjectOrderIds = useMemo(() => {
+        return projectGroups.map(group => group.workspace?.id ?? '__uncategorized__');
+    }, [projectGroups]);
+
+    const persistProjectOrder = useCallback(
+        (nextOrder: string[]) => {
+            if (!settings?.ui) return;
+            void updateSettings({
+                ui: {
+                    ...settings.ui,
+                    projectSidebarOrder: nextOrder,
+                },
+            });
+        },
+        [settings?.ui, updateSettings]
+    );
+
+    const finalizeProjectDrag = useCallback(() => {
+        if (!isProjectDraggingRef.current) return;
+
+        const nextOrder = localProjectOrder ?? currentProjectOrderIds;
+        const orderChanged = initialProjectOrderRef.current.join('|') !== nextOrder.join('|');
+
+        if (orderChanged) {
+            persistProjectOrder(nextOrder);
+        }
+
+        isProjectDraggingRef.current = false;
+        initialProjectOrderRef.current = [];
+        setDraggedProjectId(null);
+        setLocalProjectOrder(null);
+    }, [currentProjectOrderIds, localProjectOrder, persistProjectOrder]);
+
+    const handleProjectDragStart = useCallback(
+        (e: React.DragEvent, workspaceId: string) => {
+            isProjectDraggingRef.current = true;
+            const baseOrder = currentProjectOrderIds;
+            initialProjectOrderRef.current = baseOrder;
+            setLocalProjectOrder(baseOrder);
+            setDraggedProjectId(workspaceId);
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', workspaceId);
+        },
+        [currentProjectOrderIds]
+    );
+
+    const handleProjectDragOver = useCallback(
+        (e: React.DragEvent, targetWorkspaceId: string) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (!draggedProjectId) return;
+
+            setLocalProjectOrder(prevOrder => {
+                const currentOrder = prevOrder ?? currentProjectOrderIds;
+                const from = currentOrder.indexOf(draggedProjectId);
+                const to = currentOrder.indexOf(targetWorkspaceId);
+                if (from === -1 || to === -1 || from === to) return currentOrder;
+                const nextOrder = [...currentOrder];
+                const [moved] = nextOrder.splice(from, 1);
+                nextOrder.splice(to, 0, moved);
+                return nextOrder;
+            });
+        },
+        [currentProjectOrderIds, draggedProjectId]
+    );
+
+    const handleProjectDrop = useCallback(
+        (e: React.DragEvent) => {
+            e.preventDefault();
+            finalizeProjectDrag();
+        },
+        [finalizeProjectDrag]
+    );
+
+    const handleProjectDragEnd = useCallback(() => {
+        finalizeProjectDrag();
+    }, [finalizeProjectDrag]);
+
     // Virtualizer for efficient rendering
     const rowVirtualizer = useVirtualizer({
         count: virtualItems.length,
         getScrollElement: () => listParentRef.current,
         estimateSize: index => {
             const item = virtualItems[index];
-            return item?.type === 'group-header' ? PROJECT_GROUP_HEADER_HEIGHT : PROJECT_THREAD_ROW_HEIGHT;
+            if (item?.type === 'group-header') return PROJECT_GROUP_HEADER_HEIGHT;
+            if (item?.type === 'group-empty') return PROJECT_EMPTY_ROW_HEIGHT;
+            return PROJECT_THREAD_ROW_HEIGHT;
         },
         overscan: 5,
         getItemKey: index => {
             const item = virtualItems[index];
             if (!item) return index;
-            return item.type === 'group-header' ? `header-${item.workspaceId}` : `thread-${item.thread.id}`;
+            if (item.type === 'group-header') return `header-${item.workspaceId}`;
+            if (item.type === 'group-empty') return `empty-${item.workspaceId}`;
+            return `thread-${item.thread.id}`;
         },
     });
 
@@ -937,14 +1049,21 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         const workspaceName = getWorkspaceDisplayName(workspace);
         const workspaceLetter = getWorkspaceLetter(workspace);
         const groupThreadCount = groupThreadCounts.get(workspaceId) ?? 0;
+        const isDraggingGroup = !sticky && draggedProjectId === workspaceId;
 
         return (
             <div
                 className={cn(
                     'group flex items-center justify-between gap-1.5 px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
                     isGroupCollapsed ? 'border-transparent hover:border-border/20 hover:bg-foreground/[0.025]' : 'border-border/20 bg-foreground/[0.03]',
-                    sticky && 'bg-background dark:bg-sidebar shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
+                    sticky && 'bg-background dark:bg-sidebar shadow-[0_1px_3px_rgba(0,0,0,0.08)]',
+                    isDraggingGroup && 'opacity-40'
                 )}
+                draggable={!sticky}
+                onDragStart={sticky ? undefined : e => handleProjectDragStart(e, workspaceId)}
+                onDragOver={sticky ? undefined : e => handleProjectDragOver(e, workspaceId)}
+                onDrop={sticky ? undefined : handleProjectDrop}
+                onDragEnd={sticky ? undefined : handleProjectDragEnd}
                 onClick={() => toggleProjectCollapse(workspaceId)}
             >
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1169,6 +1288,22 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                 >
                                                     <div className={cn(isStickySource && 'opacity-0 pointer-events-none')}>
                                                         {renderProjectGroupHeader(item.workspaceId, item.workspace)}
+                                                    </div>
+                                                </div>
+                                            );
+                                        }
+
+                                        if (item.type === 'group-empty') {
+                                            return (
+                                                <div
+                                                    key={`empty-${item.workspaceId}`}
+                                                    data-index={virtualRow.index}
+                                                    ref={rowVirtualizer.measureElement}
+                                                    className="absolute left-0 top-0 w-full pl-[18px] pr-0.5 pb-0.5"
+                                                    style={{ transform: `translateY(${virtualRow.start}px)` }}
+                                                >
+                                                    <div className="px-2.5 py-1 text-[11px] text-muted-foreground/65 italic">
+                                                        {t('sidebar.project.noThreads', { defaultValue: 'No threads yet' })}
                                                     </div>
                                                 </div>
                                             );
