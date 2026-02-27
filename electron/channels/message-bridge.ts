@@ -1115,7 +1115,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         }
 
         for (const delta of data.deltas) {
-            if (delta.type === 'text_append' && delta.partType === 'text') {
+            if (delta.type === 'text_append' && (delta.partType === 'text' || delta.partType === 'output_text')) {
                 gen.accumulatedText += delta.text;
             } else if (delta.type === 'text-delta' && delta.textDelta) {
                 gen.accumulatedText += delta.textDelta;
@@ -1217,8 +1217,12 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 });
                 if (lastAssistant) {
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
+                    const textParts = (msg.parts || [])
+                        .filter((p: unknown) => {
+                            const part = p as { type?: unknown; text?: unknown };
+                            return (part.type === 'text' || part.type === 'output_text') && typeof part.text === 'string';
+                        })
+                        .map(p => (p as { text: string }).text);
                     const text = textParts.join('\n').trim();
                     if (text) {
                         debugLog('[MessageBridge] Fallback: sending recovered text, len:', text.length);

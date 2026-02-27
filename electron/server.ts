@@ -288,6 +288,15 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
 
         const normalizedParts = message.parts
             .map(part => {
+                // Normalize Responses-style output_text parts into regular text parts
+                // so downstream channels (Telegram/Discord/Feishu) can render consistently.
+                if ((part as any)?.type === 'output_text' && typeof (part as any).text === 'string') {
+                    return {
+                        type: 'text',
+                        text: (part as any).text,
+                    } as TextPart;
+                }
+
                 // Check if this is a tool part that needs normalization
                 if (isToolUIPart(part)) {
                     const toolPart = part as any;
@@ -11602,7 +11611,15 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     if (!Array.isArray(uiMessage.parts)) {
                         return false;
                     }
-                    return uiMessage.parts.some(part => part?.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0);
+                    return uiMessage.parts.some(part => {
+                        if (part?.type === 'text' && typeof (part as any).text === 'string' && (part as any).text.trim().length > 0) {
+                            return true;
+                        }
+                        if (part?.type === 'output_text' && typeof (part as any).text === 'string' && (part as any).text.trim().length > 0) {
+                            return true;
+                        }
+                        return false;
+                    });
                 };
 
                 // Determine if model supports image output for responseModalities
