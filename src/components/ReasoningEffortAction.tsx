@@ -7,7 +7,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/h
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 
-export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh';
 
 type ReasoningEffortActionProps = {
     value: ReasoningEffort;
@@ -20,6 +20,7 @@ const EFFORT_OPTIONS: { value: ReasoningEffort; iconClass?: string }[] = [
     { value: 'low', iconClass: 'opacity-40' },
     { value: 'medium', iconClass: 'opacity-70' },
     { value: 'high', iconClass: 'opacity-100' },
+    { value: 'xhigh', iconClass: 'opacity-100' },
 ];
 
 export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEffortActionProps) {

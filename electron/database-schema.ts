@@ -159,7 +159,7 @@ export interface ChatMessageMetadata {
     compactedTokens?: number; // Token count after compaction
 }
 
-export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh';
 
 // Prompt Apps - reusable prompt templates with placeholders
 export type PlaceholderType = 'text' | 'textarea' | 'select' | 'image' | 'file' | 'checkbox' | 'number' | 'date';

@@ -363,7 +363,8 @@
             "off": "Disable extended thinking",
             "low": "Quick responses with minimal reasoning",
             "medium": "Balanced speed and reasoning depth",
-            "high": "Deep reasoning for complex tasks"
+            "high": "Deep reasoning for complex tasks",
+            "xhigh": "Extra high reasoning for the hardest tasks"
         }
     },
     "settings": {

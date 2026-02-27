@@ -357,7 +357,8 @@
             "off": "オフ",
             "low": "低",
             "medium": "中",
-            "high": "高"
+            "high": "高",
+            "xhigh": "超高"
         },
         "effortDesc": {
             "off": "拡張思考を無効にする",
