@@ -18,6 +18,56 @@ const MAX_SUGGESTIONS = 5;
 // Maximum length for each suggestion (characters)
 const MAX_SUGGESTION_LENGTH = 80;
 
+const CHOICE_PROMPT_REGEX =
+    /\b(which|choose|select|prefer|pick|would you like|would you prefer|do you want|shall i|please choose|please pick)\b|请选择|请选|你选|选择|选哪个|选哪一个|哪(个|一种|一项)|要哪个|要不要|二选一|请确认选择/i;
+const EXPLICIT_BINARY_REGEX =
+    /\(\s*yes\s*\/\s*no\s*\)|\byes\s*\/\s*no\b|\byes\s+or\s+no\b|(?:是|要)\s*[/／]\s*否|继续\s*[/／]\s*(?:取消|停止|放弃)|\bcontinue\s*(?:\/|or)\s*(?:cancel|stop)\b|[""]?[^""\n,，]{2,30}[""]?\s*(?:还是|或者|or)\s*[""]?[^""\n,，]{2,30}[""]?\s*[?？]/i;
+
+function normalizeForComparison(text: string): string {
+    return text.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+
+function sanitizeAndValidateSuggestions(sourceText: string, rawSuggestions: unknown[]): string[] {
+    const normalizedSource = normalizeForComparison(sourceText);
+    const seen = new Set<string>();
+    const output: string[] = [];
+
+    for (const item of rawSuggestions) {
+        if (typeof item !== 'string') continue;
+        const candidate = item.trim();
+        if (!candidate) continue;
+        if (candidate.length > MAX_SUGGESTION_LENGTH) continue;
+        if (looksLikeCode(candidate)) continue;
+
+        // Keep suggestions grounded in the original assistant text.
+        const normalizedCandidate = normalizeForComparison(candidate);
+        if (!normalizedCandidate || !normalizedSource.includes(normalizedCandidate)) continue;
+
+        const dedupeKey = candidate.toLowerCase();
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        output.push(candidate);
+
+        if (output.length >= MAX_SUGGESTIONS) break;
+    }
+
+    return output.length >= 2 ? output : [];
+}
+
+function shouldAttemptSuggestionAnalysis(text: string): boolean {
+    const segment = getLastSegment(text);
+    if (!segment || segment.trim().length < 20) return false;
+
+    const hasExplicitBinary = EXPLICIT_BINARY_REGEX.test(segment);
+    const hasChoicePrompt = CHOICE_PROMPT_REGEX.test(segment);
+
+    if (hasExplicitBinary) return true;
+
+    const hasListedOptions = extractNumberedList(segment).length >= 2 || extractLetteredList(segment).length >= 2 || extractRawBulletItems(segment).length >= 2;
+
+    return hasListedOptions && hasChoicePrompt;
+}
+
 /**
  * Generate suggestions using the tool model (AI-based analysis)
  * This provides more accurate suggestions than pattern matching
@@ -44,14 +94,14 @@ export async function generateSuggestionsWithToolModel(assistantMessage: UIMessa
     const toolModelString = toolModelResult.model;
 
     if (!toolModelString) {
-        console.log('[Suggestions] No tool model configured, falling back to pattern matching');
-        return extractSuggestionsFromResponse(assistantMessage);
+        console.log('[Suggestions] No tool model configured, skipping suggestions');
+        return [];
     }
 
     const parsedModel = parseModelString(toolModelString);
     if (!parsedModel) {
-        console.log('[Suggestions] Invalid tool model format, falling back to pattern matching');
-        return extractSuggestionsFromResponse(assistantMessage);
+        console.log('[Suggestions] Invalid tool model format, skipping suggestions');
+        return [];
     }
 
     const { providerId, modelId } = parsedModel;
@@ -59,8 +109,8 @@ export async function generateSuggestionsWithToolModel(assistantMessage: UIMessa
     // Get AI model
     const aiModel = await getAIModelByProviderId(providerId, modelId);
     if (!aiModel) {
-        console.log('[Suggestions] Tool model provider not available, falling back to pattern matching');
-        return extractSuggestionsFromResponse(assistantMessage);
+        console.log('[Suggestions] Tool model provider not available, skipping suggestions');
+        return [];
     }
 
     try {
@@ -133,18 +183,16 @@ Return JSON with suggestions array:`;
             }
         } catch {
             console.warn('[Suggestions] Failed to parse AI response:', responseText);
-            return extractSuggestionsFromResponse(assistantMessage);
+            return [];
         }
 
-        const suggestions = (parsed.suggestions || [])
-            .filter((s): s is string => typeof s === 'string' && s.length > 0 && s.length <= MAX_SUGGESTION_LENGTH)
-            .slice(0, MAX_SUGGESTIONS);
+        const suggestions = sanitizeAndValidateSuggestions(lastPart, parsed.suggestions || []);
 
         console.log(`[Suggestions] AI-generated ${suggestions.length} suggestions`);
         return suggestions;
     } catch (error) {
         console.error('[Suggestions] AI analysis failed:', error);
-        return extractSuggestionsFromResponse(assistantMessage);
+        return [];
     }
 }
 
@@ -171,6 +219,10 @@ export function extractSuggestionsFromResponse(assistantMessage: UIMessage): str
         .join('\n');
 
     if (textContent.length < 20) {
+        return [];
+    }
+
+    if (!shouldAttemptSuggestionAnalysis(textContent)) {
         return [];
     }
 
@@ -325,51 +377,7 @@ function extractLetteredList(text: string): string[] {
  * Parses from the END of the text to find the LAST bullet list (closest to the end)
  */
 function extractBulletChoices(text: string): string[] {
-    const lines = text.split('\n');
-
-    // Only look at the last portion of the text (likely where choices are)
-    const lastLines = lines.slice(-15);
-
-    const bulletPattern = /^[-*•]\s+(.+)$/;
-
-    // Find all bullet groups by iterating backwards to get the last group
-    // We need to find the LAST contiguous group of bullets
-    let lastBulletGroupEnd = -1;
-    let lastBulletGroupStart = -1;
-
-    // First, find where the last bullet group ends (scan backwards)
-    for (let i = lastLines.length - 1; i >= 0; i--) {
-        const trimmed = lastLines[i].trim();
-        if (bulletPattern.test(trimmed)) {
-            if (lastBulletGroupEnd === -1) {
-                lastBulletGroupEnd = i;
-            }
-            lastBulletGroupStart = i;
-        } else if (lastBulletGroupEnd !== -1 && trimmed.length > 0) {
-            // We found a non-empty, non-bullet line after finding bullets
-            // This means we've found the start of the last bullet group
-            break;
-        }
-    }
-
-    // If no bullet group found, return empty
-    if (lastBulletGroupEnd === -1) {
-        return [];
-    }
-
-    // Extract suggestions from the last bullet group
-    const suggestions: string[] = [];
-    for (let i = lastBulletGroupStart; i <= lastBulletGroupEnd; i++) {
-        const trimmed = lastLines[i].trim();
-        const match = trimmed.match(bulletPattern);
-        if (match) {
-            const content = match[1].trim();
-            // For bullet choices, prefer shorter items (more likely to be actual choices)
-            if (content.length > 0 && content.length <= MAX_SUGGESTION_LENGTH && !looksLikeCode(content)) {
-                suggestions.push(content);
-            }
-        }
-    }
+    const suggestions = extractRawBulletItems(text);
 
     // Only return if these look like actionable choices (not just a regular list)
     // Check if the text before the bullets suggests a choice
@@ -381,6 +389,43 @@ function extractBulletChoices(text: string): string[] {
     return [];
 }
 
+function extractRawBulletItems(text: string): string[] {
+    const lines = text.split('\n');
+    const lastLines = lines.slice(-15);
+    const bulletPattern = /^[-*•]\s+(.+)$/;
+
+    let lastBulletGroupEnd = -1;
+    let lastBulletGroupStart = -1;
+    for (let i = lastLines.length - 1; i >= 0; i--) {
+        const trimmed = lastLines[i].trim();
+        if (bulletPattern.test(trimmed)) {
+            if (lastBulletGroupEnd === -1) {
+                lastBulletGroupEnd = i;
+            }
+            lastBulletGroupStart = i;
+        } else if (lastBulletGroupEnd !== -1 && trimmed.length > 0) {
+            break;
+        }
+    }
+
+    if (lastBulletGroupEnd === -1) {
+        return [];
+    }
+
+    const suggestions: string[] = [];
+    for (let i = lastBulletGroupStart; i <= lastBulletGroupEnd; i++) {
+        const trimmed = lastLines[i].trim();
+        const match = trimmed.match(bulletPattern);
+        if (!match) continue;
+        const content = match[1].trim();
+        if (content.length > 0 && content.length <= MAX_SUGGESTION_LENGTH && !looksLikeCode(content)) {
+            suggestions.push(content);
+        }
+    }
+
+    return suggestions;
+}
+
 /**
  * Extract binary choices from questions
  * Patterns: "是/否", "yes/no", "A还是B", "X or Y"
@@ -390,7 +435,7 @@ function extractBinaryChoice(text: string): string[] {
     const lastPart = text.slice(-500);
 
     // Pattern: Chinese binary (是/否, 是还是否, etc.)
-    if (/[是要]\s*[/／或]\s*否/.test(lastPart) || /是否/.test(lastPart)) {
+    if (/[是要]\s*[/／或]\s*否/.test(lastPart)) {
         return ['是', '否'];
     }
 
@@ -453,23 +498,20 @@ function looksLikeChoiceContext(text: string): boolean {
     const choiceIndicators = [
         '选择',
         '选项',
-        '方案',
-        '可以',
-        '建议',
-        '推荐',
+        '请选择',
+        '请选',
+        '选哪个',
+        '要哪个',
         'choose',
         'select',
         'option',
         'prefer',
+        'pick',
         'would you like',
         'do you want',
         'which',
-        '哪个',
-        '哪种',
-        '怎么',
-        '如何',
-        '?',
-        '？',
+        'please choose',
+        'please pick',
     ];
 
     return choiceIndicators.some(indicator => lastPart.includes(indicator));
