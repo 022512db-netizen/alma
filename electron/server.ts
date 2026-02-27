@@ -29,7 +29,6 @@ import {
     FilePart,
     TextPart,
     UserContent,
-    stepCountIs,
     hasToolCall,
     isToolUIPart,
     LanguageModelUsage,
@@ -11994,6 +11993,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // Track dynamically activated tools from ToolSearch results
                 const dynamicallyActivatedTools = new Set<string>();
                 let hasPrepareStepCompacted = false;
+                let allowOneExtraStepAfterCompaction = false;
 
                 // === ATTEMPT COMPLETION RETRY LOOP FOR GEMINI ===
                 // Wrap streamText and stream processing in a loop to support retrying
@@ -12017,6 +12017,11 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 );
 
                 while (attemptCompletionRetryLoop) {
+                    const stopOnAutonomousStepLimit = ({ steps }: { steps: StepResult<ToolSet>[] }) => {
+                        const effectiveLimit = MAX_AUTONOMOUS_TOOL_STEPS + (allowOneExtraStepAfterCompaction ? 1 : 0);
+                        return steps.length >= effectiveLimit;
+                    };
+
                     const streamTextOptions = {
                         model: aiModel,
                         system: systemWithCache,
@@ -12033,8 +12038,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         ...(isAcpProvider
                             ? { maxSteps: 1 }
                             : isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools
-                              ? { stopWhen: [stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS), hasToolCall('AttemptCompletion')] }
-                              : { stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS) }),
+                              ? { stopWhen: [stopOnAutonomousStepLimit, hasToolCall('AttemptCompletion')] }
+                              : { stopWhen: stopOnAutonomousStepLimit }),
                         // Add provider-specific options if any
                         ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
                         // Capture the original error which contains detailed info like responseBody
@@ -12179,7 +12184,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             });
 
                             try {
-                                const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
+                                const keepRecentMessages = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
 
                                 // Use compactModelMessages to directly handle ModelMessage[]
                                 const compactionResult = await compactModelMessages(messages, systemPrompt, {
@@ -12192,6 +12197,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                 if (compactionResult) {
                                     console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
                                     hasPrepareStepCompacted = true;
+                                    allowOneExtraStepAfterCompaction = true;
 
                                     // Broadcast compaction result via websocket
                                     // Note: originalTokens/compactedTokens are estimates since ModelMessage compaction
@@ -12224,11 +12230,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                 console.error('[AutoCompact:prepareStep] Compaction failed:', error);
 
                                 // Fallback: simple truncation (keep recent ModelMessages)
-                                const keepCount = autoCompactSettings.keepRecentMessages || 4;
+                                const keepCount = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
                                 if (messages.length > keepCount + 1) {
                                     const truncatedMessages = messages.slice(-keepCount);
                                     console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
                                     hasPrepareStepCompacted = true;
+                                    allowOneExtraStepAfterCompaction = true;
                                     result.messages = truncatedMessages;
                                     return result;
                                 }

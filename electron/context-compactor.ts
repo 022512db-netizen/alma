@@ -52,6 +52,7 @@ IMPORTANT: Your summary should be complete enough that someone reading only the 
 
 const CONTEXT_BLOCK_REGEX = /<(context_from_earlier_conversation|context_summary)>\s*([\s\S]*?)\s*<\/\1>/gi;
 const MAX_SUMMARY_INPUT_TEXT_LENGTH = 4000;
+const MAX_CONTINUATION_OBJECTIVE_LENGTH = 1200;
 
 function normalizeTextForCompaction(text: string): string {
     let normalized = text.trim();
@@ -67,6 +68,73 @@ function normalizeTextForCompaction(text: string): string {
     }
 
     return normalized;
+}
+
+function extractTextFromModelContent(content: ModelMessage['content']): string {
+    const parts: string[] = [];
+
+    if (typeof content === 'string') {
+        const text = normalizeTextForCompaction(content);
+        if (text) {
+            parts.push(text);
+        }
+    } else if (Array.isArray(content)) {
+        for (const part of content) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const partAny = part as any;
+            if (part?.type === 'text') {
+                const text = normalizeTextForCompaction(partAny.text || '');
+                if (text) {
+                    parts.push(text);
+                }
+            }
+        }
+    }
+
+    return parts.join('\n').trim();
+}
+
+function extractLatestUserObjective(messages: ModelMessage[]): string | null {
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const msg = messages[i];
+        if (!msg || msg.role !== 'user') continue;
+        const text = extractTextFromModelContent(msg.content);
+        if (!text) continue;
+        if (text.length > MAX_CONTINUATION_OBJECTIVE_LENGTH) {
+            return `${text.slice(0, MAX_CONTINUATION_OBJECTIVE_LENGTH)}...`;
+        }
+        return text;
+    }
+    return null;
+}
+
+function hasAssistantToolCall(message: ModelMessage | undefined): boolean {
+    if (!message || message.role !== 'assistant') return false;
+    if (!Array.isArray(message.content)) return false;
+    return message.content.some(part => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const partAny = part as any;
+        return partAny?.type === 'tool-call';
+    });
+}
+
+function getSafeKeepStartIndex(messages: ModelMessage[], keepRecentMessages: number): number {
+    let start = Math.max(0, messages.length - keepRecentMessages);
+
+    // Don't start the kept segment with orphaned tool results.
+    while (start > 0 && messages[start]?.role === 'tool') {
+        start--;
+    }
+
+    // Don't split right after an assistant tool call; keep its result together.
+    if (start > 0 && hasAssistantToolCall(messages[start - 1])) {
+        start--;
+        while (start > 0 && messages[start]?.role === 'tool') {
+            start--;
+        }
+    }
+
+    return start;
 }
 
 /**
@@ -393,6 +461,19 @@ function createSummaryModelMessage(summary: string): ModelMessage {
     };
 }
 
+function createContinuationModelMessage(latestObjective: string | null): ModelMessage {
+    const objectiveBlock = latestObjective ? `\n\nLatest user objective to keep working on:\n${latestObjective}` : '';
+
+    return {
+        role: 'user',
+        content:
+            `<system-reminder>\n` +
+            `Context was compacted to stay within token limits. Continue the same in-progress task from where you left off. ` +
+            `Do not restart from scratch and do not stop early.${objectiveBlock}\n` +
+            `</system-reminder>`,
+    };
+}
+
 /**
  * Compact ModelMessages directly for use in prepareStep hook
  * This function handles ModelMessage[] format without needing UIMessage conversion
@@ -403,14 +484,17 @@ export async function compactModelMessages(
     options: CompactionOptions
 ): Promise<ModelMessageCompactionResult | null> {
     const { keepRecentMessages, model, onProgress } = options;
+    const effectiveKeepRecentMessages = Math.max(keepRecentMessages, 2);
 
     // If we have too few messages, don't compact
-    if (messages.length <= keepRecentMessages + 2) {
+    if (messages.length <= effectiveKeepRecentMessages + 2) {
         return null;
     }
 
-    const messagesToKeep = messages.slice(-keepRecentMessages);
-    const messagesToCompact = messages.slice(0, -keepRecentMessages);
+    const keepStartIndex = getSafeKeepStartIndex(messages, effectiveKeepRecentMessages);
+    const messagesToKeep = messages.slice(keepStartIndex);
+    const messagesToCompact = messages.slice(0, keepStartIndex);
+    const latestObjective = extractLatestUserObjective(messages);
 
     // If nothing to compact, return null
     if (messagesToCompact.length === 0) {
@@ -433,7 +517,8 @@ export async function compactModelMessages(
         }
 
         const summaryMessage = createSummaryModelMessage(result.text);
-        const compactedMessages = [summaryMessage, ...messagesToKeep];
+        const continuationMessage = createContinuationModelMessage(latestObjective);
+        const compactedMessages = [summaryMessage, continuationMessage, ...messagesToKeep];
 
         onProgress?.('completed', `Compacted ${messagesToCompact.length} messages`);
 
