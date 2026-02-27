@@ -33,6 +33,38 @@ interface AsyncCodeBlockProps {
     isStreaming?: boolean;
 }
 
+const STREAMING_HIGHLIGHT_THROTTLE_MS = 250;
+
+function parseShikiLines(highlightedHtml: string): string[] {
+    const codeMatch = highlightedHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+    if (!codeMatch) return [];
+
+    const codeContent = codeMatch[1];
+    const lineStartRegex = /<span class="line"[^>]*>/g;
+    let match;
+    const starts: number[] = [];
+
+    while ((match = lineStartRegex.exec(codeContent)) !== null) {
+        starts.push(match.index);
+    }
+
+    const result: string[] = [];
+    for (let i = 0; i < starts.length; i++) {
+        const start = starts[i];
+        const end = i + 1 < starts.length ? starts[i + 1] : codeContent.length;
+        let line = codeContent.slice(start, end).trim();
+        if (!line.endsWith('</span>')) {
+            const lastSpanClose = line.lastIndexOf('</span>');
+            if (lastSpanClose !== -1) {
+                line = line.slice(0, lastSpanClose + 7);
+            }
+        }
+        result.push(line);
+    }
+
+    return result;
+}
+
 /**
  * Hook to create a sticky copy button that follows the scroll container
  */
@@ -108,12 +140,17 @@ function useStickyButton(containerRef: React.RefObject<HTMLDivElement | null>, b
 const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className, isStreaming = false }: AsyncCodeBlockProps) {
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
-    const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
+    const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
+    const [highlightedContent, setHighlightedContent] = useState<string>('');
     const [copied, setCopied] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
+    const lastHighlightTimeRef = useRef(0);
+    const pendingHighlightRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const highlightRequestIdRef = useRef(0);
 
     const stickyState = useStickyButton(containerRef, buttonRef);
+    const rawLines = useMemo(() => code.split('\n'), [code]);
 
     const handleCopy = useCallback(async () => {
         try {
@@ -125,29 +162,68 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className,
         }
     }, [code]);
 
+    const runHighlight = useCallback(
+        (contentToHighlight: string) => {
+            const requestId = ++highlightRequestIdRef.current;
+            highlightCode(contentToHighlight, language, isDark)
+                .then(html => {
+                    if (requestId !== highlightRequestIdRef.current) return;
+                    setHighlightedLines(parseShikiLines(html));
+                    setHighlightedContent(contentToHighlight);
+                })
+                .catch(() => {
+                    if (requestId !== highlightRequestIdRef.current) return;
+                    setHighlightedLines([]);
+                    setHighlightedContent('');
+                });
+        },
+        [language, isDark]
+    );
+
     useEffect(() => {
-        // Skip highlighting during streaming to avoid flashing
-        if (isStreaming) {
-            setHighlightedHtml(null);
+        if (!code) {
+            setHighlightedLines([]);
+            setHighlightedContent('');
             return;
         }
 
-        let cancelled = false;
+        if (isStreaming) {
+            const now = Date.now();
+            const elapsed = now - lastHighlightTimeRef.current;
 
-        highlightCode(code, language, isDark)
-            .then(html => {
-                if (!cancelled) {
-                    setHighlightedHtml(html);
+            if (elapsed >= STREAMING_HIGHLIGHT_THROTTLE_MS) {
+                lastHighlightTimeRef.current = now;
+                runHighlight(code);
+            } else {
+                if (pendingHighlightRef.current) {
+                    clearTimeout(pendingHighlightRef.current);
                 }
-            })
-            .catch(() => {
-                // On error, keep showing plain text
-            });
+                pendingHighlightRef.current = setTimeout(() => {
+                    lastHighlightTimeRef.current = Date.now();
+                    runHighlight(code);
+                    pendingHighlightRef.current = null;
+                }, STREAMING_HIGHLIGHT_THROTTLE_MS - elapsed);
+            }
+        } else {
+            if (pendingHighlightRef.current) {
+                clearTimeout(pendingHighlightRef.current);
+                pendingHighlightRef.current = null;
+            }
+            lastHighlightTimeRef.current = Date.now();
+            runHighlight(code);
+        }
 
         return () => {
-            cancelled = true;
+            if (pendingHighlightRef.current) {
+                clearTimeout(pendingHighlightRef.current);
+                pendingHighlightRef.current = null;
+            }
         };
-    }, [code, language, isDark, isStreaming]);
+    }, [code, isStreaming, runHighlight]);
+
+    const isHighlightValid = isStreaming
+        ? highlightedContent.length > 0 && code.startsWith(highlightedContent.slice(0, Math.min(100, highlightedContent.length)))
+        : highlightedContent === code;
 
     const plainTextStyle = useMemo(
         () => ({
@@ -196,17 +272,20 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className,
                     </button>,
                     document.body
                 )}
-            {highlightedHtml ? (
-                <div
-                    className="p-4 text-sm overflow-x-auto [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:!m-0 [&_code]:!bg-transparent"
-                    data-streamdown="code-block-body"
-                    dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-                />
-            ) : (
-                <pre className="p-4 text-sm overflow-x-auto" style={plainTextStyle} data-streamdown="code-block-body">
-                    <code>{code}</code>
-                </pre>
-            )}
+            <pre className="p-4 text-sm overflow-x-auto" style={plainTextStyle} data-streamdown="code-block-body">
+                {rawLines.map((rawLine, lineIndex) => {
+                    const hasHighlight = isHighlightValid && lineIndex < highlightedLines.length;
+                    return (
+                        <div key={lineIndex} className="font-mono leading-[1.5] whitespace-pre">
+                            {hasHighlight ? (
+                                <span dangerouslySetInnerHTML={{ __html: highlightedLines[lineIndex] || '' }} />
+                            ) : (
+                                <span>{rawLine.length > 0 ? rawLine : '\u00A0'}</span>
+                            )}
+                        </div>
+                    );
+                })}
+            </pre>
         </div>
     );
 });
