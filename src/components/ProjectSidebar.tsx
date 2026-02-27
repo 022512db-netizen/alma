@@ -179,6 +179,8 @@ interface ProjectGroup {
 
 // Virtual list item types for flattened rendering
 type VirtualItem = { type: 'group-header'; workspaceId: string; workspace: Workspace | null } | { type: 'thread'; thread: ChatThread; workspaceId: string };
+const PROJECT_GROUP_HEADER_HEIGHT = 34;
+const PROJECT_THREAD_ROW_HEIGHT = 40;
 
 export function ProjectSidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: ProjectSidebarProps) {
     const { t } = useI18n();
@@ -244,6 +246,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     // Scroll state for gradient indicators
     const [canScrollUp, setCanScrollUp] = useState(false);
     const [canScrollDown, setCanScrollDown] = useState(false);
+    const [stickyHeader, setStickyHeader] = useState<{ workspaceId: string; workspace: Workspace | null } | null>(null);
 
     // Listen for auto-update status
     useEffect(() => {
@@ -776,7 +779,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         getScrollElement: () => listParentRef.current,
         estimateSize: index => {
             const item = virtualItems[index];
-            return item?.type === 'group-header' ? 34 : 40;
+            return item?.type === 'group-header' ? PROJECT_GROUP_HEADER_HEIGHT : PROJECT_THREAD_ROW_HEIGHT;
         },
         overscan: 5,
         getItemKey: index => {
@@ -848,6 +851,63 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         updateScrollIndicators();
     }, [projectGroups, updateScrollIndicators]);
 
+    // Keep only the currently expanded project's header pinned while scrolling its thread rows.
+    // Use virtualizer measurements to avoid sticky timing drift from estimated heights.
+    useEffect(() => {
+        const el = listParentRef.current;
+        if (!el) return;
+
+        const updateStickyHeader = () => {
+            const scrollTop = el.scrollTop;
+            if (scrollTop <= 0) {
+                setStickyHeader(prev => (prev === null ? prev : null));
+                return;
+            }
+
+            const measurements = rowVirtualizer.getMeasurements();
+            let candidate: { workspaceId: string; workspace: Workspace | null; headerStart: number } | null = null;
+
+            for (let index = 0; index < virtualItems.length; index++) {
+                const item = virtualItems[index];
+                if (!item || item.type !== 'group-header') continue;
+
+                const headerStart = measurements[index]?.start ?? 0;
+                if (headerStart <= scrollTop) {
+                    candidate = {
+                        workspaceId: item.workspaceId,
+                        workspace: item.workspace,
+                        headerStart,
+                    };
+                } else {
+                    break;
+                }
+            }
+
+            if (!candidate || scrollTop <= candidate.headerStart) {
+                setStickyHeader(prev => (prev === null ? prev : null));
+                return;
+            }
+
+            const candidateHeaderEl = el.querySelector(`[data-project-group-header-id="${candidate.workspaceId}"]`) as HTMLElement | null;
+            if (candidateHeaderEl) {
+                const viewportTop = el.getBoundingClientRect().top;
+                const headerTop = candidateHeaderEl.getBoundingClientRect().top;
+                if (headerTop >= viewportTop) {
+                    setStickyHeader(prev => (prev === null ? prev : null));
+                    return;
+                }
+            }
+
+            const visibleThreadCount = collapsedProjects.has(candidate.workspaceId) ? 0 : (groupThreadCounts.get(candidate.workspaceId) ?? 0);
+            const nextSticky = visibleThreadCount > 0 ? { workspaceId: candidate.workspaceId, workspace: candidate.workspace } : null;
+            setStickyHeader(prev => (prev?.workspaceId === nextSticky?.workspaceId && prev?.workspace?.id === nextSticky?.workspace?.id ? prev : nextSticky));
+        };
+
+        updateStickyHeader();
+        el.addEventListener('scroll', updateStickyHeader, { passive: true });
+        return () => el.removeEventListener('scroll', updateStickyHeader);
+    }, [virtualItems, collapsedProjects, groupThreadCounts, rowVirtualizer]);
+
     const sidebarStyle = { width: actualWidth };
 
     // Format relative time
@@ -871,6 +931,58 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         const name = workspace.name;
         return name.charAt(0).toUpperCase();
     };
+
+    const renderProjectGroupHeader = (workspaceId: string, workspace: Workspace | null, sticky = false) => {
+        const isGroupCollapsed = collapsedProjects.has(workspaceId);
+        const workspaceName = getWorkspaceDisplayName(workspace);
+        const workspaceLetter = getWorkspaceLetter(workspace);
+        const groupThreadCount = groupThreadCounts.get(workspaceId) ?? 0;
+
+        return (
+            <div
+                className={cn(
+                    'group flex items-center justify-between gap-1.5 px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
+                    isGroupCollapsed ? 'border-transparent hover:border-border/20 hover:bg-foreground/[0.025]' : 'border-border/20 bg-foreground/[0.03]',
+                    sticky && 'bg-background dark:bg-sidebar shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
+                )}
+                onClick={() => toggleProjectCollapse(workspaceId)}
+            >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <ChevronRight
+                        size={11}
+                        className={cn('text-muted-foreground/50 flex-shrink-0 transition-transform duration-250 ease-out', !isGroupCollapsed && 'rotate-90')}
+                    />
+                    <div
+                        className={cn(
+                            'w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center flex-shrink-0 text-[9px] font-semibold',
+                            workspace
+                                ? 'bg-foreground/[0.04] border-foreground/[0.08] text-muted-foreground/80'
+                                : 'bg-primary/8 border-primary/15 text-primary/70'
+                        )}
+                    >
+                        <span>{workspaceLetter}</span>
+                    </div>
+                    <span className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">{workspaceName}</span>
+                    <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 text-[10px] font-medium text-muted-foreground/70 tabular-nums">
+                        {groupThreadCount}
+                    </span>
+                </div>
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-[22px] w-[22px] rounded-md opacity-0 group-hover:opacity-100 transition-all duration-200 flex-shrink-0 hover:bg-foreground/[0.06]"
+                    onClick={e => {
+                        e.stopPropagation();
+                        handleNewThreadInWorkspace(workspace?.id ?? null);
+                    }}
+                    title={t('chat.newChat')}
+                >
+                    <Plus size={12} />
+                </Button>
+            </div>
+        );
+    };
+
     const mergedBadgeLabel = t('github.pr.merged');
 
     // Track previous pathname to only auto-expand on actual navigation
@@ -1022,286 +1134,248 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     )}
 
                     {/* Project groups list (virtualized) */}
-                    <div ref={listParentRef} className="overflow-y-auto overflow-x-hidden max-h-full flex-1 pr-0.5 sidebar-scroll-area">
-                        {virtualItems.length === 0 ? (
-                            !collapsed && (
-                                <div className="text-center text-muted-foreground text-sm py-8">
-                                    <p>{t('chat.clearHistory')}</p>
-                                    <p className="text-xs mt-1">{t('chat.newChat')}</p>
+                    <div className="relative flex-1 min-h-0">
+                        {stickyHeader && (
+                            <div className="absolute top-0 left-0 right-0 z-30 px-0.5 pointer-events-none">
+                                <div className="pb-1 pointer-events-auto">
+                                    {renderProjectGroupHeader(stickyHeader.workspaceId, stickyHeader.workspace, true)}
                                 </div>
-                            )
-                        ) : (
-                            <div style={{ height: rowVirtualizer.getTotalSize(), width: '100%', position: 'relative' }}>
-                                {rowVirtualizer.getVirtualItems().map(virtualRow => {
-                                    const item = virtualItems[virtualRow.index];
-                                    if (!item) return null;
+                            </div>
+                        )}
+                        <div ref={listParentRef} className="h-full overflow-y-auto overflow-x-hidden pr-0.5 sidebar-scroll-area">
+                            {virtualItems.length === 0 ? (
+                                !collapsed && (
+                                    <div className="text-center text-muted-foreground text-sm py-8">
+                                        <p>{t('chat.clearHistory')}</p>
+                                        <p className="text-xs mt-1">{t('chat.newChat')}</p>
+                                    </div>
+                                )
+                            ) : (
+                                <div style={{ height: rowVirtualizer.getTotalSize(), width: '100%', position: 'relative' }}>
+                                    {rowVirtualizer.getVirtualItems().map(virtualRow => {
+                                        const item = virtualItems[virtualRow.index];
+                                        if (!item) return null;
 
-                                    if (item.type === 'group-header') {
-                                        const isGroupCollapsed = collapsedProjects.has(item.workspaceId);
-                                        const workspaceName = getWorkspaceDisplayName(item.workspace);
-                                        const workspaceLetter = getWorkspaceLetter(item.workspace);
-                                        const groupThreadCount = groupThreadCounts.get(item.workspaceId) ?? 0;
+                                        if (item.type === 'group-header') {
+                                            const isStickySource = stickyHeader?.workspaceId === item.workspaceId;
+                                            return (
+                                                <div
+                                                    key={`header-${item.workspaceId}`}
+                                                    data-project-group-header-id={item.workspaceId}
+                                                    data-index={virtualRow.index}
+                                                    ref={rowVirtualizer.measureElement}
+                                                    className="absolute left-0 top-0 w-full pb-1"
+                                                    style={{ transform: `translateY(${virtualRow.start}px)` }}
+                                                >
+                                                    <div className={cn(isStickySource && 'opacity-0 pointer-events-none')}>
+                                                        {renderProjectGroupHeader(item.workspaceId, item.workspace)}
+                                                    </div>
+                                                </div>
+                                            );
+                                        }
+
+                                        // Thread item
+                                        const { thread } = item;
+                                        const isDeleting = deletingThreadIds.has(thread.id);
+                                        const snapshot = deletionSnapshotsRef.current.get(thread.id);
+                                        const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
+                                        const isHighlighted = highlightedThread === thread.id;
+                                        const relativeTime = formatRelativeTime(thread.updatedAt);
+                                        const threadWorkspace = thread.workspaceId ? workspaceById.get(thread.workspaceId) : null;
+                                        const isBranchMerged = !!(threadWorkspace?.isWorktree && workspacePRMergedMap.get(threadWorkspace.id));
 
                                         return (
                                             <div
-                                                key={`header-${item.workspaceId}`}
+                                                key={thread.id}
                                                 data-index={virtualRow.index}
                                                 ref={rowVirtualizer.measureElement}
-                                                className="absolute left-0 top-0 w-full pb-1"
+                                                className="absolute left-0 top-0 w-full pl-[18px] pr-0.5 pb-0.5"
                                                 style={{ transform: `translateY(${virtualRow.start}px)` }}
                                             >
-                                                <div
-                                                    className={cn(
-                                                        'group flex items-center justify-between gap-1.5 px-2 py-[3px] cursor-pointer rounded-lg border transition-all duration-200',
-                                                        isGroupCollapsed
-                                                            ? 'border-transparent hover:border-border/20 hover:bg-foreground/[0.025]'
-                                                            : 'border-border/20 bg-foreground/[0.03]'
-                                                    )}
-                                                    onClick={() => toggleProjectCollapse(item.workspaceId)}
+                                                <ContextMenu
+                                                    modal={false}
+                                                    onOpenChange={open => {
+                                                        // Prevent context menu from opening while rename input is active
+                                                        // to avoid Radix focus management stealing focus from the input
+                                                        if (open && editingThreadId === thread.id) {
+                                                            return;
+                                                        }
+                                                    }}
                                                 >
-                                                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                                                        <ChevronRight
-                                                            size={11}
-                                                            className={cn(
-                                                                'text-muted-foreground/50 flex-shrink-0 transition-transform duration-250 ease-out',
-                                                                !isGroupCollapsed && 'rotate-90'
-                                                            )}
-                                                        />
+                                                    <ContextMenuTrigger asChild disabled={editingThreadId === thread.id}>
                                                         <div
+                                                            data-thread-id={thread.id}
                                                             className={cn(
-                                                                'w-[18px] h-[18px] rounded-[6px] border flex items-center justify-center flex-shrink-0 text-[9px] font-semibold',
-                                                                item.workspace
-                                                                    ? 'bg-foreground/[0.04] border-foreground/[0.08] text-muted-foreground/80'
-                                                                    : 'bg-primary/8 border-primary/15 text-primary/70'
+                                                                'group relative fleeting',
+                                                                isHighlighted && 'highlight',
+                                                                isDeleting && 'pointer-events-none'
                                                             )}
                                                         >
-                                                            <span>{workspaceLetter}</span>
-                                                        </div>
-                                                        <span className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">
-                                                            {workspaceName}
-                                                        </span>
-                                                        <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 text-[10px] font-medium text-muted-foreground/70 tabular-nums">
-                                                            {groupThreadCount}
-                                                        </span>
-                                                    </div>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-[22px] w-[22px] rounded-md opacity-0 group-hover:opacity-100 transition-all duration-200 flex-shrink-0 hover:bg-foreground/[0.06]"
-                                                        onClick={e => {
-                                                            e.stopPropagation();
-                                                            handleNewThreadInWorkspace(item.workspace?.id ?? null);
-                                                        }}
-                                                        title={t('chat.newChat')}
-                                                    >
-                                                        <Plus size={12} />
-                                                    </Button>
-                                                </div>
-                                            </div>
-                                        );
-                                    }
-
-                                    // Thread item
-                                    const { thread } = item;
-                                    const isDeleting = deletingThreadIds.has(thread.id);
-                                    const snapshot = deletionSnapshotsRef.current.get(thread.id);
-                                    const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
-                                    const isHighlighted = highlightedThread === thread.id;
-                                    const relativeTime = formatRelativeTime(thread.updatedAt);
-                                    const threadWorkspace = thread.workspaceId ? workspaceById.get(thread.workspaceId) : null;
-                                    const isBranchMerged = !!(threadWorkspace?.isWorktree && workspacePRMergedMap.get(threadWorkspace.id));
-
-                                    return (
-                                        <div
-                                            key={thread.id}
-                                            data-index={virtualRow.index}
-                                            ref={rowVirtualizer.measureElement}
-                                            className="absolute left-0 top-0 w-full pl-[18px] pr-0.5 pb-0.5"
-                                            style={{ transform: `translateY(${virtualRow.start}px)` }}
-                                        >
-                                            <ContextMenu
-                                                modal={false}
-                                                onOpenChange={open => {
-                                                    // Prevent context menu from opening while rename input is active
-                                                    // to avoid Radix focus management stealing focus from the input
-                                                    if (open && editingThreadId === thread.id) {
-                                                        return;
-                                                    }
-                                                }}
-                                            >
-                                                <ContextMenuTrigger asChild disabled={editingThreadId === thread.id}>
-                                                    <div
-                                                        data-thread-id={thread.id}
-                                                        className={cn(
-                                                            'group relative fleeting',
-                                                            isHighlighted && 'highlight',
-                                                            isDeleting && 'pointer-events-none'
-                                                        )}
-                                                    >
-                                                        {isSelectionMode ? (
-                                                            <div
-                                                                className={cn(
-                                                                    'w-full flex items-center gap-2 py-0.5 px-2.5 rounded-md cursor-pointer transition-colors duration-150 select-none border',
-                                                                    selectedThreadIds.has(thread.id)
-                                                                        ? 'border-border/35 bg-foreground/[0.05]'
-                                                                        : 'border-transparent hover:border-border/30 hover:bg-foreground/[0.03]'
-                                                                )}
-                                                                onClick={() => handleSelectionToggle(thread)}
-                                                            >
-                                                                <Checkbox
-                                                                    checked={selectedThreadIds.has(thread.id)}
-                                                                    onCheckedChange={() => handleSelectionToggle(thread)}
-                                                                    onClick={e => e.stopPropagation()}
-                                                                />
-                                                                <div className="flex-1 text-left min-w-0">
-                                                                    <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
-                                                                        {thread.isFavorited && (
-                                                                            <Star size={11} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
-                                                                        )}
-                                                                        <span className="truncate">{thread.title}</span>
-                                                                        {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
+                                                            {isSelectionMode ? (
+                                                                <div
+                                                                    className={cn(
+                                                                        'w-full flex items-center gap-2 py-0.5 px-2.5 rounded-md cursor-pointer transition-colors duration-150 select-none border',
+                                                                        selectedThreadIds.has(thread.id)
+                                                                            ? 'border-border/35 bg-foreground/[0.05]'
+                                                                            : 'border-transparent hover:border-border/30 hover:bg-foreground/[0.03]'
+                                                                    )}
+                                                                    onClick={() => handleSelectionToggle(thread)}
+                                                                >
+                                                                    <Checkbox
+                                                                        checked={selectedThreadIds.has(thread.id)}
+                                                                        onCheckedChange={() => handleSelectionToggle(thread)}
+                                                                        onClick={e => e.stopPropagation()}
+                                                                    />
+                                                                    <div className="flex-1 text-left min-w-0">
+                                                                        <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
+                                                                            {thread.isFavorited && (
+                                                                                <Star size={11} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
+                                                                            )}
+                                                                            <span className="truncate">{thread.title}</span>
+                                                                            {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
+                                                                        </div>
                                                                     </div>
                                                                 </div>
-                                                            </div>
-                                                        ) : (
-                                                            <>
-                                                                <Button
-                                                                    variant="ghost"
-                                                                    className={cn(
-                                                                        'w-full justify-start h-auto py-[3px] px-2.5 overflow-hidden transition-all duration-200 rounded-lg border',
-                                                                        collapsed && 'justify-center px-2 pr-2',
-                                                                        isActive
-                                                                            ? 'border-border/25 bg-foreground/[0.055] text-foreground'
-                                                                            : 'border-transparent text-sidebar-foreground/80 hover:border-border/15 hover:bg-foreground/[0.025]'
-                                                                    )}
-                                                                    onClick={() => {
-                                                                        if (editingThreadId !== thread.id) {
-                                                                            navigate(`/chat/${thread.id}`);
-                                                                        }
-                                                                    }}
-                                                                >
-                                                                    {!collapsed && (
-                                                                        <div className="flex-1 text-left min-w-0 pr-3">
-                                                                            <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
-                                                                                {thread.isFavorited && (
-                                                                                    <Star
-                                                                                        size={11}
-                                                                                        className="text-amber-500/50 fill-amber-500/50 flex-shrink-0"
-                                                                                    />
-                                                                                )}
-                                                                                {editingThreadId === thread.id ? (
-                                                                                    <input
-                                                                                        ref={renameInputRef}
-                                                                                        type="text"
-                                                                                        value={editingTitle}
-                                                                                        onChange={e => setEditingTitle(e.target.value)}
-                                                                                        onKeyDown={e => {
-                                                                                            e.stopPropagation();
-                                                                                            if (e.key === 'Enter') {
-                                                                                                e.preventDefault();
-                                                                                                void handleRenameSubmit();
-                                                                                            } else if (e.key === 'Escape') {
-                                                                                                e.preventDefault();
-                                                                                                handleRenameCancel();
-                                                                                            }
-                                                                                        }}
-                                                                                        onBlur={() => {
-                                                                                            setTimeout(() => {
-                                                                                                if (
-                                                                                                    isRenameFocusedRef.current &&
-                                                                                                    document.activeElement !== renameInputRef.current
-                                                                                                ) {
-                                                                                                    void handleRenameSubmit();
-                                                                                                }
-                                                                                            }, 100);
-                                                                                        }}
-                                                                                        onClick={e => e.stopPropagation()}
-                                                                                        onMouseDown={e => e.stopPropagation()}
-                                                                                        onPointerDown={e => e.stopPropagation()}
-                                                                                        onContextMenu={e => e.stopPropagation()}
-                                                                                        className="w-full bg-transparent border-none outline-none text-[12.5px] font-medium p-0 m-0 focus:ring-0"
-                                                                                    />
-                                                                                ) : (
-                                                                                    <ThreadTitle
-                                                                                        title={thread.title}
-                                                                                        isGenerating={generatingTitleThreadIds.has(thread.id)}
-                                                                                        newTitle={titleGeneratedMap.get(thread.id)}
-                                                                                        onAnimationComplete={() => clearTitleGenerated(thread.id)}
-                                                                                    />
-                                                                                )}
-                                                                                {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
-                                                                            </div>
-                                                                            <div className="text-[10px] text-muted-foreground/55 mt-px flex items-center gap-1 tracking-[0.01em]">
-                                                                                <span className="truncate">
-                                                                                    {relativeTime && <span>{relativeTime}</span>}
-                                                                                    {thread.isGenerating && (
-                                                                                        <>
-                                                                                            <span className="text-muted-foreground/30"> · </span>
-                                                                                            <span className="text-primary/65 font-medium">
-                                                                                                {t('sidebar.project.working')}
-                                                                                            </span>
-                                                                                        </>
+                                                            ) : (
+                                                                <>
+                                                                    <Button
+                                                                        variant="ghost"
+                                                                        className={cn(
+                                                                            'w-full justify-start h-auto py-[3px] px-2.5 overflow-hidden transition-all duration-200 rounded-lg border',
+                                                                            collapsed && 'justify-center px-2 pr-2',
+                                                                            isActive
+                                                                                ? 'border-border/25 bg-foreground/[0.055] text-foreground'
+                                                                                : 'border-transparent text-sidebar-foreground/80 hover:border-border/15 hover:bg-foreground/[0.025]'
+                                                                        )}
+                                                                        onClick={() => {
+                                                                            if (editingThreadId !== thread.id) {
+                                                                                navigate(`/chat/${thread.id}`);
+                                                                            }
+                                                                        }}
+                                                                    >
+                                                                        {!collapsed && (
+                                                                            <div className="flex-1 text-left min-w-0 pr-3">
+                                                                                <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
+                                                                                    {thread.isFavorited && (
+                                                                                        <Star
+                                                                                            size={11}
+                                                                                            className="text-amber-500/50 fill-amber-500/50 flex-shrink-0"
+                                                                                        />
                                                                                     )}
-                                                                                </span>
-                                                                                <DiffStatsBadge threadId={thread.id} />
+                                                                                    {editingThreadId === thread.id ? (
+                                                                                        <input
+                                                                                            ref={renameInputRef}
+                                                                                            type="text"
+                                                                                            value={editingTitle}
+                                                                                            onChange={e => setEditingTitle(e.target.value)}
+                                                                                            onKeyDown={e => {
+                                                                                                e.stopPropagation();
+                                                                                                if (e.key === 'Enter') {
+                                                                                                    e.preventDefault();
+                                                                                                    void handleRenameSubmit();
+                                                                                                } else if (e.key === 'Escape') {
+                                                                                                    e.preventDefault();
+                                                                                                    handleRenameCancel();
+                                                                                                }
+                                                                                            }}
+                                                                                            onBlur={() => {
+                                                                                                setTimeout(() => {
+                                                                                                    if (
+                                                                                                        isRenameFocusedRef.current &&
+                                                                                                        document.activeElement !== renameInputRef.current
+                                                                                                    ) {
+                                                                                                        void handleRenameSubmit();
+                                                                                                    }
+                                                                                                }, 100);
+                                                                                            }}
+                                                                                            onClick={e => e.stopPropagation()}
+                                                                                            onMouseDown={e => e.stopPropagation()}
+                                                                                            onPointerDown={e => e.stopPropagation()}
+                                                                                            onContextMenu={e => e.stopPropagation()}
+                                                                                            className="w-full bg-transparent border-none outline-none text-[12.5px] font-medium p-0 m-0 focus:ring-0"
+                                                                                        />
+                                                                                    ) : (
+                                                                                        <ThreadTitle
+                                                                                            title={thread.title}
+                                                                                            isGenerating={generatingTitleThreadIds.has(thread.id)}
+                                                                                            newTitle={titleGeneratedMap.get(thread.id)}
+                                                                                            onAnimationComplete={() => clearTitleGenerated(thread.id)}
+                                                                                        />
+                                                                                    )}
+                                                                                    {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
+                                                                                </div>
+                                                                                <div className="text-[10px] text-muted-foreground/55 mt-px flex items-center gap-1 tracking-[0.01em]">
+                                                                                    <span className="truncate">
+                                                                                        {relativeTime && <span>{relativeTime}</span>}
+                                                                                        {thread.isGenerating && (
+                                                                                            <>
+                                                                                                <span className="text-muted-foreground/30"> · </span>
+                                                                                                <span className="text-primary/65 font-medium">
+                                                                                                    {t('sidebar.project.working')}
+                                                                                                </span>
+                                                                                            </>
+                                                                                        )}
+                                                                                    </span>
+                                                                                    <DiffStatsBadge threadId={thread.id} />
+                                                                                </div>
                                                                             </div>
-                                                                        </div>
-                                                                    )}
-                                                                </Button>
-                                                                {!collapsed &&
-                                                                    (thread.isGenerating ? (
-                                                                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
-                                                                            <span className="w-1.5 h-1.5 rounded-full bg-primary/50 animate-pulse" />
-                                                                            <span className="absolute w-2.5 h-2.5 rounded-full bg-primary/15 animate-ping" />
-                                                                        </span>
-                                                                    ) : (
-                                                                        <button
-                                                                            className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/40 hover:text-destructive/75 opacity-0 group-hover:opacity-100 transition-all duration-200 p-1 rounded-md"
-                                                                            onClick={e => {
-                                                                                e.stopPropagation();
-                                                                                if (e.shiftKey) {
-                                                                                    handleThreadDelete(thread, isActive);
-                                                                                } else {
-                                                                                    setDeleteConfirmThread({ thread, isActive });
-                                                                                }
-                                                                            }}
-                                                                            title={t('common.delete')}
-                                                                        >
-                                                                            <CircleX size={13} />
-                                                                        </button>
-                                                                    ))}
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                </ContextMenuTrigger>
-                                                <ContextMenuContent className="w-48">
-                                                    <ContextMenuItem onClick={() => handleRenameClick(thread)} className="gap-2">
-                                                        <Pencil size={14} />
-                                                        {t('sidebar.contextMenu.rename')}
-                                                    </ContextMenuItem>
-                                                    <ContextMenuItem onClick={() => handleFavoriteToggle(thread)} className="gap-2">
-                                                        <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />
-                                                        {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}
-                                                    </ContextMenuItem>
-                                                    <ContextMenuSeparator />
-                                                    <ContextMenuItem onClick={() => enterSelectionMode(thread.id)} className="gap-2">
-                                                        <CheckSquare size={14} />
-                                                        {t('sidebar.contextMenu.selectMode')}
-                                                    </ContextMenuItem>
-                                                    <ContextMenuItem
-                                                        onClick={() => setDeleteConfirmThread({ thread, isActive })}
-                                                        className="gap-2 text-destructive focus:text-destructive"
-                                                    >
-                                                        <Trash2 size={14} />
-                                                        {t('sidebar.contextMenu.delete')}
-                                                    </ContextMenuItem>
-                                                </ContextMenuContent>
-                                            </ContextMenu>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
+                                                                        )}
+                                                                    </Button>
+                                                                    {!collapsed &&
+                                                                        (thread.isGenerating ? (
+                                                                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
+                                                                                <span className="w-1.5 h-1.5 rounded-full bg-primary/50 animate-pulse" />
+                                                                                <span className="absolute w-2.5 h-2.5 rounded-full bg-primary/15 animate-ping" />
+                                                                            </span>
+                                                                        ) : (
+                                                                            <button
+                                                                                className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/40 hover:text-destructive/75 opacity-0 group-hover:opacity-100 transition-all duration-200 p-1 rounded-md"
+                                                                                onClick={e => {
+                                                                                    e.stopPropagation();
+                                                                                    if (e.shiftKey) {
+                                                                                        handleThreadDelete(thread, isActive);
+                                                                                    } else {
+                                                                                        setDeleteConfirmThread({ thread, isActive });
+                                                                                    }
+                                                                                }}
+                                                                                title={t('common.delete')}
+                                                                            >
+                                                                                <CircleX size={13} />
+                                                                            </button>
+                                                                        ))}
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    </ContextMenuTrigger>
+                                                    <ContextMenuContent className="w-48">
+                                                        <ContextMenuItem onClick={() => handleRenameClick(thread)} className="gap-2">
+                                                            <Pencil size={14} />
+                                                            {t('sidebar.contextMenu.rename')}
+                                                        </ContextMenuItem>
+                                                        <ContextMenuItem onClick={() => handleFavoriteToggle(thread)} className="gap-2">
+                                                            <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />
+                                                            {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}
+                                                        </ContextMenuItem>
+                                                        <ContextMenuSeparator />
+                                                        <ContextMenuItem onClick={() => enterSelectionMode(thread.id)} className="gap-2">
+                                                            <CheckSquare size={14} />
+                                                            {t('sidebar.contextMenu.selectMode')}
+                                                        </ContextMenuItem>
+                                                        <ContextMenuItem
+                                                            onClick={() => setDeleteConfirmThread({ thread, isActive })}
+                                                            className="gap-2 text-destructive focus:text-destructive"
+                                                        >
+                                                            <Trash2 size={14} />
+                                                            {t('sidebar.contextMenu.delete')}
+                                                        </ContextMenuItem>
+                                                    </ContextMenuContent>
+                                                </ContextMenu>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
                     </div>
                     <div
                         className={cn(
