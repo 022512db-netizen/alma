@@ -337,7 +337,7 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
                 </Button>
             </div>
 
-            <ScrollArea className="flex-1" ref={scrollAreaRef}>
+            <ScrollArea className="flex-1 min-h-0" ref={scrollAreaRef}>
                 <div className="p-3 space-y-4">
                     {/* Commit info */}
                     <div className="space-y-2">

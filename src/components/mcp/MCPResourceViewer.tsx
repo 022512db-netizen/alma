@@ -156,7 +156,7 @@ function ResourceContentView({ resource }: { resource: MCPClientResource }) {
             </div>
 
             {/* Content */}
-            <ScrollArea className="flex-1">
+            <ScrollArea className="flex-1 min-h-0">
                 {isTextContent(content) ? (
                     <pre className="text-sm font-mono bg-muted p-3 rounded whitespace-pre-wrap break-all">{content.text}</pre>
                 ) : (

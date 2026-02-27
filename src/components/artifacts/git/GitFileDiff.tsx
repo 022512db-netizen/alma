@@ -284,7 +284,7 @@ export const GitFileDiff = memo(function GitFileDiff({ workspaceId, filePath, st
                 </Button>
             </div>
 
-            <ScrollArea className="flex-1">
+            <ScrollArea className="flex-1 min-h-0">
                 <div className="text-xs font-mono overflow-x-auto">
                     {parsedDiff.chunks.map((chunk, chunkIndex) => (
                         <div key={chunkIndex}>

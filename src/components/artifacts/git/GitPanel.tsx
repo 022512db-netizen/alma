@@ -189,7 +189,7 @@ export const GitPanel = memo(function GitPanel() {
             {workspace?.isWorktree && githubStatus && <GitHubStatusWarning status={githubStatus} />}
 
             {/* Scrollable content area - override Radix's internal table display to allow text truncation */}
-            <ScrollArea className="flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
+            <ScrollArea className="flex-1 min-h-0 [&_[data-radix-scroll-area-viewport]>div]:!block">
                 <div className="p-3 space-y-4">
                     {/* PR section for worktree workspaces */}
                     {workspace?.isWorktree && workspace.worktreeBranch && githubStatus?.isAuthenticated && (

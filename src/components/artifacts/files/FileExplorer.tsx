@@ -717,7 +717,7 @@ export const FileExplorer = memo(function FileExplorer() {
             </div>
             <ContextMenu>
                 <ContextMenuTrigger asChild>
-                    <ScrollArea className="flex-1">
+                    <ScrollArea className="flex-1 min-h-0">
                         <div className="py-1 min-h-full">
                             {mergedTree.length === 0 && !isLoadingFiles && streamingFiles.length === 0 && (
                                 <div className="px-4 py-8 text-center text-sm text-muted-foreground">No files yet. AI will create files here.</div>

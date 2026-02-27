@@ -9,9 +9,13 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
         const element = internalRef.current;
         if (type === 'number' && element) {
             const handleWheel = (e: WheelEvent) => {
-                e.preventDefault();
-
                 const input = e.currentTarget as HTMLInputElement;
+                if (document.activeElement !== input) {
+                    // Allow parent scroll containers to handle wheel unless the input is focused.
+                    return;
+                }
+
+                e.preventDefault();
                 const step = parseFloat(input.step) || 1;
                 const min = input.min !== '' ? parseFloat(input.min) : -Infinity;
                 const max = input.max !== '' ? parseFloat(input.max) : Infinity;

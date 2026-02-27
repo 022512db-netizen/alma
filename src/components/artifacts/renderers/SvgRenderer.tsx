@@ -65,7 +65,7 @@ export function SvgRenderer({ artifact }: SvgRendererProps) {
             </div>
 
             {/* SVG content */}
-            <ScrollArea className="flex-1">
+            <ScrollArea className="flex-1 min-h-0">
                 <div className="flex items-center justify-center p-4 min-h-full">
                     <div
                         className="transition-transform duration-200"

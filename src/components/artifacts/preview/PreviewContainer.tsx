@@ -415,7 +415,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                                 </>
                             )}
                         </div>
-                        <ScrollArea className="flex-1 bg-muted/30">
+                        <ScrollArea className="flex-1 min-h-0 bg-muted/30">
                             <pre className="p-3 text-xs font-mono whitespace-pre-wrap text-muted-foreground">
                                 {logOutput || (isInstalling ? 'Preparing to install...' : 'Initializing...')}
                                 <div ref={logEndRef} />

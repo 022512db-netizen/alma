@@ -943,7 +943,7 @@ export function PluginsSettings() {
             {/* Plugin Configuration Dialog */}
             <Dialog open={!!configPlugin} onOpenChange={open => !open && setConfigPlugin(null)}>
                 <DialogContent className="sm:max-w-[500px] max-h-[80vh] overflow-hidden flex flex-col gap-0 p-0">
-                    <DialogHeader className="p-6 pb-4">
+                    <DialogHeader className="shrink-0 p-6 pb-4">
                         <DialogTitle className="flex items-center gap-2">
                             <Settings2 size={18} />
                             {configPlugin?.manifest.contributes?.configuration?.title || configPlugin?.name}
@@ -951,8 +951,8 @@ export function PluginsSettings() {
                         <DialogDescription>{t('settings.plugins.configurePluginDesc', 'Configure plugin settings')}</DialogDescription>
                     </DialogHeader>
 
-                    <ScrollArea className="flex-1 mx-4">
-                        <div className="space-y-1 px-2 py-1">
+                    <div className="mx-4 flex-1 min-h-0 overflow-y-auto pr-2">
+                        <div className="space-y-1 px-2 py-1 pb-2">
                             {configPlugin?.manifest.contributes?.configuration?.properties &&
                                 Object.entries(configPlugin.manifest.contributes.configuration.properties).map(([key, prop]) => {
                                     const currentValue = configValues[key] ?? prop.default;
@@ -1024,13 +1024,13 @@ export function PluginsSettings() {
                                     );
                                 })}
                         </div>
-                    </ScrollArea>
+                    </div>
 
                     {configError && (
                         <div className="mx-6 p-3 bg-destructive/10 border border-destructive/20 rounded-md text-sm text-destructive">{configError}</div>
                     )}
 
-                    <DialogFooter className="p-6 pt-4 border-t">
+                    <DialogFooter className="shrink-0 p-6 pt-4 border-t">
                         <Button variant="outline" onClick={() => setConfigPlugin(null)} disabled={isSavingConfig}>
                             {t('common.cancel', 'Cancel')}
                         </Button>

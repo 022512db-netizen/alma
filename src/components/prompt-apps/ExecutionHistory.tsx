@@ -93,7 +93,7 @@ export function ExecutionHistory({ open, onOpenChange, promptApp, onRerun, onNav
                     </DialogTitle>
                 </DialogHeader>
 
-                <ScrollArea className="flex-1">
+                <ScrollArea className="flex-1 min-h-0">
                     {isLoading ? (
                         <div className="flex items-center justify-center py-8 text-muted-foreground">{t('common.loading') || 'Loading...'}</div>
                     ) : executions.length === 0 ? (

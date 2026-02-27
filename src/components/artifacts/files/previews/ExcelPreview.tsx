@@ -107,7 +107,7 @@ export const ExcelPreview = memo(function ExcelPreview({ src }: ExcelPreviewProp
             )}
 
             {/* Table content */}
-            <ScrollArea className="flex-1">
+            <ScrollArea className="flex-1 min-h-0">
                 <div className="p-4">
                     {currentSheet && currentSheet.data.length > 0 && (
                         <table className="w-full border-collapse text-sm" style={{ borderColor }}>
