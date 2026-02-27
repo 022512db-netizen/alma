@@ -83,6 +83,33 @@ const normalizeDomain = (input: string): string => {
     }
 };
 
+const normalizeTimeSensitiveQuery = (query: string): string => {
+    const trimmed = query.trim();
+    if (!trimmed) return trimmed;
+
+    const currentYear = String(new Date().getFullYear());
+    const yearRegex = /\b(?:19|20)\d{2}\b/g;
+    const years = trimmed.match(yearRegex) ?? [];
+
+    const hasRelativeTimeHint = /\b(today|latest|this year|current year|now|recent|breaking)\b|今天|最新|今年|当前年份|最近|近日/i.test(trimmed);
+    const hasFreshnessIntent = /\b(news|headlines|updates?)\b|新闻|资讯|快讯|动态/i.test(trimmed);
+    const hasHistoricalIntent = /\b(history|historical|archive|from|since|during|between|retrospective)\b|历史|回顾|档案|过去|往年/i.test(trimmed);
+
+    if (!(hasRelativeTimeHint || hasFreshnessIntent) || hasHistoricalIntent) {
+        return trimmed;
+    }
+
+    if (years.length === 0) {
+        return `${trimmed} ${currentYear}`;
+    }
+
+    if (years.includes(currentYear)) {
+        return trimmed;
+    }
+
+    return trimmed.replace(yearRegex, currentYear);
+};
+
 const domainMatches = (domain: string, patterns: Set<string>): boolean => {
     for (const pattern of patterns) {
         if (!pattern) continue;
@@ -1174,6 +1201,7 @@ export const __webSearchTestUtils = {
     xiaohongshuSerpExtractor,
     sanitizeSerpResults,
     decodeDuckDuckGoRedirect,
+    normalizeTimeSensitiveQuery,
 };
 
 export const __webSearchInternal = {
@@ -1215,6 +1243,10 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
         if (!query.trim()) {
             throw new Error('Search query cannot be empty.');
         }
+        const normalizedQuery = normalizeTimeSensitiveQuery(query);
+        if (normalizedQuery !== query) {
+            console.log(`[WebSearch] Normalized query for freshness intent: "${query}" -> "${normalizedQuery}"`);
+        }
 
         // Calculate citation start index from previous WebSearch results in this conversation
         const previousCount = countPreviousWebSearchResults(options.messages as Array<{ role: string; content: unknown }>);
@@ -1226,7 +1258,7 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
         const HARD_TIMEOUT_MS = 90_000;
         const results = await Promise.race([
             performSearch({
-                query,
+                query: normalizedQuery,
                 allowed_domains,
                 blocked_domains,
                 max_results,
@@ -1246,7 +1278,7 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
         }));
 
         return {
-            query,
+            query: normalizedQuery,
             results: numberedResults,
         };
     },

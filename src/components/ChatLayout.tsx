@@ -27,6 +27,14 @@ interface ChatLayoutProps {
     children: React.ReactNode;
 }
 
+function getStreamingTextSignature(message: ChatMessage | null | undefined): string {
+    if (!message?.message?.parts) return '';
+    return message.message.parts
+        .filter(part => part.type === 'text' || part.type === 'reasoning')
+        .map(part => `${part.type}:${(part as { state?: string }).state || ''}:${(part as { text?: string }).text || ''}`)
+        .join('\n');
+}
+
 export function ChatLayout({ children }: ChatLayoutProps) {
     const { threadId } = useParams<{ threadId: string }>();
     const { settings } = useSettings();
@@ -747,15 +755,17 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     // when new parts are added by the server)
                     const currentPartsCount = accumulatedMessageBeforeSync?.message.parts?.length || 0;
                     const updatedPartsCount = messageData.message.parts?.length || 0;
-                    const hasNewParts = updatedPartsCount > currentPartsCount;
+                    const hasPartCountChange = updatedPartsCount !== currentPartsCount;
                     // Check if any tool part state changed (e.g., from running to stopped/error)
                     const hasToolStateChange = messageData.message.parts?.some((part, idx) => {
                         if (!part.type?.startsWith('tool-') && part.type !== 'dynamic-tool') return false;
                         const currentPart = accumulatedMessageBeforeSync?.message.parts?.[idx];
                         return currentPart && (currentPart as { state?: string }).state !== (part as { state?: string }).state;
                     });
-                    // Skip update only if no important changes (no metadata updates AND no new parts AND no tool state change)
-                    if (!hasImportantMetadata && !hasNewParts && !hasToolStateChange) {
+                    // Critical fallback: if delta streaming missed content, force full sync on message_updated.
+                    const hasTextContentMismatch = getStreamingTextSignature(messageData) !== getStreamingTextSignature(accumulatedMessageBeforeSync);
+                    // Skip update only if there are truly no meaningful changes.
+                    if (!hasImportantMetadata && !hasPartCountChange && !hasToolStateChange && !hasTextContentMismatch) {
                         return;
                     }
                 }

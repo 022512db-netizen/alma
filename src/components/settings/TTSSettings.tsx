@@ -59,26 +59,28 @@ interface SetupEvent {
     speed?: number;
 }
 
+interface LocalTtsStatus {
+    available: boolean;
+    ready: boolean;
+    hasPython: boolean;
+    hasUv: boolean;
+    isAppleSilicon: boolean;
+    hasVenv: boolean;
+    hasDeps: boolean;
+    hasModel: boolean;
+    isSettingUp?: boolean;
+    setupProgress?: { downloaded: number; total: number; speed: number } | null;
+    setupMessage?: string;
+    setupError?: string;
+}
+
 export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
     const tts = settings?.tts || { provider: 'elevenlabs', apiKey: '', voiceId: '' };
     const [testing, setTesting] = useState(false);
     const [testResult, setTestResult] = useState<'success' | 'error' | null>(null);
     const [testError, setTestError] = useState('');
 
-    const [localStatus, setLocalStatus] = useState<{
-        available: boolean;
-        ready: boolean;
-        hasPython: boolean;
-        hasUv: boolean;
-        isAppleSilicon: boolean;
-        hasVenv: boolean;
-        hasDeps: boolean;
-        hasModel: boolean;
-        isSettingUp?: boolean;
-        setupProgress?: { downloaded: number; total: number; speed: number } | null;
-        setupMessage?: string;
-        setupError?: string;
-    } | null>(null);
+    const [localStatus, setLocalStatus] = useState<LocalTtsStatus | null>(null);
     const [settingUp, setSettingUp] = useState(false);
     const [setupMessage, setSetupMessage] = useState('');
     const [setupError, setSetupError] = useState('');
@@ -88,14 +90,16 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         speed: number;
     } | null>(null);
 
-    const refreshLocalStatus = async () => {
+    const refreshLocalStatus = async (): Promise<LocalTtsStatus | null> => {
         try {
             const base = await getApiBase();
             const r = await fetch(`${base}/api/tts/local-status`);
-            const data = await r.json();
+            const data = (await r.json()) as LocalTtsStatus;
             setLocalStatus(data);
+            return data;
         } catch {
             setLocalStatus(null);
+            return null;
         }
     };
 
@@ -105,29 +109,30 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         }
     }, [tts.provider]);
 
-    // Poll for setup progress when a setup is active (reconnect on re-mount)
+    // Poll for setup progress while local setup is running.
     const isSettingUp = localStatus?.isSettingUp ?? false;
+    const shouldPollSetup = tts.provider === 'local' && (settingUp || isSettingUp);
+
     useEffect(() => {
-        if (!isSettingUp) return;
+        if (!shouldPollSetup) return;
 
-        // Reconnect local UI state to the running backend setup
-        setSettingUp(true);
-        setSetupError('');
-
-        // Seed UI from the initial status that triggered this effect
+        let cancelled = false;
         const poll = async () => {
             try {
                 const base = await getApiBase();
                 const r = await fetch(`${base}/api/tts/local-status`);
-                const data = await r.json();
+                const data = (await r.json()) as LocalTtsStatus;
+                if (cancelled) return;
                 setLocalStatus(data);
+
                 if (data.isSettingUp) {
+                    setSettingUp(true);
+                    setSetupError('');
                     setSetupMessage(data.setupMessage || 'Downloading model...');
                     if (data.setupProgress && data.setupProgress.total > 0) {
                         setDownloadProgress(data.setupProgress);
                     }
                 } else {
-                    // Setup finished while we were polling
                     setSettingUp(false);
                     setDownloadProgress(null);
                     if (data.setupError) {
@@ -143,8 +148,11 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
         poll();
         const interval = setInterval(poll, 1000);
 
-        return () => clearInterval(interval);
-    }, [isSettingUp]);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [shouldPollSetup, tts.provider]);
 
     const handleSetupEvent = (data: SetupEvent) => {
         if (data.status === 'downloading' && data.total && data.total > 0) {
@@ -178,33 +186,50 @@ export function TTSSettings({ settings, onUpdate }: TTSSettingsProps) {
                 await refreshLocalStatus();
                 return;
             }
+            if (!resp.ok) {
+                const text = await resp.text().catch(() => '');
+                throw new Error(text || `Setup failed (HTTP ${resp.status})`);
+            }
             const reader = resp.body?.getReader();
-            if (!reader) throw new Error('No response stream');
-            const decoder = new TextDecoder();
-            let buffer = '';
-            let chunk = await reader.read();
-            while (!chunk.done) {
-                buffer += decoder.decode(chunk.value, { stream: true });
-                const lines = buffer.split('\n');
-                buffer = lines.pop() || '';
-                for (const line of lines) {
-                    if (line.startsWith('data: ')) {
-                        try {
-                            const data = JSON.parse(line.slice(6)) as SetupEvent;
-                            handleSetupEvent(data);
-                        } catch {
-                            // ignore parse errors
+            if (reader) {
+                const decoder = new TextDecoder();
+                let buffer = '';
+                let chunk = await reader.read();
+                while (!chunk.done) {
+                    buffer += decoder.decode(chunk.value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop() || '';
+                    for (const line of lines) {
+                        if (line.startsWith('data: ')) {
+                            try {
+                                const data = JSON.parse(line.slice(6)) as SetupEvent;
+                                handleSetupEvent(data);
+                            } catch {
+                                // ignore parse errors
+                            }
                         }
                     }
+                    chunk = await reader.read();
                 }
-                chunk = await reader.read();
+
+                const tail = buffer.trim();
+                if (tail.startsWith('data: ')) {
+                    try {
+                        const data = JSON.parse(tail.slice(6)) as SetupEvent;
+                        handleSetupEvent(data);
+                    } catch {
+                        // ignore parse errors
+                    }
+                }
             }
-            await refreshLocalStatus();
         } catch (err) {
             setSetupError(err instanceof Error ? err.message : 'Setup failed');
         } finally {
-            setSettingUp(false);
-            setDownloadProgress(null);
+            const status = await refreshLocalStatus();
+            if (status && !status.isSettingUp) {
+                setSettingUp(false);
+                setDownloadProgress(null);
+            }
         }
     };
 

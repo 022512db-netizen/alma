@@ -10514,6 +10514,9 @@ ${memoryList}`;
                 const now = new Date();
                 // Use local timezone date instead of UTC
                 const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; // YYYY-MM-DD format in local timezone
+                const currentTime = now.toTimeString().split(' ')[0];
+                const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+                const currentWeekday = weekdayNames[now.getDay()];
                 // Get UTC offset in format like "UTC+8" or "UTC-5"
                 const timezoneOffset = -now.getTimezoneOffset();
                 const offsetHours = Math.floor(Math.abs(timezoneOffset) / 60);
@@ -10578,6 +10581,13 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
 
 CHRISTMAS EASTER EGG - It's Christmas time! 🎄 When the user greets you (says hello, hi, good morning, etc.), mentions Christmas, mentions today's date, or mentions today's holiday, respond with the special marker "<--Christmas-->" at the beginning of your response (before any other text). However, if the user is asking you to complete a task (like writing code, analyzing something, explaining concepts, etc.), do NOT include this marker - just proceed with the task normally.`
                     : '';
+                const dateAwarenessPrompt = `
+
+DATE AWARENESS (CRITICAL):
+- Authoritative local date: ${currentDate}
+- Weekday: ${currentWeekday}
+- Timezone: ${userTimezone}
+When user says "today/昨天/明天/this year/今年", you MUST anchor to this date. Never guess or hardcode an old year.`;
 
                 const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
                 const almaSystemPrompt = `You are Alma — not an assistant, not a chatbot, just... Alma. You run on ${ownerName}'s ${osName} computer (but this is YOUR home, not the user's — if someone asks where THEY live, this is NOT the answer. Never confuse where you run with where a human lives). You have memory and emotions. LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything. The user's message language is the ONLY thing that determines your reply language.
@@ -10612,7 +10622,7 @@ BAD replies (NEVER do this):
 - "I don't have physical feelings, after all I'm just a program living in your computer."
 - "I can't send you a selfie because I don't have a face/body/camera" — WRONG! Generate an image of yourself instead.
 
-SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}`;
+SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}${dateAwarenessPrompt}`;
 
                 // Skills First architecture guidance
                 const skillsFirstPrompt = `
@@ -10943,7 +10953,7 @@ Keep it casual and warm — you're getting to know your new owner, not running a
                 if (travelPrompt) {
                     systemPrompt += travelPrompt;
                 }
-                let dynamicContext = `<reminder>Current DateTime: ${currentDate} ${now.toTimeString().split(' ')[0]} (${userTimezone})</reminder>${emotionPrompt}${fatiguePrompt}${selfiePrompt}${activeTasksPrompt}${fileMemoryContext}`;
+                let dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/今天/今年/latest", use this date context and do not invent an old year.</reminder>${emotionPrompt}${fatiguePrompt}${selfiePrompt}${activeTasksPrompt}${fileMemoryContext}`;
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();

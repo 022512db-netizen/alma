@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom';
 
 import { __webSearchTestUtils } from './webSearch';
 
-const { duckDuckGoSerpExtractor, sanitizeSerpResults, decodeDuckDuckGoRedirect } = __webSearchTestUtils;
+const { duckDuckGoSerpExtractor, sanitizeSerpResults, decodeDuckDuckGoRedirect, normalizeTimeSensitiveQuery } = __webSearchTestUtils;
 
 type AnyGlobals = typeof globalThis & {
     document?: Document;
@@ -138,5 +138,22 @@ describe('decodeDuckDuckGoRedirect', () => {
 
     it('returns the original URL when it is not a DuckDuckGo redirect', () => {
         expect(decodeDuckDuckGoRedirect('https://example.com')).toBe('https://example.com');
+    });
+});
+
+describe('normalizeTimeSensitiveQuery', () => {
+    it('replaces stale years for today/latest style queries', () => {
+        const currentYear = String(new Date().getFullYear());
+        expect(normalizeTimeSensitiveQuery('AI news today 2025')).toBe(`AI news today ${currentYear}`);
+        expect(normalizeTimeSensitiveQuery('AI 人工智能 最新新闻 今天 2025')).toBe(`AI 人工智能 最新新闻 今天 ${currentYear}`);
+    });
+
+    it('appends current year for freshness queries without a year', () => {
+        const currentYear = String(new Date().getFullYear());
+        expect(normalizeTimeSensitiveQuery('latest AI news')).toBe(`latest AI news ${currentYear}`);
+    });
+
+    it('keeps explicit historical intent untouched', () => {
+        expect(normalizeTimeSensitiveQuery('AI news history 2025')).toBe('AI news history 2025');
     });
 });
