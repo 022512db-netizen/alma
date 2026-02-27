@@ -68,8 +68,9 @@ export interface GitDiffHunk {
     content: string;
 }
 
-// Helper to run git commands
-async function runGit(cwd: string, args: string[]): Promise<string> {
+// Helper to run git commands with optional allowed exit codes.
+// Some commands (e.g. `git diff --no-index`) return exit code 1 when differences exist.
+async function runGitWithAllowedExitCodes(cwd: string, args: string[], allowedExitCodes: number[] = [0], timeoutMs?: number): Promise<string> {
     return new Promise((resolve, reject) => {
         const gitProcess = spawn('git', args, {
             cwd,
@@ -87,18 +88,43 @@ async function runGit(cwd: string, args: string[]): Promise<string> {
             stderr += data.toString();
         });
 
+        let timedOut = false;
+        let timeoutHandle: NodeJS.Timeout | null = null;
+        if (typeof timeoutMs === 'number' && timeoutMs > 0) {
+            timeoutHandle = setTimeout(() => {
+                timedOut = true;
+                gitProcess.kill('SIGKILL');
+            }, timeoutMs);
+        }
+
         gitProcess.on('close', code => {
-            if (code === 0) {
+            if (timeoutHandle) {
+                clearTimeout(timeoutHandle);
+            }
+            if (timedOut) {
+                reject(new Error(`Git command timed out after ${timeoutMs}ms: git ${args.join(' ')}`));
+                return;
+            }
+
+            const exitCode = code ?? -1;
+            if (allowedExitCodes.includes(exitCode)) {
                 resolve(stdout);
             } else {
-                reject(new Error(stderr || `Git command failed with code ${code}`));
+                reject(new Error(stderr || `Git command failed with code ${exitCode}`));
             }
         });
 
         gitProcess.on('error', err => {
+            if (timeoutHandle) {
+                clearTimeout(timeoutHandle);
+            }
             reject(err);
         });
     });
+}
+
+async function runGit(cwd: string, args: string[], timeoutMs?: number): Promise<string> {
+    return runGitWithAllowedExitCodes(cwd, args, [0], timeoutMs);
 }
 
 // Check if directory is a git repository
@@ -318,7 +344,7 @@ export async function getStatus(workspacePath: string): Promise<GitStatus> {
     }
 
     try {
-        const output = await runGit(workspacePath, ['status', '--porcelain=v2', '--branch', '-u']);
+        const output = await runGit(workspacePath, ['status', '--porcelain=v2', '--branch', '-u'], 8000);
         const lines = output.split('\n').filter(line => line.length > 0);
 
         let branch: string | null = null;
@@ -374,7 +400,7 @@ export async function getStatus(workspacePath: string): Promise<GitStatus> {
         if (branch && defaultRemote) {
             const branchRef = `${defaultRemote}/${branch}`;
             try {
-                await runGit(workspacePath, ['rev-parse', '--verify', branchRef]);
+                await runGit(workspacePath, ['rev-parse', '--verify', branchRef], 3000);
                 remoteRef = branchRef;
                 console.log('[GitService] getStatus: using branch remote ref:', remoteRef);
             } catch {
@@ -389,8 +415,8 @@ export async function getStatus(workspacePath: string): Promise<GitStatus> {
         console.log('[GitService] getStatus: branch=', branch, 'upstream=', upstream, 'remoteRef=', remoteRef, 'initial ahead=', ahead);
         if (remoteRef && branch) {
             try {
-                const aheadOutput = await runGit(workspacePath, ['rev-list', '--count', `${remoteRef}..HEAD`]);
-                const behindOutput = await runGit(workspacePath, ['rev-list', '--count', `HEAD..${remoteRef}`]);
+                const aheadOutput = await runGit(workspacePath, ['rev-list', '--count', `${remoteRef}..HEAD`], 3000);
+                const behindOutput = await runGit(workspacePath, ['rev-list', '--count', `HEAD..${remoteRef}`], 3000);
                 const newAhead = parseInt(aheadOutput.trim(), 10) || 0;
                 const newBehind = parseInt(behindOutput.trim(), 10) || 0;
                 console.log('[GitService] getStatus: rev-list result ahead=', newAhead, 'behind=', newBehind);
@@ -516,7 +542,20 @@ export async function getDiff(workspacePath: string, filePath?: string, staged: 
     if (filePath) {
         args.push('--', filePath);
     }
-    return runGit(workspacePath, args);
+    const diff = await runGit(workspacePath, args);
+
+    // `git diff -- <file>` returns empty output for untracked files.
+    // For commit panel preview, synthesize a patch by comparing against /dev/null.
+    if (!filePath || staged || diff.trim().length > 0) {
+        return diff;
+    }
+
+    const untrackedOutput = await runGit(workspacePath, ['ls-files', '--others', '--exclude-standard', '--', filePath]);
+    if (untrackedOutput.trim().length === 0) {
+        return diff;
+    }
+
+    return runGitWithAllowedExitCodes(workspacePath, ['diff', '--no-index', '--', '/dev/null', filePath], [0, 1]);
 }
 
 // Get diff stats (additions and deletions count)
@@ -629,7 +668,7 @@ export async function renameBranch(workspacePath: string, oldName: string, newNa
 
 // Get remotes
 export async function getRemotes(workspacePath: string): Promise<GitRemote[]> {
-    const output = await runGit(workspacePath, ['remote', '-v']);
+    const output = await runGit(workspacePath, ['remote', '-v'], 3000);
     const lines = output.split('\n').filter(line => line.length > 0);
     const remoteMap = new Map<string, GitRemote>();
 

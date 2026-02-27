@@ -1,7 +1,6 @@
 import { memo, useCallback, useState } from 'react';
 import { GitFileChange, statusColors, statusIcons } from '@/types/git';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Button } from '@/components/ui/button';
 import { RotateCcw, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -65,16 +64,20 @@ export const GitFileItem = memo(function GitFileItem({ file, onStage, onUnstage,
 
             {/* Discard button - only show for unstaged, non-untracked files */}
             {!file.staged && file.status !== 'untracked' && onDiscard && (
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    className={cn('h-5 w-5 p-0 opacity-0 hover:opacity-100', isHovered && 'opacity-70')}
+                <button
+                    type="button"
+                    className={cn(
+                        'size-5 shrink-0 rounded-sm inline-flex items-center justify-center text-muted-foreground transition-opacity',
+                        'opacity-0 hover:opacity-100 hover:bg-muted',
+                        isHovered && 'opacity-70'
+                    )}
                     onClick={handleDiscard}
                     disabled={isDiscarding}
                     title="Discard changes"
+                    aria-label="Discard changes"
                 >
                     {isDiscarding ? <Loader2 className="size-3 animate-spin" /> : <RotateCcw className="size-3" />}
-                </Button>
+                </button>
             )}
         </div>
     );
