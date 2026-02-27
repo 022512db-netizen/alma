@@ -5284,14 +5284,12 @@ export class APIServer {
                 const azure = createAzure({
                     resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
                     apiKey: provider.apiKey,
-                    // Default to a stable API version if not specified (only used for non-responses API)
-                    apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
+                    apiVersion: provider.apiVersion || '2024-08-01-preview',
                     // Use deployment-based URLs: {baseURL}/openai/deployments/{modelId}{path}?api-version={apiVersion}
                     useDeploymentBasedUrls: !provider.isResponseAPI,
                     fetch: networkFetch,
                 });
-                // Use responses API or chat completions API based on provider setting
-                model = provider.isResponseAPI ? azure.responses(modelId) : azure(modelId);
+                model = provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
                 break;
             }
             case 'zai-coding-plan': {

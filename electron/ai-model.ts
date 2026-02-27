@@ -83,11 +83,11 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const azure = createAzure({
                 resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
                 apiKey: provider.apiKey,
-                apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
+                apiVersion: provider.apiVersion || '2024-08-01-preview',
                 useDeploymentBasedUrls: !provider.isResponseAPI,
                 fetch: networkFetch,
             });
-            return azure(modelId);
+            return provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
         }
         case 'copilot': {
             // GitHub Copilot uses OpenAI SDK with dynamic token
