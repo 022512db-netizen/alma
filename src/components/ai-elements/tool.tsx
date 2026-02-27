@@ -27,8 +27,9 @@ import {
 } from 'lucide-react';
 import { CodeBlock } from '@/components/ai-elements/code-block';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
+import { useReducedMotion } from 'framer-motion';
 
 // Context to track if tool collapsible is open (for lazy rendering)
 const ToolOpenContext = createContext<boolean>(false);
@@ -366,15 +367,113 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
 
 export type ToolContentProps = ComponentProps<typeof CollapsibleContent>;
 
-export const ToolContent = ({ className, ...props }: ToolContentProps) => (
-    <CollapsibleContent
-        className={cn(
-            'data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-popover-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in',
-            className
-        )}
-        {...props}
-    />
-);
+const TOOL_CONTENT_RESIZE_DURATION_MS = 260;
+const TOOL_CONTENT_RESIZE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const TOOL_CONTENT_RESIZE_CLEANUP_DELAY_MS = TOOL_CONTENT_RESIZE_DURATION_MS + 40;
+
+export const ToolContent = ({ className, children, ...props }: ToolContentProps) => {
+    const isToolOpen = useContext(ToolOpenContext);
+    const prefersReducedMotion = useReducedMotion();
+    const heightWrapperRef = useRef<HTMLDivElement>(null);
+    const measuredContentRef = useRef<HTMLDivElement>(null);
+    const lastContentHeightRef = useRef<number | null>(null);
+    const animationFrameRef = useRef<number | null>(null);
+    const cleanupTimerRef = useRef<number | null>(null);
+
+    const clearHeightAnimation = useCallback(() => {
+        if (animationFrameRef.current !== null) {
+            window.cancelAnimationFrame(animationFrameRef.current);
+            animationFrameRef.current = null;
+        }
+        if (cleanupTimerRef.current !== null) {
+            window.clearTimeout(cleanupTimerRef.current);
+            cleanupTimerRef.current = null;
+        }
+
+        const heightWrapper = heightWrapperRef.current;
+        if (!heightWrapper) return;
+        heightWrapper.style.height = '';
+        heightWrapper.style.transition = '';
+        heightWrapper.style.overflow = '';
+    }, []);
+
+    useLayoutEffect(() => {
+        const heightWrapper = heightWrapperRef.current;
+        const measuredContent = measuredContentRef.current;
+        if (!heightWrapper || !measuredContent) return;
+
+        // Keep an explicit previous height so streaming growth can animate from old -> new.
+        lastContentHeightRef.current = Math.round(measuredContent.getBoundingClientRect().height);
+
+        if (!isToolOpen || prefersReducedMotion) {
+            clearHeightAnimation();
+            return;
+        }
+
+        const observer = new ResizeObserver(entries => {
+            const entry = entries[0];
+            if (!entry) return;
+
+            const nextHeight = Math.round(entry.contentRect.height);
+            const previousHeight = lastContentHeightRef.current ?? nextHeight;
+            lastContentHeightRef.current = nextHeight;
+
+            if (Math.abs(nextHeight - previousHeight) < 2) {
+                return;
+            }
+
+            const fromHeight = heightWrapper.style.height ? Math.round(heightWrapper.getBoundingClientRect().height) : previousHeight;
+            if (Math.abs(nextHeight - fromHeight) < 2) {
+                return;
+            }
+
+            if (cleanupTimerRef.current !== null) {
+                window.clearTimeout(cleanupTimerRef.current);
+                cleanupTimerRef.current = null;
+            }
+            if (animationFrameRef.current !== null) {
+                window.cancelAnimationFrame(animationFrameRef.current);
+                animationFrameRef.current = null;
+            }
+
+            heightWrapper.style.transition = 'none';
+            heightWrapper.style.height = `${fromHeight}px`;
+            heightWrapper.style.overflow = 'hidden';
+            heightWrapper.getBoundingClientRect();
+
+            animationFrameRef.current = window.requestAnimationFrame(() => {
+                heightWrapper.style.transition = `height ${TOOL_CONTENT_RESIZE_DURATION_MS}ms ${TOOL_CONTENT_RESIZE_EASING}`;
+                heightWrapper.style.height = `${nextHeight}px`;
+                animationFrameRef.current = null;
+            });
+
+            cleanupTimerRef.current = window.setTimeout(() => {
+                clearHeightAnimation();
+            }, TOOL_CONTENT_RESIZE_CLEANUP_DELAY_MS);
+        });
+
+        observer.observe(measuredContent);
+
+        return () => {
+            observer.disconnect();
+            clearHeightAnimation();
+        };
+    }, [clearHeightAnimation, isToolOpen, prefersReducedMotion]);
+
+    return (
+        <div ref={heightWrapperRef}>
+            <CollapsibleContent
+                className={cn(
+                    'data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-popover-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in',
+                    className
+                )}
+                {...props}
+            >
+                <div ref={measuredContentRef}>{children}</div>
+            </CollapsibleContent>
+        </div>
+    );
+};
 
 // Bash tool content - shows command and output only
 export type BashToolContentProps = {

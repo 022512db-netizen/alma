@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
@@ -8,6 +8,7 @@ import type { ToolUIPart } from 'ai';
 import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, PlayIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon } from 'lucide-react';
 import type { SubagentMessage } from '@/types/streaming';
 import { Response } from './response';
+import { useReducedMotion } from 'framer-motion';
 
 interface TaskToolBlockProps {
     part: ToolUIPart;
@@ -192,6 +193,12 @@ const ToolPartInline = memo(function ToolPartInline({
 export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage, durationLabel }: TaskToolBlockProps) {
     const isStreaming = subagentMessage?.isStreaming ?? false;
     const [isOpen, setIsOpen] = useState(false);
+    const prefersReducedMotion = useReducedMotion();
+    const heightWrapperRef = useRef<HTMLDivElement>(null);
+    const measuredContentRef = useRef<HTMLDivElement>(null);
+    const lastContentHeightRef = useRef<number | null>(null);
+    const animationFrameRef = useRef<number | null>(null);
+    const cleanupTimerRef = useRef<number | null>(null);
 
     // Auto-expand when streaming starts or when there are parts
     useEffect(() => {
@@ -208,6 +215,85 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
         if (!subagentMessage?.message?.parts) return 0;
         return subagentMessage.message.parts.filter(p => p.type.startsWith('tool-')).length;
     }, [subagentMessage?.message?.parts]);
+
+    const clearHeightAnimation = useCallback(() => {
+        if (animationFrameRef.current !== null) {
+            window.cancelAnimationFrame(animationFrameRef.current);
+            animationFrameRef.current = null;
+        }
+        if (cleanupTimerRef.current !== null) {
+            window.clearTimeout(cleanupTimerRef.current);
+            cleanupTimerRef.current = null;
+        }
+
+        const heightWrapper = heightWrapperRef.current;
+        if (!heightWrapper) return;
+        heightWrapper.style.height = '';
+        heightWrapper.style.transition = '';
+        heightWrapper.style.overflow = '';
+    }, []);
+
+    useLayoutEffect(() => {
+        const heightWrapper = heightWrapperRef.current;
+        const measuredContent = measuredContentRef.current;
+        if (!heightWrapper || !measuredContent) return;
+
+        lastContentHeightRef.current = Math.round(measuredContent.getBoundingClientRect().height);
+
+        if (!isOpen || prefersReducedMotion) {
+            clearHeightAnimation();
+            return;
+        }
+
+        const observer = new ResizeObserver(entries => {
+            const entry = entries[0];
+            if (!entry) return;
+
+            const nextHeight = Math.round(entry.contentRect.height);
+            const previousHeight = lastContentHeightRef.current ?? nextHeight;
+            lastContentHeightRef.current = nextHeight;
+
+            if (Math.abs(nextHeight - previousHeight) < 2) {
+                return;
+            }
+
+            const fromHeight = heightWrapper.style.height ? Math.round(heightWrapper.getBoundingClientRect().height) : previousHeight;
+            if (Math.abs(nextHeight - fromHeight) < 2) {
+                return;
+            }
+
+            if (cleanupTimerRef.current !== null) {
+                window.clearTimeout(cleanupTimerRef.current);
+                cleanupTimerRef.current = null;
+            }
+            if (animationFrameRef.current !== null) {
+                window.cancelAnimationFrame(animationFrameRef.current);
+                animationFrameRef.current = null;
+            }
+
+            heightWrapper.style.transition = 'none';
+            heightWrapper.style.height = `${fromHeight}px`;
+            heightWrapper.style.overflow = 'hidden';
+            heightWrapper.getBoundingClientRect();
+
+            animationFrameRef.current = window.requestAnimationFrame(() => {
+                heightWrapper.style.transition = 'height 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+                heightWrapper.style.height = `${nextHeight}px`;
+                animationFrameRef.current = null;
+            });
+
+            cleanupTimerRef.current = window.setTimeout(() => {
+                clearHeightAnimation();
+            }, 300);
+        });
+
+        observer.observe(measuredContent);
+
+        return () => {
+            observer.disconnect();
+            clearHeightAnimation();
+        };
+    }, [clearHeightAnimation, isOpen, prefersReducedMotion]);
 
     // Render parts in original order
     const renderParts = () => {
@@ -278,30 +364,36 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
                     <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform mt-0.5', isOpen && 'rotate-180')} />
                 </CollapsibleTrigger>
 
-                <CollapsibleContent className="border-t">
-                    <div className="p-4 space-y-2">
-                        {/* Render parts in original order (text and tools interleaved) */}
-                        {renderParts()}
+                <div ref={heightWrapperRef}>
+                    <CollapsibleContent className="border-t">
+                        <div ref={measuredContentRef}>
+                            <div className="p-4 space-y-2">
+                                {/* Render parts in original order (text and tools interleaved) */}
+                                {renderParts()}
 
-                        {/* Final result */}
-                        {result && part.state === 'output-available' && (
-                            <div className="space-y-2 pt-2 border-t mt-3">
-                                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
-                                <div className="rounded-md border border-muted bg-muted/40 p-3 text-sm">
-                                    <Response>{result}</Response>
-                                </div>
-                            </div>
-                        )}
+                                {/* Final result */}
+                                {result && part.state === 'output-available' && (
+                                    <div className="space-y-2 pt-2 border-t mt-3">
+                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                                        <div className="rounded-md border border-muted bg-muted/40 p-3 text-sm">
+                                            <Response>{result}</Response>
+                                        </div>
+                                    </div>
+                                )}
 
-                        {/* Error output */}
-                        {part.state === 'output-error' && part.errorText && (
-                            <div className="space-y-2 pt-2 border-t mt-3">
-                                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Error</h4>
-                                <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{part.errorText}</div>
+                                {/* Error output */}
+                                {part.state === 'output-error' && part.errorText && (
+                                    <div className="space-y-2 pt-2 border-t mt-3">
+                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Error</h4>
+                                        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                                            {part.errorText}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
-                        )}
-                    </div>
-                </CollapsibleContent>
+                        </div>
+                    </CollapsibleContent>
+                </div>
             </Collapsible>
         </div>
     );
