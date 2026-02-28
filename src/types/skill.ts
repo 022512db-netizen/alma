@@ -8,6 +8,7 @@ export interface Skill {
     description: string;
     license?: string;
     allowedTools?: string[];
+    alwaysInject?: boolean;
     metadata?: Record<string, unknown>;
     content: string;
     fullContent: string;

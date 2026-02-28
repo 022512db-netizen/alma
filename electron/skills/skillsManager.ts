@@ -15,6 +15,7 @@ export interface SkillMetadata {
     description: string;
     license?: string;
     'allowed-tools'?: string[];
+    'always-inject'?: boolean;
     metadata?: Record<string, unknown>;
 }
 
@@ -44,6 +45,7 @@ export interface Skill {
     description: string;
     license?: string;
     allowedTools?: string[];
+    alwaysInject?: boolean;
     metadata?: Record<string, unknown>;
     content: string; // Markdown content (without frontmatter)
     fullContent: string; // Full SKILL.md content including frontmatter
@@ -61,6 +63,7 @@ export interface FileSystemSkill {
     description: string;
     license?: string;
     allowedTools?: string[];
+    alwaysInject?: boolean;
     metadata?: Record<string, unknown>;
     content: string;
     fullContent: string;
@@ -249,6 +252,7 @@ class SkillsManager {
                         description: parsed.metadata.description,
                         license: parsed.metadata.license,
                         allowedTools: parsed.metadata['allowed-tools'],
+                        alwaysInject: parsed.metadata['always-inject'],
                         metadata: parsed.metadata.metadata,
                         content: parsed.content,
                         fullContent,
@@ -412,6 +416,13 @@ class SkillsManager {
      */
     getEnabledSkills(): Skill[] {
         return this.getAllSkills().filter(s => s.enabled);
+    }
+
+    /**
+     * Get enabled skills that have always-inject flag set
+     */
+    getAlwaysInjectSkills(): Skill[] {
+        return this.getAllSkills().filter(s => s.enabled && s.alwaysInject);
     }
 
     /**

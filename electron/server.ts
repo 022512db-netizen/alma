@@ -10347,7 +10347,8 @@ ${memoryList}`;
                     threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
 
                 // Always reload skills fresh from disk (no caching)
-                if (useAutoSkillSelection && userTextForAnalysis.trim()) {
+                // Load skills even when not using auto-selection, so always-inject skills are available
+                if ((useAutoSkillSelection && userTextForAnalysis.trim()) || !useAutoSkillSelection) {
                     await skillsManager.loadSkills(workspacePath || undefined);
                 }
                 const enabledSkills = useAutoSkillSelection ? skillsManager.getEnabledSkills() : [];
@@ -11282,6 +11283,17 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 } else if (Array.isArray(threadSkillIds) && threadSkillIds.length > 0) {
                     // Explicit skill selection - use the thread's skillIds directly
                     effectiveSkillIds = threadSkillIds;
+                }
+
+                // Always merge in always-inject skills (e.g., skill-search)
+                const alwaysInjectSkills = skillsManager.getAlwaysInjectSkills();
+                for (const skill of alwaysInjectSkills) {
+                    if (!effectiveSkillIds.includes(skill.id)) {
+                        effectiveSkillIds.push(skill.id);
+                    }
+                }
+                if (alwaysInjectSkills.length > 0) {
+                    console.log('[Skills] Always-inject skills:', alwaysInjectSkills.map(s => s.name).join(', '));
                 }
 
                 // Add Skills context if any skills are selected (either manually or via auto-selection)
