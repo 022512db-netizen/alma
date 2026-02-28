@@ -7,6 +7,7 @@ import {
     ChevronRight,
     CircleX,
     Cog,
+    FolderPlus,
     GitMerge,
     ImageIcon,
     MoreHorizontal,
@@ -246,6 +247,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     const [localProjectOrder, setLocalProjectOrder] = useState<string[] | null>(null);
     const isProjectDraggingRef = useRef(false);
     const initialProjectOrderRef = useRef<string[]>([]);
+    const [isDroppingProject, setIsDroppingProject] = useState(false);
 
     // Auto-update state
     const [updateStatus, setUpdateStatus] = useState<AutoUpdateStatusPayload | null>(null);
@@ -881,6 +883,93 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         finalizeProjectDrag();
     }, [finalizeProjectDrag]);
 
+    // Add project via native directory picker
+    const handleAddProject = useCallback(async () => {
+        if (typeof window === 'undefined' || !window.selectDirectory) return;
+        try {
+            const selectedPath = await window.selectDirectory();
+            if (!selectedPath) return;
+            try {
+                await workspaceApiClient.createWorkspace({
+                    path: selectedPath,
+                    name: selectedPath.split('/').pop() || selectedPath,
+                });
+            } catch (error: unknown) {
+                if (!(error instanceof Error && error.message.includes('already exists'))) {
+                    throw error;
+                }
+            }
+            await mutateWorkspaces();
+        } catch (error) {
+            console.error('Failed to add project:', error);
+        }
+    }, [mutateWorkspaces]);
+
+    // Add project from a filesystem path (used by drag-and-drop)
+    const handleAddProjectFromPath = useCallback(
+        async (path: string) => {
+            try {
+                await workspaceApiClient.createWorkspace({
+                    path,
+                    name: path.split('/').pop() || path,
+                });
+            } catch (error: unknown) {
+                if (!(error instanceof Error && error.message.includes('already exists'))) {
+                    throw error;
+                }
+            }
+            await mutateWorkspaces();
+        },
+        [mutateWorkspaces]
+    );
+
+    // OS directory drop handlers for the list area (using dragEnter counter pattern)
+    const dropCounterRef = useRef(0);
+
+    const handleListDragEnter = useCallback((e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropCounterRef.current++;
+        if (e.dataTransfer.types.includes('Files')) {
+            setIsDroppingProject(true);
+        }
+    }, []);
+
+    const handleListDragOver = useCallback((e: React.DragEvent) => {
+        // Only handle OS file drops, not internal project reorder drags
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+    }, []);
+
+    const handleListDragLeave = useCallback((e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropCounterRef.current--;
+        if (dropCounterRef.current === 0) {
+            setIsDroppingProject(false);
+        }
+    }, []);
+
+    const handleListDrop = useCallback(
+        async (e: React.DragEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDroppingProject(false);
+            dropCounterRef.current = 0;
+
+            if (!e.dataTransfer.types.includes('Files')) return;
+            const file = e.dataTransfer.files[0];
+            if (!file) return;
+            // Use webUtils.getPathForFile exposed via preload (File.path removed in Electron 32)
+            const filePath = window.getPathForFile?.(file);
+            if (!filePath) return;
+            await handleAddProjectFromPath(filePath);
+        },
+        [handleAddProjectFromPath]
+    );
+
     // Virtualizer for efficient rendering
     const rowVirtualizer = useVirtualizer({
         count: virtualItems.length,
@@ -1205,10 +1294,21 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     />
 
                     {!isSelectionMode && (
-                        <div className="mb-2 flex items-end justify-between px-2 py-0.5">
-                            <span className="text-[10.5px] font-semibold uppercase tracking-widest text-muted-foreground/70">
-                                {t('settings.appearance.sidebarProject', { defaultValue: 'Projects' })}
-                            </span>
+                        <div className="group/header mb-2 flex items-end justify-between px-2 py-0.5">
+                            <div className="flex items-center gap-1">
+                                <span className="text-[10.5px] font-semibold uppercase tracking-widest text-muted-foreground/70">
+                                    {t('settings.appearance.sidebarProject', { defaultValue: 'Projects' })}
+                                </span>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-[18px] w-[18px] rounded-md opacity-0 group-hover/header:opacity-100 transition-all duration-200 flex-shrink-0 hover:bg-foreground/[0.06]"
+                                    onClick={handleAddProject}
+                                    title={t('workspace.selectDirectory', { defaultValue: 'Add Project' })}
+                                >
+                                    <FolderPlus size={11} />
+                                </Button>
+                            </div>
                             <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
                                 <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.05] px-1.5 py-px font-medium tabular-nums">
                                     {projectSummary.projectCount}
@@ -1261,7 +1361,17 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                 </div>
                             </div>
                         )}
-                        <div ref={listParentRef} className="h-full overflow-y-auto overflow-x-hidden pr-0.5 sidebar-scroll-area">
+                        <div
+                            ref={listParentRef}
+                            className={cn(
+                                'h-full overflow-y-auto overflow-x-hidden pr-0.5 sidebar-scroll-area transition-colors duration-200',
+                                isDroppingProject && 'rounded-lg border-2 border-dashed border-primary/40 bg-primary/[0.04]'
+                            )}
+                            onDragEnter={handleListDragEnter}
+                            onDragOver={handleListDragOver}
+                            onDragLeave={handleListDragLeave}
+                            onDrop={handleListDrop}
+                        >
                             {virtualItems.length === 0 ? (
                                 !collapsed && (
                                     <div className="text-center text-muted-foreground text-sm py-8">

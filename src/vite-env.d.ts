@@ -138,6 +138,7 @@ interface Window {
         navigateToThread: (threadId: string) => Promise<string>;
     };
     selectDirectory?: () => Promise<string | null>;
+    getPathForFile?: (file: File) => string;
     selectAndReadFile?: (options?: {
         filters?: { name: string; extensions: string[] }[];
     }) => Promise<{ filePath: string; content: string; encoding?: 'utf-8' | 'base64' } | null>;

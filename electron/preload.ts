@@ -1,4 +1,4 @@
-import { ipcRenderer, contextBridge } from 'electron';
+import { ipcRenderer, contextBridge, webUtils } from 'electron';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult, UpdateInfoPayload } from '../src/types/auto-update';
 
 // --------- Expose some API to the Renderer process ---------
@@ -209,6 +209,9 @@ contextBridge.exposeInMainWorld('playwright', {
 
 // Expose directory selection API
 contextBridge.exposeInMainWorld('selectDirectory', () => ipcRenderer.invoke('select-directory') as Promise<string | null>);
+
+// Expose webUtils.getPathForFile for drag-and-drop file path resolution (File.path removed in Electron 32)
+contextBridge.exposeInMainWorld('getPathForFile', (file: File) => webUtils.getPathForFile(file));
 
 // Expose file selection and read API
 contextBridge.exposeInMainWorld(
