@@ -88,6 +88,7 @@ class SkillsManager {
     private skills: Map<string, Skill> = new Map();
     private personalSkillsPath: string;
     private claudeCodeSkillsPath: string;
+    private codexSkillsPath: string;
     private agentSkillsPath: string;
     private claudePluginsPath: string;
     private getSkillStates: GetSkillStatesCallback | null = null;
@@ -98,6 +99,8 @@ class SkillsManager {
         this.personalSkillsPath = path.join(app.getPath('home'), '.config', 'alma', 'skills');
         // Claude Code skills location: ~/.claude/skills/
         this.claudeCodeSkillsPath = path.join(app.getPath('home'), '.claude', 'skills');
+        // OpenAI Codex CLI skills location: ~/.codex/skills/
+        this.codexSkillsPath = path.join(app.getPath('home'), '.codex', 'skills');
         // Agent skills location (skills.sh ecosystem): ~/.agents/skills/
         this.agentSkillsPath = path.join(app.getPath('home'), '.agents', 'skills');
         // Claude Code plugins location: ~/.claude/plugins/
@@ -131,7 +134,7 @@ class SkillsManager {
      * Returns directories where skills can be loaded from
      */
     getAllSkillRootPaths(workspacePath?: string): string[] {
-        const paths = [this.personalSkillsPath, this.claudeCodeSkillsPath, this.agentSkillsPath, this.claudePluginsPath];
+        const paths = [this.personalSkillsPath, this.claudeCodeSkillsPath, this.codexSkillsPath, this.agentSkillsPath, this.claudePluginsPath];
         if (workspacePath) {
             paths.push(this.getProjectSkillsPath(workspacePath));
         }
@@ -327,6 +330,10 @@ class SkillsManager {
         const claudeCodeSkills = await this.scanSkillsDirectory(this.claudeCodeSkillsPath, 'claude-code');
         console.log(`[Skills] Found ${claudeCodeSkills.length} Claude Code skills`);
 
+        // Scan OpenAI Codex CLI skills (~/.codex/skills/)
+        const codexSkills = await this.scanSkillsDirectory(this.codexSkillsPath, 'claude-code');
+        console.log(`[Skills] Found ${codexSkills.length} Codex CLI skills`);
+
         // Scan agent skills (skills.sh ecosystem: ~/.agents/skills/)
         const agentSkills = await this.scanSkillsDirectory(this.agentSkillsPath, 'claude-code');
         console.log(`[Skills] Found ${agentSkills.length} agent skills (skills.sh)`);
@@ -343,7 +350,7 @@ class SkillsManager {
             console.log(`[Skills] Found ${projectSkills.length} project skills`);
         }
 
-        // Combine all filesystem skills (dedupe by name, prefer personal > claude-code > marketplace > project)
+        // Combine all filesystem skills (dedupe by name, prefer personal > claude-code > codex > agent > marketplace > project)
         const skillsByName = new Map<string, FileSystemSkill>();
         // Add in reverse priority order so higher priority overwrites
         for (const skill of projectSkills) {
@@ -353,6 +360,9 @@ class SkillsManager {
             skillsByName.set(skill.name.toLowerCase(), skill);
         }
         for (const skill of agentSkills) {
+            skillsByName.set(skill.name.toLowerCase(), skill);
+        }
+        for (const skill of codexSkills) {
             skillsByName.set(skill.name.toLowerCase(), skill);
         }
         for (const skill of claudeCodeSkills) {
