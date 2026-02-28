@@ -57,9 +57,10 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
     const groupedSkills = useMemo(() => {
         const personal = enabledSkills.filter(s => s.source === 'personal');
         const claudeCode = enabledSkills.filter(s => s.source === 'claude-code');
+        const codex = enabledSkills.filter(s => s.source === 'codex');
         const marketplace = enabledSkills.filter(s => s.source === 'marketplace');
         const project = enabledSkills.filter(s => s.source === 'project');
-        return { personal, claudeCode, marketplace, project };
+        return { personal, claudeCode, codex, marketplace, project };
     }, [enabledSkills]);
 
     const renderSkillItem = (skill: Skill) => {
@@ -182,6 +183,17 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                                     <span>{t('chat.skills.claudeCode')}</span>
                                 </div>
                                 {groupedSkills.claudeCode.map(renderSkillItem)}
+                            </div>
+                        )}
+
+                        {/* Codex CLI Skills */}
+                        {groupedSkills.codex.length > 0 && (
+                            <div className="mb-2">
+                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                    <Terminal size={12} />
+                                    <span>{t('chat.skills.codex', 'Codex CLI')}</span>
+                                </div>
+                                {groupedSkills.codex.map(renderSkillItem)}
                             </div>
                         )}
 

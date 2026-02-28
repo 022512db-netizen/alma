@@ -20,7 +20,7 @@ export interface SkillMetadata {
 }
 
 // Skill source types
-export type SkillSource = 'personal' | 'project' | 'claude-code' | 'marketplace';
+export type SkillSource = 'personal' | 'project' | 'claude-code' | 'codex' | 'marketplace';
 
 // Claude Code installed plugins JSON structure
 interface InstalledPluginsJson {
@@ -331,7 +331,7 @@ class SkillsManager {
         console.log(`[Skills] Found ${claudeCodeSkills.length} Claude Code skills`);
 
         // Scan OpenAI Codex CLI skills (~/.codex/skills/)
-        const codexSkills = await this.scanSkillsDirectory(this.codexSkillsPath, 'claude-code');
+        const codexSkills = await this.scanSkillsDirectory(this.codexSkillsPath, 'codex');
         console.log(`[Skills] Found ${codexSkills.length} Codex CLI skills`);
 
         // Scan agent skills (skills.sh ecosystem: ~/.agents/skills/)
