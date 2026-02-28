@@ -22,8 +22,19 @@ import type { Skill } from '@/types/skill';
 
 export function SkillsSettings() {
     const { t } = useI18n();
-    const { skills, personalSkills, claudeCodeSkills, marketplaceSkills, projectSkills, isLoading, isRefreshing, toggleSkill, deleteSkill, refreshSkills } =
-        useSkills();
+    const {
+        skills,
+        personalSkills,
+        claudeCodeSkills,
+        codexSkills,
+        marketplaceSkills,
+        projectSkills,
+        isLoading,
+        isRefreshing,
+        toggleSkill,
+        deleteSkill,
+        refreshSkills,
+    } = useSkills();
     const { skillsPath } = useSkillsPath();
 
     const [skillToDelete, setSkillToDelete] = useState<Skill | null>(null);
@@ -61,9 +72,10 @@ export function SkillsSettings() {
 
     const filteredPersonal = useMemo(() => filterSkills(personalSkills), [filterSkills, personalSkills]);
     const filteredClaudeCode = useMemo(() => filterSkills(claudeCodeSkills), [filterSkills, claudeCodeSkills]);
+    const filteredCodex = useMemo(() => filterSkills(codexSkills), [filterSkills, codexSkills]);
     const filteredMarketplace = useMemo(() => filterSkills(marketplaceSkills), [filterSkills, marketplaceSkills]);
     const filteredProject = useMemo(() => filterSkills(projectSkills), [filterSkills, projectSkills]);
-    const totalFiltered = filteredPersonal.length + filteredClaudeCode.length + filteredMarketplace.length + filteredProject.length;
+    const totalFiltered = filteredPersonal.length + filteredClaudeCode.length + filteredCodex.length + filteredMarketplace.length + filteredProject.length;
 
     const handleDelete = async () => {
         if (!skillToDelete) return;
@@ -235,6 +247,20 @@ export function SkillsSettings() {
                                     </Badge>
                                 </div>
                                 <div className="space-y-2">{filteredClaudeCode.map(renderSkillCard)}</div>
+                            </div>
+                        )}
+
+                        {/* Codex CLI Skills */}
+                        {filteredCodex.length > 0 && (
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                    <Terminal size={14} />
+                                    <span>{t('settings.skills.codexSkills', 'Codex CLI')}</span>
+                                    <Badge variant="secondary" className="text-xs">
+                                        {filteredCodex.length}
+                                    </Badge>
+                                </div>
+                                <div className="space-y-2">{filteredCodex.map(renderSkillCard)}</div>
                             </div>
                         )}
 
