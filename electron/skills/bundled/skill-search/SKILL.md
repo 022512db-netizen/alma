@@ -10,11 +10,20 @@ allowed-tools:
 
 When you encounter a task you can't handle with your current skills, search for and install new ones.
 
-## Search for Skills
+## Search Priority
 
-```bash
-alma skill search <query>
-```
+Always search in this order:
+
+1. **Local first** — check already-installed skills:
+   ```bash
+   alma skill list
+   ```
+   A skill you need may already be installed but not selected for this conversation.
+
+2. **Remote** — search the skills.sh ecosystem:
+   ```bash
+   alma skill search <query>
+   ```
 
 ## Install a Skill
 
