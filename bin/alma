@@ -146,6 +146,37 @@ function truncate(str, len = 60) {
     return str.length > len ? str.slice(0, len - 1) + '…' : str;
 }
 
+const IMAGE_MODEL_PRIORITY = ['nano-banana-2', 'nano-banana-pro', 'nano-banana', 'gemini-3-pro-image', 'gemini-2.5-flash-image', 'gemini-2.0-flash'];
+
+async function getEnabledGoogleProvider() {
+    const providers = await api('GET', '/api/providers');
+    return (providers || []).find(p => p.type === 'google' && p.apiKey && p.enabled !== false);
+}
+
+async function fetchGeminiImageModelIds(apiKey) {
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    if (!resp.ok) {
+        throw new Error(`Failed to fetch Gemini models: HTTP ${resp.status}`);
+    }
+    const data = await resp.json();
+    return (data.models || [])
+        .filter(
+            m =>
+                m.supportedGenerationMethods?.includes('generateContent') &&
+                (m.name.includes('image') || m.name.includes('nano-banana') || m.name.includes('imagen')) &&
+                !m.name.includes('imagen')
+        )
+        .map(m => m.name.replace(/^models\//, ''));
+}
+
+function pickBestImageModel(modelIds) {
+    for (const prefix of IMAGE_MODEL_PRIORITY) {
+        const match = modelIds.find(id => id.includes(prefix));
+        if (match) return match;
+    }
+    return modelIds[0] || null;
+}
+
 async function main() {
     const args = process.argv.slice(2);
     const cmd = args[0];
@@ -183,6 +214,10 @@ Usage:
   alma memory stats                    Memory statistics
 
   alma voices                          List available TTS voices
+
+  alma image models                    List available image generation models
+  alma image generate ...              Generate an image (supports --model, --reference)
+  alma image edit ...                  Edit an image (supports --model)
 
   alma skill list                      List installed skills
   alma skill search <query>            Search skills (via skills.sh)
@@ -782,37 +817,18 @@ Environment:
 
     // ── Image Model (auto-detect best Gemini image model) ──
     if (cmd === 'image-model') {
-        const providers = await api('GET', '/api/providers');
-        const googleProvider = (providers || []).find(p => p.type === 'google' && p.apiKey && p.enabled !== false);
+        const googleProvider = await getEnabledGoogleProvider();
         if (!googleProvider) {
             console.error('No enabled Google provider found');
             process.exit(1);
         }
-        // Fetch available models from Gemini API, pick the best image generation model
-        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${googleProvider.apiKey}`);
-        const data = await resp.json();
-        const imageModels = (data.models || [])
-            .filter(
-                m =>
-                    m.supportedGenerationMethods?.includes('generateContent') &&
-                    (m.name.includes('image') || m.name.includes('nano-banana') || m.name.includes('imagen'))
-            )
-            .filter(m => !m.name.includes('imagen')); // exclude imagen (different API)
-        // Priority: nano-banana-pro > gemini-3-pro-image > gemini-2.5-flash-image > gemini-2.0-flash-exp
-        const priority = ['nano-banana-pro', 'gemini-3-pro-image', 'gemini-2.5-flash-image', 'gemini-2.0-flash'];
-        let best = null;
-        for (const prefix of priority) {
-            best = imageModels.find(m => m.name.includes(prefix));
-            if (best) break;
-        }
-        if (!best && imageModels.length > 0) best = imageModels[0];
-        if (best) {
-            // Output just the model name (strip "models/" prefix)
-            process.stdout.write(best.name.replace('models/', ''));
-        } else {
+        const modelIds = await fetchGeminiImageModelIds(googleProvider.apiKey);
+        const best = pickBestImageModel(modelIds);
+        if (!best) {
             console.error('No image generation model found');
             process.exit(1);
         }
+        process.stdout.write(best);
         process.exit(0);
     }
 
@@ -1182,21 +1198,81 @@ Environment:
 
     if (cmd === 'image') {
         const sub = args[1];
-        if (sub === 'generate' || sub === 'gen' || sub === 'edit') {
-            // Filter out --reference and its value from prompt
-            const rawArgs = args.slice(2);
-            const filteredArgs = [];
-            for (let i = 0; i < rawArgs.length; i++) {
-                if (rawArgs[i] === '--reference') {
-                    i++;
-                    continue;
-                } // skip flag + value
-                filteredArgs.push(rawArgs[i]);
-            }
-            const prompt = filteredArgs.join(' ');
-            if (!prompt) {
-                console.error('Usage: alma image generate "<prompt>" [--reference <image-path>]');
+        if (sub === 'models' || sub === 'list-models' || sub === 'ls-models') {
+            const googleProvider = await getEnabledGoogleProvider();
+            if (!googleProvider) {
+                console.error('❌ No enabled Google provider with API key found');
                 process.exit(1);
+            }
+            let modelIds = [];
+            try {
+                modelIds = await fetchGeminiImageModelIds(googleProvider.apiKey);
+            } catch (err) {
+                console.error(`❌ Failed to list image models: ${err.message || err}`);
+                process.exit(1);
+            }
+            if (modelIds.length === 0) {
+                console.error('❌ No image generation model found');
+                process.exit(1);
+            }
+            const best = pickBestImageModel(modelIds);
+            console.log('Available image generation models:');
+            for (const modelId of modelIds) {
+                const mark = modelId === best ? '*' : ' ';
+                console.log(`${mark} ${modelId}`);
+            }
+            console.error('\nTip: use `alma image generate --model <model-id> "prompt"` to force a model');
+            process.exit(0);
+        }
+        if (sub === 'generate' || sub === 'gen' || sub === 'edit') {
+            const rawArgs = args.slice(2);
+            const positional = [];
+            const referencePaths = [];
+            let modelOverride = '';
+
+            for (let i = 0; i < rawArgs.length; i++) {
+                const token = rawArgs[i];
+                if (token === '--model' && rawArgs[i + 1]) {
+                    modelOverride = rawArgs[++i].replace(/^models\//, '');
+                    continue;
+                }
+                if (token.startsWith('--model=')) {
+                    modelOverride = token.slice('--model='.length).replace(/^models\//, '');
+                    continue;
+                }
+                if (token === '--reference' && rawArgs[i + 1]) {
+                    referencePaths.push(rawArgs[++i]);
+                    continue;
+                }
+                if (token.startsWith('--reference=')) {
+                    referencePaths.push(token.slice('--reference='.length));
+                    continue;
+                }
+                positional.push(token);
+            }
+
+            let prompt = '';
+            let editPath = '';
+            if (sub === 'edit') {
+                editPath = positional[0] || '';
+                prompt = positional.slice(1).join(' ').trim();
+                if (!editPath || !prompt) {
+                    console.error('Usage: alma image edit [--model <model-id>] <image-path> "<prompt>"');
+                    process.exit(1);
+                }
+                if (referencePaths.length > 0) {
+                    console.error('⚠️ `--reference` is ignored in edit mode.');
+                }
+                if (!_fs.existsSync(editPath)) {
+                    console.error(`❌ Edit source image not found: ${editPath}`);
+                    process.exit(1);
+                }
+            } else {
+                prompt = positional.join(' ').trim();
+                if (!prompt) {
+                    console.error('Usage: alma image generate [--model <model-id>] "<prompt>" [--reference <image-path> ...]');
+                    process.exit(1);
+                }
             }
 
             // Content safety check — reject NSFW/explicit requests
@@ -1206,37 +1282,41 @@ Environment:
                 process.exit(1);
             }
 
-            // Get Google provider API key
-            const providers = await api('GET', '/api/providers');
-            const googleProvider = (providers || []).find(p => p.type === 'google' && p.apiKey && p.enabled !== false);
+            const googleProvider = await getEnabledGoogleProvider();
             if (!googleProvider) {
                 console.error('❌ No enabled Google provider with API key found');
                 process.exit(1);
             }
 
-            // Auto-detect best image model
-            let model = 'gemini-2.5-flash-image';
+            let modelIds = [];
             try {
-                const modelsResp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${googleProvider.apiKey}`);
-                const modelsData = await modelsResp.json();
-                const imageModels = (modelsData.models || []).filter(
-                    m =>
-                        m.supportedGenerationMethods?.includes('generateContent') &&
-                        (m.name.includes('image') || m.name.includes('nano-banana')) &&
-                        !m.name.includes('imagen')
-                );
-                const priority = ['nano-banana-pro', 'gemini-3-pro-image', 'gemini-2.5-flash-image'];
-                for (const prefix of priority) {
-                    const match = imageModels.find(m => m.name.includes(prefix));
-                    if (match) {
-                        model = match.name.replace('models/', '');
-                        break;
-                    }
-                }
-            } catch {
-                /* use default */
+                modelIds = await fetchGeminiImageModelIds(googleProvider.apiKey);
+            } catch (err) {
+                console.error(`❌ Failed to fetch image models: ${err.message || err}`);
+                process.exit(1);
             }
-            console.error(`[Image] Using model: ${model}`);
+            if (modelIds.length === 0) {
+                console.error('❌ No image generation model found');
+                process.exit(1);
+            }
+
+            let model = pickBestImageModel(modelIds);
+            if (modelOverride) {
+                const exact = modelIds.find(id => id === modelOverride);
+                const contains = exact ? null : modelIds.find(id => id.includes(modelOverride));
+                if (!exact && !contains) {
+                    console.error(`❌ Unknown image model: ${modelOverride}`);
+                    console.error('Available models:');
+                    for (const m of modelIds) console.error(`  - ${m}`);
+                    process.exit(1);
+                }
+                model = exact || contains;
+            }
+            if (!model) {
+                console.error('❌ No image generation model found');
+                process.exit(1);
+            }
+            console.error(`[Image] Using model: ${model}${modelOverride ? ' (manual)' : ' (auto)'}`);
 
             // Auto-inject photorealistic keywords for selfie/person prompts to prevent illustration style
             const lowerPrompt = prompt.toLowerCase();
@@ -1252,16 +1332,10 @@ Environment:
                 lowerPrompt.includes('可爱') ||
                 lowerPrompt.includes('吊带');
             const alreadyHasRealism = lowerPrompt.includes('photorealistic') || lowerPrompt.includes('real photograph');
-            // For selfie/person prompts, always append photorealistic instruction if not already present
-            // For other prompts, leave as-is (could be intentional illustration/art style)
 
-            // Check for --reference flag (inject reference image(s) for face consistency)
-            // Collect all --reference paths (supports multiple: --reference img1.jpg --reference img2.jpg)
             const referenceImages = [];
-            for (let ri = 0; ri < args.length; ri++) {
-                if (args[ri] === '--reference' && args[ri + 1]) {
-                    const refPath = args[ri + 1];
-                    ri++; // skip the path arg
+            if (sub !== 'edit') {
+                for (const refPath of referencePaths) {
                     if (_fs.existsSync(refPath)) {
                         try {
                             const imgData = _fs.readFileSync(refPath);
@@ -1279,27 +1353,18 @@ Environment:
             if (referenceImages.length > 0) {
                 console.error(`Using ${referenceImages.length} reference image(s) for face consistency`);
             }
-            const referenceImage = referenceImages.length > 0 ? referenceImages[0] : null;
 
             // Build request
             const parts = [];
 
-            // If editing, read the image file (first arg after "edit" is the file path)
             if (sub === 'edit') {
-                const editPath = args[2];
-                const editPrompt = args.slice(3).join(' ');
-                if (!editPath || !editPrompt) {
-                    console.error('Usage: alma image edit <image-path> "<prompt>"');
-                    process.exit(1);
-                }
                 const imgData = _fs.readFileSync(editPath);
                 const base64 = imgData.toString('base64');
                 const ext = editPath.toLowerCase();
                 const mime = ext.endsWith('.png') ? 'image/png' : ext.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
                 parts.push({ inlineData: { mimeType: mime, data: base64 } });
-                parts.push({ text: editPrompt });
+                parts.push({ text: prompt });
             } else {
-                // For generate: if reference image provided, inject it before the text prompt
                 const realismSuffix =
                     isSelfieOrPerson && !alreadyHasRealism
                         ? '\n\nIMPORTANT STYLE: This MUST be a photorealistic real photograph, NOT illustration, NOT anime, NOT cartoon, NOT drawing, NOT digital art. Real skin texture, natural lighting, shot on iPhone. Like a real photo from a smartphone camera.'
@@ -1359,7 +1424,10 @@ Environment:
             }
             process.exit(0);
         }
-        console.error('Usage: alma image <generate|edit> "<prompt>"');
+        console.error('Usage:');
+        console.error('  alma image models');
+        console.error('  alma image generate [--model <model-id>] "<prompt>" [--reference <image-path> ...]');
+        console.error('  alma image edit [--model <model-id>] <image-path> "<prompt>"');
         process.exit(1);
     }
 
@@ -2988,29 +3056,41 @@ Environment:
     // ── Message management ──────────────────────────────────────────────
     // ── Send files/photos/audio/video to current chat ──────────────
     if (cmd === 'send') {
-        const subcmd = args[1]; // photo, file, audio, video, document
-        const filePath = args[2];
-        const caption = args.slice(3).join(' ') || undefined;
+        const subcmd = args[1]; // photo, file, audio, video, document, voice
+        const sendArgs = args.slice(2);
+        let chatId = process.env.ALMA_CHAT_ID || '';
+        let threadId = process.env.ALMA_THREAD_ID || '';
+        let chatIdExplicit = false;
+        let threadIdExplicit = false;
+        const positional = [];
 
-        if (!subcmd || !filePath) {
-            console.error('Usage: alma send <photo|file|audio|video> <filePath> [caption]');
-            console.error('Reads ALMA_CHAT_ID from environment (set automatically by Alma during tool execution).');
-            console.error('Or: alma send <photo|file|audio|video> --chat <chatId> <filePath> [caption]');
+        for (let i = 0; i < sendArgs.length; i++) {
+            const token = sendArgs[i];
+            if (token === '--chat' && sendArgs[i + 1]) {
+                chatId = sendArgs[++i];
+                chatIdExplicit = true;
+                continue;
+            }
+            if (token === '--thread' && sendArgs[i + 1]) {
+                threadId = sendArgs[++i];
+                threadIdExplicit = true;
+                continue;
+            }
+            positional.push(token);
+        }
+
+        const actualFilePath = positional[0];
+        const actualCaption = positional.slice(1).join(' ') || undefined;
+
+        if (!subcmd || !actualFilePath) {
+            console.error('Usage: alma send <photo|file|audio|video|voice> [--chat <chatId> | --thread <threadId>] <filePath> [caption]');
+            console.error('Reads ALMA_CHAT_ID / ALMA_THREAD_ID from environment (set automatically by Alma during tool execution).');
             process.exit(1);
         }
 
-        // Determine chatId: --chat flag or ALMA_CHAT_ID env
-        let chatId = process.env.ALMA_CHAT_ID;
-        let actualFilePath = filePath;
-        let actualCaption = caption;
-        if (filePath === '--chat') {
-            chatId = args[3];
-            actualFilePath = args[4];
-            actualCaption = args.slice(5).join(' ') || undefined;
-        }
-
-        if (!chatId) {
-            console.error('❌ No chat ID. Set ALMA_CHAT_ID or use --chat <chatId>.');
+        const targetMode = chatIdExplicit ? 'chat' : threadIdExplicit ? 'thread' : chatId ? 'chat' : threadId ? 'thread' : '';
+        if (!targetMode) {
+            console.error('❌ No target found. Set ALMA_CHAT_ID / ALMA_THREAD_ID, or use --chat <chatId> / --thread <threadId>.');
             process.exit(1);
         }
         if (!actualFilePath) {
@@ -3028,7 +3108,7 @@ Environment:
         const _pathMod = await import('path');
         const resolvedPath = _pathMod.resolve(actualFilePath);
         const selfieAlbumDir = _pathMod.join(process.env.HOME || '', '.config', 'alma', 'selfies');
-        if (resolvedPath.startsWith(selfieAlbumDir)) {
+        if (targetMode === 'chat' && resolvedPath.startsWith(selfieAlbumDir)) {
             // Allow sending to owner only — check settings for ownerId
             let isOwner = false;
             try {
@@ -3065,11 +3145,18 @@ Environment:
             console.error(`❌ Unknown type: ${subcmd}. Use: photo, file, audio, video, voice`);
             process.exit(1);
         }
+        if (targetMode === 'thread' && endpoint !== 'send-photo') {
+            console.error(`❌ \`${subcmd}\` is not supported for GUI thread delivery yet. Use \`alma send photo\` or target an external chat with --chat <chatId>.`);
+            process.exit(1);
+        }
 
         try {
-            const result = await api('POST', `/api/chat/${chatId}/${endpoint}`, { filePath: actualFilePath, caption: actualCaption });
+            const targetId = targetMode === 'chat' ? chatId : threadId;
+            const targetEndpoint =
+                targetMode === 'chat' ? `/api/chat/${chatId}/${endpoint}` : `/api/threads/${threadId}/${endpoint}`;
+            const result = await api('POST', targetEndpoint, { filePath: actualFilePath, caption: actualCaption });
             if (result?.ok || result?.messageId) {
-                console.log(`✅ Sent ${subcmd} to chat ${chatId}`);
+                console.log(`✅ Sent ${subcmd} to ${targetMode} ${targetId}`);
             } else {
                 console.error('Failed:', result?.error || result?.description || 'unknown error');
                 process.exit(1);

@@ -1139,6 +1139,75 @@ export class APIServer {
         }
         return 'telegram';
     }
+
+    private inferImageMediaTypeFromFilePath(filePath: string): string | null {
+        const ext = path.extname(filePath).toLowerCase();
+        const mimeTypes: Record<string, string> = {
+            '.png': 'image/png',
+            '.jpg': 'image/jpeg',
+            '.jpeg': 'image/jpeg',
+            '.gif': 'image/gif',
+            '.webp': 'image/webp',
+            '.bmp': 'image/bmp',
+            '.avif': 'image/avif',
+            '.svg': 'image/svg+xml',
+        };
+        return mimeTypes[ext] || null;
+    }
+
+    private appendPhotoMessageToThread(threadId: string, filePath: string, caption?: string): string {
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) {
+            throw new Error(`Thread not found: ${threadId}`);
+        }
+
+        const resolvedPath = path.resolve(filePath);
+        if (!fs.existsSync(resolvedPath)) {
+            throw new Error(`File not found: ${resolvedPath}`);
+        }
+        const stat = fs.statSync(resolvedPath);
+        if (!stat.isFile()) {
+            throw new Error(`Not a file: ${resolvedPath}`);
+        }
+
+        const mediaType = this.inferImageMediaTypeFromFilePath(resolvedPath);
+        if (!mediaType) {
+            throw new Error(`Unsupported image type: ${path.extname(resolvedPath) || 'unknown'}`);
+        }
+
+        const base64 = fs.readFileSync(resolvedPath).toString('base64');
+        const parts: UIPart[] = [
+            {
+                type: 'file',
+                filename: path.basename(resolvedPath),
+                mediaType,
+                url: `data:${mediaType};base64,${base64}`,
+            } as UIPart,
+        ];
+
+        const trimmedCaption = (caption || '').trim();
+        if (trimmedCaption) {
+            parts.push({ type: 'text', text: trimmedCaption } as UIPart);
+        }
+
+        const uiMessage: UIMessage = {
+            id: databaseService.generateId(),
+            role: 'assistant',
+            parts,
+        };
+
+        const meta = (thread.metadata || {}) as Record<string, unknown>;
+        const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+        const parentId = activePath.length > 0 ? activePath[activePath.length - 1] : null;
+        const [savedMsg] = databaseService.addMessage(threadId, uiMessage, {
+            parentId,
+            appendToActivePath: true,
+        });
+
+        const forBroadcast = this.extractAndPersistImages(savedMsg);
+        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
+        return savedMsg.id;
+    }
     private heartbeatService: HeartbeatService | null = null;
     private cronService: CronService | null = null;
     private threadArchiver: ThreadArchiver | null = null;
@@ -2111,6 +2180,26 @@ export class APIServer {
                 res.json({ ok });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
+            }
+        });
+
+        // ── Thread-local send endpoint (GUI thread delivery) ──
+        this.app.post('/api/threads/:threadId/send-photo', async (req, res) => {
+            try {
+                const { threadId } = req.params;
+                const { filePath, caption } = req.body;
+                if (!threadId) return res.status(400).json({ error: 'Invalid threadId' });
+                if (!filePath) return res.status(400).json({ error: 'filePath required' });
+
+                const messageId = this.appendPhotoMessageToThread(threadId, filePath, caption);
+                res.json({ ok: true, messageId });
+            } catch (error: any) {
+                const msg = error?.message || String(error);
+                if (msg.startsWith('Thread not found')) return res.status(404).json({ error: msg });
+                if (msg.startsWith('File not found')) return res.status(404).json({ error: msg });
+                if (msg.startsWith('Not a file')) return res.status(400).json({ error: msg });
+                if (msg.startsWith('Unsupported image type')) return res.status(400).json({ error: msg });
+                res.status(500).json({ error: msg });
             }
         });
 

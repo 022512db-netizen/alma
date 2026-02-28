@@ -1,19 +1,25 @@
 ---
 name: send-file
-description: "Send files, photos, audio, or videos to the current chat. MUST use whenever you need to deliver any file to the user. Covers: sending images, selfies, generated art, documents, music, videos, voice messages, screenshots, or ANY file the user asks to see. Triggers: 'send it to me', 'send it over', 'let me see', 'send me', 'show me', 'send photo', 'send file', sharing any file path. NEVER paste raw file paths in text — ALWAYS use this skill to send files."
+description: "Send files, photos, audio, or videos to the current conversation (channel chat or GUI thread). MUST use whenever you need to deliver any file to the user. Covers: sending images, selfies, generated art, documents, music, videos, voice messages, screenshots, or ANY file the user asks to see. Triggers: 'send it to me', 'send it over', 'let me see', 'send me', 'show me', 'send photo', 'send file', sharing any file path. NEVER paste raw file paths in text — ALWAYS use this skill to send files."
 allowed-tools:
   - Bash
 ---
 
 # Send File Skill
 
-Send files directly to the current Telegram chat. The `ALMA_CHAT_ID` environment variable is automatically available in your Bash environment.
+Send files directly to the current conversation. For channel chats, `ALMA_CHAT_ID` is auto-injected; for GUI threads, `ALMA_THREAD_ID` is auto-injected.
 
 ## Commands
 
 ```bash
 # Send a photo/image
 alma send photo /path/to/image.jpg "optional caption"
+
+# Force target chat explicitly
+alma send photo --chat 12345 /path/to/image.jpg "optional caption"
+
+# Force target GUI thread explicitly
+alma send photo --thread <threadId> /path/to/image.jpg "optional caption"
 
 # Send a document/file
 alma send file /path/to/document.pdf "optional caption"
@@ -36,12 +42,24 @@ alma send voice /path/to/voice.ogg
 - `video` → sends as video (inline player)
 - `voice` → sends as voice message
 
+## Target Resolution
+
+- Preferred explicit flags: `--chat <chatId>` or `--thread <threadId>`
+- If no explicit target is provided:
+  - use `ALMA_CHAT_ID` when present
+  - otherwise use `ALMA_THREAD_ID`
+
+## GUI Thread Limitation
+
+- In GUI thread mode (`--thread` or `ALMA_THREAD_ID`), only `photo`/`image` is currently supported
+- `file`/`audio`/`video`/`voice` are only supported for channel chat targets
+
 ## Tips
 
 - **Photos** are compressed by Telegram. If quality matters, send as `file` instead.
 - **Caption** is optional — omit it if not needed.
-- `ALMA_CHAT_ID` is set automatically. You do NOT need to figure out the chat ID.
-- If you want to send to a different chat, use `--chat <chatId>`: `alma send photo --chat 12345 /path/to/img.jpg`
+- `ALMA_CHAT_ID` / `ALMA_THREAD_ID` are set automatically in normal tool execution.
+- If you want to send to another destination, pass `--chat` or `--thread` explicitly.
 - Always verify the file exists before sending.
 
 ## ⚠️ IMPORTANT
