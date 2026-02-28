@@ -4,7 +4,7 @@ import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
 import type { PreviewProjectType, PreviewServerStatus } from './database-schema';
-import { bunRuntime } from './bunRuntime';
+import { resolveBunPath } from './bunPath';
 
 // Strip ANSI escape codes from string
 function stripAnsi(str: string): string {
@@ -406,43 +406,13 @@ class PreviewServerManager {
     }
 
     /**
-     * Ensure Bun is installed, auto-install if not found
+     * Ensure bundled Bun binary is available
      */
-    private async ensureBunInstalled(workspaceId: string, info: PreviewServerInfo): Promise<string> {
-        let bunPath = bunRuntime.getBunPath();
-
+    private ensureBunInstalled(): string {
+        const bunPath = resolveBunPath();
         if (!bunPath) {
-            console.log(`[Preview ${workspaceId}] Bun not found, installing automatically...`);
-
-            info.status = 'installing';
-            info.logOutput = 'Bun runtime not found. Installing Bun...\n';
-            this.notifyCallbacks(info);
-
-            // Subscribe to installation progress
-            const unsubscribe = bunRuntime.onStatusChange(status => {
-                if (status.progress) {
-                    info.logOutput = (info.logOutput || '') + status.progress + '\n';
-                    this.notifyCallbacks(info);
-                }
-            });
-
-            try {
-                await bunRuntime.installBun();
-                unsubscribe();
-
-                bunPath = bunRuntime.getBunPath();
-                if (!bunPath) {
-                    throw new Error('Bun installation completed but binary not found');
-                }
-
-                info.logOutput = (info.logOutput || '') + `Bun installed successfully at ${bunPath}\n\n`;
-                this.notifyCallbacks(info);
-            } catch (error) {
-                unsubscribe();
-                throw new Error(`Failed to install Bun: ${error instanceof Error ? error.message : 'Unknown error'}`);
-            }
+            throw new Error('Bundled Bun binary not found');
         }
-
         return bunPath;
     }
 
@@ -454,8 +424,7 @@ class PreviewServerManager {
 
         // Run bun install if package.json exists (always run to ensure deps are up-to-date)
         if (fs.existsSync(packageJsonPath)) {
-            // Ensure Bun is installed (auto-install if not)
-            const bunPath = await this.ensureBunInstalled(workspaceId, info);
+            const bunPath = this.ensureBunInstalled();
 
             console.log(`[Preview ${workspaceId}] Installing dependencies with bun...`);
 
@@ -562,7 +531,7 @@ class PreviewServerManager {
         // Ensure Bun is installed if project needs it
         if (config.needsBun) {
             try {
-                actualCommand = await this.ensureBunInstalled(workspaceId, info);
+                actualCommand = this.ensureBunInstalled();
                 info.command = `${actualCommand} ${fullArgs.join(' ')}`;
             } catch (error) {
                 info.status = 'error';

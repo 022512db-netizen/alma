@@ -120,7 +120,7 @@ import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type Fi
 import { terminalManager } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { previewServerManager } from './previewServerManager';
-import { bunRuntime } from './bunRuntime';
+import { resolveBunPath } from './bunPath';
 import * as gitService from './gitService';
 import * as worktrunkService from './worktrunkService';
 import * as githubService from './githubService';
@@ -8438,8 +8438,8 @@ export class APIServer {
     // Bun sandbox API handlers
     private async getBunStatus(_req: express.Request, res: express.Response) {
         try {
-            const status = await bunRuntime.detectInstallation();
-            res.json(status);
+            const bunPath = resolveBunPath();
+            res.json({ installed: !!bunPath, path: bunPath ?? undefined });
         } catch (error) {
             console.error('Error getting Bun status:', error);
             res.status(500).json({ error: 'Failed to get Bun status' });
@@ -8447,18 +8447,8 @@ export class APIServer {
     }
 
     private async installBun(_req: express.Request, res: express.Response) {
-        try {
-            // Start installation in background
-            bunRuntime.installBun().catch(error => {
-                console.error('Bun installation error:', error);
-            });
-
-            // Return immediately with installing status
-            res.json({ success: true, message: 'Installation started' });
-        } catch (error) {
-            console.error('Error starting Bun installation:', error);
-            res.status(500).json({ error: 'Failed to start Bun installation' });
-        }
+        // Bun is bundled, no install needed
+        res.json({ success: true, message: 'Bun is bundled with the application' });
     }
 
     private async executeBunCode(req: express.Request, res: express.Response) {

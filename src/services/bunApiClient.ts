@@ -16,20 +16,6 @@ class BunApiClient {
     }
 
     /**
-     * Install Bun runtime
-     */
-    async install(): Promise<{ success: boolean; message?: string }> {
-        const response = await fetch(`${API_BASE}/api/bun/install`, {
-            method: 'POST',
-        });
-        if (!response.ok) {
-            const data = await response.json();
-            throw new Error(data.error || 'Failed to install Bun');
-        }
-        return response.json();
-    }
-
-    /**
      * Execute code in Bun sandbox
      */
     async execute(config: BunExecutionConfig): Promise<{ executionId: string }> {

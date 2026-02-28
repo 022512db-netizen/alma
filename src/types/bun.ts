@@ -3,11 +3,7 @@
  */
 export interface BunRuntimeStatus {
     installed: boolean;
-    installing: boolean;
-    version?: string;
     path?: string;
-    error?: string;
-    progress?: string;
 }
 
 /**

@@ -17,7 +17,7 @@ import {
     PluginManifestSchema,
 } from './types';
 import { pluginHooks } from './hooks';
-import { bunRuntime } from '../bunRuntime';
+import { resolveBunPath } from '../bunPath';
 import { createPluginContext, type PluginContext, type Thread, type Message } from './context';
 import type { PluginThemeColors } from './themeManager';
 import { networkFetch } from '../network';
@@ -252,27 +252,7 @@ class PluginManager {
      * Get path to bundled Bun binary
      */
     private getBunPath(): string {
-        const platform = process.platform;
-        const arch = process.arch;
-        const bunFilename = platform === 'win32' ? 'bun.exe' : 'bun';
-
-        if (app.isPackaged) {
-            // In production, Bun binary is in extraResources
-            return path.join(process.resourcesPath, 'bun', bunFilename);
-        } else {
-            // In development, use vendor bun first
-            const vendorBunPath = path.join(process.cwd(), 'vendor', 'bun', `${platform}-${arch}`, bunFilename);
-            if (fs.existsSync(vendorBunPath)) {
-                return vendorBunPath;
-            }
-            // Fall back to BunRuntimeManager which checks PATH, ~/.bun/bin, /usr/local/bin, etc.
-            const runtimeBunPath = bunRuntime.getBunPath();
-            if (runtimeBunPath) {
-                return runtimeBunPath;
-            }
-            // Last resort: bare 'bun' command
-            return 'bun';
-        }
+        return resolveBunPath() ?? 'bun';
     }
 
     /**

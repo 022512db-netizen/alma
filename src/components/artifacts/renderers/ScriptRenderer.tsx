@@ -1,20 +1,20 @@
 import { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import type { Artifact } from '@/types/artifact';
-import type { BunRuntimeStatus, BunExecutionResult } from '@/types/bun';
+import type { BunExecutionResult } from '@/types/bun';
 import { getDisplayLanguage } from '@/lib/artifactParser';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks';
 import { bunApiClient } from '@/services/bunApiClient';
-import { Play, Square, Loader2, Download, AlertCircle, CheckCircle } from 'lucide-react';
+import { Play, Square, Loader2, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface ScriptRendererProps {
     artifact: Artifact;
 }
 
-type ExecutionState = 'idle' | 'checking' | 'running' | 'completed' | 'error';
+type ExecutionState = 'idle' | 'running' | 'completed' | 'error';
 
 // Parse Shiki HTML output to extract individual line HTML
 function parseShikiLines(html: string): string[] {
@@ -52,7 +52,6 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
 
-    const [bunStatus, setBunStatus] = useState<BunRuntimeStatus | null>(null);
     const [executionState, setExecutionState] = useState<ExecutionState>('idle');
     const [output, setOutput] = useState<string>('');
     const [result, setResult] = useState<BunExecutionResult | null>(null);
@@ -63,11 +62,6 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
     const executionIdRef = useRef<string | null>(null);
 
     const rawLines = useMemo(() => artifact.content.split('\n'), [artifact.content]);
-
-    // Check Bun status on mount
-    useEffect(() => {
-        bunApiClient.getStatus().then(setBunStatus).catch(console.error);
-    }, []);
 
     // Run syntax highlighting
     useEffect(() => {
@@ -97,33 +91,7 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
         }
     }, [output]);
 
-    const handleInstallBun = useCallback(async () => {
-        try {
-            setExecutionState('checking');
-            await bunApiClient.install();
-            // Poll for installation completion
-            const checkInstall = async () => {
-                const status = await bunApiClient.getStatus();
-                setBunStatus(status);
-                if (status.installing) {
-                    setTimeout(checkInstall, 1000);
-                } else {
-                    setExecutionState('idle');
-                }
-            };
-            checkInstall();
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to install Bun');
-            setExecutionState('error');
-        }
-    }, []);
-
     const handleRun = useCallback(async () => {
-        if (!bunStatus?.installed) {
-            setError('Bun is not installed. Please install Bun first.');
-            return;
-        }
-
         setExecutionState('running');
         setOutput('');
         setResult(null);
@@ -153,7 +121,7 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
             setError(err instanceof Error ? err.message : 'Execution failed');
             setExecutionState('error');
         }
-    }, [bunStatus, artifact.content, language]);
+    }, [artifact.content, language]);
 
     const handleStop = useCallback(async () => {
         if (executionIdRef.current) {
@@ -169,7 +137,6 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
     const renderStatusIcon = () => {
         switch (executionState) {
             case 'running':
-            case 'checking':
                 return <Loader2 className="h-4 w-4 animate-spin" />;
             case 'completed':
                 return <CheckCircle className="h-4 w-4 text-green-500" />;
@@ -186,18 +153,13 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
         <div className="flex flex-col h-full">
             {/* Toolbar */}
             <div className="flex items-center gap-2 p-2 border-b border-border bg-muted/30">
-                {!bunStatus?.installed && !bunStatus?.installing ? (
-                    <Button size="sm" variant="outline" onClick={handleInstallBun} disabled={executionState === 'checking'}>
-                        <Download className="h-4 w-4 mr-1" />
-                        Install Bun
-                    </Button>
-                ) : executionState === 'running' ? (
+                {executionState === 'running' ? (
                     <Button size="sm" variant="destructive" onClick={handleStop}>
                         <Square className="h-4 w-4 mr-1" />
                         Stop
                     </Button>
                 ) : (
-                    <Button size="sm" onClick={handleRun} disabled={!bunStatus?.installed || executionState === 'checking'}>
+                    <Button size="sm" onClick={handleRun}>
                         <Play className="h-4 w-4 mr-1" />
                         Run
                     </Button>
@@ -205,7 +167,6 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
 
                 <div className="flex items-center gap-2 ml-auto text-xs text-muted-foreground">
                     {renderStatusIcon()}
-                    {bunStatus?.installing && <span>Installing Bun...</span>}
                     {result && (
                         <span>
                             {result.duration}ms
