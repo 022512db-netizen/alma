@@ -40,6 +40,7 @@ interface TelegramUpdate {
             file_size?: number;
         };
         video_note?: { file_id: string; file_unique_id: string; duration?: number; length?: number; file_size?: number };
+        media_group_id?: string;
         caption?: string;
         date: number;
         new_chat_members?: Array<{ id: number; first_name?: string; username?: string; is_bot?: boolean }>;
@@ -99,6 +100,25 @@ export class TelegramBot {
     private detectionDebounce: Map<number, ReturnType<typeof setTimeout>> = new Map();
     private pendingDetection: Map<number, { senderName: string; text: string; msg: TelegramUpdate['message'] }[]> = new Map();
     private static readonly DETECTION_DEBOUNCE_MS = 1500; // Wait 1.5s for messages to settle
+    // Media group (album) aggregation: buffer photos with same media_group_id
+    private mediaGroupBuffer: Map<
+        string,
+        {
+            chatId: number;
+            userId: number;
+            username?: string;
+            messageId: number;
+            caption?: string;
+            fwdPrefix?: string;
+            replyContext?: string;
+            replyPhotoPath?: string;
+            imagePaths: string[];
+            isGroup: boolean;
+            mediaDir: string;
+            timer: ReturnType<typeof setTimeout>;
+        }
+    > = new Map();
+    private static readonly MEDIA_GROUP_DEBOUNCE_MS = 800; // Wait for all photos in album
     private onMessage: (
         chatId: number,
         userId: number,
@@ -278,6 +298,42 @@ export class TelegramBot {
             }
         }
         console.log(`[TelegramBot] Poll loop ended. running=${this.running}`);
+    }
+
+    /**
+     * Flush a buffered media group (album) — called after debounce timer.
+     * Merges all downloaded photos into one onMessage call.
+     */
+    private flushMediaGroup(groupId: string): void {
+        const group = this.mediaGroupBuffer.get(groupId);
+        if (!group) return;
+        this.mediaGroupBuffer.delete(groupId);
+
+        const { chatId, userId, username, messageId, caption: rawCaption, fwdPrefix, replyContext, replyPhotoPath, imagePaths, isGroup } = group;
+        const allImagePaths: string[] = [];
+        if (replyPhotoPath) allImagePaths.push(replyPhotoPath);
+        allImagePaths.push(...imagePaths);
+
+        let caption = rawCaption || `User sent ${imagePaths.length} photos`;
+        if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
+        if (replyContext) caption = `${replyContext} ${caption}`;
+
+        // Log for private chats
+        if (!isGroup) {
+            this.appendToChatLog(
+                chatId,
+                username || String(userId),
+                `[album: ${imagePaths.length} photos] ${rawCaption || ''}`.trim(),
+                false,
+                Date.now(),
+                messageId,
+                userId,
+                username
+            ).catch(() => {});
+        }
+
+        console.log(`[TelegramBot] Flushing media_group ${groupId}: ${allImagePaths.length} images`);
+        this.onMessage(chatId, userId, caption, username, messageId, undefined, allImagePaths);
     }
 
     private async handleUpdate(update: TelegramUpdate): Promise<void> {
@@ -561,50 +617,82 @@ export class TelegramBot {
             return;
         }
 
-        // Handle photo messages
+        // Handle photo messages (with media group / album aggregation)
         if (msg.photo && msg.photo.length > 0) {
-            // Get the largest photo (last in array)
+            // Download this photo
             const largestPhoto = msg.photo[msg.photo.length - 1];
-            const fileId = largestPhoto.file_id;
+            let downloadedPath: string | undefined;
             try {
-                const fileUrl = await this.getFileUrl(fileId);
+                const fileUrl = await this.getFileUrl(largestPhoto.file_id);
                 if (fileUrl) {
-                    // Download the photo to /tmp
                     const resp = await networkFetch(fileUrl);
                     const buffer = Buffer.from(await resp.arrayBuffer());
                     const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
-                    const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}${ext}`;
-
+                    const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}-${msg.message_id}${ext}`;
                     fs.writeFileSync(localPath, buffer);
-                    allImagePaths.push(localPath);
-                    let caption = msg.caption?.trim() || 'User sent a photo';
-                    if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
-                    if (replyContext) caption = `${replyContext} ${caption}`;
-                    // Log photo with local path for private chats
-                    if (!isGroup) {
-                        const sn = msg.from.first_name || msg.from.username || String(userId);
-                        this.appendToChatLog(
-                            chatId,
-                            sn,
-                            `[photo: ${localPath}] ${msg.caption || ''}`.trim(),
-                            false,
-                            Date.now(),
-                            msg.message_id,
-                            userId,
-                            msg.from.username
-                        ).catch(() => {});
-                    }
-                    this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, allImagePaths);
-                    return;
+                    downloadedPath = localPath;
                 }
             } catch (err) {
                 console.error('[TelegramBot] Failed to download photo:', err);
             }
-            // Fallback: notify with caption only
-            const caption = msg.caption?.trim();
-            if (caption) {
-                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, allImagePaths.length > 0 ? allImagePaths : undefined);
+
+            // If this photo is part of a media group (album), buffer it
+            if (msg.media_group_id && downloadedPath) {
+                const groupId = msg.media_group_id;
+                const existing = this.mediaGroupBuffer.get(groupId);
+                if (existing) {
+                    // Add photo to existing buffer
+                    existing.imagePaths.push(downloadedPath);
+                    // Use caption from whichever message has one (Telegram only sends caption on first)
+                    if (msg.caption?.trim() && !existing.caption) {
+                        existing.caption = msg.caption.trim();
+                    }
+                    // Reset timer to wait for more photos
+                    clearTimeout(existing.timer);
+                    existing.timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
+                } else {
+                    // First photo in this album
+                    const timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
+                    this.mediaGroupBuffer.set(groupId, {
+                        chatId,
+                        userId,
+                        username: msg.from.username,
+                        messageId: msg.message_id,
+                        caption: msg.caption?.trim(),
+                        fwdPrefix: fwdPrefix || undefined,
+                        replyContext: replyContext || undefined,
+                        replyPhotoPath: replyPhotoPath || undefined,
+                        imagePaths: [downloadedPath],
+                        isGroup,
+                        mediaDir,
+                        timer,
+                    });
+                }
+                console.log(`[TelegramBot] Buffered photo for media_group ${groupId}, count=${this.mediaGroupBuffer.get(groupId)?.imagePaths.length}`);
+                return;
             }
+
+            // Single photo (no media_group_id) — process immediately
+            if (downloadedPath) {
+                allImagePaths.push(downloadedPath);
+            }
+            let caption = msg.caption?.trim() || 'User sent a photo';
+            if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
+            if (replyContext) caption = `${replyContext} ${caption}`;
+            if (!isGroup && downloadedPath) {
+                const sn = msg.from.first_name || msg.from.username || String(userId);
+                this.appendToChatLog(
+                    chatId,
+                    sn,
+                    `[photo: ${downloadedPath}] ${msg.caption || ''}`.trim(),
+                    false,
+                    Date.now(),
+                    msg.message_id,
+                    userId,
+                    msg.from.username
+                ).catch(() => {});
+            }
+            this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, allImagePaths);
             return;
         }
 
