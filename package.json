@@ -104,7 +104,7 @@
     "modern-screenshot": "^4.6.7",
     "node-gyp-build": "^4.8.4",
     "node-pty": "1.1.0-beta43",
-    "openai": "^6.15.0",
+    "openai": "^6.25.0",
     "partial-json": "^0.1.7",
     "playwright": "^1.57.0",
     "posthog-js": "^1.302.2",
