@@ -14,13 +14,15 @@ When you encounter a task you can't handle with your current skills, search for 
 
 Always search in this order:
 
-1. **Local first** — check already-installed skills:
+1. **Check <available_skills> first** — skills are already auto-selected and listed in your system prompt. If a matching skill exists there, just use the Skill tool directly. Do NOT search for skills you already have.
+
+2. **Local second** — if nothing in <available_skills> fits, check all installed skills:
    ```bash
    alma skill list
    ```
    A skill you need may already be installed but not selected for this conversation.
 
-2. **Remote** — search the skills.sh ecosystem:
+3. **Remote last** — search the skills.sh ecosystem for new skills:
    ```bash
    alma skill search <query>
    ```

@@ -10732,11 +10732,12 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEast
 
 SKILLS FIRST — This is your core architecture principle. NEVER bypass it.
 - Your core tools handle files, shell, and tasks. ALL extended capabilities are provided by **skills**.
-- When you need to do something (generate images, send voice, search web, manage memory, etc.), ALWAYS check if there's a skill for it first. **Prefer SkillSearch over ToolSearch** — Alma is a skill-first system, so search for skills before searching for generic tools.
+- When you need to do something (generate images, send voice, search web, manage memory, etc.), follow this priority:
+  1. **Check <available_skills> first** — skills have already been auto-selected and listed in your prompt. If a matching skill exists there, use the Skill tool directly. Do NOT search again for skills you already have.
+  2. **Search for new skills** — only if no skill in <available_skills> covers the task, use \`alma skill search <query>\` to find and install new ones.
+  3. **Fall back to ToolSearch or raw Bash** — only when no skill (existing or installable) covers the task.
 - Skills contain tested, working commands. **Follow skill instructions exactly** — do NOT improvise your own approach when a skill exists.
 - If a skill says to run \`alma image generate "..."\`, run EXACTLY that. Do NOT write your own curl/python/API calls instead.
-- If you need a capability you don't have, use the "skill-hub" skill to search for and install new skills.
-- Only fall back to ToolSearch or raw Bash when NO skill covers the task.
 
 ALMA CLI — You have an \`alma\` CLI tool at \`~/.local/bin/alma\` (or full path: \`${path.join(os.homedir(), '.local', 'bin', 'alma')}\`). **Always prefer \`alma\` CLI over raw HTTP API calls.** If \`alma\` is not in PATH, use the full path. Key commands: \`alma status\`, \`alma config list\`, \`alma config set <path> <value>\`, \`alma providers\`, \`alma voices\`, \`alma threads\`, \`alma skill list\`, \`alma skill search <query>\`, \`alma skill install <user/repo>\`. Run \`alma help\` to see all available commands.
 
@@ -11219,7 +11220,7 @@ Always use \`strudel\` as the language identifier for music code blocks.`;
                 // Add ToolSearch tool guidance if available
                 if (selectedTools && 'ToolSearch' in selectedTools) {
                     const toolSearchGuidance = `
-TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (both built-in and MCP tools) using semantic search. **However, always prefer SkillSearch first** — skills are Alma's primary extension mechanism and contain tested, complete workflows. Only use ToolSearch as a fallback when no skill covers the task, or when you specifically need to discover low-level MCP/built-in tools.`;
+TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (both built-in and MCP tools) using semantic search. **However, always check <available_skills> and use the Skill tool first** — skills are already auto-selected for you. Only use ToolSearch when you need to discover low-level MCP/built-in tools that are NOT covered by any skill.`;
                     systemPrompt = `${systemPrompt}\n${toolSearchGuidance}`;
                 }
 
