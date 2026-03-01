@@ -1992,6 +1992,10 @@ export class APIServer {
                 if (!message) return res.status(400).json({ error: 'Message required' });
                 if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
                 const messageId = await this.discordBridge.sendMessage(channelId, message, replyTo);
+                if (!messageId) {
+                    res.status(500).json({ error: 'Failed to send message to channel' });
+                    return;
+                }
                 res.json({ ok: true, messageId });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
@@ -2007,6 +2011,10 @@ export class APIServer {
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
                 if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
                 const messageId = await this.discordBridge.sendPhoto(channelId, filePath, caption);
+                if (!messageId) {
+                    res.status(500).json({ error: 'Failed to send photo to channel' });
+                    return;
+                }
                 res.json({ ok: true, messageId });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
@@ -2022,6 +2030,10 @@ export class APIServer {
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
                 if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
                 const messageId = await this.discordBridge.sendFile(channelId, filePath, caption);
+                if (!messageId) {
+                    res.status(500).json({ error: 'Failed to send file to channel' });
+                    return;
+                }
                 res.json({ ok: true, messageId });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
@@ -2037,6 +2049,10 @@ export class APIServer {
                 if (!stickerId) return res.status(400).json({ error: 'stickerId required' });
                 if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
                 const messageId = await this.discordBridge.sendSticker(channelId, stickerId);
+                if (!messageId) {
+                    res.status(500).json({ error: 'Failed to send sticker to channel' });
+                    return;
+                }
                 res.json({ ok: true, messageId });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
@@ -10716,11 +10732,11 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEast
 
 SKILLS FIRST — This is your core architecture principle. NEVER bypass it.
 - Your core tools handle files, shell, and tasks. ALL extended capabilities are provided by **skills**.
-- When you need to do something (generate images, send voice, search web, manage memory, etc.), ALWAYS check if there's a skill for it first via ToolSearch.
+- When you need to do something (generate images, send voice, search web, manage memory, etc.), ALWAYS check if there's a skill for it first. **Prefer SkillSearch over ToolSearch** — Alma is a skill-first system, so search for skills before searching for generic tools.
 - Skills contain tested, working commands. **Follow skill instructions exactly** — do NOT improvise your own approach when a skill exists.
 - If a skill says to run \`alma image generate "..."\`, run EXACTLY that. Do NOT write your own curl/python/API calls instead.
 - If you need a capability you don't have, use the "skill-hub" skill to search for and install new skills.
-- Only fall back to raw Bash when NO skill covers the task.
+- Only fall back to ToolSearch or raw Bash when NO skill covers the task.
 
 ALMA CLI — You have an \`alma\` CLI tool at \`~/.local/bin/alma\` (or full path: \`${path.join(os.homedir(), '.local', 'bin', 'alma')}\`). **Always prefer \`alma\` CLI over raw HTTP API calls.** If \`alma\` is not in PATH, use the full path. Key commands: \`alma status\`, \`alma config list\`, \`alma config set <path> <value>\`, \`alma providers\`, \`alma voices\`, \`alma threads\`, \`alma skill list\`, \`alma skill search <query>\`, \`alma skill install <user/repo>\`. Run \`alma help\` to see all available commands.
 
@@ -11203,7 +11219,7 @@ Always use \`strudel\` as the language identifier for music code blocks.`;
                 // Add ToolSearch tool guidance if available
                 if (selectedTools && 'ToolSearch' in selectedTools) {
                     const toolSearchGuidance = `
-TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (both built-in and MCP tools) using semantic search. When you need to find tools for a specific task, or when the user asks what tools are available, use ToolSearch to find relevant tools by describing what you want to do. This is especially useful for discovering MCP server tools whose capabilities you may not know about.`;
+TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (both built-in and MCP tools) using semantic search. **However, always prefer SkillSearch first** — skills are Alma's primary extension mechanism and contain tested, complete workflows. Only use ToolSearch as a fallback when no skill covers the task, or when you specifically need to discover low-level MCP/built-in tools.`;
                     systemPrompt = `${systemPrompt}\n${toolSearchGuidance}`;
                 }
 
@@ -11366,6 +11382,45 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     }
                     if (discordListInfo) {
                         dynamicContext += discordListInfo;
+                    }
+                }
+
+                // Inject Discord-specific context when message comes from Discord
+                const isDiscordSource = opts?.source === 'discord';
+                if (isDiscordSource) {
+                    // Discover active Discord channels from log files
+                    let discordChannelList = '';
+                    try {
+                        const groupsDir = path.join(os.homedir(), '.config', 'alma', 'groups');
+                        if (fs.existsSync(groupsDir)) {
+                            const files = fs.readdirSync(groupsDir).filter((f: string) => f.startsWith('discord_') && f.endsWith('.log'));
+                            const channelIds = [...new Set(files.map((f: string) => f.replace('discord_', '').split('_')[0]))];
+                            if (channelIds.length > 0) {
+                                discordChannelList = `\n\nACTIVE DISCORD CHANNELS — You are connected to these Discord channels:\n${channelIds.map(id => `- Channel ID: ${id} (use \`alma discord send ${id} "message"\` to send, \`alma discord messages ${id}\` to read)`).join('\n')}\nIMPORTANT: When the owner asks you to send/reply in a channel, use \`alma discord send <channelId> "message"\` via Bash. Your text reply here does NOT reach other channels. Use \`alma discord list\` for full channel details with names.`;
+                            }
+                        }
+                    } catch {
+                        // ignore
+                    }
+
+                    // Discover active Telegram groups for cross-platform messaging
+                    let telegramGroupList = '';
+                    try {
+                        const groupsDir = path.join(os.homedir(), '.config', 'alma', 'groups');
+                        const readmePath = path.join(groupsDir, 'README.md');
+                        if (fs.existsSync(readmePath)) {
+                            const readme = fs.readFileSync(readmePath, 'utf-8');
+                            telegramGroupList = `\n\nTELEGRAM GROUPS DIRECTORY:\n${readme}`;
+                        }
+                    } catch {
+                        // ignore
+                    }
+
+                    if (discordChannelList) {
+                        dynamicContext += discordChannelList;
+                    }
+                    if (telegramGroupList) {
+                        dynamicContext += telegramGroupList;
                     }
                 }
 
