@@ -1264,6 +1264,22 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
         // === Follow-up: force execution of detected commitments ===
         if (hasCommitment && this.ws?.readyState === WebSocket.OPEN) {
             debugLog('[DiscordBridge] Injecting commitment follow-up for thread:', data.threadId);
+
+            // Build channel list for commitment follow-up context
+            let channelHint = '';
+            try {
+                const groupsDir = path.join(os.homedir(), '.config', 'alma', 'groups');
+                if (fs.existsSync(groupsDir)) {
+                    const files = fs.readdirSync(groupsDir).filter((f: string) => f.startsWith('discord_') && f.endsWith('.log'));
+                    const channelIds = [...new Set(files.map((f: string) => f.replace('discord_', '').split('_')[0]))];
+                    if (channelIds.length > 0) {
+                        channelHint = ` Available channels: ${channelIds.map(id => `${id}`).join(', ')}. Use \`alma discord list\` to see channel names if unsure which to use.`;
+                    }
+                }
+            } catch {
+                // ignore
+            }
+
             await new Promise(r => setTimeout(r, 800));
             this.ws.send(
                 JSON.stringify({
@@ -1275,11 +1291,11 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                             parts: [
                                 {
                                     type: 'text',
-                                    text: '[System: You just promised to do something in your last message but did NOT actually execute it. You MUST execute it NOW using tools. CRITICAL: If you promised to tell/message someone in another channel, use `alma discord send <channelId> "message"` via Bash — your text reply here does NOT reach other channels. Do NOT just type the message. Execute the command. After completing, send a brief confirmation.]',
+                                    text: `[System: You just promised to do something in your last message but did NOT actually execute it. You MUST execute it NOW using tools. CRITICAL: If you promised to tell/message someone in another channel, use \`alma discord send <channelId> "message"\` via Bash — your text reply here does NOT reach other channels. Do NOT just type the message. Execute the command.${channelHint} If you don't know the channelId, run \`alma discord list\` first. After completing, send a brief confirmation of what you did.]`,
                                 },
                             ],
                         },
-                        source: 'system-commitment-followup',
+                        source: 'discord',
                     },
                 })
             );

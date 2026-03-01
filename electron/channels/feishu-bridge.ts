@@ -320,6 +320,10 @@ export class FeishuBridge {
                 gen.completed = true;
                 this.activeGenerations.delete(threadId);
 
+                // Mark as sent to prevent duplicate delivery from generation_completed
+                this.recentlySentThreads.add(threadId);
+                setTimeout(() => this.recentlySentThreads.delete(threadId), 60_000);
+
                 // 尝试从数据库恢复
                 try {
                     const messages = databaseService.getMessagesByThreadId(threadId);
@@ -332,11 +336,15 @@ export class FeishuBridge {
                         const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                         const recovered = textParts.join('\n').trim();
                         if (recovered) {
-                            await this.bot?.sendMessage(channelId, recovered);
+                            const sent = await this.bot?.sendMessage(channelId, recovered);
+                            if (!sent) {
+                                debugLog('[FeishuBridge] Idle timeout: sendMessage failed, retrying without replyTo...');
+                                await this.bot?.sendMessage(channelId, recovered).catch(() => {});
+                            }
                         }
                     }
-                } catch {
-                    /* ignore */
+                } catch (err) {
+                    debugLog('[FeishuBridge] Idle timeout recovery error:', err);
                 }
             }, 30_000);
 
@@ -694,10 +702,13 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         const gen = this.activeGenerations.get(data.threadId);
 
         if (gen?.responseSent) return;
+        if (this.recentlySentThreads.has(data.threadId)) return;
+
+        // Mark early to prevent any concurrent delivery (same pattern as Discord bridge)
+        this.recentlySentThreads.add(data.threadId);
+        setTimeout(() => this.recentlySentThreads.delete(data.threadId), 60_000);
 
         if (!gen) {
-            if (this.recentlySentThreads.has(data.threadId)) return;
-
             // Fallback recovery
             try {
                 const sqlite = databaseService.getSqlite();
@@ -717,7 +728,10 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                     const text = textParts.join('\n').trim();
                     if (text) {
-                        await this.bot?.sendMessage(row.external_chat_id, text);
+                        const sent = await this.bot?.sendMessage(row.external_chat_id, text);
+                        if (!sent) {
+                            debugLog('[FeishuBridge] Fallback recovery: sendMessage failed for chat:', row.external_chat_id);
+                        }
                     }
                 }
             } catch (err) {
@@ -807,7 +821,15 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 // Log bot reply
                 this.appendChatLog(gen.channelId, 'Alma', cleanedText.substring(0, 500), true, Date.now());
                 const replyTo = gen.isGroupChat ? gen.userMessageId : undefined;
-                await this.bot?.sendMessage(gen.channelId, cleanedText, replyTo);
+                let sent = await this.bot?.sendMessage(gen.channelId, cleanedText, replyTo);
+                if (!sent) {
+                    // Retry once without replyTo (replyTo target may be invalid)
+                    debugLog('[FeishuBridge] sendMessage failed, retrying without replyTo...');
+                    sent = await this.bot?.sendMessage(gen.channelId, cleanedText).catch(() => null);
+                    if (!sent) {
+                        debugLog('[FeishuBridge] sendMessage retry also failed for channel:', gen.channelId);
+                    }
+                }
             }
 
             // 发送文件附件
@@ -829,9 +851,9 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             }
         } finally {
             this.activeGenerations.delete(data.threadId);
-            if (!hasCommitment) {
-                this.recentlySentThreads.add(data.threadId);
-                setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+            if (hasCommitment) {
+                // Remove early mark so commitment follow-up generation can deliver
+                this.recentlySentThreads.delete(data.threadId);
             }
         }
 
