@@ -7,13 +7,32 @@ import { sentryVitePlugin } from '@sentry/vite-plugin';
 
 const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playwright-core', 'esbuild', 'esbuild-wasm'];
 
+// Preserve Sentry debug ID comments (//# debugId=...) so source maps can be matched
+const terserCommentsFilter = /debugId|sourceMappingURL/;
+
+function createSentryPlugin(deletePatterns: string[]) {
+    if (!process.env.SENTRY_AUTH_TOKEN) return null;
+    return sentryVitePlugin({
+        org: process.env.SENTRY_ORG || 'yetone-inc',
+        project: process.env.SENTRY_PROJECT || 'alma',
+        authToken: process.env.SENTRY_AUTH_TOKEN,
+        sourcemaps: {
+            filesToDeleteAfterUpload: deletePatterns,
+        },
+        release: {
+            name: `alma@${process.env.npm_package_version}`,
+        },
+    });
+}
+
 export default defineConfig({
     main: {
-        plugins: [externalizeDepsPlugin()],
+        plugins: [externalizeDepsPlugin(), createSentryPlugin(['out/main/**/*.map'])].filter(Boolean),
         define: {
             'process.env.SENTRY_DSN': JSON.stringify(process.env.SENTRY_DSN || ''),
         },
         build: {
+            sourcemap: 'hidden',
             minify: 'terser',
             terserOptions: {
                 compress: {
@@ -28,7 +47,7 @@ export default defineConfig({
                     },
                 },
                 format: {
-                    comments: false,
+                    comments: terserCommentsFilter,
                 },
             },
             rollupOptions: {
@@ -53,7 +72,7 @@ export default defineConfig({
                     toplevel: true,
                 },
                 format: {
-                    comments: false,
+                    comments: terserCommentsFilter,
                 },
             },
             rollupOptions: {
@@ -90,23 +109,6 @@ export default defineConfig({
             // Dedupe Strudel packages to avoid "loaded more than once" warning
             dedupe: ['@strudel/core', '@strudel/mini', '@strudel/tonal', '@strudel/transpiler', '@strudel/webaudio', '@strudel/web'],
         },
-        plugins: [
-            tailwindcss(),
-            react(),
-            // Only upload source maps when SENTRY_AUTH_TOKEN is available (CI builds)
-            process.env.SENTRY_AUTH_TOKEN
-                ? sentryVitePlugin({
-                      org: process.env.SENTRY_ORG || 'yetone-inc',
-                      project: process.env.SENTRY_PROJECT || 'alma',
-                      authToken: process.env.SENTRY_AUTH_TOKEN,
-                      sourcemaps: {
-                          filesToDeleteAfterUpload: ['**/*.js.map', './**/*.map', '.*/**/public/**/*.map', './dist/**/client/**/*.map'],
-                      },
-                      release: {
-                          name: `alma@${process.env.npm_package_version}`,
-                      },
-                  })
-                : null,
-        ].filter(Boolean),
+        plugins: [tailwindcss(), react(), createSentryPlugin(['out/renderer/**/*.map'])].filter(Boolean),
     },
 });
