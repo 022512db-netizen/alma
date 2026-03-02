@@ -127,7 +127,7 @@ import * as githubService from './githubService';
 import * as conflictResolver from './conflictResolver';
 import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
-import { shouldCompact, estimateTotalContextTokens, isOverflow, type TokenUsage, OUTPUT_TOKEN_MAX } from './token-counter';
+import { shouldCompact, estimateTotalContextTokens, isOverflow, computeTotalContextTokens, type TokenUsage, OUTPUT_TOKEN_MAX } from './token-counter';
 import { compactContext, fallbackCompaction, compactModelMessages, type CompactionResult } from './context-compactor';
 import { getModelCapabilities, getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
@@ -11525,7 +11525,11 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         } else if (lastAssistantUsage) {
                             // Use actual API token count with threshold check
                             const threshold = autoCompactSettings.threshold || 80;
-                            const count = lastAssistantUsage.inputTokens + (lastAssistantUsage.cacheReadTokens ?? 0) + lastAssistantUsage.outputTokens;
+                            const count = computeTotalContextTokens(
+                                lastAssistantUsage.inputTokens,
+                                lastAssistantUsage.outputTokens,
+                                lastAssistantUsage.cacheReadTokens
+                            );
                             const usagePercent = (count / contextWindow) * 100;
 
                             // Trigger compaction if usage exceeds threshold
@@ -11630,7 +11634,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                     const usage = dbMessages[i].metadata?.usage;
                                     if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
                                         // Use accurate API value instead of estimate
-                                        compactionResult.originalTokenCount = usage.inputTokens + (usage.outputTokens ?? 0);
+                                        // Must include cached tokens to get the true total context size
+                                        compactionResult.originalTokenCount = computeTotalContextTokens(
+                                            usage.inputTokens,
+                                            usage.outputTokens ?? 0,
+                                            usage.cachedInputTokens ?? 0
+                                        );
                                         break;
                                     }
                                 }
@@ -12351,7 +12360,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                 return result;
                             }
 
-                            const totalTokens = tokenUsage.inputTokens + tokenUsage.outputTokens + (tokenUsage.cacheReadTokens ?? 0);
+                            const totalTokens = computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens);
                             console.log(
                                 `[AutoCompact:prepareStep] Step ${stepNumber}: isOverflow=true (tokens=${totalTokens}, contextWindow=${contextWindow}, outputReserve=${Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX)}), initiating compaction...`
                             );
@@ -13159,7 +13168,11 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                             if (totalUsage?.inputTokens != null) {
                                 // Use API value - always accurate for the current generation response
-                                contextTokens = totalUsage.inputTokens + (totalUsage.outputTokens ?? 0);
+                                contextTokens = computeTotalContextTokens(
+                                    totalUsage.inputTokens,
+                                    totalUsage.outputTokens ?? 0,
+                                    totalUsage.cachedInputTokens ?? 0
+                                );
                             } else {
                                 // Fall back to estimation when no API usage data available
                                 contextTokens = estimateTotalContextTokens(systemPrompt, effectiveMessages);

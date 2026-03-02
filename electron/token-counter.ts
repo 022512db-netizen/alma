@@ -214,6 +214,27 @@ export interface TokenUsage {
 export const OUTPUT_TOKEN_MAX = 32_000;
 
 /**
+ * Compute the total context token count from API usage data.
+ *
+ * Different providers report inputTokens differently:
+ * - Anthropic: inputTokens = non-cached input only, cachedInputTokens is separate
+ * - OpenAI: inputTokens = total input (includes cached), cachedInputTokens is a subset
+ *
+ * Heuristic: if cacheReadTokens > inputTokens, they must be disjoint counts
+ * (Anthropic convention), so we add them. Otherwise, inputTokens already
+ * includes cached tokens (OpenAI convention).
+ */
+export function computeTotalContextTokens(inputTokens: number, outputTokens: number, cacheReadTokens?: number): number {
+    const cached = cacheReadTokens ?? 0;
+    if (cached > 0 && cached > inputTokens) {
+        // Anthropic convention: inputTokens is non-cached only, add cache reads
+        return inputTokens + cached + outputTokens;
+    }
+    // OpenAI convention (or no caching): inputTokens already includes cached
+    return inputTokens + outputTokens;
+}
+
+/**
  * Check if context has overflowed and needs compaction
  * This is a direct port of opencode's SessionCompaction.isOverflow
  *
@@ -235,9 +256,8 @@ export function isOverflow(usage: TokenUsage, contextWindow: number, outputLimit
     // If context window is 0 or undefined, can't determine overflow
     if (!contextWindow || contextWindow === 0) return false;
 
-    // Calculate total tokens used (matching opencode's formula)
-    // count = input + cache.read + output
-    const count = usage.inputTokens + (usage.cacheReadTokens ?? 0) + usage.outputTokens;
+    // Calculate total tokens used, handling different provider conventions
+    const count = computeTotalContextTokens(usage.inputTokens, usage.outputTokens, usage.cacheReadTokens);
 
     // Calculate output reserve (matching opencode's formula)
     // output = Math.min(model.limit.output, OUTPUT_TOKEN_MAX) || OUTPUT_TOKEN_MAX
