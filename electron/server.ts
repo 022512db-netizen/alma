@@ -5389,7 +5389,8 @@ export class APIServer {
                 const azure = createAzure({
                     resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
                     apiKey: provider.apiKey,
-                    apiVersion: provider.apiVersion || '2024-08-01-preview',
+                    // Responses API uses the /openai/v1 data plane and should NOT send api-version.
+                    apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                     // Use deployment-based URLs: {baseURL}/openai/deployments/{modelId}{path}?api-version={apiVersion}
                     useDeploymentBasedUrls: !provider.isResponseAPI,
                     fetch: networkFetch,

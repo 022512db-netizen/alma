@@ -83,7 +83,8 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const azure = createAzure({
                 resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
                 apiKey: provider.apiKey,
-                apiVersion: provider.apiVersion || '2024-08-01-preview',
+                // Responses API uses the /openai/v1 data plane and should NOT send api-version.
+                apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                 useDeploymentBasedUrls: !provider.isResponseAPI,
                 fetch: networkFetch,
             });
