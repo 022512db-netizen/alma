@@ -269,7 +269,7 @@ export const chatMessages = sqliteTable('chat_messages', {
     parentToolCallId: text('parent_tool_call_id'), // toolCallId of the parent tool-Task part
     message: text('message', { mode: 'json' }).$type<UIMessage>().notNull(),
     timestamp: text('timestamp').notNull(),
-    metadata: text('metadata', { mode: 'json' }).$type<ChatMessageMetadata>().notNull(),
+    metadata: text('metadata', { mode: 'json' }).$type<ChatMessageMetadata>().notNull().default('{}'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });

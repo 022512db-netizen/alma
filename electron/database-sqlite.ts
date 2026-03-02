@@ -205,7 +205,7 @@ export class DatabaseService {
                 depth INTEGER NOT NULL DEFAULT 0,
                 message TEXT NOT NULL,
                 timestamp TEXT NOT NULL,
-                metadata TEXT NOT NULL,
+                metadata TEXT NOT NULL DEFAULT '{}',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE
@@ -624,6 +624,15 @@ export class DatabaseService {
         }
 
         // Best-effort lightweight migrations for existing DBs
+
+        // Fix dirty data: cron bug left NULL metadata/updated_at in chat_messages
+        try {
+            this.sqlite.exec("UPDATE chat_messages SET metadata = '{}' WHERE metadata IS NULL");
+        } catch {}
+        try {
+            this.sqlite.exec('UPDATE chat_messages SET updated_at = created_at WHERE updated_at IS NULL');
+        } catch {}
+
         try {
             this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN parent_id TEXT');
         } catch {}
