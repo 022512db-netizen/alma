@@ -441,6 +441,10 @@ export async function executeAgent(
     const savedContext = toolHooksContext.getContext();
     toolHooksContext.clearContext();
 
+    // Declare these outside try so the catch block can access them for cleanup
+    let context: SubagentStreamContext | null = null;
+    let lastMessage: UIMessage | null = null;
+
     try {
         // Update task status to running
         updateTaskStatus(task.id, 'running');
@@ -463,7 +467,6 @@ export async function executeAgent(
         }
 
         // Create streaming context if we have all the required info
-        let context: SubagentStreamContext | null = null;
         if (threadId && parentMessageId && onStreamProgress) {
             context = createSubagentContext(task.id, threadId, parentMessageId, parentToolCallId);
         }
@@ -487,7 +490,6 @@ export async function executeAgent(
         if (context && onStreamProgress) {
             const deltaTracker = new SubagentDeltaTracker();
             let firstMessage = true;
-            let lastMessage: UIMessage | null = null;
 
             const messageStream = readUIMessageStream({
                 stream: result.toUIMessageStream(),
@@ -550,6 +552,26 @@ export async function executeAgent(
         // Check if this was an abort error (generation was stopped)
         const isAbortError = error instanceof Error && (error.name === 'AbortError' || error.message.includes('aborted'));
         const errorMessage = isAbortError ? 'Generation stopped' : error instanceof Error ? error.message : 'Unknown error occurred';
+
+        // Mark stuck tool parts as errored in the last known message so the UI/database
+        // doesn't leave them in 'input-available' (Running) state forever.
+        if (context && onStreamProgress && lastMessage) {
+            const fixedParts = (lastMessage.parts || []).map(part => {
+                const p = part as { type?: string; state?: string };
+                if (p.type?.startsWith('tool-') && (p.state === 'input-available' || p.state === 'input-streaming')) {
+                    return { ...part, state: 'output-error', errorText: errorMessage } as UIPart;
+                }
+                return part;
+            });
+            const fixedMessage: UIMessage = { ...lastMessage, parts: fixedParts };
+
+            // Send completion event so the frontend marks the subagent as finished
+            onStreamProgress('subagent_message_completed', {
+                context,
+                deltas: [],
+                finalMessage: fixedMessage,
+            });
+        }
 
         // Update task with error/stopped status
         updateTaskResult(task.id, {
