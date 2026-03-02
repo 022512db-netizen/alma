@@ -65,6 +65,7 @@ export const THEME_LIST: ThemeInfo[] = [
     { name: 'onenord_light', displayName: 'One Nord Light', type: 'light', previewColors: [] },
     { name: 'oxocarbon', displayName: 'Oxocarbon', type: 'dark', previewColors: [] },
     { name: 'palenight', displayName: 'Palenight', type: 'dark', previewColors: [] },
+    { name: 'paper', displayName: 'Paper', type: 'light', previewColors: [] },
     { name: 'pastelDark', displayName: 'Pastel Dark', type: 'dark', previewColors: [] },
     { name: 'pastelbeans', displayName: 'Pastel Beans', type: 'dark', previewColors: [] },
     { name: 'penumbra_dark', displayName: 'Penumbra Dark', type: 'dark', previewColors: [] },
