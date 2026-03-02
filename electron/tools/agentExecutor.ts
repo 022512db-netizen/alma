@@ -7,17 +7,18 @@ import type { SubagentExecutionOptions, SubagentStreamContext } from './subagent
 import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext } from './toolHooks';
+import { skillsManager } from '../skills/skillsManager';
 import { spawn, execSync } from 'child_process';
 
 // Tool sets for different subagent types
 const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
-    'general-purpose': ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill'],
+    'general-purpose': ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
     'statusline-setup': ['Read', 'Edit'],
-    Explore: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill'],
-    Plan: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill'],
-    'alma-guide': ['Glob', 'Grep', 'Read', 'Skill'],
+    Explore: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
+    Plan: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
+    'alma-guide': ['Glob', 'Grep', 'Read', 'Skill', 'WebSearch', 'WebFetch'],
     'alma-operator': ['Bash', 'Read'],
-    coder: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill'],
+    coder: ['Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'Skill', 'WebSearch', 'WebFetch'],
 };
 
 // System prompts for different subagent types
@@ -446,7 +447,20 @@ export async function executeAgent(
 
         // Get tools and system prompt for this subagent type
         const tools = getToolsForSubagent(task.subagentType);
-        const systemPrompt = getSystemPromptForSubagent(task.subagentType);
+        let systemPrompt = getSystemPromptForSubagent(task.subagentType);
+
+        // Inject available skills context for skill-capable subagents
+        const toolKeys = SUBAGENT_TOOL_SETS[task.subagentType] || [];
+        if (toolKeys.includes('Skill')) {
+            const enabledSkills = skillsManager.getEnabledSkills();
+            if (enabledSkills.length > 0) {
+                const skillsContext = skillsManager.buildSkillsContext();
+                if (skillsContext) {
+                    systemPrompt += `\n\n<available_skills>\n${skillsContext}\n</available_skills>`;
+                    systemPrompt += `\n\nWhen you need extended capabilities (web search, web fetch, etc.), use the Skill tool to invoke the appropriate skill from <available_skills>. Follow skill instructions exactly.`;
+                }
+            }
+        }
 
         // Create streaming context if we have all the required info
         let context: SubagentStreamContext | null = null;
