@@ -357,7 +357,8 @@
             "off": "Off",
             "low": "Low",
             "medium": "Medium",
-            "high": "High"
+            "high": "High",
+            "xhigh": "Extra High"
         },
         "effortDesc": {
             "off": "Disable extended thinking",

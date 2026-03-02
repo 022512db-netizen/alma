@@ -48,6 +48,8 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                 return 'M';
             case 'high':
                 return 'H';
+            case 'xhigh':
+                return 'XH';
         }
     }, [value]);
 
