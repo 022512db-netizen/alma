@@ -140,22 +140,59 @@ const AUTO_SKILL_SELECTION = '__auto_skill__';
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
 // Stream resilience constants
-const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no data → abort
-const MAX_GENERATION_TIME_MS = 10 * 60 * 1000; // 10 minutes max generation time (watchdog)
+const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no LLM streaming data → abort (paused during tool execution)
+const MAX_GENERATION_TIME_MS = 4 * 60 * 60 * 1000; // 4 hours max generation time (watchdog for runaway generations)
 const GENERATION_RETRY_MAX = 3;
 const GENERATION_RETRY_BASE_DELAY_MS = 1000;
+
+/**
+ * Mutable ref for external callers to reset the inactivity timer.
+ * Used by subagent/bash streaming to keep the parent stream alive during long tool execution.
+ */
+interface InactivityTimerResetRef {
+    current: (() => void) | null;
+}
+
+interface InactivityTimeoutOptions<T> {
+    /** Allow external callers (subagent/bash streaming) to reset the timer */
+    externalResetRef?: InactivityTimerResetRef;
+    /**
+     * Return true when the timer should be paused (e.g. during tool execution).
+     * The inactivity timeout only applies to LLM streaming — tools can take as long as they need.
+     */
+    shouldPauseTimer?: (item: T) => boolean;
+}
 
 /**
  * Wraps an async iterable with an inactivity timeout.
  * If no item is yielded within `timeoutMs`, the provided AbortController is aborted
  * and a timeout error is thrown.
+ *
+ * The timer is automatically paused when `shouldPauseTimer` returns true (e.g. during tool
+ * execution) and resumed when it returns false. This means tools can run for hours without
+ * triggering the timeout — only genuine LLM streaming stalls are detected.
  */
-async function* withInactivityTimeout<T>(source: AsyncIterable<T>, timeoutMs: number, abortController: AbortController, label: string): AsyncGenerator<T> {
+async function* withInactivityTimeout<T>(
+    source: AsyncIterable<T>,
+    timeoutMs: number,
+    abortController: AbortController,
+    label: string,
+    options?: InactivityTimeoutOptions<T>
+): AsyncGenerator<T> {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let timedOut = false;
+    let paused = false;
+
+    const clearTimer = () => {
+        if (timer) {
+            clearTimeout(timer);
+            timer = null;
+        }
+    };
 
     const resetTimer = () => {
-        if (timer) clearTimeout(timer);
+        clearTimer();
+        if (paused) return; // Don't start timer while paused (tools executing)
         timer = setTimeout(() => {
             timedOut = true;
             console.error(`[StreamTimeout] ${label}: No data received for ${timeoutMs}ms, aborting stream`);
@@ -163,15 +200,40 @@ async function* withInactivityTimeout<T>(source: AsyncIterable<T>, timeoutMs: nu
         }, timeoutMs);
     };
 
+    const pauseTimer = () => {
+        paused = true;
+        clearTimer();
+    };
+
+    const resumeTimer = () => {
+        paused = false;
+        resetTimer();
+    };
+
+    // Expose resetTimer to external callers (e.g. subagent/bash streaming)
+    if (options?.externalResetRef) {
+        options.externalResetRef.current = resetTimer;
+    }
+
     try {
         resetTimer();
         for await (const item of source) {
             if (timedOut) break;
-            resetTimer();
+
+            // Pause timer during tool execution, resume when tools finish
+            if (options?.shouldPauseTimer?.(item)) {
+                pauseTimer();
+            } else {
+                resumeTimer();
+            }
+
             yield item;
         }
     } finally {
-        if (timer) clearTimeout(timer);
+        clearTimer();
+        if (options?.externalResetRef) {
+            options.externalResetRef.current = null;
+        }
     }
 
     if (timedOut) {
@@ -12468,12 +12530,19 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                     const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
 
+                    // Mutable ref for subagent/bash streaming to reset the parent's inactivity timer.
+                    // This prevents the parent stream from timing out while subagent tools are executing.
+                    const inactivityTimerResetRef: InactivityTimerResetRef = { current: null };
+
                     // Set up subagent context for Task tool streaming
                     const subagentRuntimeContext: SubagentRuntimeContext = {
                         threadId,
                         currentMessageId: messageStorageId,
                         abortSignal: abortController.signal,
                         broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
+                            // Reset parent's inactivity timer — the subagent is actively working
+                            inactivityTimerResetRef.current?.();
+
                             this.broadcastThreadSync(eventType, payload);
 
                             // Persist subagent messages to database in real-time (like main messages)
@@ -12594,6 +12663,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         threadId,
                         messageId: messageStorageId,
                         broadcastBashStream: (toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => {
+                            // Reset parent's inactivity timer — the bash tool is actively producing output
+                            inactivityTimerResetRef.current?.();
+
                             // Send the delta with partIndex=-1, frontend will resolve by toolCallId
                             // This avoids race conditions where the tool part isn't in the database yet
                             const delta: ToolOutputStreamingDelta = {
@@ -12670,7 +12742,18 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     // Use longer timeout for image generation models (nano-banana etc.) since they have large gaps between chunks
                     const isImageGenModel = modelId?.includes('nano-banana') || modelId?.includes('imagen');
                     const streamTimeout = isImageGenModel ? STREAM_INACTIVITY_TIMEOUT_MS * 3 : STREAM_INACTIVITY_TIMEOUT_MS; // 180s for image gen, 60s for text
-                    const timeoutWrappedStream = withInactivityTimeout(messageStream, streamTimeout, abortController, `thread:${threadId}`);
+                    const timeoutWrappedStream = withInactivityTimeout(messageStream, streamTimeout, abortController, `thread:${threadId}`, {
+                        externalResetRef: inactivityTimerResetRef,
+                        // Pause inactivity timer while tools are executing.
+                        // Tool parts with state 'input-available' means the tool is running.
+                        // The timeout should only fire during LLM streaming stalls, not tool execution.
+                        shouldPauseTimer: uiMessage => {
+                            if (!uiMessage.parts) return false;
+                            return uiMessage.parts.some(
+                                part => (part as { type?: string }).type?.startsWith('tool-') && (part as { state?: string }).state === 'input-available'
+                            );
+                        },
+                    });
 
                     // Watchdog timer: abort if total generation time exceeds limit
                     const watchdogTimer = setTimeout(() => {
