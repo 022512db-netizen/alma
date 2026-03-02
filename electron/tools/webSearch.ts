@@ -24,7 +24,8 @@ const DEFAULT_SKIPPED_DOMAINS = ['reddit.com', 'x.com', 'twitter.com', 'youtube.
 const MAX_VISIT_TIMEOUT_MS = 30_000;
 const MAX_SERP_TIMEOUT_MS = 60_000; // 60 seconds to allow user to solve CAPTCHA
 const MAX_SERP_SELECTOR_TIMEOUT_MS = 60_000; // Wait up to 60 seconds for search results
-const MAX_MARKDOWN_CHARS = 12_000;
+const MAX_MARKDOWN_CHARS = 6_000;
+const MAX_MARKDOWN_CHARS_FOR_MODEL = 1_500;
 // Use Chrome 124 User-Agent to match Electron 30's Chromium version
 const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -48,6 +49,7 @@ const webSearchInputSchema = z.object({
     allowed_domains: z.array(z.string()).optional(),
     blocked_domains: z.array(z.string()).optional(),
     max_results: z.number().int().positive().max(10).optional().default(5),
+    include_markdown: z.boolean().optional().default(false),
 });
 
 const searchResultSchema = z.object({
@@ -814,13 +816,15 @@ const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
         const markdown = htmlToMarkdown(htmlContent);
         const truncated = markdown.length > MAX_MARKDOWN_CHARS;
         const limitedMarkdown = truncated ? `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n…` : markdown;
-        const snippet = buildSnippet(result.snippet, limitedMarkdown);
+        const summaryInput =
+            limitedMarkdown.length > MAX_MARKDOWN_CHARS_FOR_MODEL ? `${limitedMarkdown.slice(0, MAX_MARKDOWN_CHARS_FOR_MODEL)}\n…` : limitedMarkdown;
+        const snippet = buildSnippet(result.snippet, summaryInput);
 
         return {
             title: article?.title?.trim() || result.title,
             url: result.url,
             markdown: limitedMarkdown,
-            summary: buildSummary(limitedMarkdown),
+            summary: buildSummary(summaryInput),
             snippet,
             fetchedAt: new Date().toISOString(),
             truncated,
@@ -1146,7 +1150,13 @@ const collectSerpResults = async (url: string, extractorSource: string, waitSele
     }
 };
 
-const performSearch = async ({ query, allowed_domains, blocked_domains, max_results }: z.infer<typeof webSearchInputSchema>): Promise<EnrichedResult[]> => {
+const performSearch = async ({
+    query,
+    allowed_domains,
+    blocked_domains,
+    max_results,
+    include_markdown,
+}: z.infer<typeof webSearchInputSchema>): Promise<EnrichedResult[]> => {
     const normalizedAllowed = new Set((allowed_domains ?? []).map(normalizeDomain).filter(Boolean));
     const normalizedBlocked = new Set([...DEFAULT_SKIPPED_DOMAINS, ...(blocked_domains ?? [])].map(normalizeDomain).filter(Boolean));
     const maxResults = max_results ?? 5;
@@ -1190,7 +1200,21 @@ const performSearch = async ({ query, allowed_domains, blocked_domains, max_resu
     // For other search engines, extract full content
     const enriched = await Promise.all(filtered.map(candidate => visitAndExtract(candidate)));
 
-    return enriched;
+    if (include_markdown) {
+        return enriched;
+    }
+
+    // Default: return lightweight results to avoid context bloat.
+    return enriched.map(result => ({
+        title: result.title,
+        url: result.url,
+        snippet: result.snippet,
+        summary: result.summary,
+        fetchedAt: result.fetchedAt,
+        truncated: result.truncated,
+        wordCount: result.wordCount,
+        error: result.error,
+    }));
 };
 
 export const __webSearchTestUtils = {
@@ -1239,7 +1263,7 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
     description: `Search the web and return cleaned content from top results. Each result is numbered [1], [2], etc. When citing information from search results in your response, use these numbers as inline citations like [1], [2], or [1,2] for multiple sources. This helps users identify the source of information.`,
     inputSchema: zodSchema(webSearchInputSchema),
     outputSchema: zodSchema(webSearchOutputSchema),
-    execute: async ({ query, allowed_domains, blocked_domains, max_results = 5 }, options) => {
+    execute: async ({ query, allowed_domains, blocked_domains, max_results = 5, include_markdown = false }, options) => {
         if (!query.trim()) {
             throw new Error('Search query cannot be empty.');
         }
@@ -1262,6 +1286,7 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
                 allowed_domains,
                 blocked_domains,
                 max_results,
+                include_markdown,
             }),
             new Promise<never>((_, reject) =>
                 setTimeout(

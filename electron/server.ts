@@ -60,7 +60,7 @@ import {
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
-import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK } from './tools/pluginTools';
+import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
@@ -5899,7 +5899,10 @@ export class APIServer {
             } else if (key in builtInTools) {
                 builtInToolKeys.push(key as keyof BuiltInToolSet);
             } else if (isPluginToolId(key)) {
-                // Plugin tool format: pluginId.toolName
+                // Plugin tool internal format: pluginId.toolName
+                // NOTE: OpenAI (and some providers) hard-require tools[].name to match ^[a-zA-Z0-9_-]+$.
+                // We always pass API-safe names to the model, so when callers provide internal ids
+                // we still accept them but convert them to API names.
                 pluginToolKeys.push(key);
             }
         }
@@ -5942,12 +5945,16 @@ export class APIServer {
         }
 
         // Add plugin tools (wrapped with hooks for event tracking)
+        // Always expose plugin tools to the model under API-safe names.
+        // We keep the internal id for lookup, but the tool "name" that reaches providers
+        // must be sanitized (e.g. OpenAI hard-validates tools[].name).
         const pluginToolsToWrap: Record<string, any> = {};
         for (const key of pluginToolKeys) {
             const pluginTool = getPluginToolForAISDK(key);
             if (pluginTool) {
-                pluginToolsToWrap[key] = pluginTool;
-                console.log('[Tools] Added plugin tool:', key);
+                const apiName = pluginToolIdToApiName(key);
+                pluginToolsToWrap[apiName] = pluginTool;
+                console.log('[Tools] Added plugin tool:', key, '->', apiName);
             } else {
                 console.log('[Tools] Plugin tool not found:', key);
             }

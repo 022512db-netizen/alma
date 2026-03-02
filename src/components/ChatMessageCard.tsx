@@ -1010,21 +1010,24 @@ const ChatMessageContent = memo(function ChatMessageContent({
     // Track if we've already opened artifacts panel for this message
     const artifactsPanelOpenedRef = useRef<string | null>(null);
 
-    // Auto-open artifacts panel when artifacts are first detected, and update on subsequent changes
+    // Auto-open artifacts panel when artifacts are first detected.
+    // IMPORTANT: Do not auto-open while streaming; streaming updates will repeatedly steal focus
+    // and make it impossible to read the chat/workspace.
     useEffect(() => {
         if (artifacts.length === 0) return;
 
-        // First time seeing artifacts for this message - open the panel
-        if (artifactsPanelOpenedRef.current !== message.id) {
-            artifactsPanelOpenedRef.current = message.id;
-            clearArtifacts();
-            addArtifacts(artifacts);
-            openArtifact(artifacts[0]);
-        } else {
-            // Subsequent updates - just update the artifacts content
-            addArtifacts(artifacts);
-        }
-    }, [artifacts, message.id, addArtifacts, clearArtifacts, openArtifact]);
+        // Always keep artifact list updated.
+        addArtifacts(artifacts);
+
+        // Only auto-open once per message, and only after streaming completes.
+        if (isStreaming) return;
+        if (artifactsPanelOpenedRef.current === message.id) return;
+
+        artifactsPanelOpenedRef.current = message.id;
+        clearArtifacts();
+        addArtifacts(artifacts);
+        openArtifact(artifacts[0]);
+    }, [artifacts, message.id, isStreaming, addArtifacts, clearArtifacts, openArtifact]);
 
     // Collect all WebSearch results from tool parts
     const allSearchResults = useMemo(() => {

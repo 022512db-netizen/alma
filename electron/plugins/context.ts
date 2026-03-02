@@ -111,6 +111,10 @@ function ensureInputBoxHandler() {
     if (inputBoxHandlerRegistered) return;
     inputBoxHandlerRegistered = true;
 
+    if (typeof ipcMain?.handle !== 'function') {
+        return;
+    }
+
     ipcMain.handle('plugin-input-box-respond', (_, requestId: string, value: string | null) => {
         const resolve = pendingInputBoxRequests.get(requestId);
         if (resolve) {
@@ -134,6 +138,10 @@ let quickPickHandlerRegistered = false;
 function ensureQuickPickHandler() {
     if (quickPickHandlerRegistered) return;
     quickPickHandlerRegistered = true;
+
+    if (typeof ipcMain?.handle !== 'function') {
+        return;
+    }
 
     ipcMain.handle('plugin-quick-pick-respond', (_, requestId: string, value: unknown) => {
         console.log(`[QuickPick] Received response for ${requestId}:`, value);
@@ -162,6 +170,10 @@ function ensureConfirmDialogHandler() {
     if (confirmDialogHandlerRegistered) return;
     confirmDialogHandlerRegistered = true;
 
+    if (typeof ipcMain?.handle !== 'function') {
+        return;
+    }
+
     ipcMain.handle('plugin-confirm-dialog-respond', (_, requestId: string, confirmed: boolean) => {
         const resolve = pendingConfirmDialogRequests.get(requestId);
         if (resolve) {
@@ -177,6 +189,10 @@ let pluginCommandsHandlerRegistered = false;
 function ensurePluginCommandsHandler() {
     if (pluginCommandsHandlerRegistered) return;
     pluginCommandsHandlerRegistered = true;
+
+    if (typeof ipcMain?.handle !== 'function') {
+        return;
+    }
 
     // IPC handler to get all plugin commands
     ipcMain.handle('plugin-get-commands', () => {

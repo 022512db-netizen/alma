@@ -68,7 +68,8 @@ const PLUGIN_TOOL_SEPARATOR = '--';
  * Example: 'hello-world.greet' -> 'plugin--hello-world--greet'
  */
 export function pluginToolIdToApiName(toolId: string): string {
-    return PLUGIN_TOOL_PREFIX + toolId.replace(/\./g, PLUGIN_TOOL_SEPARATOR);
+    const sanitized = toolId.replace(/[^a-zA-Z0-9_-]+/g, PLUGIN_TOOL_SEPARATOR);
+    return PLUGIN_TOOL_PREFIX + sanitized;
 }
 
 /**
@@ -79,7 +80,7 @@ export function apiNameToPluginToolId(apiName: string): string {
     if (!apiName.startsWith(PLUGIN_TOOL_PREFIX)) {
         return apiName;
     }
-    return apiName.slice(PLUGIN_TOOL_PREFIX.length).replace(/--/g, '.');
+    return apiName.slice(PLUGIN_TOOL_PREFIX.length).replace(new RegExp(PLUGIN_TOOL_SEPARATOR, 'g'), '.');
 }
 
 /**

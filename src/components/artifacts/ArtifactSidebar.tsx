@@ -1,6 +1,6 @@
 import { memo, useCallback, useRef, useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff } from 'lucide-react';
+import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -13,6 +13,7 @@ import { TerminalContainer } from './terminal/TerminalContainer';
 import { PreviewContainer } from './preview/PreviewContainer';
 import { GitPanel } from './git/GitPanel';
 import { WorkspaceDiffViewer } from './git/WorkspaceDiffViewer';
+import { ToolRunsPanel } from '@/components/tools';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { GitStatus } from '@/types/git';
 import { ThreadFileChange } from '@/types';
@@ -23,6 +24,7 @@ const tabs = [
     { id: 'commit' as const, label: 'Commit', icon: GitCommitHorizontal },
     { id: 'terminal' as const, label: 'Terminal', icon: Terminal },
     { id: 'preview' as const, label: 'Preview', icon: Globe },
+    { id: 'tools' as const, label: 'Tools', icon: Wrench },
 ];
 
 const ANIMATION_DURATION = 300; // ms
@@ -408,6 +410,8 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             </div>
 
                             {activeTab === 'preview' && <PreviewContainer />}
+
+                            {activeTab === 'tools' && <ToolRunsPanel />}
                         </div>
                     </div>
                 )}
