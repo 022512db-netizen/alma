@@ -46,29 +46,8 @@ Use the browser skill when you need:
 - Access to the user's authenticated Chrome sessions
 - To handle CAPTCHAs or complex anti-bot pages
 
-## 3. curl (Last resort)
-
-Only use curl when both WebFetch and browser skill are unavailable or for simple API/JSON endpoints:
-
-```bash
-# JSON API (curl is fine for APIs)
-curl -s "https://api.example.com/data" | jq '.'
-
-# API with auth headers
-curl -s -H "Authorization: Bearer TOKEN" -H "Accept: application/json" "URL"
-
-# Download a file
-curl -sL -o /tmp/file.pdf "URL"
-
-# Check HTTP status
-curl -sL -o /dev/null -w "%{http_code}" "URL"
-```
-
-**Do NOT use curl for regular web pages** — it cannot execute JavaScript and gets blocked by most modern sites. Use WebFetch instead.
-
 ## Tips
 
 - **WebFetch first, always.** It handles 90%+ of web fetching needs.
-- For JSON APIs, curl is acceptable since no JS rendering is needed.
-- Pipe curl output to `head -N` to limit output size.
-- Use `jq` for JSON responses.
+- For interactive or authenticated pages, use the Browser Skill as fallback.
+- The Browser Skill uses Chrome Relay to control the user's real Chrome browser with existing sessions, cookies, and logins.

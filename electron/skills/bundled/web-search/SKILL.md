@@ -1,6 +1,6 @@
 ---
 name: web-search
-description: Search the web for information using DuckDuckGo or other search engines via curl. Use when users ask questions requiring up-to-date information, research, or fact-checking.
+description: Search the web for information using the built-in WebSearch tool. Use when users ask questions requiring up-to-date information, research, or fact-checking.
 allowed-tools:
   - Bash
   - WebSearch
@@ -9,62 +9,65 @@ allowed-tools:
 
 # Web Search Skill
 
-Search the web. **Prefer the built-in WebSearch tool** — it uses Electron's **built-in BrowserWindow** to perform searches, so it can handle JavaScript-rendered search results and bypass basic anti-bot measures. This is NOT a simple HTTP request — it actually opens the page in a real browser window, performs the search, and extracts results from the rendered page. Fall back to curl only if WebSearch is unavailable.
+Search the web using the **built-in WebSearch tool**. It uses Electron's BrowserWindow to perform searches, handling JavaScript-rendered search results and bypassing basic anti-bot measures. This is NOT a simple HTTP request — it opens the page in a real browser window, performs the search, and extracts results from the rendered page.
 
-## DuckDuckGo Instant Answer API (No API key needed)
+## WebSearch Tool (Primary)
 
-```bash
-# Basic search — returns instant answers
-curl -s "https://api.duckduckgo.com/?q=QUERY&format=json&no_html=1" | jq '.Abstract, .RelatedTopics[:5]'
+```
+WebSearch(query="your search query", max_results=5)
 ```
 
-## DuckDuckGo HTML Search (Full results)
-
-```bash
-# Get search results page and extract links
-curl -s "https://html.duckduckgo.com/html/?q=QUERY" | grep -o 'href="https\{0,1\}://[^"]*' | head -10
-```
-
-## Google Search via SerpAPI (if API key available)
-
-```bash
-# Check if SERPAPI_KEY is set
-alma config get serpapi.apiKey
-
-# If available:
-curl -s "https://serpapi.com/search.json?q=QUERY&api_key=API_KEY" | jq '.organic_results[:5] | .[] | {title, link, snippet}'
-```
+- Supports multiple search engines (Google, Bing, DuckDuckGo, etc.)
+- Handles JavaScript-rendered pages
+- Returns structured results with title, URL, snippet, and markdown content
+- Automatic CAPTCHA detection and user notification
 
 ## Fetching Page Content
 
 After finding URLs from search, use the **WebFetch** tool to get the actual page content:
 
 ```
-WebFetch(url="https://example.com/article")
+WebFetch(url="https://example.com/article", prompt="Extract the main content")
 ```
 
-Or via curl:
+- Renders pages in a real browser with full JavaScript execution
+- Handles SPAs, dynamic content, and anti-bot protections
+- Returns clean markdown
+
+## Browser Skill (Fallback)
+
+If WebSearch or WebFetch fail (e.g., page requires login, CAPTCHA, or multi-step navigation), fall back to the Browser Skill:
+
 ```bash
-curl -sL "https://example.com/article" | head -200
+# Open URL in a real Chrome browser tab
+alma browser open "https://example.com"
+
+# Read the page content as markdown
+alma browser read <tabId>
 ```
+
+The Browser Skill uses Chrome Relay to control the user's real Chrome browser with existing sessions, cookies, and logins.
 
 ## Tips
 
-- URL-encode the query: replace spaces with `+` or `%20`
-- Use `jq` to parse JSON responses
 - For complex queries, try multiple search approaches
 - Always summarize findings for the user rather than dumping raw results
-- If DuckDuckGo doesn't have good results, try fetching specific known sources directly
 - For freshness queries (`today`, `latest`, `今天`, `最新`), use the **current year** from runtime context instead of hardcoding a fixed year
+- Use `max_results` to control the number of search results returned
 
 ## Examples
 
 **"Latest AI news":**
-```bash
-curl -s "https://html.duckduckgo.com/html/?q=latest+AI+news+<current_year>" | grep -o 'href="https\{0,1\}://[^"]*' | grep -v duckduckgo | head -5
+```
+WebSearch(query="latest AI news <current_year>", max_results=5)
 ```
 
 **"Python 3.13 new features":**
-```bash
-curl -s "https://api.duckduckgo.com/?q=python+3.13+new+features&format=json&no_html=1" | jq '.Abstract'
+```
+WebSearch(query="python 3.13 new features", max_results=5)
+```
+
+**Fetch a specific article after search:**
+```
+WebFetch(url="https://docs.python.org/3.13/whatsnew/3.13.html", prompt="Summarize the new features")
 ```
