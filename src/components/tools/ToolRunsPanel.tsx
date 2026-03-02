@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import type { DynamicToolUIPart, ToolUIPart, UIMessage } from 'ai';
 import { isToolUIPart } from 'ai';
 
@@ -7,6 +7,7 @@ import useSWR from 'swr';
 
 import { cn } from '@/lib/utils';
 import { newChatThreadManager as chatThreadManager, type ChatThreadWithMessages } from '@/lib/newChatThreads';
+import type { BroadcastMessage } from '@/types/chat';
 
 function formatDuration(ms: number): string {
     if (!Number.isFinite(ms) || ms < 0) return '';
@@ -90,12 +91,58 @@ const fetchThread = async (id: string): Promise<ChatThreadWithMessages | null> =
 export const ToolRunsPanel = memo(function ToolRunsPanel({ className }: { className?: string }) {
     const { threadId } = useParams<{ threadId: string }>();
 
-    const { data: currentThread } = useSWR(threadId ? `thread-tools-${threadId}` : null, () => fetchThread(threadId!), {
+    const { data: currentThread, mutate } = useSWR(threadId ? `thread-tools-${threadId}` : null, () => fetchThread(threadId!), {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
         dedupingInterval: 1000,
         keepPreviousData: true,
     });
+
+    // Subscribe to WebSocket events to keep tool runs updated in real-time
+    const throttleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => {
+        if (!threadId) return;
+
+        const triggerRefresh = () => {
+            mutate();
+        };
+
+        const throttledRefresh = () => {
+            if (throttleTimerRef.current) return;
+            throttleTimerRef.current = setTimeout(() => {
+                throttleTimerRef.current = null;
+                triggerRefresh();
+            }, 1000);
+        };
+
+        const unsubscribe = chatThreadManager.addListener((message: BroadcastMessage) => {
+            // Immediate refresh for structural changes
+            if (message.type === 'message_added' || message.type === 'thread_updated' || message.type === 'generation_completed') {
+                const data = message.data as { threadId?: string; id?: string };
+                const msgThreadId = data.threadId || data.id;
+                if (msgThreadId === threadId) {
+                    triggerRefresh();
+                }
+                return;
+            }
+
+            // Throttled refresh for streaming deltas (tool state changes)
+            if (message.type === 'message_delta') {
+                const data = message.data as { threadId?: string };
+                if (data.threadId === threadId) {
+                    throttledRefresh();
+                }
+            }
+        });
+
+        return () => {
+            unsubscribe();
+            if (throttleTimerRef.current) {
+                clearTimeout(throttleTimerRef.current);
+                throttleTimerRef.current = null;
+            }
+        };
+    }, [threadId, mutate]);
 
     const toolRuns = useMemo(() => {
         const messages = currentThread?.messages ?? [];
