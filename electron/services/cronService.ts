@@ -581,8 +581,8 @@ export class CronService {
             parts: [{ type: 'text', text: `[System Event - CronJob "${job.name}"]: ${messageText}` }],
         });
         sqlite
-            .prepare('INSERT INTO chat_messages (id, thread_id, message, created_at, timestamp) VALUES (?, ?, ?, ?, ?)')
-            .run(randomUUID(), threadId, msgData, now, now);
+            .prepare('INSERT INTO chat_messages (id, thread_id, message, metadata, created_at, updated_at, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .run(randomUUID(), threadId, msgData, '{}', now, now, now);
 
         console.log(`[CronService] Injected system event into thread ${threadId} (no LLM call)`);
         this.recordRun(job.id, 'injected (main session, no LLM)', null);
