@@ -298,19 +298,16 @@ export const VirtualizedMessageList = memo(
                     // If the user intentionally scrolled away, never fight their scroll.
                     // Keep the loop running so auto-scroll can resume after they return
                     // to bottom (handled via scroll events / scrollToBottom()).
+                    // Do NOT auto-resume based on distance — the previous AT_BOTTOM_THRESHOLD
+                    // check would prematurely unsuspend when the user scrolled up only a small
+                    // amount, or when rapid content growth (e.g. Bash tool streaming output)
+                    // caused VList's internal scroll adjustments to momentarily place the
+                    // viewport near the bottom.  Resumption now happens exclusively via
+                    // explicit user gestures: scrolling down to the bottom (handleScroll)
+                    // or clicking the scroll-to-bottom button (scrollToBottom()).
                     if (autoScrollSuspendedRef.current) {
-                        // Check if the user has drifted back close to the bottom
-                        // (e.g. by scrolling down or because content shrank).
-                        // Resume auto-scroll automatically — but only when the user
-                        // is NOT actively scrolling to avoid fighting their gesture.
-                        const dist = vlist.scrollSize - vlist.scrollOffset - vlist.viewportSize;
-                        if (dist <= AT_BOTTOM_THRESHOLD && !userScrollingRef.current) {
-                            autoScrollSuspendedRef.current = false;
-                            // fall through to the normal scroll-to-bottom logic below
-                        } else {
-                            animationFrameId = requestAnimationFrame(checkAndScroll);
-                            return;
-                        }
+                        animationFrameId = requestAnimationFrame(checkAndScroll);
+                        return;
                     }
 
                     // If the user is actively scrolling (wheel/touch), don't fight it.
