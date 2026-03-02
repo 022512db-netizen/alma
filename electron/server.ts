@@ -111,6 +111,7 @@ import { HeartbeatService } from './services/heartbeatService';
 import { CronService } from './services/cronService';
 import { ThreadArchiver } from './services/threadArchiver';
 import { pluginHooks } from './plugins/hooks';
+import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
 import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
@@ -1260,6 +1261,7 @@ export class APIServer {
         this.setupRoutes();
         this.setupTodoManager();
         this.setupMCPResourcesSync();
+        cloudSyncService.start();
         this.setupACPToolCallUpdateHandler();
         this.setupThreadToolBroadcasts();
     }
@@ -2984,6 +2986,12 @@ export class APIServer {
         // Data export/import routes
         this.app.get('/api/data/export', this.exportAllData.bind(this));
         this.app.post('/api/data/import', this.importAllData.bind(this));
+
+        // Cloud sync (experimental)
+        this.app.get('/api/cloud-sync/state', this.getCloudSyncState.bind(this));
+        this.app.post('/api/cloud-sync/enable', this.enableCloudSync.bind(this));
+        this.app.post('/api/cloud-sync/disable', this.disableCloudSync.bind(this));
+        this.app.post('/api/cloud-sync/push-snapshot', this.pushCloudSyncSnapshot.bind(this));
 
         // Usage stats routes
         this.app.get('/api/usage/stats', this.getUsageStats.bind(this));
@@ -11228,7 +11236,7 @@ Always use \`strudel\` as the language identifier for music code blocks.`;
                 // Add ToolSearch tool guidance if available
                 if (selectedTools && 'ToolSearch' in selectedTools) {
                     const toolSearchGuidance = `
-TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (both built-in and MCP tools) using semantic search. **However, always check <available_skills> and use the Skill tool first** — skills are already auto-selected for you. Only use ToolSearch when you need to discover low-level MCP/built-in tools that are NOT covered by any skill.`;
+TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task.`;
                     systemPrompt = `${systemPrompt}\n${toolSearchGuidance}`;
                 }
 
@@ -19383,6 +19391,46 @@ ${result.logs}
             if (!res.headersSent) {
                 res.status(500).json({ error: 'Failed to export data' });
             }
+        }
+    }
+
+    // Cloud sync endpoints (experimental)
+    private getCloudSyncState(_req: express.Request, res: express.Response) {
+        try {
+            res.json(cloudSyncService.getState());
+        } catch (e: any) {
+            res.status(500).json({ error: e?.message || String(e) });
+        }
+    }
+
+    private enableCloudSync(req: express.Request, res: express.Response) {
+        try {
+            const { syncDir } = req.body ?? {};
+            if (typeof syncDir === 'string' && syncDir.trim().length > 0) {
+                cloudSyncService.setSyncDir(syncDir.trim());
+            }
+            const state = cloudSyncService.setEnabled(true);
+            res.json(state);
+        } catch (e: any) {
+            res.status(500).json({ error: e?.message || String(e) });
+        }
+    }
+
+    private disableCloudSync(_req: express.Request, res: express.Response) {
+        try {
+            const state = cloudSyncService.setEnabled(false);
+            res.json(state);
+        } catch (e: any) {
+            res.status(500).json({ error: e?.message || String(e) });
+        }
+    }
+
+    private async pushCloudSyncSnapshot(_req: express.Request, res: express.Response) {
+        try {
+            await cloudSyncService.pushSnapshot();
+            res.json({ success: true });
+        } catch (e: any) {
+            res.status(500).json({ error: e?.message || String(e) });
         }
     }
 

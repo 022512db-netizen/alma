@@ -6,7 +6,46 @@ import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { builtInTools } from './builtInTools';
+import crypto from 'node:crypto';
 import { getPluginToolsInfo } from './pluginTools';
+
+const TOOLSEARCH_CACHE_TTL_MS = 30 * 60 * 1000;
+
+type CachedToolSearch = {
+    expiresAt: number;
+    value: z.infer<typeof toolSearchOutputSchema>;
+};
+
+const toolSearchCache = new Map<string, CachedToolSearch>();
+
+function stableToolsSnapshotHash(mcpTools: MCPToolInfo[], pluginTools: PluginToolInfo[]): string {
+    const payload = {
+        mcp: mcpTools.map(t => ({ id: t.id, name: t.name, serverName: t.serverName })).sort((a, b) => a.id.localeCompare(b.id)),
+        plugin: pluginTools.map(t => ({ id: t.id, pluginId: t.pluginId })).sort((a, b) => a.id.localeCompare(b.id)),
+        builtin: Object.keys(builtInTools)
+            .filter(name => name !== 'ToolSearch')
+            .sort(),
+    };
+
+    return crypto.createHash('sha1').update(JSON.stringify(payload)).digest('hex');
+}
+
+function getCachedResult(cacheKey: string): z.infer<typeof toolSearchOutputSchema> | undefined {
+    const cached = toolSearchCache.get(cacheKey);
+    if (!cached) return undefined;
+    if (Date.now() > cached.expiresAt) {
+        toolSearchCache.delete(cacheKey);
+        return undefined;
+    }
+    return cached.value;
+}
+
+function setCachedResult(cacheKey: string, value: z.infer<typeof toolSearchOutputSchema>): void {
+    toolSearchCache.set(cacheKey, {
+        expiresAt: Date.now() + TOOLSEARCH_CACHE_TTL_MS,
+        value,
+    });
+}
 
 // Tool type enum
 const ToolType = z.enum(['builtin', 'mcp', 'plugin', 'all']);
@@ -155,6 +194,18 @@ This tool uses AI to understand your query and find matching tools semantically.
     outputSchema: zodSchema(toolSearchOutputSchema),
     execute: async ({ query, type = 'all', limit = 20 }) => {
         try {
+            // Get MCP tools
+            const mcpTools = getMCPTools();
+
+            // Get plugin tools
+            const pluginTools = getPluginToolsInfo();
+
+            const toolsHash = stableToolsSnapshotHash(mcpTools, pluginTools);
+            const cacheKey = `${type}|${limit}|${query.trim()}|${toolsHash}`;
+            const cached = getCachedResult(cacheKey);
+            if (cached) {
+                return cached;
+            }
             // Get tool model
             const toolModelResult = await getEffectiveToolModel();
             const toolModelString = toolModelResult.model ?? undefined;
@@ -190,12 +241,6 @@ This tool uses AI to understand your query and find matching tools semantically.
                     error: 'Tool model provider not available',
                 };
             }
-
-            // Get MCP tools
-            const mcpTools = getMCPTools();
-
-            // Get plugin tools
-            const pluginTools = getPluginToolsInfo();
 
             // Build search prompt
             const systemPrompt = buildToolSearchPrompt(mcpTools, pluginTools, type);
@@ -275,12 +320,15 @@ This tool uses AI to understand your query and find matching tools semantically.
                 }
             }
 
-            return {
+            const finalResult = {
                 query,
                 found: results.length,
                 tools: results,
                 reasoning: parsed.reasoning,
             };
+
+            setCachedResult(cacheKey, finalResult);
+            return finalResult;
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
             console.error('[ToolSearch] Error:', error);

@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { useI18n } from '@/hooks';
-import { Loader2, Settings, Bot, MessageSquare, Sparkles, FileText, FolderOpen, Plug, Palette, Brain, Check, Download, Upload } from 'lucide-react';
+import { Loader2, Settings, Bot, MessageSquare, Sparkles, FileText, FolderOpen, Plug, Palette, Brain, Check, Download, Upload, Cloud } from 'lucide-react';
 import JSZip from 'jszip';
 import { cn } from '@/lib/utils';
+import { disableCloudSync, enableCloudSync, getCloudSyncState, pushCloudSyncSnapshot } from '@/services/cloudSyncApiClient';
 
 const API_BASE_URL = `http://localhost:${import.meta.env.VITE_API_PORT || 23001}`;
 
@@ -46,6 +47,26 @@ export function DataSettings() {
     const [isImporting, setIsImporting] = useState(false);
     const [showExportDialog, setShowExportDialog] = useState(false);
     const [exportOptions, setExportOptions] = useState<ExportOptions>(defaultExportOptions);
+
+    const [cloudSyncLoading, setCloudSyncLoading] = useState(false);
+    const [cloudSyncEnabled, setCloudSyncEnabled] = useState<boolean | null>(null);
+    const [cloudSyncDir, setCloudSyncDir] = useState<string>('');
+
+    const refreshCloudSyncState = async () => {
+        try {
+            const state = await getCloudSyncState();
+            setCloudSyncEnabled(state.enabled);
+            setCloudSyncDir(state.syncDir);
+        } catch (e) {
+            console.warn('Failed to load cloud sync state:', e);
+            setCloudSyncEnabled(false);
+        }
+    };
+
+    useEffect(() => {
+        refreshCloudSyncState();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const handleExportOptionChange = (key: keyof ExportOptions) => {
         setExportOptions(prev => ({ ...prev, [key]: !prev[key] }));
@@ -340,6 +361,65 @@ export function DataSettings() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            {/* Cloud Sync (Experimental) */}
+            <Card className="p-6">
+                <div className="flex items-start justify-between gap-4">
+                    <div>
+                        <h3 className="text-lg font-medium flex items-center gap-2">
+                            <Cloud className="size-5" />
+                            {t('settings.data.cloudSync')}
+                        </h3>
+                        <p className="text-sm text-muted-foreground mt-1">{t('settings.data.enableCloudSyncDesc')}</p>
+                        {cloudSyncDir ? <p className="text-xs text-muted-foreground mt-2">{cloudSyncDir}</p> : null}
+                        <p className="text-xs text-muted-foreground mt-2">⚠️ {t('settings.data.experimentalFeature')}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <Button
+                            variant={cloudSyncEnabled ? 'secondary' : 'default'}
+                            disabled={cloudSyncLoading || cloudSyncEnabled === null}
+                            onClick={async () => {
+                                setCloudSyncLoading(true);
+                                try {
+                                    if (cloudSyncEnabled) {
+                                        await disableCloudSync();
+                                    } else {
+                                        await enableCloudSync();
+                                        await pushCloudSyncSnapshot();
+                                    }
+                                    await refreshCloudSyncState();
+                                } catch (e) {
+                                    console.error('Cloud sync toggle failed:', e);
+                                    alert(String(e));
+                                } finally {
+                                    setCloudSyncLoading(false);
+                                }
+                            }}
+                        >
+                            {cloudSyncLoading ? <Loader2 className="size-4 animate-spin" /> : null}
+                            {cloudSyncEnabled ? t('common.disable') : t('settings.data.enableCloudSync')}
+                        </Button>
+                        <Button
+                            variant="outline"
+                            disabled={cloudSyncLoading || !cloudSyncEnabled}
+                            onClick={async () => {
+                                setCloudSyncLoading(true);
+                                try {
+                                    await pushCloudSyncSnapshot();
+                                    await refreshCloudSyncState();
+                                } catch (e) {
+                                    console.error('Cloud sync snapshot failed:', e);
+                                    alert(String(e));
+                                } finally {
+                                    setCloudSyncLoading(false);
+                                }
+                            }}
+                        >
+                            {t('common.refresh')}
+                        </Button>
+                    </div>
+                </div>
+            </Card>
 
             {/* Data Management */}
             <Card className="p-6">
