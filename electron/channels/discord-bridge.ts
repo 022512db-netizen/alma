@@ -521,10 +521,11 @@ CROSS-CHANNEL MESSAGING — Your text reply ONLY goes to THIS channel (${channel
 - \`alma discord send-file <channelId> <filePath> [caption]\` — send a file to another channel
 - \`alma discord list\` — find channel IDs
 
-READING MESSAGES — You CAN read Discord messages:
+READING MESSAGES — You CAN read Discord messages from ANY channel (including group chats):
 - \`alma discord messages <channelId> [--limit N]\` — read recent messages from any channel
 - \`alma discord fetch <channelId> <messageId>\` — read a specific message
 - \`alma discord messages <channelId> --around <messageId>\` — read messages around a specific message
+⚠️ IMPORTANT: You do NOT have group chat messages memorized. When discussing group chat messages in DM, ALWAYS use \`alma discord messages\` to look up the actual message IDs first. NEVER guess or hallucinate message IDs — they will be wrong.
 When the owner says "在群里发/回复" or "go post in the group", you MUST use \`alma discord send\` — just typing text stays in THIS conversation.
 
 VOICE MESSAGES — You can receive and send voice messages:
