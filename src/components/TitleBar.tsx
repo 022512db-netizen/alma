@@ -65,7 +65,16 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
     };
 
     const handleOpenWorkspaceFolder = () => {
-        if (chatThreadInfo?.workspacePath && window.systemFile?.openExternal) {
+        if (!chatThreadInfo?.workspacePath) return;
+
+        // Prefer revealing in Finder/Explorer to avoid issues where opening a directory URL
+        // may not switch focus or may open the wrong handler on some platforms.
+        if (window.systemFile?.showItemInFolder) {
+            window.systemFile.showItemInFolder(chatThreadInfo.workspacePath);
+            return;
+        }
+
+        if (window.systemFile?.openExternal) {
             window.systemFile.openExternal(`file://${chatThreadInfo.workspacePath}`);
         }
     };

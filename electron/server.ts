@@ -3335,10 +3335,7 @@ export class APIServer {
      * Save enabled models for a plugin provider to app settings
      * Uses a lock to prevent race conditions with other settings operations
      */
-    private async savePluginProviderEnabledModels(
-        providerId: string,
-        models: Array<{ id: string; name: string; capabilities?: Record<string, unknown> }>
-    ): Promise<void> {
+    private async savePluginProviderEnabledModels(providerId: string, models: string[]): Promise<void> {
         const releaseLock = await this.acquireSettingsLock();
         try {
             const settings = databaseService.getSettings();
@@ -4161,6 +4158,21 @@ export class APIServer {
                         }))
                     );
 
+                    // Persist fetched models into database so model capabilities are available
+                    // when reopening Settings without needing to click Fetch every time.
+                    // Note: for plugin providers, capabilities are derived from models.dev (or similar)
+                    // and merged at read time with any user overrides.
+                    databaseService.updateProviderAvailableModels(
+                        providerId,
+                        modelsWithCapabilities.map(m => ({
+                            id: m.id,
+                            name: m.name,
+                            // Store auto-detected capabilities for UI display.
+                            // User overrides are stored separately in capabilityOverrides.
+                            capabilities: m.capabilities,
+                        }))
+                    );
+
                     // Get updated plugin provider info for response
                     const pluginProviders = await this.getPluginProvidersForAPI();
                     const updatedProvider = pluginProviders.find(p => p.id === providerId);
@@ -4661,6 +4673,9 @@ export class APIServer {
                     if (!provider.baseURL) {
                         return res.status(400).json({ error: 'Base URL is required for custom providers' });
                     }
+
+                    // Custom/OpenAI-compatible providers often do not implement /models.
+                    // Treat model listing as optional: if it fails, return stored manual models instead of erroring.
                     try {
                         const response = await networkFetch(`${provider.baseURL}/models`, {
                             headers: {
@@ -4680,18 +4695,29 @@ export class APIServer {
                                 }))
                             );
                         } else {
-                            const errorText = await response.text().catch(() => response.statusText);
-                            return res.status(response.status).json({
-                                error: `Failed to fetch models: ${response.status} ${response.statusText}`,
-                                details: errorText,
-                            });
+                            console.warn(`[Models] Custom provider /models returned ${response.status} ${response.statusText}. Falling back to stored models.`);
+                            // Fall through to stored models fallback below
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
-                        console.error('Error fetching custom provider models:', error);
-                        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-                        return res.status(500).json({
-                            error: `Failed to connect to provider: ${errorMessage}`,
-                        });
+                        console.warn('[Models] Error fetching custom provider models, falling back to stored models:', error);
+
+                        const stored = ((provider.availableModels || []) as StoredProviderModel[]).filter(
+                            m => m && typeof m.id === 'string' && m.id.length > 0
+                        );
+
+                        if (stored.length === 0) {
+                            // No stored models to fall back to. Return an empty list so UI can still allow manual input.
+                            modelsWithCapabilities = [];
+                        } else {
+                            modelsWithCapabilities = await Promise.all(
+                                stored.map(async m => ({
+                                    id: m.id,
+                                    name: m.name || m.id,
+                                    capabilities: await getModelCapabilitiesForApi(m.id, 'custom'),
+                                }))
+                            );
+                        }
                     }
                     break;
                 }
@@ -5162,8 +5188,19 @@ export class APIServer {
 
             // Check if this is a plugin provider
             if (providerRegistry.isPluginProvider(providerId)) {
-                // Save to app settings instead of database
-                await this.savePluginProviderEnabledModels(providerId, models);
+                // Save only model IDs to app settings (plugin providers use settings storage)
+                const modelIds = models
+                    .map((m: unknown) => {
+                        if (typeof m === 'string') return m;
+                        if (m && typeof m === 'object' && 'id' in m) {
+                            const obj = m as { id: unknown };
+                            return typeof obj.id === 'string' ? obj.id : String(obj.id);
+                        }
+                        return '';
+                    })
+                    .filter((id: string) => id.length > 0);
+
+                await this.savePluginProviderEnabledModels(providerId, modelIds);
 
                 // Get updated plugin provider info for response
                 const pluginProviders = await this.getPluginProvidersForAPI();
