@@ -132,6 +132,7 @@ export class MessageBridge {
     private activeGenerations = new Map<string, ActiveGeneration>(); // threadId -> generation
     private recentlySentThreads = new Set<string>(); // threadIds that were sent recently (dedup guard)
     private recentlySentMessages = new Map<string, number>(); // "chatId:hash" -> timestamp, prevents same content sent twice to same chat
+    private staleIdRetryCount = new Map<string, number>(); // threadId -> retry count, prevents infinite stale ID recovery loops
     private reconnectTimer: NodeJS.Timeout | null = null;
     private healthCheckTimer: NodeJS.Timeout | null = null;
 
@@ -1824,25 +1825,107 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         const errorModel = data.model || 'unknown';
         debugLog('[MessageBridge] Generation error:', rawError.substring(0, 500), 'model:', errorModel);
 
-        // Auto-recover from stale message ID errors by resetting the thread
-        const isStaleMessageError = rawError.includes('not found') && rawError.includes('msg_');
+        // Detect stale Responses API item ID errors — only check the first line (error message),
+        // NOT the full rawError which includes request body, stack traces, etc. that can
+        // false-positive on "not found" + "msg_" appearing in message content.
+        //
+        // Root cause: OpenAI Responses API returns items with `msg_xxx` IDs. The Vercel AI SDK
+        // stores these in providerMetadata.openai.itemId on UIMessage parts. On subsequent requests,
+        // if store=true, the SDK sends `{ type: "item_reference", id: "msg_xxx" }` instead of full
+        // content. When OpenAI purges these items, the API returns "msg_xxx not found".
+        //
+        // Fix: Strip the stale itemIds from stored messages so the SDK sends full content next time,
+        // then auto-retry the generation. Max 1 retry to prevent infinite loops.
+        const firstErrorLine = rawError.split('\n')[0];
+        const isStaleMessageError = /\bmsg_[a-zA-Z0-9]+\b.*not found|not found.*\bmsg_[a-zA-Z0-9]+\b/i.test(firstErrorLine);
         if (isStaleMessageError) {
-            debugLog('[MessageBridge] Stale message ID detected, resetting thread:', data.threadId);
-            try {
-                // Delete all messages in the corrupted thread
-                const { databaseService } = await import('../database-sqlite');
-                const messages = databaseService.getMessagesByThreadId(data.threadId);
-                for (const msg of messages) {
-                    databaseService.deleteMessage(msg.id);
+            const retryCount = this.staleIdRetryCount.get(data.threadId) || 0;
+            if (retryCount >= 1) {
+                // Already retried once — don't loop. Clear counter and fall through to normal error display.
+                debugLog('[MessageBridge] Stale ID retry already attempted, showing error instead:', data.threadId);
+                this.staleIdRetryCount.delete(data.threadId);
+                // Fall through to normal error handling below
+            } else {
+                this.staleIdRetryCount.set(data.threadId, retryCount + 1);
+                // Auto-clear the counter after 60s to allow future recoveries
+                setTimeout(() => this.staleIdRetryCount.delete(data.threadId), 60_000);
+                debugLog('[MessageBridge] Stale Responses API item ID detected, stripping itemIds from thread:', data.threadId);
+                try {
+                    const messages = databaseService.getMessagesByThreadId(data.threadId);
+                    let strippedCount = 0;
+                    for (const msg of messages) {
+                        const uiMessage = typeof msg.message === 'string' ? JSON.parse(msg.message) : msg.message;
+                        if (!uiMessage?.parts) continue;
+                        let modified = false;
+                        for (const part of uiMessage.parts) {
+                            // Strip itemId from providerMetadata.*.itemId
+                            if (part.providerMetadata) {
+                                for (const key of Object.keys(part.providerMetadata)) {
+                                    if (part.providerMetadata[key]?.itemId) {
+                                        delete part.providerMetadata[key].itemId;
+                                        modified = true;
+                                    }
+                                }
+                            }
+                            // Strip itemId from providerOptions.*.itemId
+                            if (part.providerOptions) {
+                                for (const key of Object.keys(part.providerOptions)) {
+                                    if (part.providerOptions[key]?.itemId) {
+                                        delete part.providerOptions[key].itemId;
+                                        modified = true;
+                                    }
+                                }
+                            }
+                        }
+                        if (modified) {
+                            databaseService.addMessage(data.threadId, uiMessage);
+                            strippedCount++;
+                        }
+                    }
+                    debugLog(`[MessageBridge] Stripped stale itemIds from ${strippedCount} messages in thread ${data.threadId}`);
+
+                    // Find the last assistant message (partial response from failed generation) to retry from
+                    const lastAssistantMsg = [...messages].reverse().find(m => {
+                        const ui = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                        return ui?.role === 'assistant';
+                    });
+
+                    // Auto-retry: re-trigger generation now that stale IDs are stripped
+                    if (this.ws?.readyState === WebSocket.OPEN) {
+                        this.cleanupGeneration(data.threadId);
+                        debugLog('[MessageBridge] Auto-retrying generation after stripping stale itemIds');
+                        this.ws.send(
+                            JSON.stringify({
+                                type: 'generate_response',
+                                data: {
+                                    threadId: data.threadId,
+                                    model: errorModel !== 'unknown' ? errorModel : undefined,
+                                    userMessage: null,
+                                    retryOfMessageId: lastAssistantMsg?.id ?? undefined,
+                                    source: gen.chatId < 0 ? 'telegram-group' : 'telegram',
+                                },
+                            })
+                        );
+                        // Re-register generation tracking for the retry
+                        this.activeGenerations.set(data.threadId, {
+                            chatId: gen.chatId,
+                            threadId: data.threadId,
+                            userMessageId: gen.userMessageId,
+                            accumulatedText: '',
+                            toolStatus: [],
+                            completed: false,
+                            stopTyping: gen.stopTyping,
+                            userMessageText: gen.userMessageText,
+                            startTime: Date.now(),
+                        });
+                        return;
+                    }
+                } catch (err) {
+                    debugLog('[MessageBridge] Failed to strip stale itemIds:', err);
                 }
-                debugLog(`[MessageBridge] Cleared ${messages.length} messages from thread ${data.threadId}`);
-                await this.bot?.sendMessage(gen.chatId, '🔄 对话记录已重置，请重新发送消息~');
-            } catch (err) {
-                debugLog('[MessageBridge] Thread reset failed:', err);
-                await this.bot?.sendMessage(gen.chatId, '❌ 出了点问题，请重新发消息试试');
+                this.cleanupGeneration(data.threadId);
+                return;
             }
-            this.cleanupGeneration(data.threadId);
-            return;
         }
 
         // Extract a short, user-friendly error message with enough detail to be useful
