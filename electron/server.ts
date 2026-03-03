@@ -432,7 +432,6 @@ const PROMPT_CACHE_PROVIDER_OPTIONS: Record<string, Record<string, any>> = {
 };
 
 /** Providers that support explicit prompt caching markers. */
-const CACHE_SUPPORTED_PROVIDERS = ['anthropic', 'openrouter', 'aihubmix', 'custom', 'deepseek', 'copilot'];
 
 /** Providers that require message-level (not content-level) providerOptions for caching. */
 const MESSAGE_LEVEL_CACHE_PROVIDERS = ['anthropic', 'bedrock'];
@@ -462,10 +461,6 @@ function deepMergeProviderOptions(target: Record<string, any>, source: Record<st
  * @returns The messages with cache control markers applied
  */
 const applyCaching = (msgs: ModelMessage[], providerType: string): ModelMessage[] => {
-    if (!CACHE_SUPPORTED_PROVIDERS.includes(providerType)) {
-        return msgs;
-    }
-
     // Get first 2 system messages and last 2 non-system messages
     const systemMessages = msgs.filter(msg => msg.role === 'system').slice(0, 2);
     const nonSystemMessages = msgs.filter(msg => msg.role !== 'system');
@@ -508,9 +503,24 @@ const applyCaching = (msgs: ModelMessage[], providerType: string): ModelMessage[
  * @param providerType - The provider type for cache control
  * @returns SystemModelMessage[] with cache control markers, or the raw string for unsupported providers
  */
-const buildSystemWithCacheControl = (systemPrompt: string, providerType: string): string | SystemModelMessage[] => {
-    if (!CACHE_SUPPORTED_PROVIDERS.includes(providerType)) {
-        return systemPrompt;
+const buildSystemWithCacheControl = (systemPrompt: string, providerType: string): SystemModelMessage[] => {
+    // Only Anthropic/bedrock APIs natively support multi-part system messages.
+    // For all other providers (OpenAI-compatible like MiniMax, DeepSeek, etc.),
+    // splitting into multiple SystemModelMessages produces consecutive {"role":"system"}
+    // entries in the chat completion request — which some providers reject.
+    // ALL providers get cache providerOptions (prompt caching is universal).
+    const MULTI_SYSTEM_PROVIDERS = ['anthropic', 'bedrock'];
+    const supportsMultiSystem = MULTI_SYSTEM_PROVIDERS.some(p => providerType === p || providerType.includes(p));
+
+    if (!supportsMultiSystem) {
+        // Single system message with cache markers — no split
+        return [
+            {
+                role: 'system' as const,
+                content: systemPrompt,
+                providerOptions: PROMPT_CACHE_PROVIDER_OPTIONS,
+            },
+        ];
     }
 
     // Split system prompt into 2 parts for better cache granularity:
@@ -12175,11 +12185,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // providerOptions, so providers like Anthropic never see cache_control on the system prompt.
                 // By passing SystemModelMessage[], the cache markers are preserved.
                 const systemWithCache = buildSystemWithCacheControl(systemPrompt, effectiveProviderType);
-                if (CACHE_SUPPORTED_PROVIDERS.includes(effectiveProviderType)) {
-                    console.log(
-                        `[PromptCache] Applied ephemeral cache markers for ${effectiveProviderType} provider (system: ${Array.isArray(systemWithCache) ? systemWithCache.length + ' parts' : 'string'}, messages: last 2 marked)`
-                    );
-                }
+                console.log(
+                    `[PromptCache] Applied cache markers for ${effectiveProviderType} provider (system: ${systemWithCache.length} part(s), messages: last 2 marked)`
+                );
 
                 // Inject thought signatures for Gemini image generation models
                 // This is required because Gemini API requires thought signatures on all content parts

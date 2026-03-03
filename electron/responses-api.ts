@@ -549,6 +549,16 @@ async function* innerRunStream(body: CreateResponseParams, responseObject: Respo
         messages.push({ role: 'user', content: body.input });
     }
 
+    // Merge consecutive messages with the same role (some providers like MiniMax reject them)
+    for (let i = messages.length - 1; i > 0; i--) {
+        if (messages[i].role === messages[i - 1].role && messages[i].role === 'system') {
+            const prevContent = typeof messages[i - 1].content === 'string' ? messages[i - 1].content : '';
+            const currContent = typeof messages[i].content === 'string' ? messages[i].content : '';
+            messages[i - 1] = { role: 'system', content: `${prevContent}\n\n${currContent}` };
+            messages.splice(i, 1);
+        }
+    }
+
     // Prepare Chat Completion payload
     const payload: ChatCompletionCreateParamsStreaming = {
         model: body.model,
