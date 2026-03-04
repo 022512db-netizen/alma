@@ -1013,11 +1013,12 @@ export function Chat({
 
                 if (enabled) {
                     if (!skillTokenWithBoundary.test(baseInput)) {
-                        finalContent = baseInput ? `${baseInput} ${skillToken}` : skillToken;
+                        const insertedToken = baseInput ? `${baseInput} ${skillToken}` : skillToken;
+                        finalContent = `${insertedToken} `;
                     } else if (baseInput) {
-                        finalContent = baseInput;
+                        finalContent = baseInput.endsWith(' ') ? baseInput : `${baseInput} `;
                     } else {
-                        finalContent = skillToken;
+                        finalContent = `${skillToken} `;
                     }
                 } else {
                     const skillTokenGlobalWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillToken.trim())}(?=\\s|$)`, 'g');

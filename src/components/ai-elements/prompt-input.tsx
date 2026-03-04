@@ -759,7 +759,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                             className="inline-block align-baseline bg-primary/10 ring-1 ring-primary/25 rounded-[3px]"
                             style={{ boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' as never }}
                         >
-                            <span className="relative inline-block ml-[0.14em] mr-[0.24em]">
+                            <span className="relative inline-block ml-[0.14em] mr-[0.44em]">
                                 <span className="text-transparent">{'<'}</span>
                                 <Wand2 className="absolute left-[86%] top-1/2 -translate-x-1/2 -translate-y-1/2 size-[0.62em] text-primary/85" />
                             </span>
