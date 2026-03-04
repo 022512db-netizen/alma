@@ -24,6 +24,7 @@ import {
     Code2,
     AlertCircle,
     SearchIcon,
+    Wand2,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ModelCapabilities } from '@/types/api';
@@ -202,6 +203,8 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
     );
 };
 
+export type SkillToken = { id: string; name: string };
+
 export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
     minHeight?: number;
     maxHeight?: number;
@@ -213,6 +216,8 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
     submitKey?: string;
     /** Use native system caret instead of custom animated caret. Defaults to false. */
     useSystemCaret?: boolean;
+    /** Skill tokens to render as inline badges in the textarea overlay */
+    skillTokens?: SkillToken[];
 };
 
 export type PromptInputTextareaRef = HTMLTextAreaElement & {
@@ -238,6 +243,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             onHeightChange,
             submitKey = 'Enter',
             useSystemCaret = false,
+            skillTokens,
             ...props
         },
         ref
@@ -695,6 +701,78 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         // Keep custom height mode during animation to maintain smooth transition
         const hasCustomHeight = resizable && (height !== null || isAnimatingReset);
 
+        // Build a set of skill token names for fast matching
+        const hasSkillTokens = skillTokens && skillTokens.length > 0;
+
+        // Build overlay content that mirrors textarea text but renders skill tokens as badges
+        const overlayRef = useRef<HTMLDivElement>(null);
+
+        // Sync overlay scroll with textarea
+        const syncOverlayScroll = useCallback(() => {
+            const textarea = internalRef.current;
+            const overlay = overlayRef.current;
+            if (textarea && overlay) {
+                overlay.scrollTop = textarea.scrollTop;
+                overlay.scrollLeft = textarea.scrollLeft;
+            }
+        }, []);
+
+        // Parse text into segments, rendering skill tokens as styled badges
+        // Compute skillTokenNameSet inline (not via useMemo) to avoid stale cache issues
+        // when transitioning from 0 skills to 1 skill
+        const renderOverlayContent = (text: string) => {
+            if (!skillTokens || skillTokens.length === 0) return text;
+
+            const nameSet = new Set(skillTokens.map(s => s.name));
+
+            // Match <skill-name> patterns
+            const parts: Array<{ type: 'text' | 'skill'; content: string }> = [];
+            const regex = /<([^>]+)>/g;
+            let lastIndex = 0;
+            let match;
+
+            while ((match = regex.exec(text)) !== null) {
+                const skillName = match[1];
+                if (nameSet.has(skillName)) {
+                    if (match.index > lastIndex) {
+                        parts.push({ type: 'text', content: text.slice(lastIndex, match.index) });
+                    }
+                    parts.push({ type: 'skill', content: skillName });
+                    lastIndex = match.index + match[0].length;
+                }
+            }
+            if (lastIndex < text.length) {
+                parts.push({ type: 'text', content: text.slice(lastIndex) });
+            }
+            if (parts.length === 0) {
+                parts.push({ type: 'text', content: text });
+            }
+
+            return parts.map((part, i) => {
+                if (part.type === 'skill') {
+                    // Render skill token as a rich inline badge
+                    // Use ring (box-shadow) instead of border to avoid layout shift / cursor misalignment
+                    // Angle brackets hidden, wand icon overlaid on '<' position
+                    return (
+                        <span
+                            key={i}
+                            className="inline-block align-baseline bg-primary/10 ring-1 ring-primary/25 rounded-[3px]"
+                            style={{ boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' as never }}
+                        >
+                            <span className="relative inline-block ml-[0.14em] mr-[0.24em]">
+                                <span className="text-transparent">{'<'}</span>
+                                <Wand2 className="absolute left-[86%] top-1/2 -translate-x-1/2 -translate-y-1/2 size-[0.62em] text-primary/85" />
+                            </span>
+                            <span className="text-primary">{part.content}</span>
+                            <span className="text-transparent -ml-[0.26em]">{'>'}</span>
+                        </span>
+                    );
+                }
+                // Preserve whitespace and newlines exactly like textarea
+                return <span key={i}>{part.content}</span>;
+            });
+        };
+
         return (
             <div ref={wrapperRef} className="relative overflow-hidden">
                 {/* Resize handle at the top */}
@@ -720,7 +798,17 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                         isAnimatingReset && 'transition-[height] duration-200 ease-out',
                         className
                     )}
-                    style={hasCustomHeight ? { height: `${height ?? defaultHeight}px` } : undefined}
+                    style={{
+                        ...(hasCustomHeight ? { height: `${height ?? defaultHeight}px` } : {}),
+                        // Make text transparent when overlay is active, keep caret visible
+                        ...(hasSkillTokens
+                            ? {
+                                  color: 'transparent',
+                                  WebkitTextFillColor: 'transparent',
+                                  caretColor: useSystemCaret ? 'var(--foreground)' : 'transparent',
+                              }
+                            : {}),
+                    }}
                     name="message"
                     onChange={e => {
                         onChange?.(e);
@@ -757,7 +845,10 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     onKeyUp={() => setTimeout(updateCaretPosition, 0)}
                     onMouseUp={() => setTimeout(updateCaretPosition, 0)}
                     onSelect={() => setTimeout(updateCaretPosition, 0)}
-                    onScroll={scheduleCaretUpdate}
+                    onScroll={() => {
+                        scheduleCaretUpdate();
+                        syncOverlayScroll();
+                    }}
                     onFocus={() => {
                         setIsFocused(true);
                         setTimeout(updateCaretPosition, 0);
@@ -768,7 +859,25 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     placeholder={placeholder}
                     {...props}
                 />
-                {!useSystemCaret && <div ref={caretRef} className={cn('prompt-custom-caret', !isFocused && 'invisible')} />}
+                {/* Overlay for rendering skill token badges - always rendered to avoid first-skill mount timing issues */}
+                <div
+                    ref={overlayRef}
+                    className={cn(
+                        'absolute inset-x-0 z-10 p-3 pointer-events-none overflow-hidden whitespace-pre-wrap break-words text-base text-foreground md:text-sm',
+                        !hasSkillTokens && 'invisible'
+                    )}
+                    style={{
+                        // Match textarea top offset: resize handle is h-1.5 (6px)
+                        top: resizable ? '6px' : '0',
+                        bottom: '0',
+                        wordBreak: 'break-word',
+                        overflowWrap: 'break-word',
+                    }}
+                    aria-hidden="true"
+                >
+                    {hasSkillTokens ? renderOverlayContent((props.value as string) || '') : null}
+                </div>
+                {!useSystemCaret && <div ref={caretRef} className={cn('prompt-custom-caret', !isFocused && 'invisible')} style={{ zIndex: 20 }} />}
             </div>
         );
     }
@@ -1472,6 +1581,42 @@ export const PromptInputAttachments = ({ attachments, onRemove, className }: Pro
         <div className={cn('flex flex-wrap gap-2 px-3 pt-3', className)}>
             {attachments.map((attachment, index) => (
                 <AttachmentItem key={index} attachment={attachment} index={index} onRemove={onRemove} />
+            ))}
+        </div>
+    );
+};
+
+// Inline skill badges for slash-command selected skills
+export type PromptInputSkillsProps = {
+    skills: Array<{ id: string; name: string }>;
+    onRemove: (id: string) => void;
+    className?: string;
+};
+
+export const PromptInputSkills = ({ skills, onRemove, className }: PromptInputSkillsProps) => {
+    if (skills.length === 0) return null;
+
+    return (
+        <div className={cn('flex flex-wrap gap-1.5 px-3 pt-3', className)}>
+            {skills.map(skill => (
+                <span
+                    key={skill.id}
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                >
+                    <Wand2 className="size-3" />
+                    {skill.name}
+                    <button
+                        type="button"
+                        onClick={e => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onRemove(skill.id);
+                        }}
+                        className="ml-0.5 rounded-full p-0.5 hover:bg-primary/20 transition-colors"
+                    >
+                        <XIcon className="size-3" />
+                    </button>
+                </span>
             ))}
         </div>
     );

@@ -8686,6 +8686,7 @@ export class APIServer {
                                 source,
                                 noTools,
                                 ephemeralModel,
+                                userMessageMetadata,
                             } = payload.data;
 
                             // Resolve model: prefer payload, fallback to thread model, then default
@@ -8710,6 +8711,7 @@ export class APIServer {
                                 source,
                                 noTools,
                                 ephemeralModel,
+                                userMessageMetadata,
                             });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
@@ -10083,6 +10085,7 @@ ${memoryList}`;
             source?: string;
             noTools?: boolean;
             ephemeralModel?: boolean;
+            userMessageMetadata?: Record<string, unknown>;
         }
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
@@ -10125,7 +10128,10 @@ ${memoryList}`;
                 };
             }
 
-            const [savedUserMessage] = databaseService.addMessage(threadId, uiMessage, userInsertOptions);
+            const [savedUserMessage] = databaseService.addMessage(threadId, uiMessage, {
+                ...userInsertOptions,
+                ...(opts?.userMessageMetadata ? { metadata: opts.userMessageMetadata as any } : {}),
+            });
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
 
             // Assign user message ID for snapshot association

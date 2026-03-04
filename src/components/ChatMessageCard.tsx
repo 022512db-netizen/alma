@@ -611,6 +611,7 @@ interface TextPartProps {
     isStreaming: boolean;
     artifacts: Artifact[];
     searchResults?: WebSearchResultItem[];
+    slashSelectedSkills?: Array<{ id: string; name: string }>;
 }
 
 // Delayed Christmas control to avoid conflicts with streaming markdown renderer
@@ -645,29 +646,103 @@ function renderTextWithChristmasControl(text: string, renderContent: (content: s
     );
 }
 
-const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts, searchResults = [] }: TextPartProps) {
+const MemoizedTextPart = memo(function MemoizedTextPart({
+    messageId,
+    partIndex,
+    text,
+    isUser,
+    isStreaming,
+    artifacts,
+    searchResults = [],
+    slashSelectedSkills,
+}: TextPartProps) {
     if (isUser) {
         // Parse quote from user message
         const { quote, remainingText } = parseQuoteFromText(text);
 
+        // Render text with inline skill badges if present
+        const renderUserText = (content: string) => {
+            if (!slashSelectedSkills || slashSelectedSkills.length === 0) {
+                return (
+                    <ReactMarkdown
+                        components={{
+                            p: ({ children }) => <span className="inline">{children}</span>,
+                            strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                            em: ({ children }) => <em>{children}</em>,
+                            code: ({ children }) => <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>,
+                            a: ({ href, children }) => (
+                                <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline hover:no-underline">
+                                    {children}
+                                </a>
+                            ),
+                        }}
+                    >
+                        {content}
+                    </ReactMarkdown>
+                );
+            }
+
+            // Parse <skill-name> patterns and render as inline badges
+            const skillNameSet = new Set(slashSelectedSkills.map(s => s.name));
+            const regex = /<([^>]+)>/g;
+            const segments: Array<{ type: 'text' | 'skill'; content: string }> = [];
+            let lastIndex = 0;
+            let match;
+
+            while ((match = regex.exec(content)) !== null) {
+                const skillName = match[1];
+                if (skillNameSet.has(skillName)) {
+                    if (match.index > lastIndex) {
+                        segments.push({ type: 'text', content: content.slice(lastIndex, match.index) });
+                    }
+                    segments.push({ type: 'skill', content: skillName });
+                    lastIndex = match.index + match[0].length;
+                }
+            }
+            if (lastIndex < content.length) {
+                segments.push({ type: 'text', content: content.slice(lastIndex) });
+            }
+            if (segments.length === 0) {
+                segments.push({ type: 'text', content });
+            }
+
+            return segments.map((segment, i) => {
+                if (segment.type === 'skill') {
+                    return (
+                        <span
+                            key={i}
+                            className="inline-flex items-center gap-0.5 rounded border border-primary/30 bg-primary/10 px-1 py-px text-xs font-medium text-primary align-baseline"
+                        >
+                            <Wand2 className="size-3" />
+                            {segment.content}
+                        </span>
+                    );
+                }
+                return (
+                    <ReactMarkdown
+                        key={i}
+                        components={{
+                            p: ({ children }) => <span className="inline">{children}</span>,
+                            strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                            em: ({ children }) => <em>{children}</em>,
+                            code: ({ children }) => <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>,
+                            a: ({ href, children }) => (
+                                <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline hover:no-underline">
+                                    {children}
+                                </a>
+                            ),
+                        }}
+                    >
+                        {segment.content}
+                    </ReactMarkdown>
+                );
+            });
+        };
+
         return (
             <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words prose prose-sm dark:prose-invert max-w-none">
                 {quote && <UserMessageQuote quote={quote} />}
-                <ReactMarkdown
-                    components={{
-                        p: ({ children }) => <span className="inline">{children}</span>,
-                        strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-                        em: ({ children }) => <em>{children}</em>,
-                        code: ({ children }) => <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>,
-                        a: ({ href, children }) => (
-                            <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline hover:no-underline">
-                                {children}
-                            </a>
-                        ),
-                    }}
-                >
-                    {remainingText}
-                </ReactMarkdown>
+                {renderUserText(remainingText)}
             </div>
         );
     }
@@ -1295,6 +1370,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                             isStreaming={showCursor}
                                             artifacts={artifacts}
                                             searchResults={allSearchResults}
+                                            slashSelectedSkills={message.message.role === 'user' ? message.metadata?.slashSelectedSkills : undefined}
                                         />
                                     );
                                 }

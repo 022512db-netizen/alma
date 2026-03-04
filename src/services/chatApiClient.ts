@@ -219,6 +219,7 @@ class ChatAPIClient {
             reasoningEffort?: ReasoningEffort;
             enabledMCPServerIds?: string[];
             replaceMessageId?: string;
+            userMessageMetadata?: Record<string, unknown>;
         }
     ) {
         const ws = this.threadSyncWs;
@@ -235,6 +236,7 @@ class ChatAPIClient {
                         tools: options?.tools,
                         reasoningEffort: options?.reasoningEffort,
                         enabledMCPServerIds: options?.enabledMCPServerIds,
+                        userMessageMetadata: options?.userMessageMetadata,
                     },
                 })
             );

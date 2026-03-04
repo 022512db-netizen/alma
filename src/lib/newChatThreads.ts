@@ -265,6 +265,7 @@ class NewChatThreadManager {
             enabledMCPServerIds?: string[];
             replaceMessageId?: string;
             fromQuickChat?: boolean;
+            userMessageMetadata?: Record<string, unknown>;
         }
     ): Promise<void> {
         try {
