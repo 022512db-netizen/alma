@@ -169,6 +169,8 @@ export interface ChatThreadMetadata {
     // GTD fields for advanced sidebar mode
     gtdStatus?: GTDStatus;
     labelIds?: string[]; // Array of label IDs assigned to this thread
+    // Cron job threads (hidden from sidebar)
+    isCron?: boolean;
 }
 
 export interface ChatThread {

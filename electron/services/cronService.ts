@@ -608,6 +608,9 @@ export class CronService {
         const thread = databaseService.createThread(`⏰ Cron: ${job.name}`, model, this.getDefaultWorkspaceId());
         const threadId = thread.id;
 
+        // Mark as cron thread so it's hidden from sidebar
+        databaseService.updateThread(threadId, { metadata: { isCron: true } });
+
         // Track for response handling
         this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id });
 

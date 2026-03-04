@@ -1164,6 +1164,11 @@ class StreamingDeltaTracker {
 // Global delta tracker instance
 const streamingDeltaTracker = new StreamingDeltaTracker();
 
+/** Check if a thread is a cron job thread (by metadata flag or legacy title prefix) */
+function isCronThread(t: { title: string; metadata: any }): boolean {
+    return !!(t.metadata as any)?.isCron || t.title.startsWith('⏰ Cron:');
+}
+
 export class APIServer {
     private app: express.Application;
     private server: import('http').Server | null = null;
@@ -6842,18 +6847,19 @@ export class APIServer {
         try {
             const threads = databaseService.getAllThreads();
             const showExternal = req.query.showExternal === 'true';
-            // Filter out threads created by Telegram/Discord/Feishu channel mappings (hide from UI by default)
+            // Filter out threads created by Telegram/Discord/Feishu channel mappings and cron jobs (hide from UI by default)
             if (!showExternal) {
                 const sqlite = databaseService.getSqlite();
                 if (sqlite) {
                     const mappedThreadIds = new Set(
                         (sqlite.prepare('SELECT thread_id FROM channel_mappings').all() as Array<{ thread_id: string }>).map(r => r.thread_id)
                     );
-                    const filtered = threads.filter(t => !mappedThreadIds.has(t.id));
+                    const filtered = threads.filter(t => !mappedThreadIds.has(t.id) && !isCronThread(t));
                     return res.json(filtered);
                 }
             }
-            res.json(threads);
+            // Still filter cron threads even when showExternal is true
+            res.json(threads.filter(t => !isCronThread(t)));
         } catch (error) {
             console.error('Error getting threads:', error);
             res.status(500).json({ error: 'Failed to get threads' });
@@ -13426,6 +13432,16 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     // This can happen when the stream ends normally but onError was called
                     if (capturedStreamError) {
                         console.error('Stream completed but error was captured:', capturedStreamError);
+
+                        // If this is a token limit error, throw it so the outer retry loop
+                        // can attempt auto-compaction before giving up
+                        if (this.isTokenLimitError(capturedStreamError)) {
+                            console.log('[TokenLimit] Captured stream error is a token limit error, throwing for retry with compaction');
+                            const tokenLimitError = new Error('TOKEN_LIMIT_ERROR');
+                            (tokenLimitError as any).originalError = capturedStreamError;
+                            throw tokenLimitError;
+                        }
+
                         const errorText = this.formatGenerationError(capturedStreamError);
                         this.broadcastThreadSync('generation_error', {
                             threadId,
