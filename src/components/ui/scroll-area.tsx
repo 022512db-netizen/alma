@@ -3,7 +3,12 @@ import * as ScrollAreaPrimitive from '@radix-ui/react-scroll-area';
 
 import { cn } from '@/lib/utils';
 
-function ScrollArea({ className, children, ...props }: React.ComponentProps<typeof ScrollAreaPrimitive.Root>) {
+function ScrollArea({
+    className,
+    children,
+    scrollHorizontal,
+    ...props
+}: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & { scrollHorizontal?: boolean }) {
     return (
         <ScrollAreaPrimitive.Root data-slot="scroll-area" className={cn('relative overflow-hidden', className)} {...props}>
             <ScrollAreaPrimitive.Viewport
@@ -13,6 +18,7 @@ function ScrollArea({ className, children, ...props }: React.ComponentProps<type
                 {children}
             </ScrollAreaPrimitive.Viewport>
             <ScrollBar />
+            {scrollHorizontal && <ScrollBar orientation="horizontal" />}
             <ScrollAreaPrimitive.Corner />
         </ScrollAreaPrimitive.Root>
     );
