@@ -6845,6 +6845,14 @@ export class APIServer {
     // Chat thread CRUD methods
     private getThreads(req: express.Request, res: express.Response) {
         try {
+            // Support fetching specific threads by IDs
+            const idsParam = req.query.ids;
+            if (typeof idsParam === 'string' && idsParam.length > 0) {
+                const ids = idsParam.split(',').filter(Boolean);
+                const threads = databaseService.getThreadsByIds(ids);
+                return res.json(threads);
+            }
+
             const threads = databaseService.getAllThreads();
             const showExternal = req.query.showExternal === 'true';
             // Filter out threads created by Telegram/Discord/Feishu channel mappings and cron jobs (hide from UI by default)

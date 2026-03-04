@@ -1918,6 +1918,15 @@ export class DatabaseService {
         return result;
     }
 
+    getThreadsByIds(ids: string[]): ChatThread[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        if (ids.length === 0) return [];
+
+        return this.db.select().from(chatThreads).where(inArray(chatThreads.id, ids)).all();
+    }
+
     getMessageById(id: string): ChatMessage | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
