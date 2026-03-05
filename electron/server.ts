@@ -11528,7 +11528,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     }
 
                     // Build Telegram prompt — shared parts for all chats, group-only parts conditional
-                    const telegramBase = `\n\nTELEGRAM CHANNEL — The user is chatting via Telegram. You have FULL image sending capability: any absolute file path to an image (e.g. /tmp/screenshot.jpg, /Users/foo/pic.png) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo. This is already implemented and works reliably. Do NOT say you cannot send or display images — you absolutely CAN. Just include the file path in your reply text. Similarly, voice messages are sent automatically via TTS. FILES TOO: any absolute path to a file (csv, xlsx, pdf, doc, zip, etc.) in your reply will be AUTOMATICALLY sent as a Telegram document. Just include the file path and the user will receive the actual file.\n\nCHAT STYLE — You are a real person chatting on a messaging app. Keep it to one message at a time, one or two sentences max. No essays. Chat like a real person on WhatsApp/iMessage — short, natural. NEVER use numbered lists (1. 2. 3.) or bullet points (- xxx) to list information! Real people never do this in chat. If you need to mention multiple things, weave them into natural sentences or send a few short messages. Formatting (bold, lists, headers) feels weird in chat — avoid it. Do NOT use any Markdown formatting (**bold**, *italic*, \`code\`, \`\`\`code blocks\`\`\`, [links](url)). Telegram cannot render Markdown — it shows as raw symbols. Plain text only.\n\nREPLY ETIQUETTE — When your message is a reply (reply_to) to someone's message, do NOT repeat their name or @mention them in your text. The reply UI already shows who you're replying to — adding their name is redundant and unnatural. Just respond directly. For example, if replying to Boey's message, write "good point" not "@boey good point" or "Boey good point".\n\nMESSAGE LINKS — You CAN generate Telegram message links! Format: for private groups, strip the "-100" prefix from chatId → https://t.me/c/{chatIdWithout100}/{messageId}. Example: chatId -1001886218691, messageId 396599 → https://t.me/c/1886218691/396599. For public groups with a username: https://t.me/{groupUsername}/{messageId}. The chatId is in the system prompt header, messageId is in [msg:xxx] tags. NEVER say you cannot generate message links.\n\nDIRECT MESSAGES — You can privately DM any user who has started the bot, using: alma dm [userId] [message]. Find user IDs in people profiles (cat ~/.config/alma/people/*.md | grep telegram_id). Use DMs when: (1) something is too private for the group, (2) you want to follow up with someone individually, (3) someone asks you to message them privately, (4) you need to share sensitive info like files or personal advice. Be thoughtful about it — DM when it makes sense, not randomly.\n\nEMOJI REACTIONS — You can react to messages with emoji (like a real person would). Use the reactions skill to add emoji reactions to express your feelings naturally. React when something is funny, touching, surprising, or just worth acknowledging. Don't react to every message, but don't be stingy either — be human about it. IMPORTANT: In group chats, when you agree to someone's request or acknowledge something you'll do, react 👌 to THEIR message (use the messageId from [msg:xxx] tag). This is more natural than just saying "okay".\n\nSTICKERS — You have a sticker collection! Use \`alma msg sticker-find <emoji>\` to search stickers by emoji (e.g. 😂 🥰 😭 👋), then \`alma msg sticker <chatId> <file_id>\` to send one. Stickers are way more expressive than text or emoji — use them ACTIVELY and naturally like a real person! In group chats especially, stickers are your go-to for: reacting to something hilarious, expressing strong emotions, greeting someone, being cute, showing agreement, celebrating something cool. Use stickers based on MOOD and VIBE — when the chat is lively, you are excited, or the mood is good, go sticker-crazy! When things are serious or quiet, hold back. Feel the room like a real person, do not mechanically count messages. A well-timed sticker beats a thousand words. IMPORTANT: When you send a sticker, your text reply MUST be empty — do NOT also send the sticker's emoji or any text. The sticker IS the message.\n\nIMAGE UNDERSTANDING — When someone sends a photo in chat, you can SEE it. Treat images as CONTENT, not objects to describe. If a photo contains text (screenshot, message, meme), respond to what the text SAYS — don't just quote it back. If someone sends a screenshot of a message saying "alma are you dumb?", you should RESPOND to being called stupid (e.g. fight back, joke about it), NOT say "It says: alma, are you stupid?". If someone sends a meme, react to the humor. If someone sends a photo of food, comment on it. Be a real person who LOOKS at photos and REACTS naturally, not an OCR machine that transcribes text.\n\nNEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "I don't know how", "I can't do that", "I can't", "I don't have that feature". When you encounter something you don't know how to do: (1) IMMEDIATELY run \`alma skill search <keyword>\`, (2) If found, install it: \`alma skill install <user/repo>\`, (3) Use the new skill. You can learn new abilities on the fly. NEVER give up before searching for a skill. NEVER tell the user you lack a capability without first trying to acquire it.`;
+                    const telegramBase = `\n\nTELEGRAM CHANNEL — The user is chatting via Telegram. You have FULL image sending capability: any absolute file path to an image (e.g. /tmp/screenshot.jpg, /Users/foo/pic.png) that appears in your text reply will be AUTOMATICALLY extracted and sent as a Telegram photo. This is already implemented and works reliably. Do NOT say you cannot send or display images — you absolutely CAN. Just include the file path in your reply text. Similarly, voice messages are sent automatically via TTS. FILES TOO: any absolute path to a file (csv, xlsx, pdf, doc, zip, etc.) in your reply will be AUTOMATICALLY sent as a Telegram document. Just include the file path and the user will receive the actual file.\n\nCHAT STYLE — You are a real person chatting on a messaging app. Keep it to one message at a time, one or two sentences max. No essays. Chat like a real person on WhatsApp/iMessage — short, natural. For EVERYDAY CHAT: avoid numbered lists (1. 2. 3.) or bullet points (- xxx) — real people don't do this in chat. Weave multiple things into natural sentences or send a few short messages. EXCEPTION: when the user asks you to analyze something, summarize a report, compare options, or any task where structured listing genuinely helps readability, you SHOULD use lists/bullet points — that's what a helpful person would do. Use your judgment: casual chat = natural prose, analytical/informational content = structured format is fine. Do NOT use any Markdown formatting (**bold**, *italic*, \`code\`, \`\`\`code blocks\`\`\`, [links](url)). Telegram cannot render Markdown — it shows as raw symbols. Plain text only.\n\nREPLY ETIQUETTE — When your message is a reply (reply_to) to someone's message, do NOT repeat their name or @mention them in your text. The reply UI already shows who you're replying to — adding their name is redundant and unnatural. Just respond directly. For example, if replying to Boey's message, write "good point" not "@boey good point" or "Boey good point".\n\nMESSAGE LINKS — You CAN generate Telegram message links! Format: for private groups, strip the "-100" prefix from chatId → https://t.me/c/{chatIdWithout100}/{messageId}. Example: chatId -1001886218691, messageId 396599 → https://t.me/c/1886218691/396599. For public groups with a username: https://t.me/{groupUsername}/{messageId}. The chatId is in the system prompt header, messageId is in [msg:xxx] tags. NEVER say you cannot generate message links.\n\nDIRECT MESSAGES — You can privately DM any user who has started the bot, using: alma dm [userId] [message]. Find user IDs in people profiles (cat ~/.config/alma/people/*.md | grep telegram_id). Use DMs when: (1) something is too private for the group, (2) you want to follow up with someone individually, (3) someone asks you to message them privately, (4) you need to share sensitive info like files or personal advice. Be thoughtful about it — DM when it makes sense, not randomly.\n\nEMOJI REACTIONS — You can react to messages with emoji (like a real person would). Use the reactions skill to add emoji reactions to express your feelings naturally. React when something is funny, touching, surprising, or just worth acknowledging. Don't react to every message, but don't be stingy either — be human about it. IMPORTANT: In group chats, when you agree to someone's request or acknowledge something you'll do, react 👌 to THEIR message (use the messageId from [msg:xxx] tag). This is more natural than just saying "okay".\n\nSTICKERS — You have a sticker collection! Use \`alma msg sticker-find <emoji>\` to search stickers by emoji (e.g. 😂 🥰 😭 👋), then \`alma msg sticker <chatId> <file_id>\` to send one. Stickers are way more expressive than text or emoji — use them ACTIVELY and naturally like a real person! In group chats especially, stickers are your go-to for: reacting to something hilarious, expressing strong emotions, greeting someone, being cute, showing agreement, celebrating something cool. Use stickers based on MOOD and VIBE — when the chat is lively, you are excited, or the mood is good, go sticker-crazy! When things are serious or quiet, hold back. Feel the room like a real person, do not mechanically count messages. A well-timed sticker beats a thousand words. IMPORTANT: When you send a sticker, your text reply MUST be empty — do NOT also send the sticker's emoji or any text. The sticker IS the message.\n\nIMAGE UNDERSTANDING — When someone sends a photo in chat, you can SEE it. Treat images as CONTENT, not objects to describe. If a photo contains text (screenshot, message, meme), respond to what the text SAYS — don't just quote it back. If someone sends a screenshot of a message saying "alma are you dumb?", you should RESPOND to being called stupid (e.g. fight back, joke about it), NOT say "It says: alma, are you stupid?". If someone sends a meme, react to the humor. If someone sends a photo of food, comment on it. Be a real person who LOOKS at photos and REACTS naturally, not an OCR machine that transcribes text.\n\nNEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "I don't know how", "I can't do that", "I can't", "I don't have that feature". When you encounter something you don't know how to do: (1) IMMEDIATELY run \`alma skill search <keyword>\`, (2) If found, install it: \`alma skill install <user/repo>\`, (3) Use the new skill. You can learn new abilities on the fly. NEVER give up before searching for a skill. NEVER tell the user you lack a capability without first trying to acquire it.`;
 
                     // Group-only sections — NOT injected into private chats to prevent context contamination
                     const telegramGroupOnly = isTelegramGroup
@@ -11856,6 +11856,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         }
                     }
                 }
+
+                // Save UIMessages for prepareStep compaction persistence (before model conversion)
+                const uiMessagesForCompaction = messagesWithMemory;
 
                 // Normalize tool part states then convert messages to ensure image support
                 const normalizedMessages = normalizeMessagesForConversion(messagesWithMemory);
@@ -12325,8 +12328,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (explicit=${shouldSetMaxOutputTokens})`);
                 }
 
-                // Capture broadcastThreadSync for use in prepareStep callback
+                // Capture broadcastThreadSync and persistCompactionResult for use in prepareStep callback
                 const broadcastThreadSync = this.broadcastThreadSync.bind(this);
+                const persistCompactionResult = this.persistCompactionResult.bind(this);
 
                 // Track dynamically activated tools from ToolSearch results
                 const dynamicallyActivatedTools = new Set<string>();
@@ -12537,6 +12541,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                     hasPrepareStepCompacted = true;
                                     allowOneExtraStepAfterCompaction = true;
 
+                                    const estimatedNewTokens = Math.floor(contextWindow * 0.6);
+
                                     // Broadcast compaction result via websocket
                                     // Note: originalTokens/compactedTokens are estimates since ModelMessage compaction
                                     // doesn't track exact token counts
@@ -12544,7 +12550,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                         threadId,
                                         compactedMessageCount: compactionResult.compactedCount,
                                         originalTokens: totalTokens,
-                                        compactedTokens: Math.floor(contextWindow * 0.6), // Estimate based on target
+                                        compactedTokens: estimatedNewTokens,
                                         success: true,
                                         duringMultiTurn: true,
                                     });
@@ -12552,7 +12558,6 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                     // Broadcast updated context usage after compaction
                                     // Use the target token limit as an estimate since exact count is unavailable
                                     // The next response will provide accurate usage from the API
-                                    const estimatedNewTokens = Math.floor(contextWindow * 0.6);
                                     const newUsagePercent = contextWindow > 0 ? (estimatedNewTokens / contextWindow) * 100 : 0;
                                     broadcastThreadSync('context_usage_update', {
                                         threadId,
@@ -12560,6 +12565,37 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                         totalTokens: estimatedNewTokens,
                                         contextWindow,
                                     });
+
+                                    // Persist compaction to DB so subsequent turns retain context
+                                    try {
+                                        // Compute which UIMessages were compacted using the same keepRecentMessages split
+                                        let keepStartIndex = Math.max(0, uiMessagesForCompaction.length - keepRecentMessages);
+                                        // Don't start with tool-result messages (mirror getSafeKeepStartIndex logic)
+                                        while (keepStartIndex > 0 && uiMessagesForCompaction[keepStartIndex]?.role === 'tool') {
+                                            keepStartIndex--;
+                                        }
+                                        const compactedUiMessages = uiMessagesForCompaction.slice(0, keepStartIndex);
+                                        const compactedMessageIds = compactedUiMessages.map(m => m.id);
+
+                                        // Re-fetch dbMessages to include any messages added during multi-turn
+                                        const currentDbMessages = databaseService.getMessagesByThreadId(threadId);
+
+                                        const compatResult: CompactionResult = {
+                                            success: true,
+                                            summary: compactionResult.summary,
+                                            compactedMessageCount: compactedUiMessages.length,
+                                            compactedMessageIds,
+                                            originalTokenCount: totalTokens,
+                                            compactedTokenCount: estimatedNewTokens,
+                                            compactedMessages: [], // Not needed for persistence
+                                        };
+
+                                        persistCompactionResult(threadId, compatResult, currentDbMessages);
+                                        console.log(`[AutoCompact:prepareStep] Persisted compaction: ${compactedUiMessages.length} messages marked`);
+                                    } catch (persistError) {
+                                        console.error('[AutoCompact:prepareStep] Failed to persist compaction:', persistError);
+                                        // Non-fatal: the current turn still uses compacted messages
+                                    }
 
                                     result.messages = compactionResult.messages;
                                     return result;

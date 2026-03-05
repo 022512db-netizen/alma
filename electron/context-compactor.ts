@@ -403,6 +403,8 @@ export interface ModelMessageCompactionResult {
     messages: ModelMessage[];
     /** Number of messages that were compacted */
     compactedCount: number;
+    /** Generated summary text */
+    summary: string;
 }
 
 /**
@@ -525,6 +527,7 @@ export async function compactModelMessages(
         return {
             messages: compactedMessages,
             compactedCount: messagesToCompact.length,
+            summary: result.text,
         };
     } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error during compaction';
