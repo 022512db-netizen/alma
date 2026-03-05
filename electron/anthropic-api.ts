@@ -538,9 +538,12 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
                 }
 
                 if (toolCalls.length > 0) {
+                    // Some OpenAI-compatible providers (e.g. OneAPI) reject assistant messages that have
+                    // tool_calls with empty/null content. Use a single whitespace as a safe placeholder.
+                    const safeContent = textParts.length > 0 ? textParts.join('\n') : ' ';
                     messages.push({
                         role: 'assistant',
-                        content: textParts.length > 0 ? textParts.join('\n') : null,
+                        content: safeContent,
                         tool_calls: toolCalls,
                     });
                 } else if (textParts.length > 0) {
