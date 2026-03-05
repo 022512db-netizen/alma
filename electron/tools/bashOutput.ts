@@ -1,6 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { getShellSnapshot } from './shellManager';
+import { getShellSnapshot, listBackgroundShells } from './shellManager';
 
 const bashOutputInputSchema = z.object({
     bash_id: z.string(),
@@ -42,7 +42,13 @@ export const bashOutputTool = tool<z.infer<typeof bashOutputInputSchema>, z.infe
     execute: async ({ bash_id, filter }) => {
         const snapshot = getShellSnapshot(bash_id);
         if (!snapshot) {
-            throw new Error(`Background shell ${bash_id} not found.`);
+            // Give a helpful hint for long-running commands that were auto-backgrounded
+            const shells = listBackgroundShells();
+            const hint = shells
+                .slice(-10)
+                .map(s => `${s.id} ${s.command}`)
+                .join('\n');
+            throw new Error(`Background shell ${bash_id} not found. Recent shells:\n${hint}`);
         }
         return {
             bash_id,

@@ -38,6 +38,22 @@ function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
 const OUTPUT_LIMIT = 200_000;
 const backgroundShells = new Map<string, BackgroundShell>();
 
+export type BackgroundShellMeta = {
+    id: string;
+    command: string;
+    description?: string;
+    startTime: number;
+};
+
+export function listBackgroundShells(): BackgroundShellMeta[] {
+    return Array.from(backgroundShells.values()).map(s => ({
+        id: s.id,
+        command: s.command,
+        description: s.description,
+        startTime: s.startTime,
+    }));
+}
+
 export type BackgroundShellSnapshot = {
     id: string;
     command: string;
