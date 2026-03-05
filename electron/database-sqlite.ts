@@ -2280,12 +2280,13 @@ export class DatabaseService {
             return [updated, true];
         }
 
+        const resolvedMetadata = options?.metadata ?? {};
         const newMessage: NewChatMessage = {
             id: messageId,
             threadId,
             message: uiMesssage,
             timestamp: new Date().toISOString(),
-            metadata: options?.metadata ?? {},
+            metadata: resolvedMetadata && typeof resolvedMetadata === 'object' ? resolvedMetadata : {},
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
             parentId: options?.parentId ?? null,
@@ -4409,7 +4410,7 @@ export class DatabaseService {
             parentId: null,
             slotId: null,
             depth: 0,
-            metadata: data.metadata || {},
+            metadata: data.metadata && typeof data.metadata === 'object' ? data.metadata : {},
         };
 
         return this.db.insert(chatMessages).values(newMessage).returning().get();
