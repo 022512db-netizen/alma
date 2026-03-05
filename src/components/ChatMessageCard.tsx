@@ -810,7 +810,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                 </div>
             )}
             {effectiveApprovalDecision && (
-                <div className="rounded-lg border border-border/65 bg-background/55 px-3 py-2">
+                <div className="mb-2 rounded-lg border border-border/65 bg-background/55 px-3 py-2">
                     <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">Permission Choice</div>
                     <div className="mt-0.5 text-sm font-medium">{formatApprovalDecisionLabel(effectiveApprovalDecision.action)}</div>
                     {effectiveApprovalDecision.reason && (
