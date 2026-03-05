@@ -25,6 +25,16 @@ function debugLog(msg: string, ...args: unknown[]) {
     console.log(msg, ...args);
 }
 
+function simpleHash(s: string): string {
+    // Small, stable, non-crypto hash for dedup keys.
+    // (Avoids importing crypto in the hot path.)
+    let h = 0;
+    for (let i = 0; i < s.length; i++) {
+        h = (h * 31 + s.charCodeAt(i)) | 0;
+    }
+    return (h >>> 0).toString(16);
+}
+
 interface ActiveGeneration {
     channelId: string;
     threadId: string;
@@ -52,6 +62,13 @@ export class DiscordBridge {
     private port: number;
     private activeGenerations = new Map<string, ActiveGeneration>();
     private recentlySentThreads = new Set<string>();
+
+    // Guard against duplicate sends caused by Discord gateway reconnect/replay, retries,
+    // or multiple completion events in a short window.
+    // Key is channelId + replyToMessageId + content hash.
+    private recentlySentMessages = new Map<string, number>();
+    private static readonly MESSAGE_DEDUP_TTL_MS = 10_000;
+
     private reconnectTimer: NodeJS.Timeout | null = null;
     private healthCheckTimer: NodeJS.Timeout | null = null;
 
@@ -110,8 +127,36 @@ export class DiscordBridge {
         return this.bot?.listServers() ?? [];
     }
 
+    private cleanupMessageDedup(): void {
+        const now = Date.now();
+        for (const [k, ts] of this.recentlySentMessages) {
+            if (now - ts > DiscordBridge.MESSAGE_DEDUP_TTL_MS) this.recentlySentMessages.delete(k);
+        }
+    }
+
+    private async sendMessageDedup(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {
+        if (!this.bot) return null;
+
+        // Normalize to reduce false negatives from trivial differences.
+        const normalizedText = (text || '')
+            .replace(/\r\n/g, '\n')
+            .replace(/[ \t]+/g, ' ')
+            .trim();
+
+        const key = `${channelId}:${replyToMessageId ?? ''}:${simpleHash(normalizedText)}`;
+        this.cleanupMessageDedup();
+        const last = this.recentlySentMessages.get(key);
+        if (last && Date.now() - last < DiscordBridge.MESSAGE_DEDUP_TTL_MS) {
+            debugLog('[DiscordBridge] Dedup sendMessage suppressed:', { channelId, replyToMessageId, hash: key.split(':').slice(-1)[0] });
+            return null;
+        }
+
+        this.recentlySentMessages.set(key, Date.now());
+        return this.bot.sendMessage(channelId, text, replyToMessageId);
+    }
+
     async sendMessage(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {
-        return this.bot?.sendMessage(channelId, text, replyToMessageId) ?? null;
+        return this.sendMessageDedup(channelId, text, replyToMessageId);
     }
 
     getGroupChatStatus() {
@@ -464,7 +509,7 @@ export class DiscordBridge {
                         const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                         const recovered = textParts.join('\n').trim();
                         if (recovered) {
-                            await this.bot?.sendMessage(channelId, recovered.substring(0, 2000));
+                            await this.sendMessageDedup(channelId, recovered.substring(0, 2000));
                         }
                     }
                 } catch {
@@ -498,7 +543,7 @@ export class DiscordBridge {
 
             if (!model) {
                 stopTyping();
-                await this.bot?.sendMessage(channelId, '❌ No model configured. Please set a default model in Alma settings.');
+                await this.sendMessageDedup(channelId, '❌ No model configured. Please set a default model in Alma settings.');
                 this.activeGenerations.delete(threadId);
                 return;
             }
@@ -768,17 +813,17 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                 } catch (err) {
                     debugLog('[DiscordBridge] WS send error:', err);
                     stopTyping();
-                    await this.bot?.sendMessage(channelId, '❌ Failed to send message, please retry.');
+                    await this.sendMessageDedup(channelId, '❌ Failed to send message, please retry.');
                     this.activeGenerations.delete(threadId);
                 }
             } else {
                 stopTyping();
-                await this.bot?.sendMessage(channelId, '❌ Internal connection error, please retry.');
+                await this.sendMessageDedup(channelId, '❌ Internal connection error, please retry.');
                 this.activeGenerations.delete(threadId);
             }
         } catch (err) {
             debugLog('[DiscordBridge] handleMessage error:', err instanceof Error ? err.stack || err.message : err);
-            await this.bot?.sendMessage(channelId, '❌ Error, please retry.').catch(() => {});
+            await this.sendMessageDedup(channelId, '❌ Error, please retry.').catch(() => {});
         }
     }
 
@@ -787,7 +832,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
             switch (command) {
                 case 'start':
                 case 'help': {
-                    await this.bot?.sendMessage(
+                    await this.sendMessageDedup(
                         channelId,
                         '👋 **Alma** here!\n\n' +
                             "Send me any message and I'll respond using AI.\n\n" +
@@ -811,7 +856,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                     const thread = databaseService.createThread(title, defaultModel, getWorkspaceIdForChannel('discord', channelId), undefined, parentThreadId);
                     channelMappingService.setActiveThread('discord', channelId, userId, thread.id);
                     const parentHint = parentThreadId ? ` (inherited from ${parentThreadId.slice(0, 8)}…)` : '';
-                    await this.bot?.sendMessage(channelId, `✅ New conversation created: "${title}"${parentHint}\n🆔 Thread: \`${thread.id}\``);
+                    await this.sendMessageDedup(channelId, `✅ New conversation created: "${title}"${parentHint}\n🆔 Thread: \`${thread.id}\``);
                     break;
                 }
                 case 'stop': {
@@ -820,19 +865,19 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                             if (this.ws?.readyState === WebSocket.OPEN) {
                                 this.ws.send(JSON.stringify({ type: 'stop_generation', data: { threadId } }));
                             }
-                            await this.bot?.sendMessage(channelId, '🛑 Generation stopped.');
+                            await this.sendMessageDedup(channelId, '🛑 Generation stopped.');
                             this.cleanupGeneration(threadId);
                             return;
                         }
                     }
-                    await this.bot?.sendMessage(channelId, 'No active generation to stop.');
+                    await this.sendMessageDedup(channelId, 'No active generation to stop.');
                     break;
                 }
                 case 'model': {
                     const settingsRow = databaseService.getSettings();
                     const settings_ = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
                     const model = settings_?.discord?.defaultModel || settings_?.chat?.defaultModel || 'Not set';
-                    await this.bot?.sendMessage(channelId, `🤖 Current model: ${model}`);
+                    await this.sendMessageDedup(channelId, `🤖 Current model: ${model}`);
                     break;
                 }
                 default:
@@ -841,7 +886,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
             }
         } catch (err) {
             console.error('[DiscordBridge] handleCommand error:', err);
-            await this.bot?.sendMessage(channelId, '❌ Command failed').catch(() => {});
+            await this.sendMessageDedup(channelId, '❌ Command failed').catch(() => {});
         }
     }
 
@@ -894,7 +939,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                     }
                     const earlyText = gen.accumulatedText.trim();
                     if (earlyText) {
-                        this.bot?.sendMessage(gen.channelId, earlyText).catch(() => {});
+                        this.sendMessageDedup(gen.channelId, earlyText).catch(() => {});
                         gen.earlySentText = earlyText;
                     }
                 }
@@ -985,7 +1030,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                     const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                     const text = textParts.join('\n').trim();
                     if (text) {
-                        await this.bot?.sendMessage(row.external_chat_id, text.substring(0, 2000));
+                        await this.sendMessageDedup(row.external_chat_id, text.substring(0, 2000));
                     }
                     // Send inline base64 image parts in fallback path too
                     const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
@@ -1170,7 +1215,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                 for (let i = 0; i < cleanedText.length; i += 2000) {
                     const chunk = cleanedText.substring(i, i + 2000);
                     const replyTo = i === 0 && gen.isGroupChat ? gen.userMessageId : undefined;
-                    await this.bot?.sendMessage(gen.channelId, chunk, replyTo);
+                    await this.sendMessageDedup(gen.channelId, chunk, replyTo);
                 }
             }
 
@@ -1252,7 +1297,7 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
         } catch (err) {
             debugLog('[DiscordBridge] handleGenerationCompleted error:', err);
             if (gen.accumulatedText?.trim()) {
-                await this.bot?.sendMessage(gen.channelId, gen.accumulatedText.substring(0, 2000)).catch(() => {});
+                await this.sendMessageDedup(gen.channelId, gen.accumulatedText.substring(0, 2000)).catch(() => {});
             }
         } finally {
             this.activeGenerations.delete(data.threadId);
@@ -1382,7 +1427,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         if (gen.generationTimer) clearInterval(gen.generationTimer);
         this.activeGenerations.delete(data.threadId);
 
-        await this.bot?.sendMessage(gen.channelId, `❌ Error: ${data.error || 'Generation failed'}`).catch(() => {});
+        await this.sendMessageDedup(gen.channelId, `❌ Error: ${data.error || 'Generation failed'}`).catch(() => {});
     }
 
     /**
