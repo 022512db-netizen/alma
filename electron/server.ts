@@ -1444,7 +1444,7 @@ export class APIServer {
      */
     private handleACPToolExecutionResult(result: ACPToolExecutionResult): void {
         try {
-            const { toolCallId, output, isError, status, threadId } = result;
+            const { toolCallId, output, isError, status, threadId, approvalDecision } = result;
 
             // Find the message containing this tool call
             const messages = databaseService.getMessagesByThreadId(threadId);
@@ -1467,10 +1467,16 @@ export class APIServer {
                     toolPart.state = 'approval-requested';
                 } else if (status === 'approval-responded') {
                     toolPart.state = 'approval-responded';
+                    if (approvalDecision) {
+                        toolPart.approvalDecision = approvalDecision;
+                    }
                 } else if (status === 'permission-denied') {
                     toolPart.state = 'permission-denied';
                     const reasonText = typeof output === 'string' ? output : 'Permission denied';
                     toolPart.errorText = `Permission denied (${reasonText})`;
+                    if (approvalDecision) {
+                        toolPart.approvalDecision = approvalDecision;
+                    }
                 } else {
                     return;
                 }
@@ -12633,6 +12639,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     toolHooksContext.setContext({
                         threadId,
                         messageId: messageStorageId,
+                        source: typeof opts?.source === 'string' ? opts.source : undefined,
                     });
 
                     // Set the current thread ID for todo management
@@ -12774,6 +12781,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                     // Set up bash streaming context for real-time command output
                     let bashDeltaSeq = 0;
+                    const bashApprovalDecisionsByToolCallId = new Map<string, Record<string, unknown>>();
                     const bashStreamingContext: BashStreamingContext = {
                         threadId,
                         messageId: messageStorageId,
@@ -12803,6 +12811,33 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             // Reset parent's inactivity timer — interactive approval still means active flow
                             inactivityTimerResetRef.current?.();
 
+                            const approvalDecision = updates.approvalDecision;
+                            if (approvalDecision && typeof approvalDecision === 'object') {
+                                bashApprovalDecisionsByToolCallId.set(toolCallId, structuredClone(approvalDecision as Record<string, unknown>));
+
+                                const currentMessage = databaseService.getMessageById(messageStorageId);
+                                if (currentMessage?.message?.parts) {
+                                    const nextParts = structuredClone(currentMessage.message.parts) as UIPart[];
+                                    const targetIndex = nextParts.findIndex(
+                                        part =>
+                                            part &&
+                                            typeof part === 'object' &&
+                                            'toolCallId' in part &&
+                                            (part as { toolCallId?: string }).toolCallId === toolCallId
+                                    );
+                                    if (targetIndex !== -1) {
+                                        (nextParts[targetIndex] as Record<string, unknown>).approvalDecision = structuredClone(
+                                            approvalDecision as Record<string, unknown>
+                                        );
+                                        const updatedMessage: UIMessage = {
+                                            ...currentMessage.message,
+                                            parts: nextParts,
+                                        };
+                                        databaseService.updateMessageContent(messageStorageId, updatedMessage);
+                                    }
+                                }
+                            }
+
                             const delta: MessageDelta = {
                                 type: 'part_update',
                                 messageId: messageStorageId,
@@ -12821,6 +12856,20 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         },
                     };
                     setBashStreamingContextForThread(threadId, bashStreamingContext);
+
+                    const applyBashApprovalDecisions = (parts: UIPart[] | undefined) => {
+                        if (!parts || bashApprovalDecisionsByToolCallId.size === 0) return;
+                        for (const part of parts) {
+                            const toolCallId =
+                                part && typeof part === 'object' && 'toolCallId' in part && typeof (part as { toolCallId?: unknown }).toolCallId === 'string'
+                                    ? ((part as { toolCallId: string }).toolCallId as string)
+                                    : null;
+                            if (!toolCallId) continue;
+                            const decision = bashApprovalDecisionsByToolCallId.get(toolCallId);
+                            if (!decision) continue;
+                            (part as Record<string, unknown>).approvalDecision = structuredClone(decision);
+                        }
+                    };
 
                     let prevIsReasoning = false;
                     let firstTokenTimestamp: number | null = null;
@@ -12968,6 +13017,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             }
                         }
 
+                        applyBashApprovalDecisions(uiMessage.parts as UIPart[] | undefined);
                         this.annotateToolCallDurations(uiMessage, toolTimingTracker);
                         // Always use our generated ID to ensure consistency across retry iterations
                         // AI SDK may generate different IDs for each streamText call, but we want

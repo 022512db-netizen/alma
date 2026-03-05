@@ -120,6 +120,19 @@ export class ChannelMappingService {
     }
 
     /**
+     * Find any channel mapping for a given thread ID (including inactive history).
+     * Used for policy decisions that should apply to all channel-originated threads.
+     */
+    getAnyMappingByThreadId(threadId: string): { platform: string; chatId: string; userId: string } | undefined {
+        const db = databaseService.getSqlite();
+        const row = db.prepare('SELECT platform, external_chat_id, external_user_id FROM channel_mappings WHERE thread_id = ? LIMIT 1').get(threadId) as
+            | { platform: string; external_chat_id: string; external_user_id: string }
+            | undefined;
+        if (!row) return undefined;
+        return { platform: row.platform, chatId: row.external_chat_id, userId: row.external_user_id };
+    }
+
+    /**
      * Get all mappings for a user to list their threads.
      */
     getUserMappings(platform: 'telegram' | 'discord' | 'feishu', externalUserId: string): ChannelMapping[] {

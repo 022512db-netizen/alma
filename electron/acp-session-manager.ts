@@ -11,6 +11,12 @@ import { isMCPStdioConfig } from './database-schema';
 import { requestToolApproval } from './tool-approval';
 import { toolHooksContext } from './tools/toolHooks';
 
+export interface PersistedApprovalDecision {
+    action: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
+    reason?: string;
+    decidedAt: number;
+}
+
 /**
  * Callback data for tool_call_update session updates
  * This is called when ACP reports a tool execution result
@@ -23,6 +29,7 @@ export interface ACPToolExecutionResult {
     status: string;
     threadId: string;
     providerId: string;
+    approvalDecision?: PersistedApprovalDecision;
 }
 
 export type ACPToolExecutionResultCallback = (result: ACPToolExecutionResult) => void;
@@ -111,6 +118,14 @@ function formatRawInputForDisplay(rawInput: unknown): string | null {
     } catch {
         return String(rawInput);
     }
+}
+
+function toPersistedApprovalDecision(approval: { action: PersistedApprovalDecision['action']; denyReason?: string }): PersistedApprovalDecision {
+    return {
+        action: approval.action,
+        reason: approval.denyReason,
+        decidedAt: Date.now(),
+    };
 }
 
 export interface ACPSessionConfig {
@@ -397,6 +412,7 @@ class ACPSessionManager {
                                 toolName,
                                 kind: params.toolCall.kind,
                                 isSubagent: isSubagentExecution,
+                                source: hooksContext?.source,
                             },
                         });
 
@@ -404,6 +420,7 @@ class ACPSessionManager {
                         const fallbackAllowKind = preferredAllowKind === 'allow_always' ? 'allow_once' : 'allow_always';
                         const allowOption = params.options.find(o => o.kind === preferredAllowKind) ?? params.options.find(o => o.kind === fallbackAllowKind);
                         const rejectOption = params.options.find(o => o.kind === 'reject_once') ?? params.options.find(o => o.kind === 'reject_always');
+                        const approvalDecision = toPersistedApprovalDecision(approval);
 
                         if (approval.approved && allowOption) {
                             if (this.toolExecutionResultCallback) {
@@ -415,6 +432,7 @@ class ACPSessionManager {
                                     status: 'approval-responded',
                                     threadId: session.threadId,
                                     providerId,
+                                    approvalDecision,
                                 });
                             }
                             console.log(`[ACP] Permission approved for ${sessionKey}:`, toolName, allowOption.kind);
@@ -436,6 +454,7 @@ class ACPSessionManager {
                                     status: 'permission-denied',
                                     threadId: session.threadId,
                                     providerId,
+                                    approvalDecision,
                                 });
                             }
                             console.log(`[ACP] Permission denied for ${sessionKey}:`, toolName, approval.reason);
@@ -462,6 +481,7 @@ class ACPSessionManager {
                                 status: 'permission-denied',
                                 threadId: session.threadId,
                                 providerId,
+                                approvalDecision,
                             });
                         }
                         return {

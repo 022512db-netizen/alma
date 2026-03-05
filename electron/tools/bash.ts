@@ -7,6 +7,7 @@ import { analyzeBashCommand } from './bash-analyzer';
 import { databaseService } from '../database-sqlite';
 import { toolHooksContext } from './toolHooks';
 import { requestToolApproval } from '../tool-approval';
+import { ToolPermissionDeniedError } from './toolErrors';
 import * as githubService from '../githubService';
 
 /**
@@ -104,6 +105,20 @@ const foregroundOutputSchema = z.object({
 
 const bashOutputSchema = z.union([backgroundOutputSchema, foregroundOutputSchema]);
 
+type PersistedApprovalDecision = {
+    action: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
+    reason?: string;
+    decidedAt: number;
+};
+
+function toPersistedApprovalDecision(approval: { action: PersistedApprovalDecision['action']; denyReason?: string }): PersistedApprovalDecision {
+    return {
+        action: approval.action,
+        reason: approval.denyReason,
+        decidedAt: Date.now(),
+    };
+}
+
 export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bashOutputSchema>>({
     description: 'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput.',
     inputSchema: zodSchema(bashInputSchema),
@@ -152,10 +167,12 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                     riskLevel: bashAnalysis.riskLevel,
                     command,
                     isSubagent: isSubagentExecution,
+                    source: context?.source,
                 },
             });
 
             if (!approval.approved) {
+                const approvalDecision = toPersistedApprovalDecision(approval);
                 const denialMessage =
                     approval.reason === 'timeout'
                         ? '[Bash Permission] Approval timed out. Command denied automatically.'
@@ -168,16 +185,19 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 streamingInfo?.onPartUpdate(toolCallId, -1, {
                     state: 'permission-denied',
                     errorText: denialMessage,
+                    approvalDecision,
                 });
                 streamingInfo?.onStream(toolCallId, -1, {
                     stderr: `${denialMessage}\n`,
                 });
 
-                throw new Error(denialMessage);
+                throw new ToolPermissionDeniedError(denialMessage);
             }
 
+            const approvalDecision = toPersistedApprovalDecision(approval);
             streamingInfo?.onPartUpdate(toolCallId, -1, {
                 state: 'approval-responded',
+                approvalDecision,
             });
         }
 

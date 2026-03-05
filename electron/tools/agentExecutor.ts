@@ -657,6 +657,7 @@ export async function executeAgent(
         threadId: threadId ?? savedContext?.threadId ?? '',
         messageId: parentMessageId ?? savedContext?.messageId ?? '',
         sessionId: `subagent:${task.id}`,
+        source: savedContext?.source,
     });
 
     // Declare these outside try so the catch block can access them for cleanup

@@ -58,8 +58,8 @@ import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
-import { useI18n, useAnalytics, AnalyticsEvents, usePendingToolApprovalsByThread, useSkills } from '@/hooks';
-import type { PendingToolApproval } from '@/hooks/usePendingToolApprovals';
+import { useI18n, useAnalytics, AnalyticsEvents, usePendingToolApprovalsByThread, useResolvedToolApprovalsByThread, useSkills } from '@/hooks';
+import type { PendingToolApproval, ResolvedToolApproval } from '@/hooks/usePendingToolApprovals';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
@@ -397,6 +397,56 @@ function getApprovalToolCallId(approval: PendingToolApproval): string | undefine
     return typeof toolCallId === 'string' && toolCallId.trim() ? toolCallId : undefined;
 }
 
+type PersistedApprovalDecision = {
+    action: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
+    reason?: string;
+    decidedAt?: number;
+};
+
+function getPersistedApprovalDecision(part: ToolUIPart | DynamicToolUIPart): PersistedApprovalDecision | null {
+    const rawDecision = (part as { approvalDecision?: unknown }).approvalDecision;
+    if (!rawDecision || typeof rawDecision !== 'object') {
+        return null;
+    }
+
+    const action = (rawDecision as { action?: unknown }).action;
+    if (action !== 'allow_once' && action !== 'allow_always' && action !== 'deny' && action !== 'deny_with_reason') {
+        return null;
+    }
+
+    const reason = (rawDecision as { reason?: unknown }).reason;
+    const decidedAt = (rawDecision as { decidedAt?: unknown }).decidedAt;
+
+    return {
+        action,
+        reason: typeof reason === 'string' && reason.trim() ? reason : undefined,
+        decidedAt: typeof decidedAt === 'number' && Number.isFinite(decidedAt) ? decidedAt : undefined,
+    };
+}
+
+function formatApprovalDecisionLabel(action: PersistedApprovalDecision['action']): string {
+    switch (action) {
+        case 'allow_always':
+            return 'Always Allow';
+        case 'allow_once':
+            return 'Allow Once';
+        case 'deny_with_reason':
+            return 'Deny With Reason';
+        case 'deny':
+            return 'Deny';
+        default:
+            return action;
+    }
+}
+
+function toPersistedApprovalDecision(resolution: ResolvedToolApproval): PersistedApprovalDecision {
+    return {
+        action: resolution.action,
+        reason: typeof resolution.reason === 'string' && resolution.reason.trim() ? resolution.reason : undefined,
+        decidedAt: resolution.decidedAt,
+    };
+}
+
 function formatDuration(ms: number): string {
     if (ms >= 1000) {
         const seconds = ms / 1000;
@@ -550,11 +600,15 @@ function formatToolNameWithRelativePath(toolName: unknown): string {
 interface ToolCallBlockProps {
     part: ToolUIPart | DynamicToolUIPart;
     approval?: PendingToolApproval;
+    optimisticApprovalDecision?: PersistedApprovalDecision;
 }
 
-const ToolCallBlock = memo(function ToolCallBlock({ part, approval }: ToolCallBlockProps) {
+const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticApprovalDecision }: ToolCallBlockProps) {
     const rawToolName = extractRawToolName(part);
     const toolName = formatToolNameWithRelativePath(rawToolName);
+    const persistedApprovalDecision = getPersistedApprovalDecision(part);
+    const [localOptimisticApprovalDecision, setLocalOptimisticApprovalDecision] = useState<PersistedApprovalDecision | undefined>(undefined);
+    const effectiveApprovalDecision = persistedApprovalDecision ?? localOptimisticApprovalDecision ?? optimisticApprovalDecision;
     const metadata: Array<{ label: string; value: string }> = [{ label: 'Call ID', value: part.toolCallId }];
     if ('providerExecuted' in part && typeof part.providerExecuted === 'boolean') {
         metadata.push({ label: 'Executed by provider', value: part.providerExecuted ? 'yes' : 'no' });
@@ -577,13 +631,31 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval }: ToolCallBl
         setDenyReason('');
     }, [approval?.requestId]);
 
+    useEffect(() => {
+        setLocalOptimisticApprovalDecision(undefined);
+    }, [approval?.requestId]);
+
     const respondApproval = useCallback(
         async (response: boolean | { action: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason'; reason?: string }) => {
             if (!approval || isRespondingApproval) return;
+            const decidedAt = Date.now();
+            if (typeof response === 'boolean') {
+                setLocalOptimisticApprovalDecision({
+                    action: response ? 'allow_once' : 'deny',
+                    decidedAt,
+                });
+            } else {
+                setLocalOptimisticApprovalDecision({
+                    action: response.action,
+                    reason: typeof response.reason === 'string' && response.reason.trim() ? response.reason : undefined,
+                    decidedAt,
+                });
+            }
             setIsRespondingApproval(true);
             try {
                 await window.toolApprovalDialog?.respond(approval.requestId, response);
             } catch (error) {
+                setLocalOptimisticApprovalDecision(undefined);
                 console.error('[ToolCallBlock] Failed to respond to tool approval:', error);
             } finally {
                 setIsRespondingApproval(false);
@@ -636,7 +708,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval }: ToolCallBl
                     </ToolContent>
                 )}
             </ToolCollapsible>
-            {approval && (
+            {approval && !effectiveApprovalDecision && (
                 <div
                     className={cn(
                         'rounded-xl border px-3.5 py-3 backdrop-blur-[1px] shadow-[0_2px_6px_rgba(15,23,42,0.08),0_6px_18px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.05)]',
@@ -735,6 +807,17 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval }: ToolCallBl
                             </div>
                         </div>
                     </div>
+                </div>
+            )}
+            {effectiveApprovalDecision && (
+                <div className="rounded-lg border border-border/65 bg-background/55 px-3 py-2">
+                    <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">Permission Choice</div>
+                    <div className="mt-0.5 text-sm font-medium">{formatApprovalDecisionLabel(effectiveApprovalDecision.action)}</div>
+                    {effectiveApprovalDecision.reason && (
+                        <div className="mt-1 text-xs text-muted-foreground">
+                            Reason: <span className="text-foreground/90">{effectiveApprovalDecision.reason}</span>
+                        </div>
+                    )}
                 </div>
             )}
         </div>
@@ -977,6 +1060,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
     const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
     const { openArtifact, addArtifacts, clearArtifacts } = useArtifactPanelContext();
     const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
+    const resolvedToolApprovalsByThread = useResolvedToolApprovalsByThread();
 
     const pendingApprovalByToolCallId = useMemo(() => {
         const threadApprovals = pendingToolApprovalsByThread.get(threadId) ?? [];
@@ -994,6 +1078,17 @@ const ChatMessageContent = memo(function ChatMessageContent({
         }
         return map;
     }, [pendingToolApprovalsByThread, threadId]);
+
+    const optimisticApprovalDecisionByToolCallId = useMemo(() => {
+        const threadApprovals = resolvedToolApprovalsByThread.get(threadId) ?? [];
+        const map = new Map<string, PersistedApprovalDecision>();
+        for (const approval of threadApprovals) {
+            const decision = toPersistedApprovalDecision(approval);
+            map.set(approval.toolCallId, decision);
+            map.set(canonicalizeToolCallId(approval.toolCallId), decision);
+        }
+        return map;
+    }, [resolvedToolApprovalsByThread, threadId]);
 
     // Use streaming values when available (during generation), otherwise fall back to persisted metadata
     // Note: streamingAutoSelectedTools/streamingRetrievedMemories may still be set briefly after streaming ends
@@ -1515,6 +1610,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                             approval={
                                                 pendingApprovalByToolCallId.get(part.toolCallId) ??
                                                 pendingApprovalByToolCallId.get(canonicalizeToolCallId(part.toolCallId))
+                                            }
+                                            optimisticApprovalDecision={
+                                                optimisticApprovalDecisionByToolCallId.get(part.toolCallId) ??
+                                                optimisticApprovalDecisionByToolCallId.get(canonicalizeToolCallId(part.toolCallId))
                                             }
                                         />
                                     </div>

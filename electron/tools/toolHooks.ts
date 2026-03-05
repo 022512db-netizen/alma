@@ -8,11 +8,13 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
+import { isToolPermissionDeniedError } from './toolErrors';
 
 export interface ToolExecutionContext {
     threadId: string;
     messageId: string;
     sessionId?: string;
+    source?: string;
 }
 
 // Use AsyncLocalStorage to maintain context across async operations
@@ -114,6 +116,10 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 return didExecuteOutput.result ?? result;
             } catch (error) {
                 const duration = performance.now() - startTime;
+
+                if (isToolPermissionDeniedError(error)) {
+                    throw error;
+                }
 
                 // Trigger tool.onError hook
                 const onErrorOutput: ToolOnErrorOutput = { rethrow: true };

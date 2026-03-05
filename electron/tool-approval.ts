@@ -141,18 +141,33 @@ function shouldSkipApprovalForSubagent(input: ToolApprovalRequestInput): boolean
     return input.metadata?.isSubagent === true;
 }
 
+function shouldSkipApprovalForChannelSource(input: ToolApprovalRequestInput): boolean {
+    const source = typeof input.metadata?.source === 'string' ? input.metadata.source.toLowerCase().trim() : '';
+    if (!source) {
+        return false;
+    }
+    return source.startsWith('telegram') || source === 'discord' || source === 'feishu';
+}
+
 function shouldSkipApprovalForThread(threadId?: string): boolean {
     if (!threadId) {
         return false;
     }
 
     try {
-        const mapping = channelMappingService.getMappingByThreadId(threadId);
-        if (!mapping) {
+        const activeMapping = channelMappingService.getMappingByThreadId(threadId);
+        if (activeMapping) {
+            return activeMapping.platform === 'telegram' || activeMapping.platform === 'discord' || activeMapping.platform === 'feishu';
+        }
+
+        // Fallback to historical mapping (inactive included) so channel threads keep the
+        // no-approval behavior even if active mapping state has changed.
+        const anyMapping = channelMappingService.getAnyMappingByThreadId(threadId);
+        if (!anyMapping) {
             return false;
         }
 
-        return mapping.platform === 'telegram' || mapping.platform === 'discord' || mapping.platform === 'feishu';
+        return anyMapping.platform === 'telegram' || anyMapping.platform === 'discord' || anyMapping.platform === 'feishu';
     } catch (error) {
         console.warn('[ToolApproval] Failed to inspect thread-channel mapping:', error);
         return false;
@@ -325,6 +340,15 @@ export async function requestToolApproval(input: ToolApprovalRequestInput): Prom
     ensureToolApprovalHandler();
 
     if (shouldSkipApprovalForSubagent(input)) {
+        return {
+            requestId: createRequestId(),
+            approved: true,
+            reason: 'approved',
+            action: 'allow_once',
+        };
+    }
+
+    if (shouldSkipApprovalForChannelSource(input)) {
         return {
             requestId: createRequestId(),
             approved: true,
