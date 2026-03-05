@@ -329,6 +329,23 @@ export class CronService {
                     break;
                 }
             }
+        } else if (msg.type === 'generation_error') {
+            // Handle generation errors for isolated cron jobs — clean up temp threads
+            for (const [, info] of this.activeIsolatedGenerations) {
+                if (info.threadId === msg.data?.threadId) {
+                    const errorMsg = msg.data?.error || msg.data?.message || 'Unknown generation error';
+                    console.error(`[CronService] Generation error for job "${info.jobId}": ${errorMsg}`);
+                    this.recordRun(info.jobId, null, errorMsg);
+                    // Clean up temp thread
+                    try {
+                        databaseService.deleteThread(info.threadId);
+                    } catch {
+                        // ignore
+                    }
+                    this.activeIsolatedGenerations.delete(info.jobId);
+                    break;
+                }
+            }
         }
     }
 
@@ -477,8 +494,15 @@ export class CronService {
                         delay = targetTime - Date.now();
                     }
                     if (delay <= 0) {
+                        // If already ran before, skip — don't re-execute stale one-shots
+                        if (job.lastRunAt) {
+                            console.log(`[CronService] One-shot job "${job.name}" already ran at ${job.lastRunAt}, auto-disabling`);
+                            this.toggleJob(job.id, false);
+                            return;
+                        }
                         console.log(`[CronService] One-shot job "${job.name}" is in the past, executing now`);
                         this.executeJob(job);
+                        this.toggleJob(job.id, false);
                         return;
                     }
                     const timer = setTimeout(() => {
