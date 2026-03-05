@@ -80,7 +80,7 @@ export class SnapshotService {
 
     // Configuration
     private static readonly MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB - skip larger files
-    private static readonly HASH_CONCURRENCY = 8; // Number of parallel hash operations
+    private static readonly HASH_CONCURRENCY = 4; // Number of parallel hash operations
     private static readonly SCAN_CONCURRENCY = 4; // Number of parallel directory scans
 
     // Default ignore patterns
@@ -97,6 +97,14 @@ export class SnapshotService {
         /\.idea/,
         /out/,
         /coverage/,
+        /__pycache__/,
+        /\.pytest_cache/,
+        /\.mypy_cache/,
+        /\.venv/,
+        /venv/,
+        /\.turbo/,
+        /vendor/,
+        /target/,
         /\.DS_Store/,
         /Thumbs\.db/,
         /\.env\.local/,
@@ -207,9 +215,14 @@ export class SnapshotService {
         const diff = this.calculateDiff(this.currentIndex || {}, newIndex);
 
         // Store new/modified files (filePath is relative, need to convert to absolute)
-        for (const filePath of [...diff.added, ...diff.modified]) {
+        const filesToStore = [...diff.added, ...diff.modified];
+        for (let i = 0; i < filesToStore.length; i++) {
+            const filePath = filesToStore[i];
             const absolutePath = path.join(this.workspaceRoot, filePath);
             await this.storeFile(absolutePath);
+            if ((i + 1) % 16 === 0) {
+                await SnapshotService.yieldToEventLoop();
+            }
         }
 
         // Get parent snapshot ID
@@ -497,7 +510,7 @@ export class SnapshotService {
      */
     private async storeFile(absolutePath: string): Promise<string> {
         const content = await fs.readFile(absolutePath);
-        const hash = this.hashContent(content);
+        const hash = await this.hashContent(content);
 
         const objectPath = this.getObjectPath(hash);
 
@@ -542,8 +555,9 @@ export class SnapshotService {
     /**
      * Hash file content using SHA-256
      */
-    private hashContent(content: Buffer): string {
-        return crypto.createHash('sha256').update(content).digest('hex');
+    private async hashContent(content: Buffer): Promise<string> {
+        const digest = await crypto.webcrypto.subtle.digest('SHA-256', content);
+        return Buffer.from(digest).toString('hex');
     }
 
     // ========================================================================
@@ -612,6 +626,7 @@ export class SnapshotService {
             const chunks = this.chunkArray(dirs, SnapshotService.SCAN_CONCURRENCY);
             for (const chunk of chunks) {
                 await Promise.all(chunk.map(d => collectFiles(d)));
+                await SnapshotService.yieldToEventLoop();
             }
         };
 
@@ -641,7 +656,7 @@ export class SnapshotService {
                     } else {
                         try {
                             const content = await fs.readFile(fullPath);
-                            index[relativePath] = this.hashContent(content);
+                            index[relativePath] = await this.hashContent(content);
                             this.mtimeCache.set(relativePath, stat.mtimeMs);
                             scannedCount++;
                         } catch {
@@ -650,6 +665,7 @@ export class SnapshotService {
                     }
                 })
             );
+            await SnapshotService.yieldToEventLoop();
         }
 
         const hashDuration = Date.now() - hashStartTime;
@@ -673,6 +689,10 @@ export class SnapshotService {
             chunks.push(array.slice(i, i + chunkSize));
         }
         return chunks;
+    }
+
+    private static async yieldToEventLoop(): Promise<void> {
+        await new Promise<void>(resolve => setImmediate(resolve));
     }
 
     /**
