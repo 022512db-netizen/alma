@@ -53,6 +53,7 @@ export interface PartAddDelta extends BaseDelta {
 export interface PartUpdateDelta extends BaseDelta {
     type: 'part_update';
     partIndex: number;
+    toolCallId?: string; // Optional fallback locator when partIndex is unknown
     updates: Record<string, unknown>;
 }
 

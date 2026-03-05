@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand, type StreamCallback } from './shellManager';
 import { getWorkspaceRoot, coercedBoolean } from './utils';
 import { getBashStreamingInfo } from './bashStreamingContext';
+import { analyzeBashCommand } from './bash-analyzer';
 import { databaseService } from '../database-sqlite';
 import { toolHooksContext } from './toolHooks';
+import { requestToolApproval } from '../tool-approval';
 import * as githubService from '../githubService';
 
 /**
@@ -114,6 +116,69 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         const cwd = getWorkspaceRoot();
         console.log('[Bash] cwd:', cwd, 'command:', command.substring(0, 200));
 
+        const streamingInfo = getBashStreamingInfo();
+        const context = toolHooksContext.getContext();
+
+        const bashAnalysis = await analyzeBashCommand(command, cwd);
+        if (bashAnalysis.needsPermission) {
+            streamingInfo?.onPartUpdate(toolCallId, -1, {
+                state: 'approval-requested',
+            });
+
+            const riskLabel = bashAnalysis.riskLevel.toUpperCase();
+            const approvalMessage = [
+                bashAnalysis.description || 'This Bash command may have side effects.',
+                '',
+                'Command:',
+                command,
+                '',
+                `Risk level: ${riskLabel}`,
+                bashAnalysis.mightModifyFiles ? 'This command may modify files.' : undefined,
+                'If no response is received in time, this request is denied automatically.',
+            ]
+                .filter(Boolean)
+                .join('\n');
+
+            const approval = await requestToolApproval({
+                source: 'bash',
+                title: 'Allow Bash Command?',
+                message: approvalMessage,
+                confirmLabel: 'Allow',
+                cancelLabel: 'Deny',
+                type: bashAnalysis.riskLevel === 'high' ? 'danger' : 'warning',
+                timeoutMs: 20_000,
+                threadId: context?.threadId,
+                metadata: {
+                    toolCallId,
+                    riskLevel: bashAnalysis.riskLevel,
+                    command,
+                },
+            });
+
+            if (!approval.approved) {
+                const denialMessage =
+                    approval.reason === 'timeout'
+                        ? '[Bash Permission] Approval timed out. Command denied automatically.'
+                        : approval.reason === 'no-window'
+                          ? '[Bash Permission] No active window available for approval. Command denied automatically.'
+                          : '[Bash Permission] Command denied by user.';
+
+                streamingInfo?.onPartUpdate(toolCallId, -1, {
+                    state: 'permission-denied',
+                    errorText: denialMessage,
+                });
+                streamingInfo?.onStream(toolCallId, -1, {
+                    stderr: `${denialMessage}\n`,
+                });
+
+                throw new Error(denialMessage);
+            }
+
+            streamingInfo?.onPartUpdate(toolCallId, -1, {
+                state: 'approval-responded',
+            });
+        }
+
         if (run_in_background) {
             const snapshot = await startBackgroundCommand(command, description, timeout);
             return {
@@ -124,9 +189,6 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 startedAt: snapshot.startedAt,
             };
         }
-
-        // Get streaming context for real-time output
-        const streamingInfo = getBashStreamingInfo();
 
         // Create throttled streaming callback (50ms interval) to avoid WebSocket overload
         let throttleBuffer = { stdout: '', stderr: '' };
@@ -159,7 +221,6 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
             : undefined;
 
         try {
-            const context = toolHooksContext.getContext();
             const envExtra: Record<string, string> = {};
             if (context?.threadId) {
                 envExtra.ALMA_THREAD_ID = context.threadId;

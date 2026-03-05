@@ -246,7 +246,16 @@ class SubagentAccumulatorClass {
             }
 
             case 'part_update': {
-                const part = parts[delta.partIndex] as Record<string, unknown>;
+                let partIndex = delta.partIndex;
+                if (partIndex === -1 && delta.toolCallId) {
+                    partIndex = parts.findIndex(
+                        (p: UIPart) => p && typeof p === 'object' && 'toolCallId' in p && (p as { toolCallId: string }).toolCallId === delta.toolCallId
+                    );
+                }
+                if (partIndex === -1) {
+                    break;
+                }
+                const part = parts[partIndex] as Record<string, unknown>;
                 if (part) {
                     Object.assign(part, delta.updates);
                 }

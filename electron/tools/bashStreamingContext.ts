@@ -16,6 +16,11 @@ export interface BashStreamingContext {
      * @param chunk - The streaming output chunk
      */
     broadcastBashStream: (toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => void;
+    /**
+     * Broadcast updates for bash tool part metadata/state.
+     * Supports partIndex=-1 and toolCallId fallback matching on the frontend.
+     */
+    broadcastBashPartUpdate: (toolCallId: string, partIndex: number, updates: Record<string, unknown>) => void;
 }
 
 // Map of threadId to context (for concurrent generations)
@@ -50,6 +55,7 @@ export interface BashStreamingInfo {
     threadId: string;
     messageId: string;
     onStream: (toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => void;
+    onPartUpdate: (toolCallId: string, partIndex: number, updates: Record<string, unknown>) => void;
 }
 
 /**
@@ -82,5 +88,6 @@ export function getBashStreamingInfo(): BashStreamingInfo | null {
         threadId,
         messageId: threadContext.messageId,
         onStream: threadContext.broadcastBashStream,
+        onPartUpdate: threadContext.broadcastBashPartUpdate,
     };
 }

@@ -1446,11 +1446,6 @@ export class APIServer {
         try {
             const { toolCallId, output, isError, status, threadId } = result;
 
-            // Only process completed or failed tool calls
-            if (status !== 'completed' && status !== 'failed') {
-                return;
-            }
-
             // Find the message containing this tool call
             const messages = databaseService.getMessagesByThreadId(threadId);
             for (const dbMessage of messages) {
@@ -1465,8 +1460,20 @@ export class APIServer {
 
                 // Update the tool part state
                 const toolPart = parts[toolPartIndex] as any;
-                toolPart.output = output;
-                toolPart.state = isError ? 'output-error' : 'output-available';
+                if (status === 'completed' || status === 'failed') {
+                    toolPart.output = output;
+                    toolPart.state = isError ? 'output-error' : 'output-available';
+                } else if (status === 'permission-requested' || status === 'approval-requested') {
+                    toolPart.state = 'approval-requested';
+                } else if (status === 'approval-responded') {
+                    toolPart.state = 'approval-responded';
+                } else if (status === 'permission-denied') {
+                    toolPart.state = 'permission-denied';
+                    const reasonText = typeof output === 'string' ? output : 'Permission denied';
+                    toolPart.errorText = `Permission denied (${reasonText})`;
+                } else {
+                    return;
+                }
 
                 // Save updated message
                 const updatedUIMessage: UIMessage = {
@@ -7731,7 +7738,14 @@ export class APIServer {
             }
 
             case 'part_update': {
-                const part = parts[delta.partIndex];
+                let partIndex = delta.partIndex;
+                if (partIndex === -1 && delta.toolCallId) {
+                    partIndex = parts.findIndex((part: { toolCallId?: string }) => part?.toolCallId === delta.toolCallId);
+                }
+                if (partIndex === -1) {
+                    break;
+                }
+                const part = parts[partIndex];
                 if (part) {
                     Object.assign(part, delta.updates);
                 }
@@ -12723,7 +12737,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     setSubagentContextForThread(threadId, subagentRuntimeContext);
 
                     // Set up bash streaming context for real-time command output
-                    let bashStreamSeq = 0;
+                    let bashDeltaSeq = 0;
                     const bashStreamingContext: BashStreamingContext = {
                         threadId,
                         messageId: messageStorageId,
@@ -12737,10 +12751,30 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                 type: 'tool_output_streaming',
                                 messageId: messageStorageId,
                                 threadId,
-                                seq: ++bashStreamSeq,
+                                seq: ++bashDeltaSeq,
                                 partIndex, // -1 means frontend should resolve by toolCallId
                                 toolCallId,
                                 stream: chunk,
+                            };
+
+                            this.broadcastThreadSync('message_delta', {
+                                messageId: messageStorageId,
+                                threadId,
+                                deltas: [delta],
+                            });
+                        },
+                        broadcastBashPartUpdate: (toolCallId: string, partIndex: number, updates: Record<string, unknown>) => {
+                            // Reset parent's inactivity timer — interactive approval still means active flow
+                            inactivityTimerResetRef.current?.();
+
+                            const delta: MessageDelta = {
+                                type: 'part_update',
+                                messageId: messageStorageId,
+                                threadId,
+                                seq: ++bashDeltaSeq,
+                                partIndex, // -1 means frontend should resolve by toolCallId
+                                toolCallId,
+                                updates,
                             };
 
                             this.broadcastThreadSync('message_delta', {

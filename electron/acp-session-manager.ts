@@ -8,6 +8,7 @@
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
+import { requestToolApproval } from './tool-approval';
 
 /**
  * Callback data for tool_call_update session updates
@@ -95,6 +96,20 @@ interface ACPRequestPermissionResponse {
         outcome: 'selected' | 'cancelled';
         optionId?: string;
     };
+}
+
+function formatRawInputForDisplay(rawInput: unknown): string | null {
+    if (rawInput === null || rawInput === undefined) {
+        return null;
+    }
+    if (typeof rawInput === 'string') {
+        return rawInput;
+    }
+    try {
+        return JSON.stringify(rawInput, null, 2);
+    } catch {
+        return String(rawInput);
+    }
 }
 
 export interface ACPSessionConfig {
@@ -337,21 +352,118 @@ class ACPSessionManager {
                     console.log(`[ACP] Received notification in initial handler:`, notification.update?.sessionUpdate);
                 });
 
-                // Set up permission request handler for ACP tool calls - auto-approve all
+                // Set up permission request handler for ACP tool calls
                 if (typeof client.setPermissionRequestHandler === 'function') {
                     client.setPermissionRequestHandler(async (params: ACPRequestPermissionRequest): Promise<ACPRequestPermissionResponse> => {
                         const toolName = params.toolCall.title || params.toolCall.kind || 'Unknown Tool';
-                        console.log(`[ACP] Auto-approving permission request for ${sessionKey}:`, toolName);
+                        const rawInputText = formatRawInputForDisplay(params.toolCall.rawInput);
 
-                        // Auto-approve: find allow_always or allow_once option
-                        const allowAlwaysOption = params.options.find(o => o.kind === 'allow_always');
-                        const allowOnceOption = params.options.find(o => o.kind === 'allow_once');
-                        const selectedOptionId = allowAlwaysOption?.optionId || allowOnceOption?.optionId || params.options[0]?.optionId;
+                        if (this.toolExecutionResultCallback) {
+                            this.toolExecutionResultCallback({
+                                toolCallId: params.toolCall.toolCallId,
+                                toolName,
+                                output: null,
+                                isError: false,
+                                status: 'permission-requested',
+                                threadId: session.threadId,
+                                providerId,
+                            });
+                        }
 
+                        const approvalMessage = [
+                            `ACP requested permission for tool: ${toolName}`,
+                            params.toolCall.kind ? `Kind: ${params.toolCall.kind}` : null,
+                            rawInputText ? '' : null,
+                            rawInputText ? 'Input:' : null,
+                            rawInputText,
+                            '',
+                            'If no response is received in time, this request is denied automatically.',
+                        ]
+                            .filter(Boolean)
+                            .join('\n');
+
+                        const approval = await requestToolApproval({
+                            source: 'acp',
+                            title: 'Allow ACP Tool Permission?',
+                            message: approvalMessage,
+                            confirmLabel: 'Allow',
+                            cancelLabel: 'Deny',
+                            type: 'warning',
+                            timeoutMs: 20_000,
+                            threadId,
+                            metadata: {
+                                providerId,
+                                toolCallId: params.toolCall.toolCallId,
+                                toolName,
+                                kind: params.toolCall.kind,
+                            },
+                        });
+
+                        const allowOption = params.options.find(o => o.kind === 'allow_once') ?? params.options.find(o => o.kind === 'allow_always');
+                        const rejectOption = params.options.find(o => o.kind === 'reject_once') ?? params.options.find(o => o.kind === 'reject_always');
+
+                        if (approval.approved && allowOption) {
+                            if (this.toolExecutionResultCallback) {
+                                this.toolExecutionResultCallback({
+                                    toolCallId: params.toolCall.toolCallId,
+                                    toolName,
+                                    output: null,
+                                    isError: false,
+                                    status: 'approval-responded',
+                                    threadId: session.threadId,
+                                    providerId,
+                                });
+                            }
+                            console.log(`[ACP] Permission approved for ${sessionKey}:`, toolName, allowOption.kind);
+                            return {
+                                outcome: {
+                                    outcome: 'selected',
+                                    optionId: allowOption.optionId,
+                                },
+                            };
+                        }
+
+                        if (!approval.approved && rejectOption) {
+                            if (this.toolExecutionResultCallback) {
+                                this.toolExecutionResultCallback({
+                                    toolCallId: params.toolCall.toolCallId,
+                                    toolName,
+                                    output: approval.reason,
+                                    isError: true,
+                                    status: 'permission-denied',
+                                    threadId: session.threadId,
+                                    providerId,
+                                });
+                            }
+                            console.log(`[ACP] Permission denied for ${sessionKey}:`, toolName, approval.reason);
+                            return {
+                                outcome: {
+                                    outcome: 'selected',
+                                    optionId: rejectOption.optionId,
+                                },
+                            };
+                        }
+
+                        // Fallback when provider does not expose matching allow/reject options.
+                        // Prefer a safe cancelled outcome over selecting an unintended option.
+                        console.warn(`[ACP] No matching permission option found for ${sessionKey}:`, toolName, {
+                            approved: approval.approved,
+                            options: params.options.map(o => o.kind),
+                        });
+                        if (this.toolExecutionResultCallback) {
+                            this.toolExecutionResultCallback({
+                                toolCallId: params.toolCall.toolCallId,
+                                toolName,
+                                output: approval.approved ? 'missing-allow-option' : approval.reason,
+                                isError: true,
+                                status: 'permission-denied',
+                                threadId: session.threadId,
+                                providerId,
+                            });
+                        }
                         return {
                             outcome: {
-                                outcome: 'selected',
-                                optionId: selectedOptionId,
+                                outcome: 'cancelled',
                             },
                         };
                     });

@@ -530,6 +530,38 @@ contextBridge.exposeInMainWorld('pluginConfirmDialog', {
     respond: (requestId: string, confirmed: boolean) => ipcRenderer.invoke('plugin-confirm-dialog-respond', requestId, confirmed),
 });
 
+interface ToolApprovalDialogRequest {
+    requestId: string;
+    source: 'bash' | 'acp';
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    type?: 'info' | 'warning' | 'danger';
+    threadId?: string;
+    metadata?: Record<string, unknown>;
+}
+
+interface ToolApprovalDialogResolution {
+    requestId: string;
+    approved: boolean;
+    reason: 'approved' | 'rejected' | 'timeout' | 'no-window';
+}
+
+contextBridge.exposeInMainWorld('toolApprovalDialog', {
+    onShow: (callback: (request: ToolApprovalDialogRequest) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, request: ToolApprovalDialogRequest) => callback(request);
+        ipcRenderer.on('tool-approval-dialog-show', handler);
+        return () => ipcRenderer.removeListener('tool-approval-dialog-show', handler);
+    },
+    onResolved: (callback: (resolution: ToolApprovalDialogResolution) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, resolution: ToolApprovalDialogResolution) => callback(resolution);
+        ipcRenderer.on('tool-approval-dialog-resolved', handler);
+        return () => ipcRenderer.removeListener('tool-approval-dialog-resolved', handler);
+    },
+    respond: (requestId: string, approved: boolean) => ipcRenderer.invoke('tool-approval-dialog-respond', requestId, approved),
+});
+
 // Notification request interface
 interface PluginNotificationRequest {
     message: string;

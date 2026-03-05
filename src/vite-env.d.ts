@@ -254,6 +254,25 @@ interface Window {
         ) => () => void;
         respond: (requestId: string, confirmed: boolean) => Promise<void>;
     };
+    toolApprovalDialog?: {
+        onShow: (
+            callback: (request: {
+                requestId: string;
+                source: 'bash' | 'acp';
+                title: string;
+                message: string;
+                confirmLabel?: string;
+                cancelLabel?: string;
+                type?: 'info' | 'warning' | 'danger';
+                threadId?: string;
+                metadata?: Record<string, unknown>;
+            }) => void
+        ) => () => void;
+        onResolved: (
+            callback: (resolution: { requestId: string; approved: boolean; reason: 'approved' | 'rejected' | 'timeout' | 'no-window' }) => void
+        ) => () => void;
+        respond: (requestId: string, approved: boolean) => Promise<{ ok: boolean }>;
+    };
     pluginNotification?: {
         onShow: (callback: (request: { message: string; type: 'info' | 'success' | 'warning' | 'error'; duration?: number }) => void) => () => void;
     };
