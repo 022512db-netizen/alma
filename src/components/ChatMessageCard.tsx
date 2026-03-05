@@ -38,6 +38,7 @@ import {
     Wrench,
     Wand2,
     Undo2,
+    ShieldAlert,
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -57,7 +58,8 @@ import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
-import { useI18n, useAnalytics, AnalyticsEvents, useSkills } from '@/hooks';
+import { useI18n, useAnalytics, AnalyticsEvents, usePendingToolApprovalsByThread, useSkills } from '@/hooks';
+import type { PendingToolApproval } from '@/hooks/usePendingToolApprovals';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
@@ -384,6 +386,17 @@ function getToolExecutionStartedAt(part: ToolUIPart | DynamicToolUIPart): number
     return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : undefined;
 }
 
+const TOOL_CALL_DUPLICATE_SUFFIX_RE = /_dup_\d+$/;
+
+function canonicalizeToolCallId(toolCallId: string): string {
+    return toolCallId.replace(TOOL_CALL_DUPLICATE_SUFFIX_RE, '');
+}
+
+function getApprovalToolCallId(approval: PendingToolApproval): string | undefined {
+    const toolCallId = approval.metadata?.toolCallId;
+    return typeof toolCallId === 'string' && toolCallId.trim() ? toolCallId : undefined;
+}
+
 function formatDuration(ms: number): string {
     if (ms >= 1000) {
         const seconds = ms / 1000;
@@ -536,9 +549,10 @@ function formatToolNameWithRelativePath(toolName: unknown): string {
 
 interface ToolCallBlockProps {
     part: ToolUIPart | DynamicToolUIPart;
+    approval?: PendingToolApproval;
 }
 
-const ToolCallBlock = memo(function ToolCallBlock({ part }: ToolCallBlockProps) {
+const ToolCallBlock = memo(function ToolCallBlock({ part, approval }: ToolCallBlockProps) {
     const rawToolName = extractRawToolName(part);
     const toolName = formatToolNameWithRelativePath(rawToolName);
     const metadata: Array<{ label: string; value: string }> = [{ label: 'Call ID', value: part.toolCallId }];
@@ -553,6 +567,30 @@ const ToolCallBlock = memo(function ToolCallBlock({ part }: ToolCallBlockProps) 
 
     const isBashTool = toolName === 'Bash';
     const shouldAutoExpand = toolName === 'Edit' || toolName === 'Write' || isBashTool;
+    const isDangerApproval = approval?.type === 'danger';
+    const [isRespondingApproval, setIsRespondingApproval] = useState(false);
+    const [showDenyReasonInput, setShowDenyReasonInput] = useState(false);
+    const [denyReason, setDenyReason] = useState('');
+
+    useEffect(() => {
+        setShowDenyReasonInput(false);
+        setDenyReason('');
+    }, [approval?.requestId]);
+
+    const respondApproval = useCallback(
+        async (response: boolean | { action: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason'; reason?: string }) => {
+            if (!approval || isRespondingApproval) return;
+            setIsRespondingApproval(true);
+            try {
+                await window.toolApprovalDialog?.respond(approval.requestId, response);
+            } catch (error) {
+                console.error('[ToolCallBlock] Failed to respond to tool approval:', error);
+            } finally {
+                setIsRespondingApproval(false);
+            }
+        },
+        [approval, isRespondingApproval]
+    );
 
     return (
         <div className="space-y-2 min-w-[300px]">
@@ -598,6 +636,107 @@ const ToolCallBlock = memo(function ToolCallBlock({ part }: ToolCallBlockProps) 
                     </ToolContent>
                 )}
             </ToolCollapsible>
+            {approval && (
+                <div
+                    className={cn(
+                        'rounded-xl border px-3.5 py-3 backdrop-blur-[1px] shadow-[0_2px_6px_rgba(15,23,42,0.08),0_6px_18px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.05)]',
+                        isDangerApproval
+                            ? 'border-destructive/35 bg-gradient-to-br from-destructive/[0.085] via-background/96 to-background/90'
+                            : 'border-border/75 bg-gradient-to-br from-background/96 via-background/92 to-muted/35'
+                    )}
+                >
+                    <div className="flex items-start gap-2">
+                        <div
+                            className={cn(
+                                'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md border',
+                                isDangerApproval ? 'border-destructive/35 bg-destructive/12 text-destructive' : 'border-primary/30 bg-primary/12 text-primary'
+                            )}
+                        >
+                            <ShieldAlert className="size-3.5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                            <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">Permission Request</div>
+                            <div className="mt-0.5 text-sm font-semibold leading-tight">{approval.title || 'Tool permission required'}</div>
+                            <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/45 px-2.5 py-2 text-[12px] leading-relaxed text-foreground/85">
+                                {approval.message}
+                            </pre>
+                            {showDenyReasonInput && (
+                                <input
+                                    type="text"
+                                    value={denyReason}
+                                    onChange={event => setDenyReason(event.target.value)}
+                                    placeholder="Enter denial reason..."
+                                    className={cn(
+                                        'mt-2 h-9 w-full rounded-lg border bg-background/70 px-3 text-xs text-foreground placeholder:text-muted-foreground/70',
+                                        'focus-visible:outline-none focus-visible:ring-2',
+                                        isDangerApproval
+                                            ? 'border-destructive/35 focus-visible:ring-destructive/35'
+                                            : 'border-primary/30 focus-visible:ring-primary/30'
+                                    )}
+                                    disabled={isRespondingApproval}
+                                />
+                            )}
+                            <div className="mt-2.5 flex flex-wrap justify-end gap-2">
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isRespondingApproval}
+                                    className="h-9 rounded-lg border-destructive/35 bg-background/55 px-4 text-sm font-semibold text-destructive shadow-[0_1px_3px_rgba(15,23,42,0.08),0_3px_8px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-destructive/55 hover:bg-destructive/12"
+                                    onClick={() => {
+                                        void respondApproval({ action: 'deny' });
+                                    }}
+                                >
+                                    {approval.cancelLabel || 'Deny'}
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isRespondingApproval || (showDenyReasonInput && !denyReason.trim())}
+                                    className={cn(
+                                        'h-9 rounded-lg px-4 text-sm font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.08),0_3px_8px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.04)]',
+                                        showDenyReasonInput
+                                            ? 'border-primary/35 bg-primary/12 text-primary hover:bg-primary/18'
+                                            : 'border-border/75 bg-background/55 text-foreground/85 hover:bg-muted/65'
+                                    )}
+                                    onClick={() => {
+                                        if (!showDenyReasonInput) {
+                                            setShowDenyReasonInput(true);
+                                            return;
+                                        }
+                                        const trimmedReason = denyReason.trim();
+                                        if (!trimmedReason) return;
+                                        void respondApproval({ action: 'deny_with_reason', reason: trimmedReason });
+                                    }}
+                                >
+                                    {showDenyReasonInput ? 'Submit Deny Reason' : 'Deny With Reason'}
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant={approval.type === 'danger' ? 'destructive' : 'default'}
+                                    disabled={isRespondingApproval}
+                                    className="h-9 rounded-lg px-4 text-sm font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.12),0_3px_8px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.06)]"
+                                    onClick={() => {
+                                        void respondApproval({ action: 'allow_once' });
+                                    }}
+                                >
+                                    {approval.confirmLabel || 'Allow'}
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isRespondingApproval}
+                                    className="h-9 rounded-lg border-primary/35 bg-primary/12 px-4 text-sm font-semibold text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08),0_3px_8px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-primary/20"
+                                    onClick={() => {
+                                        void respondApproval({ action: 'allow_always' });
+                                    }}
+                                >
+                                    Always Allow
+                                </Button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 });
@@ -810,6 +949,7 @@ const MemoizedImageFilePart = memo(function MemoizedImageFilePart({ messageId, p
 });
 
 interface ChatMessageContentProps {
+    threadId: string;
     message: ChatMessage;
     isLoading: boolean;
     animateUserEntry?: boolean;
@@ -821,6 +961,7 @@ interface ChatMessageContentProps {
 }
 
 const ChatMessageContent = memo(function ChatMessageContent({
+    threadId,
     message,
     isLoading,
     animateUserEntry = false,
@@ -835,6 +976,24 @@ const ChatMessageContent = memo(function ChatMessageContent({
     const { t } = useI18n();
     const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
     const { openArtifact, addArtifacts, clearArtifacts } = useArtifactPanelContext();
+    const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
+
+    const pendingApprovalByToolCallId = useMemo(() => {
+        const threadApprovals = pendingToolApprovalsByThread.get(threadId) ?? [];
+        const map = new Map<string, PendingToolApproval>();
+        for (const approval of threadApprovals) {
+            const toolCallId = getApprovalToolCallId(approval);
+            if (!toolCallId) continue;
+            if (!map.has(toolCallId)) {
+                map.set(toolCallId, approval);
+            }
+            const canonicalToolCallId = canonicalizeToolCallId(toolCallId);
+            if (!map.has(canonicalToolCallId)) {
+                map.set(canonicalToolCallId, approval);
+            }
+        }
+        return map;
+    }, [pendingToolApprovalsByThread, threadId]);
 
     // Use streaming values when available (during generation), otherwise fall back to persisted metadata
     // Note: streamingAutoSelectedTools/streamingRetrievedMemories may still be set briefly after streaming ends
@@ -1351,7 +1510,13 @@ const ChatMessageContent = memo(function ChatMessageContent({
 
                                 return (
                                     <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                        <ToolCallBlock part={part} />
+                                        <ToolCallBlock
+                                            part={part}
+                                            approval={
+                                                pendingApprovalByToolCallId.get(part.toolCallId) ??
+                                                pendingApprovalByToolCallId.get(canonicalizeToolCallId(part.toolCallId))
+                                            }
+                                        />
                                     </div>
                                 );
                             }
@@ -2135,6 +2300,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             }`}
         >
             <ChatMessageContent
+                threadId={currentThread.id}
                 message={message}
                 isLoading={messageIsStreaming}
                 animateUserEntry={!isDeleting && animateUserEntry}

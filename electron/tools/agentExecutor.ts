@@ -650,9 +650,14 @@ export async function executeAgent(
         }
     }
 
-    // Save and clear tool hooks context for subagent isolation
+    // Save parent tool hooks context and replace it with an isolated subagent context.
+    // sessionId carries a stable marker so downstream tools (e.g. Bash approvals) can detect subagent execution.
     const savedContext = toolHooksContext.getContext();
-    toolHooksContext.clearContext();
+    toolHooksContext.setContext({
+        threadId: threadId ?? savedContext?.threadId ?? '',
+        messageId: parentMessageId ?? savedContext?.messageId ?? '',
+        sessionId: `subagent:${task.id}`,
+    });
 
     // Declare these outside try so the catch block can access them for cleanup
     let context: SubagentStreamContext | null = null;

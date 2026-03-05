@@ -7,7 +7,7 @@ import { CircleX, Cog, ImageIcon, MessageSquare, MoreHorizontal, Pencil, Star, T
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { useI18n, useSettings, useThreads } from '@/hooks';
+import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
@@ -95,6 +95,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     // Scroll state for gradient indicators
     const [canScrollUp, setCanScrollUp] = useState(false);
     const [canScrollDown, setCanScrollDown] = useState(false);
+    const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
 
     // Listen for auto-update status
     useEffect(() => {
@@ -682,6 +683,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                 const snapshot = deletionSnapshotsRef.current.get(thread.id);
                                 const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
                                 const isHighlighted = highlightedThread === thread.id;
+                                const pendingApprovalCount = pendingToolApprovalsByThread.get(thread.id)?.length ?? 0;
 
                                 return (
                                     <div
@@ -726,6 +728,13 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                     )}
                                                                     <span className="truncate">{thread.title}</span>
                                                                 </div>
+                                                                {pendingApprovalCount > 0 && (
+                                                                    <div className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75">
+                                                                        {pendingApprovalCount > 1
+                                                                            ? `${pendingApprovalCount} permission requests pending`
+                                                                            : 'Permission request pending'}
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         </div>
                                                     ) : (
@@ -798,6 +807,13 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                                 />
                                                                             )}
                                                                         </div>
+                                                                        {pendingApprovalCount > 0 && (
+                                                                            <div className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75">
+                                                                                {pendingApprovalCount > 1
+                                                                                    ? `${pendingApprovalCount} permission requests pending`
+                                                                                    : 'Permission request pending'}
+                                                                            </div>
+                                                                        )}
                                                                     </div>
                                                                 )}
                                                             </Button>

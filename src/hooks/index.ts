@@ -22,6 +22,7 @@ export { useHooks } from './useHooks';
 export { useACPCommands } from './useACPCommands';
 export { usePluginCommands } from './usePluginCommands';
 export type { PluginCommand } from './usePluginCommands';
+export { usePendingToolApprovals, usePendingToolApprovalsByThread } from './usePendingToolApprovals';
 export { useThreadTodos } from './useThreadTodos';
 export { useWorkspaces } from './useWorkspaces';
 export type { TodoItem, TodoStatus, TodoState } from './useThreadTodos';

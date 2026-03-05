@@ -70,8 +70,26 @@ function parseShikiLines(highlightedHtml: string): string[] {
  */
 function useStickyButton(containerRef: React.RefObject<HTMLDivElement | null>, buttonRef: React.RefObject<HTMLButtonElement | null>) {
     const [stickyState, setStickyState] = useState<{ isSticky: boolean; top: number; right: number } | null>(null);
+    const stickyStateRef = useRef<{ isSticky: boolean; top: number; right: number } | null>(null);
     // Store the button's right position when it's not sticky
     const buttonRightRef = useRef<number | null>(null);
+
+    const setStickyStateIfChanged = useCallback((nextState: { isSticky: boolean; top: number; right: number } | null) => {
+        const prev = stickyStateRef.current;
+        const hasChanged =
+            !prev ||
+            !nextState ||
+            prev.isSticky !== nextState.isSticky ||
+            Math.abs(prev.top - nextState.top) >= 1 ||
+            Math.abs(prev.right - nextState.right) >= 1;
+
+        if (!hasChanged) {
+            return;
+        }
+
+        stickyStateRef.current = nextState;
+        setStickyState(nextState);
+    }, []);
 
     useEffect(() => {
         const container = containerRef.current;
@@ -85,19 +103,23 @@ function useStickyButton(containerRef: React.RefObject<HTMLDivElement | null>, b
         }
         if (!scrollContainer) return;
 
+        let animationFrameId: number | null = null;
+        const STICKY_ENTER_THRESHOLD_PX = 12;
+        const STICKY_EXIT_THRESHOLD_PX = 4;
+
         const updateStickyState = () => {
             const containerRect = container.getBoundingClientRect();
-            const scrollRect = scrollContainer!.getBoundingClientRect();
+            const scrollRect = scrollContainer.getBoundingClientRect();
             const scrollContainerHeight = scrollRect.height;
 
             // Only enable sticky if code block is taller than the visible area
             if (containerRect.height <= scrollContainerHeight) {
-                setStickyState(null);
+                setStickyStateIfChanged(null);
                 return;
             }
 
             // Capture button position when visible
-            if (button && !stickyState?.isSticky) {
+            if (button && !stickyStateRef.current?.isSticky) {
                 const buttonRect = button.getBoundingClientRect();
                 buttonRightRef.current = window.innerWidth - buttonRect.right;
             }
@@ -105,30 +127,47 @@ function useStickyButton(containerRef: React.RefObject<HTMLDivElement | null>, b
             // Button should be sticky when:
             // 1. The container's top is above the scroll container's top
             // 2. The container's bottom is still below the scroll container's top + some padding
-            const shouldBeSticky = containerRect.top < scrollRect.top && containerRect.bottom > scrollRect.top + 50;
+            const topOffset = containerRect.top - scrollRect.top;
+            const bottomVisible = containerRect.bottom > scrollRect.top + 50;
+            const isCurrentlySticky = Boolean(stickyStateRef.current?.isSticky);
+            const shouldBeSticky = isCurrentlySticky
+                ? topOffset < STICKY_EXIT_THRESHOLD_PX && bottomVisible
+                : topOffset < -STICKY_ENTER_THRESHOLD_PX && bottomVisible;
 
             if (shouldBeSticky && buttonRightRef.current !== null) {
-                setStickyState({
+                setStickyStateIfChanged({
                     isSticky: true,
-                    top: scrollRect.top + 12, // Match header p-3 padding
-                    right: buttonRightRef.current,
+                    top: Math.round(scrollRect.top + 12), // Match header p-3 padding
+                    right: Math.round(buttonRightRef.current),
                 });
-            } else if (!shouldBeSticky) {
-                setStickyState(null);
+            } else {
+                setStickyStateIfChanged(null);
             }
         };
 
-        scrollContainer.addEventListener('scroll', updateStickyState, { passive: true });
-        window.addEventListener('resize', updateStickyState, { passive: true });
+        const scheduleUpdate = () => {
+            if (animationFrameId !== null) return;
+            animationFrameId = window.requestAnimationFrame(() => {
+                animationFrameId = null;
+                updateStickyState();
+            });
+        };
+
+        scrollContainer.addEventListener('scroll', scheduleUpdate, { passive: true });
+        window.addEventListener('resize', scheduleUpdate, { passive: true });
 
         // Initial check
-        updateStickyState();
+        scheduleUpdate();
 
         return () => {
-            scrollContainer?.removeEventListener('scroll', updateStickyState);
-            window.removeEventListener('resize', updateStickyState);
+            if (animationFrameId !== null) {
+                window.cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
+            scrollContainer?.removeEventListener('scroll', scheduleUpdate);
+            window.removeEventListener('resize', scheduleUpdate);
         };
-    }, [containerRef, buttonRef, stickyState?.isSticky]);
+    }, [containerRef, buttonRef, setStickyStateIfChanged]);
 
     return stickyState;
 }

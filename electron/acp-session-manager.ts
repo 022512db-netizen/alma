@@ -9,6 +9,7 @@ import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
 import { requestToolApproval } from './tool-approval';
+import { toolHooksContext } from './tools/toolHooks';
 
 /**
  * Callback data for tool_call_update session updates
@@ -357,6 +358,8 @@ class ACPSessionManager {
                     client.setPermissionRequestHandler(async (params: ACPRequestPermissionRequest): Promise<ACPRequestPermissionResponse> => {
                         const toolName = params.toolCall.title || params.toolCall.kind || 'Unknown Tool';
                         const rawInputText = formatRawInputForDisplay(params.toolCall.rawInput);
+                        const hooksContext = toolHooksContext.getContext();
+                        const isSubagentExecution = hooksContext?.sessionId?.startsWith('subagent:') === true;
 
                         if (this.toolExecutionResultCallback) {
                             this.toolExecutionResultCallback({
@@ -376,8 +379,6 @@ class ACPSessionManager {
                             rawInputText ? '' : null,
                             rawInputText ? 'Input:' : null,
                             rawInputText,
-                            '',
-                            'If no response is received in time, this request is denied automatically.',
                         ]
                             .filter(Boolean)
                             .join('\n');
@@ -389,17 +390,19 @@ class ACPSessionManager {
                             confirmLabel: 'Allow',
                             cancelLabel: 'Deny',
                             type: 'warning',
-                            timeoutMs: 20_000,
                             threadId,
                             metadata: {
                                 providerId,
                                 toolCallId: params.toolCall.toolCallId,
                                 toolName,
                                 kind: params.toolCall.kind,
+                                isSubagent: isSubagentExecution,
                             },
                         });
 
-                        const allowOption = params.options.find(o => o.kind === 'allow_once') ?? params.options.find(o => o.kind === 'allow_always');
+                        const preferredAllowKind = approval.action === 'allow_always' ? 'allow_always' : 'allow_once';
+                        const fallbackAllowKind = preferredAllowKind === 'allow_always' ? 'allow_once' : 'allow_always';
+                        const allowOption = params.options.find(o => o.kind === preferredAllowKind) ?? params.options.find(o => o.kind === fallbackAllowKind);
                         const rejectOption = params.options.find(o => o.kind === 'reject_once') ?? params.options.find(o => o.kind === 'reject_always');
 
                         if (approval.approved && allowOption) {
@@ -428,7 +431,7 @@ class ACPSessionManager {
                                 this.toolExecutionResultCallback({
                                     toolCallId: params.toolCall.toolCallId,
                                     toolName,
-                                    output: approval.reason,
+                                    output: approval.denyReason || approval.reason,
                                     isError: true,
                                     status: 'permission-denied',
                                     threadId: session.threadId,

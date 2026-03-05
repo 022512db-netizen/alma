@@ -22,7 +22,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
-import { useI18n, useSettings, useThreads, useWorkspaces } from '@/hooks';
+import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
@@ -257,6 +257,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     const [canScrollUp, setCanScrollUp] = useState(false);
     const [canScrollDown, setCanScrollDown] = useState(false);
     const [stickyHeader, setStickyHeader] = useState<{ workspaceId: string; workspace: Workspace | null } | null>(null);
+    const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
 
     // Listen for auto-update status
     useEffect(() => {
@@ -1464,6 +1465,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                         const snapshot = deletionSnapshotsRef.current.get(thread.id);
                                         const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
                                         const isHighlighted = highlightedThread === thread.id;
+                                        const pendingApprovalCount = pendingToolApprovalsByThread.get(thread.id)?.length ?? 0;
                                         const relativeTime = formatRelativeTime(thread.updatedAt);
                                         const threadWorkspace = thread.workspaceId ? workspaceById.get(thread.workspaceId) : null;
                                         const isBranchMerged = !!(threadWorkspace?.isWorktree && workspacePRMergedMap.get(threadWorkspace.id));
@@ -1518,6 +1520,13 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                             <span className="truncate">{thread.title}</span>
                                                                             {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
                                                                         </div>
+                                                                        {pendingApprovalCount > 0 && (
+                                                                            <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75">
+                                                                                {pendingApprovalCount > 1
+                                                                                    ? `${pendingApprovalCount} permission requests pending`
+                                                                                    : 'Permission request pending'}
+                                                                            </div>
+                                                                        )}
                                                                     </div>
                                                                 </div>
                                                             ) : (
@@ -1602,6 +1611,13 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                     </span>
                                                                                     <DiffStatsBadge threadId={thread.id} />
                                                                                 </div>
+                                                                                {pendingApprovalCount > 0 && (
+                                                                                    <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75 tracking-[0.01em]">
+                                                                                        {pendingApprovalCount > 1
+                                                                                            ? `${pendingApprovalCount} permission requests pending`
+                                                                                            : 'Permission request pending'}
+                                                                                    </div>
+                                                                                )}
                                                                             </div>
                                                                         )}
                                                                     </Button>

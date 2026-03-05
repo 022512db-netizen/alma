@@ -11,7 +11,6 @@ import { SettingsWindow } from '@/pages/SettingsWindow';
 import { PluginInputBoxModal } from '@/components/PluginInputBoxModal';
 import { PluginQuickPickModal } from '@/components/PluginQuickPickModal';
 import { PluginConfirmModal } from '@/components/PluginConfirmModal';
-import { ToolApprovalModal } from '@/components/ToolApprovalModal';
 import { PluginNotificationListener } from '@/components/PluginNotificationListener';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { PlatformProvider } from '@/contexts/PlatformContext';
@@ -55,7 +54,6 @@ function SettingsApp() {
                     <PluginInputBoxModal />
                     <PluginQuickPickModal />
                     <PluginConfirmModal />
-                    <ToolApprovalModal />
                     <PluginNotificationListener />
                 </ThemeProvider>
             </SWRConfig>

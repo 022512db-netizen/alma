@@ -25,7 +25,6 @@ import { PromptAppsModals } from '@/components/prompt-apps/PromptAppsModals';
 import { PluginInputBoxModal } from '@/components/PluginInputBoxModal';
 import { PluginQuickPickModal } from '@/components/PluginQuickPickModal';
 import { PluginConfirmModal } from '@/components/PluginConfirmModal';
-import { ToolApprovalModal } from '@/components/ToolApprovalModal';
 import { PluginNotificationListener } from '@/components/PluginNotificationListener';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
@@ -236,7 +235,6 @@ function AppWithProviders() {
                                                 <PluginInputBoxModal />
                                                 <PluginQuickPickModal />
                                                 <PluginConfirmModal />
-                                                <ToolApprovalModal />
                                                 <PluginNotificationListener />
                                             </ChristmasProvider>
                                         </ArtifactWorkspaceProvider>

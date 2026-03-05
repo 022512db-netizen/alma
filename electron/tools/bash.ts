@@ -118,6 +118,7 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
 
         const streamingInfo = getBashStreamingInfo();
         const context = toolHooksContext.getContext();
+        const isSubagentExecution = context?.sessionId?.startsWith('subagent:') === true;
 
         const bashAnalysis = await analyzeBashCommand(command, cwd);
         if (bashAnalysis.needsPermission) {
@@ -134,7 +135,6 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 '',
                 `Risk level: ${riskLabel}`,
                 bashAnalysis.mightModifyFiles ? 'This command may modify files.' : undefined,
-                'If no response is received in time, this request is denied automatically.',
             ]
                 .filter(Boolean)
                 .join('\n');
@@ -146,12 +146,12 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 confirmLabel: 'Allow',
                 cancelLabel: 'Deny',
                 type: bashAnalysis.riskLevel === 'high' ? 'danger' : 'warning',
-                timeoutMs: 20_000,
                 threadId: context?.threadId,
                 metadata: {
                     toolCallId,
                     riskLevel: bashAnalysis.riskLevel,
                     command,
+                    isSubagent: isSubagentExecution,
                 },
             });
 
@@ -161,7 +161,9 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                         ? '[Bash Permission] Approval timed out. Command denied automatically.'
                         : approval.reason === 'no-window'
                           ? '[Bash Permission] No active window available for approval. Command denied automatically.'
-                          : '[Bash Permission] Command denied by user.';
+                          : approval.denyReason
+                            ? `[Bash Permission] Command denied by user: ${approval.denyReason}`
+                            : '[Bash Permission] Command denied by user.';
 
                 streamingInfo?.onPartUpdate(toolCallId, -1, {
                     state: 'permission-denied',

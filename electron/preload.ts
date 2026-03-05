@@ -546,6 +546,13 @@ interface ToolApprovalDialogResolution {
     requestId: string;
     approved: boolean;
     reason: 'approved' | 'rejected' | 'timeout' | 'no-window';
+    action?: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
+    denyReason?: string;
+}
+
+interface ToolApprovalDialogResponse {
+    action: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
+    reason?: string;
 }
 
 contextBridge.exposeInMainWorld('toolApprovalDialog', {
@@ -559,7 +566,7 @@ contextBridge.exposeInMainWorld('toolApprovalDialog', {
         ipcRenderer.on('tool-approval-dialog-resolved', handler);
         return () => ipcRenderer.removeListener('tool-approval-dialog-resolved', handler);
     },
-    respond: (requestId: string, approved: boolean) => ipcRenderer.invoke('tool-approval-dialog-respond', requestId, approved),
+    respond: (requestId: string, response: boolean | ToolApprovalDialogResponse) => ipcRenderer.invoke('tool-approval-dialog-respond', requestId, response),
 });
 
 // Notification request interface

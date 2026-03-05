@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -10,44 +10,12 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
-
-interface ToolApprovalDialogRequest {
-    requestId: string;
-    source: 'bash' | 'acp';
-    title: string;
-    message: string;
-    confirmLabel?: string;
-    cancelLabel?: string;
-    type?: 'info' | 'warning' | 'danger';
-}
-
-interface ToolApprovalDialogResolution {
-    requestId: string;
-    approved: boolean;
-    reason: 'approved' | 'rejected' | 'timeout' | 'no-window';
-}
+import { usePendingToolApprovals } from '@/hooks/usePendingToolApprovals';
 
 export function ToolApprovalModal() {
-    const [queue, setQueue] = useState<ToolApprovalDialogRequest[]>([]);
+    const pendingApprovals = usePendingToolApprovals();
     const isRespondingRef = useRef(false);
-    const activeRequest = queue.length > 0 ? queue[0] : null;
-
-    useEffect(() => {
-        const cleanupShow = window.toolApprovalDialog?.onShow((request: ToolApprovalDialogRequest) => {
-            setQueue(prev => [...prev, request]);
-        });
-        const cleanupResolved = window.toolApprovalDialog?.onResolved((resolution: ToolApprovalDialogResolution) => {
-            setQueue(prev => prev.filter(item => item.requestId !== resolution.requestId));
-        });
-        return () => {
-            cleanupShow?.();
-            cleanupResolved?.();
-        };
-    }, []);
-
-    const popActiveRequest = useCallback(() => {
-        setQueue(prev => prev.slice(1));
-    }, []);
+    const activeRequest = pendingApprovals[0] || null;
 
     const respond = useCallback(
         async (approved: boolean) => {
@@ -59,10 +27,9 @@ export function ToolApprovalModal() {
                 console.error('[ToolApprovalModal] Failed to send approval response:', error);
             } finally {
                 isRespondingRef.current = false;
-                popActiveRequest();
             }
         },
-        [activeRequest, popActiveRequest]
+        [activeRequest]
     );
 
     const getConfirmButtonClass = () => {

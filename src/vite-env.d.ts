@@ -269,9 +269,23 @@ interface Window {
             }) => void
         ) => () => void;
         onResolved: (
-            callback: (resolution: { requestId: string; approved: boolean; reason: 'approved' | 'rejected' | 'timeout' | 'no-window' }) => void
+            callback: (resolution: {
+                requestId: string;
+                approved: boolean;
+                reason: 'approved' | 'rejected' | 'timeout' | 'no-window';
+                action?: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
+                denyReason?: string;
+            }) => void
         ) => () => void;
-        respond: (requestId: string, approved: boolean) => Promise<{ ok: boolean }>;
+        respond: (
+            requestId: string,
+            response:
+                | boolean
+                | {
+                      action: 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
+                      reason?: string;
+                  }
+        ) => Promise<{ ok: boolean }>;
     };
     pluginNotification?: {
         onShow: (callback: (request: { message: string; type: 'info' | 'success' | 'warning' | 'error'; duration?: number }) => void) => () => void;
