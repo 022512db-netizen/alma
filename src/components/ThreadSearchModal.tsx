@@ -472,7 +472,7 @@ function PreviewToolCallBlock({ part }: { part: ToolUIPart | DynamicToolUIPart }
     const durationLabel = typeof duration === 'number' ? formatDuration(duration) : undefined;
 
     return (
-        <ToolCollapsible defaultOpen>
+        <ToolCollapsible defaultOpen className="max-w-xl">
             <ToolHeader type={toolName} state={part.state} durationLabel={durationLabel} />
             <ToolContent>
                 <ToolInput input={'input' in part ? part.input : undefined} />

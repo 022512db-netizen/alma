@@ -124,7 +124,7 @@ export const Tool = ({ className, defaultOpen = false, onOpenChange, ...props }:
     return (
         <ToolOpenContext.Provider value={isOpen}>
             <Collapsible
-                className={cn('not-prose my-3 w-full max-w-xl rounded-md border', className)}
+                className={cn('not-prose my-3 w-full rounded-md border', className)}
                 defaultOpen={defaultOpen}
                 onOpenChange={handleOpenChange}
                 {...props}

@@ -665,7 +665,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
     );
 
     return (
-        <div className="space-y-2 min-w-[300px]">
+        <div className="space-y-2 min-w-[300px] max-w-xl">
             <ToolCollapsible defaultOpen={shouldAutoExpand}>
                 <ToolHeader
                     type={toolName}
