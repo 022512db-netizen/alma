@@ -328,7 +328,9 @@ function getClaudeCodePath(): string | null {
 }
 
 /**
- * Execute a task using Claude Code CLI directly
+ * Execute a task using Claude Code CLI directly, with streaming support.
+ * Uses --output-format stream-json to parse real-time events and emit
+ * subagent streaming updates via SubagentDeltaTracker.
  */
 async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecutionOptions): Promise<{ success: boolean; result: string; error?: string }> {
     const claudePath = getClaudeCodePath();
@@ -336,21 +338,195 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         throw new Error('Claude Code CLI not found');
     }
 
+    const { threadId, parentMessageId, parentToolCallId, onStreamProgress, abortSignal } = options || {};
+
     updateTaskStatus(task.id, 'running');
 
+    // Create streaming context if we have all the required info
+    let context: SubagentStreamContext | null = null;
+    if (threadId && parentMessageId && onStreamProgress) {
+        context = createSubagentContext(task.id, threadId, parentMessageId, parentToolCallId);
+    }
+
     return new Promise(resolve => {
-        const args = ['-p', '--output-format', 'json', '--max-turns', '50', '--dangerously-skip-permissions'];
+        const args = ['-p', '--output-format', 'stream-json', '--max-turns', '50', '--dangerously-skip-permissions', '--no-session-persistence'];
+
+        // Include partial messages for real-time streaming when we have a streaming context
+        if (context) {
+            args.push('--include-partial-messages');
+        }
+
+        // Clean env to prevent "cannot be launched inside another Claude Code session" errors
+        const cleanEnv = { ...process.env };
+        delete cleanEnv.CLAUDECODE;
+        delete cleanEnv.CLAUDE_CODE_ENTRYPOINT;
 
         const proc = spawn(claudePath, args, {
-            env: { ...process.env },
+            env: cleanEnv,
             stdio: ['pipe', 'pipe', 'pipe'],
         });
 
-        let stdout = '';
         let stderr = '';
+        let resultText = '';
+        let lineBuffer = '';
+
+        // Streaming state
+        const deltaTracker = context ? new SubagentDeltaTracker() : null;
+        let firstMessage = true;
+        let finishedTurnParts: UIPart[] = [];
+        let currentTurnParts: UIPart[] = [];
+        let currentMessageId: string | null = null;
+
+        const getAllParts = (): UIPart[] => [...finishedTurnParts, ...currentTurnParts];
+
+        const buildUIMessage = (parts: UIPart[]): UIMessage => ({
+            id: context?.subagentMessageId || task.id,
+            role: 'assistant' as const,
+            content: '',
+            parts,
+        });
+
+        const emitStreamUpdate = (parts: UIPart[]) => {
+            if (!context || !onStreamProgress || !deltaTracker) return;
+
+            const uiMessage = buildUIMessage(parts);
+
+            if (firstMessage && parts.length > 0) {
+                onStreamProgress('subagent_message_added', {
+                    context,
+                    message: uiMessage,
+                });
+                deltaTracker.initializeWithParts(parts);
+                firstMessage = false;
+                return;
+            }
+
+            if (!firstMessage) {
+                const deltas = deltaTracker.computeDeltas(context.threadId, context.subagentMessageId, parts);
+                if (deltas.length > 0) {
+                    onStreamProgress('subagent_message_delta', {
+                        context,
+                        deltas,
+                    });
+                }
+            }
+        };
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const mapContentBlocksToParts = (content: any[]): UIPart[] => {
+            return (
+                content
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    .map((block: any) => {
+                        if (block.type === 'text') {
+                            return { type: 'text' as const, text: block.text || '' };
+                        }
+                        if (block.type === 'tool_use') {
+                            return {
+                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                                type: `tool-${block.name}` as any,
+                                toolCallId: block.id,
+                                toolName: block.name,
+                                input: block.input || {},
+                                state: 'input-available' as const,
+                            };
+                        }
+                        return null;
+                    })
+                    .filter(Boolean) as UIPart[]
+            );
+        };
+
+        const handleToolResult = (toolUseId: string, content: unknown, isError?: boolean) => {
+            if (!toolUseId) return;
+            const allParts = getAllParts();
+
+            for (let i = allParts.length - 1; i >= 0; i--) {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const part = allParts[i] as any;
+                if (part.toolCallId === toolUseId && part.type?.startsWith('tool-')) {
+                    let outputContent = '';
+                    if (typeof content === 'string') {
+                        outputContent = content;
+                    } else if (Array.isArray(content)) {
+                        outputContent = content
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                            .map((c: any) => c.text || c.content || '')
+                            .join('\n');
+                    }
+
+                    if (outputContent.length > 2000) {
+                        outputContent = outputContent.slice(0, 2000) + '\u2026[truncated]';
+                    }
+
+                    const updatedPart = {
+                        ...part,
+                        state: isError ? 'output-error' : 'output-available',
+                        output: outputContent,
+                        ...(isError ? { errorText: outputContent } : {}),
+                    };
+
+                    // Update in the correct array
+                    if (i < finishedTurnParts.length) {
+                        finishedTurnParts[i] = updatedPart;
+                    } else {
+                        currentTurnParts[i - finishedTurnParts.length] = updatedPart;
+                    }
+
+                    emitStreamUpdate(getAllParts());
+                    break;
+                }
+            }
+        };
+
+        const processLine = (line: string) => {
+            if (!line.trim()) return;
+
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            let event: any;
+            try {
+                event = JSON.parse(line);
+            } catch {
+                return; // Skip malformed lines
+            }
+
+            if (event.type === 'assistant' && event.message?.content) {
+                const msgId = event.message.id;
+
+                // Detect turn change — previous turn's parts become finalized
+                if (currentMessageId && msgId !== currentMessageId) {
+                    finishedTurnParts = [...finishedTurnParts, ...currentTurnParts];
+                    currentTurnParts = [];
+                }
+                currentMessageId = msgId;
+
+                // Rebuild current turn parts from the latest content snapshot
+                currentTurnParts = mapContentBlocksToParts(event.message.content);
+                emitStreamUpdate(getAllParts());
+            } else if (event.type === 'tool_result') {
+                // Direct tool_result event
+                handleToolResult(event.tool_use_id, event.content, event.is_error);
+            } else if (event.type === 'user' && event.message?.content) {
+                // User message containing tool_result blocks
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                for (const block of event.message.content as any[]) {
+                    if (block.type === 'tool_result') {
+                        handleToolResult(block.tool_use_id, block.content, block.is_error);
+                    }
+                }
+            } else if (event.type === 'result') {
+                resultText = event.result || '';
+            }
+        };
 
         proc.stdout?.on('data', (data: Buffer) => {
-            stdout += data.toString();
+            lineBuffer += data.toString();
+            const lines = lineBuffer.split('\n');
+            // Keep the last potentially incomplete line in the buffer
+            lineBuffer = lines.pop() || '';
+            for (const line of lines) {
+                processLine(line);
+            }
         });
 
         proc.stderr?.on('data', (data: Buffer) => {
@@ -362,27 +538,55 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         proc.stdin?.end();
 
         // Handle abort signal
-        if (options?.abortSignal) {
-            options.abortSignal.addEventListener('abort', () => {
+        if (abortSignal) {
+            abortSignal.addEventListener('abort', () => {
                 proc.kill('SIGTERM');
             });
         }
 
         proc.on('close', code => {
-            let resultText = '';
-            const success = code === 0;
-
-            try {
-                // Parse JSON output from Claude Code
-                const parsed = JSON.parse(stdout);
-                resultText = parsed.result || parsed.message || stdout;
-            } catch {
-                // If not valid JSON, use raw output
-                resultText = stdout || stderr || 'No output from Claude Code';
+            // Process any remaining data in the line buffer
+            if (lineBuffer.trim()) {
+                processLine(lineBuffer);
             }
 
-            if (!success && !resultText) {
-                resultText = stderr || `Claude Code exited with code ${code}`;
+            const success = code === 0;
+
+            if (!resultText) {
+                resultText = success ? 'Task completed successfully.' : stderr || `Claude Code exited with code ${code}`;
+            }
+
+            // Send streaming completion event
+            if (context && onStreamProgress) {
+                const allParts = getAllParts();
+
+                // On failure, mark any stuck tool parts as errored
+                const finalParts = success
+                    ? allParts
+                    : allParts.map(part => {
+                          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                          const p = part as any;
+                          if (p.type?.startsWith('tool-') && (p.state === 'input-available' || p.state === 'input-streaming')) {
+                              return { ...part, state: 'output-error', errorText: stderr || `Exit code: ${code}` } as UIPart;
+                          }
+                          return part;
+                      });
+
+                const finalMessage = buildUIMessage(finalParts);
+
+                // If we never sent message_added (no content was streamed), send one now
+                if (firstMessage && finalParts.length > 0) {
+                    onStreamProgress('subagent_message_added', {
+                        context,
+                        message: finalMessage,
+                    });
+                }
+
+                onStreamProgress('subagent_message_completed', {
+                    context,
+                    deltas: [],
+                    finalMessage,
+                });
             }
 
             updateTaskResult(task.id, {
@@ -401,6 +605,15 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
 
         proc.on('error', err => {
             const errorMsg = `Failed to spawn Claude Code: ${err.message}`;
+
+            // Send error completion event
+            if (context && onStreamProgress) {
+                onStreamProgress('subagent_message_completed', {
+                    context,
+                    deltas: [],
+                });
+            }
+
             updateTaskResult(task.id, {
                 success: false,
                 result: '',
