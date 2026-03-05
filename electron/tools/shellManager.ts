@@ -170,12 +170,21 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
 
     const child = spawn(shellInfo.path, [...shellInfo.args, command], {
         cwd: getWorkspaceRoot(),
-        env: getEnhancedEnv(options?.env),
+        env: {
+            ...getEnhancedEnv(options?.env),
+            // Signal non-interactive mode to well-behaved CLIs
+            CI: '1',
+            DEBIAN_FRONTEND: 'noninteractive',
+        },
+        stdio: ['pipe', 'pipe', 'pipe'],
     });
+    // Immediately close stdin so interactive prompts get EOF and fail fast
+    child.stdin?.end();
     activeForegroundProcesses.add(child);
     const stdoutChunks: string[] = [];
     const stderrChunks: string[] = [];
     let timedOut = false;
+    let stalled = false;
     let forceKillTimeout: NodeJS.Timeout | undefined;
     const timeoutHandle = timeoutMs
         ? setTimeout(() => {
@@ -187,36 +196,57 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
           }, timeoutMs)
         : undefined;
 
+    // Stall detection: kill if no output for 90s (likely waiting for interactive input)
+    const STALL_TIMEOUT_MS = 90_000;
+    let lastOutputTime = Date.now();
+    const stallCheck = setInterval(() => {
+        if (Date.now() - lastOutputTime > STALL_TIMEOUT_MS) {
+            stalled = true;
+            child.kill('SIGTERM');
+            forceKillTimeout = setTimeout(() => {
+                child.kill('SIGKILL');
+            }, 5_000);
+            clearInterval(stallCheck);
+        }
+    }, 10_000);
+
     return new Promise<RunResult>((resolve, reject) => {
         child.stdout?.on('data', chunk => {
+            lastOutputTime = Date.now();
             const text = chunk.toString();
             stdoutChunks.push(text);
             onStream?.({ stdout: text });
         });
         child.stderr?.on('data', chunk => {
+            lastOutputTime = Date.now();
             const text = chunk.toString();
             stderrChunks.push(text);
             onStream?.({ stderr: text });
         });
         child.on('error', error => {
             activeForegroundProcesses.delete(child);
+            clearInterval(stallCheck);
             if (timeoutHandle) clearTimeout(timeoutHandle);
             if (forceKillTimeout) clearTimeout(forceKillTimeout);
             reject(error);
         });
         child.on('close', (code: number | null) => {
             activeForegroundProcesses.delete(child);
+            clearInterval(stallCheck);
             if (timeoutHandle) clearTimeout(timeoutHandle);
             if (forceKillTimeout) clearTimeout(forceKillTimeout);
 
-            const stderr = stderrChunks.join('');
+            let stderr = stderrChunks.join('');
+            if (stalled) {
+                stderr += '\n[alma] Process killed: no output for 90s (likely waiting for interactive input that cannot be provided)';
+            }
 
             resolve({
                 stdout: stdoutChunks.join(''),
                 stderr,
-                exitCode: code ?? (timedOut ? 124 : 1),
+                exitCode: code ?? (timedOut ? 124 : stalled ? 125 : 1),
                 durationMs: Math.round(performance.now() - start),
-                timedOut,
+                timedOut: timedOut || stalled,
             });
         });
     });
@@ -227,8 +257,15 @@ export async function startBackgroundCommand(command: string, description?: stri
 
     const child = spawn(shellInfo.path, [...shellInfo.args, command], {
         cwd: getWorkspaceRoot(),
-        env: getEnhancedEnv(),
+        env: {
+            ...getEnhancedEnv(),
+            CI: '1',
+            DEBIAN_FRONTEND: 'noninteractive',
+        },
+        stdio: ['pipe', 'pipe', 'pipe'],
     });
+    // Immediately close stdin so interactive prompts get EOF and fail fast
+    child.stdin?.end();
     const shell: BackgroundShell = {
         id: randomUUID(),
         command,
