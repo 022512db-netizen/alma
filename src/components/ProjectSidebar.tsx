@@ -514,8 +514,16 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     const handleFavoriteToggle = useCallback(
         async (thread: ChatThread) => {
             try {
+                const willBeFavorited = !thread.isFavorited;
                 await chatThreadManager.updateThread(thread.id, {
-                    isFavorited: !thread.isFavorited,
+                    isFavorited: willBeFavorited,
+                    // If removing from favorites, also clear pin state
+                    ...(willBeFavorited
+                        ? {}
+                        : {
+                              isFavoritePinned: false,
+                              favoritePinnedOrder: null,
+                          }),
                     skipUpdatedAt: true,
                 });
                 mutate();
@@ -524,6 +532,37 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
             }
         },
         [mutate]
+    );
+
+    const handleFavoritePinToggle = useCallback(
+        async (thread: ChatThread) => {
+            try {
+                if (!thread.isFavorited) return;
+                const willBePinned = !thread.isFavoritePinned;
+
+                let nextPinnedOrder: number | null = thread.favoritePinnedOrder ?? null;
+                if (willBePinned) {
+                    const maxOrder = threads.reduce((max, t) => {
+                        if (!t.isFavorited || !t.isFavoritePinned) return max;
+                        const order = t.favoritePinnedOrder ?? 0;
+                        return Math.max(max, order);
+                    }, 0);
+                    nextPinnedOrder = maxOrder + 1;
+                } else {
+                    nextPinnedOrder = null;
+                }
+
+                await chatThreadManager.updateThread(thread.id, {
+                    isFavoritePinned: willBePinned,
+                    favoritePinnedOrder: nextPinnedOrder,
+                    skipUpdatedAt: true,
+                });
+                mutate();
+            } catch (error) {
+                console.error('Failed to toggle favorite pin:', error);
+            }
+        },
+        [mutate, threads]
     );
 
     // Enter selection mode
@@ -1601,6 +1640,19 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                             <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />
                                                             {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}
                                                         </ContextMenuItem>
+                                                        {thread.isFavorited && (
+                                                            <ContextMenuItem onClick={() => handleFavoritePinToggle(thread)} className="gap-2">
+                                                                <Star
+                                                                    size={14}
+                                                                    className={
+                                                                        thread.isFavoritePinned ? 'text-amber-500 fill-amber-500' : 'text-muted-foreground'
+                                                                    }
+                                                                />
+                                                                {thread.isFavoritePinned
+                                                                    ? t('sidebar.contextMenu.unpinFavorite')
+                                                                    : t('sidebar.contextMenu.pinFavorite')}
+                                                            </ContextMenuItem>
+                                                        )}
                                                         <ContextMenuSeparator />
                                                         <ContextMenuItem onClick={() => enterSelectionMode(thread.id)} className="gap-2">
                                                             <CheckSquare size={14} />

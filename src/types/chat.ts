@@ -184,6 +184,10 @@ export interface ChatThread {
     artifactWorkspaceId?: string | null;
     isGenerating: boolean;
     isFavorited?: boolean;
+    /** Whether this favorited thread is pinned to the top of Favorites */
+    isFavoritePinned?: boolean;
+    /** Optional manual ordering among pinned favorites (larger = higher priority) */
+    favoritePinnedOrder?: number | null;
     isIncognito?: boolean;
     enableArtifacts?: boolean;
     reasoningEffort?: ReasoningEffort;

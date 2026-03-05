@@ -1360,6 +1360,8 @@
             "rename": "Rename",
             "favorite": "Add to Favorites",
             "unfavorite": "Remove from Favorites",
+            "pinFavorite": "Pin in Favorites",
+            "unpinFavorite": "Unpin from Favorites",
             "incognito": "Enable Incognito",
             "disableIncognito": "Disable Incognito",
             "selectMode": "Select Mode",

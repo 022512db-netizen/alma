@@ -693,6 +693,13 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN is_incognito INTEGER DEFAULT 0');
         } catch {}
+        // Migration: Add pinned favorites columns to chat_threads
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN is_favorite_pinned INTEGER DEFAULT 0');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN favorite_pinned_order INTEGER');
+        } catch {}
         // Migration: Add enable_artifacts column to chat_threads
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN enable_artifacts INTEGER DEFAULT 0');
@@ -1906,7 +1913,15 @@ export class DatabaseService {
         }
 
         // Filter out threads created by prompt apps (they have promptAppId set)
-        return this.db.select().from(chatThreads).where(isNull(chatThreads.promptAppId)).orderBy(desc(chatThreads.updatedAt)).all();
+        return (
+            this.db
+                .select()
+                .from(chatThreads)
+                .where(isNull(chatThreads.promptAppId))
+                // Favorites: pinned first (manual order), then by recency; others by recency
+                .orderBy(desc(chatThreads.isFavorited), desc(chatThreads.isFavoritePinned), desc(chatThreads.favoritePinnedOrder), desc(chatThreads.updatedAt))
+                .all()
+        );
     }
 
     getThreadById(id: string): ChatThread | undefined {

@@ -1360,6 +1360,8 @@
             "rename": "重命名",
             "favorite": "添加到收藏",
             "unfavorite": "取消收藏",
+            "pinFavorite": "收藏置顶",
+            "unpinFavorite": "取消置顶",
             "incognito": "开启隐身模式",
             "disableIncognito": "关闭隐身模式",
             "selectMode": "选择模式",

@@ -43,11 +43,28 @@ class NewChatThreadManager {
     async getThreads(showExternal?: boolean): Promise<ChatThread[]> {
         try {
             const threads = await chatApiClient.getAllThreads(showExternal);
-            // Sort by updatedAt descending, with id as secondary key for stable sorting
+            // Sort:
+            // 1) Favorites first
+            // 2) Pinned favorites first (manual order)
+            // 3) Within pinned favorites: manual order desc, then recency
+            // 4) Otherwise: recency
+            // Use id as secondary key for stability
             const sortedThreads = threads.sort((a, b) => {
+                const aIsFav = a.isFavorited ? 1 : 0;
+                const bIsFav = b.isFavorited ? 1 : 0;
+                if (aIsFav !== bIsFav) return bIsFav - aIsFav;
+
+                const aPinned = a.isFavoritePinned ? 1 : 0;
+                const bPinned = b.isFavoritePinned ? 1 : 0;
+                if (aPinned !== bPinned) return bPinned - aPinned;
+
+                const aOrder = a.favoritePinnedOrder ?? 0;
+                const bOrder = b.favoritePinnedOrder ?? 0;
+                if (aPinned && bPinned && aOrder !== bOrder) return bOrder - aOrder;
+
                 const timeDiff = new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
                 if (timeDiff !== 0) return timeDiff;
-                // Use id as secondary sort key for stability when timestamps are equal
+
                 return a.id.localeCompare(b.id);
             });
 

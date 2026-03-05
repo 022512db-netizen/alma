@@ -245,6 +245,8 @@ export const chatThreads = sqliteTable('chat_threads', {
     artifactWorkspaceId: text('artifact_workspace_id').references(() => workspaces.id, { onDelete: 'set null' }), // Dedicated workspace for artifact file operations
     isGenerating: integer('is_generating', { mode: 'boolean' }).default(false),
     isFavorited: integer('is_favorited', { mode: 'boolean' }).default(false),
+    isFavoritePinned: integer('is_favorite_pinned', { mode: 'boolean' }).default(false),
+    favoritePinnedOrder: integer('favorite_pinned_order'),
     isIncognito: integer('is_incognito', { mode: 'boolean' }).default(false), // Incognito mode: disables all memory features
     enableArtifacts: integer('enable_artifacts', { mode: 'boolean' }).default(false), // Artifacts mode: enables rich content preview
     parentThreadId: text('parent_thread_id'), // Thread this was forked/branched from (for context continuity)

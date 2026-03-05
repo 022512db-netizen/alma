@@ -2056,12 +2056,64 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             const fsMod = await import('fs');
             if (!fsMod.existsSync(audioPath)) return;
 
-            // Get OpenAI API key for Whisper
             const { default: databaseService } = await import('../database-sqlite');
             const settingsRow = databaseService.getSettings();
             if (!settingsRow) return;
-            const settings = JSON.parse(settingsRow.settingsData);
-            // Find an OpenAI provider with a valid API key
+            const settings = JSON.parse(settingsRow.settingsData) as { whisper?: { enabled?: boolean } };
+
+            // Respect global whisper toggle (same as UI)
+            if (settings?.whisper?.enabled === false) return;
+
+            // Prefer local whisper when available (follows downloaded models + settings)
+            try {
+                const { whisperService } = await import('../whisper-service');
+                const whisperSettings = (settings as unknown as { whisper?: { model?: string; language?: string } })?.whisper;
+                const modelId = whisperSettings?.model || 'base';
+                const language = whisperSettings?.language || 'auto';
+                if (whisperService.isModelDownloaded(modelId)) {
+                    await whisperService.initialize(modelId, language);
+
+                    // Convert audio file to 16kHz mono float PCM via ffmpeg
+                    const { execFileSync } = await import('child_process');
+                    const osMod = await import('os');
+                    const pathMod = await import('path');
+                    const tmpWav = pathMod.default.join(osMod.default.tmpdir(), `alma-tg-stt-${Date.now()}.wav`);
+                    try {
+                        execFileSync('ffmpeg', ['-y', '-i', audioPath, '-ac', '1', '-ar', '16000', '-f', 'wav', tmpWav], {
+                            timeout: 30000,
+                            stdio: 'ignore',
+                        });
+
+                        const wavBuffer = fsMod.readFileSync(tmpWav);
+                        // Minimal WAV parsing (16-bit PCM)
+                        const dataIdx = wavBuffer.indexOf(Buffer.from('data'));
+                        if (dataIdx > 0) {
+                            const dataSize = wavBuffer.readUInt32LE(dataIdx + 4);
+                            const dataStart = dataIdx + 8;
+                            const pcm = wavBuffer.subarray(dataStart, dataStart + dataSize);
+                            const samples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
+                            const float32 = new Float32Array(samples.length);
+                            for (let i = 0; i < samples.length; i++) float32[i] = samples[i] / 32768;
+
+                            const transcribed = (await whisperService.transcribe(float32, 16000)).trim();
+                            if (transcribed) {
+                                this.updateGroupVoiceTranscription(chatId, senderName, transcribed, messageId);
+                                return;
+                            }
+                        }
+                    } finally {
+                        try {
+                            fsMod.unlinkSync(tmpWav);
+                        } catch {
+                            /* ignore */
+                        }
+                    }
+                }
+            } catch {
+                // ignore local STT errors; fall back to remote
+            }
+
+            // Remote fallback: current behavior (OpenAI Whisper API)
             const providers = databaseService.getProviders();
             let apiKey: string | null = null;
             for (const p of providers) {
@@ -2070,7 +2122,6 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
                     break;
                 }
             }
-            if (!apiKey && settings?.whisper?.apiKey) apiKey = settings.whisper.apiKey;
             if (!apiKey) return;
 
             const audioBytes = fsMod.readFileSync(audioPath);
@@ -2080,7 +2131,6 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             const formData = new FormData();
             formData.append('file', new Blob([audioBytes], { type: mimeType }), `voice.${ext}`);
             formData.append('model', 'whisper-1');
-            // Don't hardcode language — let Whisper auto-detect
 
             const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
                 method: 'POST',
@@ -2090,25 +2140,29 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
 
             if (!resp.ok) return;
             const result = (await resp.json()) as { text: string };
-            const transcribed = result.text;
+            const transcribed = result.text?.trim();
             if (!transcribed) return;
 
-            // Update the last group history entry for this sender to include transcription
-            const history = this.groupHistory.get(chatId);
-            if (history) {
-                for (let i = history.length - 1; i >= 0; i--) {
-                    if (history[i].from === senderName && history[i].text.includes('[audio:')) {
-                        history[i].text = `🎤 "${transcribed}"`;
-                        break;
-                    }
-                }
-            }
-            // Also update the log file
-            this.appendToChatLog(chatId, senderName, `🎤 "${transcribed}"`, false, Date.now(), messageId).catch(() => {});
-            console.log(`[TelegramBot] Group voice transcribed: ${senderName}: "${transcribed.substring(0, 50)}"`);
+            this.updateGroupVoiceTranscription(chatId, senderName, transcribed, messageId);
         } catch (err) {
             console.error('[TelegramBot] Group voice transcription error:', err instanceof Error ? err.message : err);
         }
+    }
+
+    private updateGroupVoiceTranscription(chatId: number, senderName: string, transcribed: string, messageId: number): void {
+        // Update the last group history entry for this sender to include transcription
+        const history = this.groupHistory.get(chatId);
+        if (history) {
+            for (let i = history.length - 1; i >= 0; i--) {
+                if (history[i].from === senderName && history[i].text.includes('[audio:')) {
+                    history[i].text = `🎤 "${transcribed}"`;
+                    break;
+                }
+            }
+        }
+        // Also update the log file
+        this.appendToChatLog(chatId, senderName, `🎤 "${transcribed}"`, false, Date.now(), messageId).catch(() => {});
+        console.log(`[TelegramBot] Group voice transcribed: ${senderName}: "${transcribed.substring(0, 50)}"`);
     }
 
     private async maybePassiveReaction(chatId: number, messageId: number, senderName: string, text: string, messageDate?: number): Promise<void> {

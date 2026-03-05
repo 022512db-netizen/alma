@@ -196,13 +196,16 @@ const ThreadItem = React.memo(function ThreadItem({
     };
 
     return (
-        <ContextMenu modal={false} onOpenChange={(open) => {
-            // Prevent context menu from opening while rename input is active
-            // to avoid Radix focus management stealing focus from the input
-            if (open && isEditing) {
-                return;
-            }
-        }}>
+        <ContextMenu
+            modal={false}
+            onOpenChange={open => {
+                // Prevent context menu from opening while rename input is active
+                // to avoid Radix focus management stealing focus from the input
+                if (open && isEditing) {
+                    return;
+                }
+            }}
+        >
             <ContextMenuTrigger asChild disabled={isEditing}>
                 <div className="group relative px-2">
                     <Button
@@ -581,6 +584,7 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
 
     // Categorize threads
     const categorizedThreads = useMemo(() => {
+        const pinnedFavorites: ChatThread[] = [];
         const favorites: ChatThread[] = [];
         const byStatus: Record<GTDStatus, ChatThread[]> = {
             inbox: [],
@@ -599,7 +603,11 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
         threads.forEach(thread => {
             // Add to favorites if flagged
             if (thread.isFavorited) {
-                favorites.push(thread);
+                if (thread.isFavoritePinned) {
+                    pinnedFavorites.push(thread);
+                } else {
+                    favorites.push(thread);
+                }
             }
 
             // Add to status bucket
@@ -616,7 +624,22 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
             });
         });
 
-        return { favorites, byStatus, byLabel };
+        pinnedFavorites.sort((a, b) => {
+            const aOrder = a.favoritePinnedOrder ?? 0;
+            const bOrder = b.favoritePinnedOrder ?? 0;
+            if (aOrder !== bOrder) return bOrder - aOrder;
+            const timeDiff = new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+            if (timeDiff !== 0) return timeDiff;
+            return a.id.localeCompare(b.id);
+        });
+
+        favorites.sort((a, b) => {
+            const timeDiff = new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+            if (timeDiff !== 0) return timeDiff;
+            return a.id.localeCompare(b.id);
+        });
+
+        return { pinnedFavorites, favorites, byStatus, byLabel };
     }, [threads, labels]);
 
     // Build flattened virtual items list with flat index for threads
@@ -647,18 +670,24 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
         };
 
         // Favorites section
-        if (categorizedThreads.favorites.length > 0) {
+        const allFavoritesCount = categorizedThreads.pinnedFavorites.length + categorizedThreads.favorites.length;
+        if (allFavoritesCount > 0) {
             items.push({
                 type: 'collapsible-header',
                 title: t('sidebar.gtd.favorites'),
                 icon: Star,
-                count: categorizedThreads.favorites.length,
+                count: allFavoritesCount,
                 isOpen: favoritesOpen,
                 sectionKey: 'favorites',
                 iconColor: 'text-amber-500/50',
             });
             if (favoritesOpen) {
-                addThreadsForSection(categorizedThreads.favorites, 'favorites');
+                if (categorizedThreads.pinnedFavorites.length > 0) {
+                    addThreadsForSection(categorizedThreads.pinnedFavorites, 'favorites-pinned');
+                }
+                if (categorizedThreads.favorites.length > 0) {
+                    addThreadsForSection(categorizedThreads.favorites, 'favorites');
+                }
             }
         }
 
