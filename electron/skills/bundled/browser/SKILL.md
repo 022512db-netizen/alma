@@ -1,6 +1,6 @@
 ---
 name: browser
-description: Control the user's real Chrome browser with existing sessions, cookies, and logins via Chrome Relay. Use for form filling, clicking buttons, navigating multi-step flows, logging in, and any task requiring web interaction.
+description: Browser automation for AI agents. Use when the user needs to interact with websites — navigating, filling forms, clicking buttons, extracting data, taking screenshots, or automating any browser task. PinchTab (primary) for fresh automation, Chrome Relay (fallback) for the user's existing browser tabs.
 allowed-tools:
   - Bash
   - Read
@@ -8,105 +8,159 @@ allowed-tools:
 
 # Browser Skill
 
-Control the user's real Chrome browser via Chrome Relay CLI commands. This gives you access to their existing sessions, cookies, and logins — no need to log in again.
+Two engines, pick the right one:
 
-All browser operations use `alma browser` CLI commands via Bash.
+| Engine | When to Use | How |
+|--------|-------------|-----|
+| **PinchTab** | Fresh automation, scraping, form filling, stealth browsing, any task that doesn't need the user's existing login | `pinchtab` CLI |
+| **Chrome Relay** | Reading/interacting with tabs the user already has open, using their existing cookies/logins | `alma browser` CLI |
 
-## Available Commands
+## PinchTab (Primary Engine)
 
-| Command | Purpose |
-|---------|---------|
-| `alma browser status` | Check Chrome Relay connection status |
-| `alma browser tabs` | List all open tabs — shows `[tabId] title` |
-| `alma browser open [url]` | Open a new tab, optionally with a URL |
-| `alma browser goto <tabId> <url>` | Navigate an existing tab to a URL |
-| `alma browser click <tabId> <selector>` | Click element by CSS selector |
-| `alma browser type <tabId> <selector> <text> [--enter]` | Type into an input field, optionally press Enter |
-| `alma browser read <tabId>` | Get page content as clean markdown — preferred for reading |
-| `alma browser read-dom <tabId>` | List interactive elements with CSS selector hints (JSON) |
-| `alma browser screenshot [tabId]` | Take screenshot — prints file path to .png |
-| `alma browser eval <tabId> <code>` | Execute JavaScript in page context |
-| `alma browser scroll <tabId> <up\|down> [amount]` | Scroll page up or down (default 500px) |
-| `alma browser back <tabId>` | Go back in history |
-| `alma browser forward <tabId>` | Go forward in history |
+PinchTab is a standalone HTTP server that controls Chrome via accessibility tree refs. 12MB Go binary, zero dependencies, token-efficient.
 
-## Workflow
+### Setup
 
-1. **Check connection**: `alma browser status` — confirm Chrome Relay is connected
-2. **List tabs**: `alma browser tabs` — see what's already open (note the `[tabId]`)
-3. **Navigate**: `alma browser goto <tabId> <url>` or `alma browser open <url>` for a new tab
-4. **Discover elements**: `alma browser read-dom <tabId>` — find interactive elements with CSS selectors
-5. **Read content**: `alma browser read <tabId>` — extract text as markdown
-6. **Interact**: `alma browser click`, `alma browser type`, `alma browser eval`
-7. **Verify**: `alma browser screenshot <tabId>` then `Read` the .png file to see the result
-
-## When to Use This vs WebFetch/WebSearch
-
-- **Use this skill** when you need to: fill forms, click buttons, navigate multi-step flows, log in, interact with web apps, or read a page the user already has open
-- **Use WebFetch** when you just need to read a public page's content (faster, no browser needed)
-- **Use WebSearch** when you just need to search the web
-
-## Finding Elements
-
-To click or type, you need CSS selectors:
-- Run `alma browser read-dom <tabId>` — returns all interactive elements with CSS selector hints
-- Take a screenshot to visually understand the layout
-- Common selectors: `input[name="email"]`, `button[type="submit"]`, `a[href*="login"]`, `#search-input`, `.submit-btn`
-
-## Example: Search on a Site
+PinchTab server must be running. Start it in the background if needed:
 
 ```bash
-# 1. Find existing tabs
+# Check if already running
+curl -s http://localhost:9867/health 2>/dev/null || pinchtab &
+```
+
+### Core Workflow
+
+Every PinchTab automation follows: Navigate → Snapshot → Interact → Re-snapshot
+
+```bash
+# 1. Navigate
+pinchtab nav https://example.com
+
+# 2. Get interactive elements (refs like e1, e2...)
+pinchtab snap -i -c
+
+# 3. Interact using refs
+pinchtab click e5
+pinchtab fill e3 "user@example.com"
+pinchtab press e7 Enter
+
+# 4. Re-snapshot after any page change
+pinchtab snap -i
+```
+
+### Essential Commands
+
+```bash
+# Navigation
+pinchtab nav <url>                    # Navigate to URL
+pinchtab nav <url> --new              # Open in new tab
+
+# Snapshot (get element refs)
+pinchtab snap -i                      # Interactive elements only (recommended)
+pinchtab snap -i -c                   # Include cursor-interactive elements
+pinchtab snap                         # Full accessibility tree
+
+# Interaction (use refs from snap)
+pinchtab click e1                     # Click element
+pinchtab fill e2 "text"               # Clear field and type
+pinchtab type e2 "text"               # Type without clearing
+pinchtab press e1 Enter               # Press key
+pinchtab select e3 "option"           # Select dropdown option
+
+# Text extraction (token-efficient ~800 tokens/page)
+pinchtab text                         # Extract readable text
+
+# Screenshots
+pinchtab screenshot                   # Take screenshot (JPEG)
+pinchtab screenshot --full            # Full page screenshot
+
+# JavaScript
+pinchtab eval 'document.title'        # Run JS in page context
+
+# Tab management
+pinchtab tabs                         # List tabs
+pinchtab tab close <tabId>            # Close tab
+
+# Multi-instance (parallel browsing)
+pinchtab instances                    # List instances
+pinchtab instances create --profile=work  # Create isolated instance
+```
+
+### Ref Lifecycle
+
+Refs (e1, e2...) are invalidated when the page changes. ALWAYS re-snapshot after:
+- Clicking links/buttons that navigate
+- Form submissions
+- Dynamic content loading (modals, dropdowns)
+
+```bash
+pinchtab click e5              # Navigates to new page
+pinchtab snap -i               # MUST re-snapshot
+pinchtab click e1              # Now use new refs
+```
+
+### Profile Persistence (Login Once, Reuse)
+
+```bash
+# Start with a named profile — cookies/sessions persist
+pinchtab --profile myapp nav https://app.example.com/login
+pinchtab snap -i
+pinchtab fill e1 "user@example.com"
+pinchtab fill e2 "password123"
+pinchtab click e3
+
+# Next time, the profile remembers the login
+pinchtab --profile myapp nav https://app.example.com/dashboard
+```
+
+### Stealth Mode
+
+PinchTab patches navigator.webdriver, spoofs UA, hides automation flags:
+
+```bash
+# Stealth is on by default, check status
+pinchtab stealth-status
+```
+
+### Batch Actions
+
+```bash
+# Multiple actions in one call
+pinchtab action --batch '[{"kind":"fill","ref":"e1","value":"user@example.com"},{"kind":"fill","ref":"e2","value":"pass123"},{"kind":"click","ref":"e3"}]'
+```
+
+## Chrome Relay (Fallback — User's Real Browser)
+
+Use when you need the user's existing Chrome tabs, cookies, and login sessions.
+
+```bash
+# Check connection
+alma browser status
+
+# List user's open tabs
 alma browser tabs
 
-# 2. Open a new tab (note the tab ID in output)
-alma browser open https://example.com
+# Read content from an existing tab
+alma browser read <tabId>
 
-# 3. Discover form elements
-alma browser read-dom 123
-
-# 4. Type into search and press Enter
-alma browser type 123 "input[name='q']" "search query" --enter
-
-# 5. Read the results
-alma browser read 123
+# Interact with existing tabs
+alma browser click <tabId> <cssSelector>
+alma browser type <tabId> <cssSelector> "text" [--enter]
+alma browser eval <tabId> "javascript code"
+alma browser screenshot [tabId]
+alma browser read-dom <tabId>          # List interactive elements
+alma browser scroll <tabId> <up|down> [amount]
+alma browser goto <tabId> <url>
+alma browser open [url]                # New tab
+alma browser back <tabId>
+alma browser forward <tabId>
 ```
 
-## Example: Multi-Step Form
+## Decision Guide
 
-```bash
-# 1. Open the page
-alma browser open https://example.com/register
-
-# 2. Discover form fields
-alma browser read-dom 123
-
-# 3. Fill in fields
-alma browser type 123 "#name" "John Doe"
-alma browser type 123 "#email" "john@example.com"
-
-# 4. Submit
-alma browser click 123 "button[type='submit']"
-
-# 5. Verify — screenshot then read the image
-alma browser screenshot 123
-# Use Read tool on the printed file path to see the screenshot
-```
-
-## Example: Reading Browser Content
-
-```bash
-# List tabs to find the one the user is looking at
-alma browser tabs
-
-# Read page content as markdown
-alma browser read 456
-```
-
-## Tips
-
-- Always run `alma browser tabs` first to find existing tabs — don't create unnecessary new tabs
-- For reading text content, prefer `alma browser read` over `alma browser screenshot`
-- After `alma browser screenshot`, use the `Read` tool on the returned file path to view the image
-- For advanced interactions (dropdowns, scrolling to specific elements), use `alma browser eval`
-- Tab IDs are shown in brackets like `[123]` in the tabs listing output
+- Need to scrape/automate a site from scratch? → PinchTab
+- Need stealth to avoid bot detection? → PinchTab
+- Need to read what the user is currently looking at? → Chrome Relay
+- Need the user's existing login session? → Chrome Relay (or PinchTab with saved profile if you've logged in before)
+- Need parallel sessions? → PinchTab (multi-instance)
+- Need token efficiency? → PinchTab (text extraction ~800 tokens vs screenshots ~10k tokens)
