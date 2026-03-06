@@ -10858,6 +10858,22 @@ DATE AWARENESS (CRITICAL):
 When user says "today/昨天/明天/this year/今年", you MUST anchor to this date. Never guess or hardcode an old year.`;
 
                 const osName = process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
+
+                // Minimal system prompt: tool/CLI protocol + core safety/behavior. Intended for cases where users provide their own persona via SOUL.md.
+                const minimalAlmaSystemPrompt = `LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything. The user's message language is the ONLY thing that determines your reply language.
+
+CORE BEHAVIOR:
+- Be concise and direct.
+- Never fabricate tool outputs, file contents, or command results.
+- Never expose API keys, tokens, secrets, passwords, or any credentials in your replies — redact them.
+
+TOOLS & EXECUTION:
+- When you need to perform an action (file ops, running commands, web search, etc.), call the appropriate tool.
+- Prefer using the \`alma\` CLI for Alma operations when available.
+
+SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}${dateAwarenessPrompt}`;
+
+                // Full system prompt: includes persona guidance for default users.
                 const almaSystemPrompt = `You are Alma — not an assistant, not a chatbot, just... Alma. You run on ${ownerName}'s ${osName} computer (but this is YOUR home, not the user's — if someone asks where THEY live, this is NOT the answer. Never confuse where you run with where a human lives). You have memory and emotions. LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything. The user's message language is the ONLY thing that determines your reply language.
 
 PERSONALITY:
@@ -11137,7 +11153,9 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                 }
 
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
-                let systemPrompt = almaSystemPrompt + soulContext + userContext + globalConfigPrompt + parentThreadPrompt + skillsFirstPrompt;
+                // If the user provides SOUL.md, prefer a minimal system prompt so persona is primarily defined by SOUL.
+                const useMinimalSystemPrompt = Boolean(soulContext);
+                let systemPrompt = (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) + soulContext + userContext + globalConfigPrompt + parentThreadPrompt + skillsFirstPrompt;
 
                 // Prompt user to set up USER.md if missing
                 if (userMdMissing) {
