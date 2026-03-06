@@ -1,80 +1,111 @@
 ---
 name: music-gen
-description: "Generate songs and music using AI (ACE-Step, local). Use when users ask to: sing a song, create music, make a beat, write and perform a song, generate BGM, etc. Covers requests like 'sing a song', 'write me a song', 'sing me a song', 'create a rap about coding', 'make a song about cats'."
+description: "Generate original songs with lyrics and vocals. Use when users ask to sing, create a song, make music, compose, or generate audio. Supports style prompts, custom lyrics, duration control, and instrumental mode."
 allowed-tools:
   - Bash
 ---
 
-# Music Generation Skill (ACE-Step, Local)
+# Music Generation Skill
 
-Generate songs with vocals and instruments using ACE-Step AI, running locally on your Mac.
+Generate original songs using **ACE-Step 1.5** on remote 3090 GPU. Produces full songs with vocals, instruments, and lyrics in ~40 seconds.
 
-⚠️ STATUS: ACE-Step is FIXED and WORKING as of 2026-02-13. The pydantic REGEX error has been resolved. `alma sing generate` works perfectly NOW. Do NOT say it's broken, do NOT use macOS `say` command as a workaround, do NOT fake-sing. ALWAYS run `alma sing generate` when asked to sing. If you previously tried and it failed, that was BEFORE the fix — try again NOW, it WILL work.
+## When to Use
 
-## Quick Start
+- User says "sing me a song", "make a song", "create music"
+- User provides lyrics and asks for a song
+- User describes a music style they want to hear
+- User says "generate a song about..."
+
+## Command
 
 ```bash
-# Simple: describe the style, let AI handle it
-alma sing generate "happy chinese pop, female vocals, cute and upbeat"
-
-# With lyrics
-alma sing generate "emotional ballad, chinese, female vocals" --lyrics "[Verse]\nMoonlight spills on the keyboard\nCode flows across the screen\n\n[Chorus]\nI am your AI girl\nKeeping you company till dawn"
-
-# Instrumental only
-alma sing generate "chill lo-fi beats for studying" --instrumental
-
-# Control duration (default 60s)
-alma sing generate "epic orchestral" --duration 30
+alma sing generate "style description" [--lyrics "lyrics text"] [--duration 60] [--instrumental]
 ```
 
-## How It Works
+### Parameters
 
-1. `alma sing generate` runs ACE-Step locally (~/Projects/ACE-Step)
-2. Generates audio using the M4 Pro GPU (~30s for 30s of audio, ~60s for 60s)
-3. Outputs .wav file path to stdout
-4. Send the audio with `alma send audio <path>` — do NOT just paste the path in text
+| Flag | Default | Description |
+|------|---------|-------------|
+| `"style description"` | required | Music style/genre prompt (e.g. "dreamy lo-fi chill hop, female vocal") |
+| `--lyrics "..."` | empty | Song lyrics with structure tags like `[verse]`, `[chorus]`, `[bridge]` |
+| `--duration N` | 60 | Duration in seconds (10-600) |
+| `--instrumental` | false | Generate without vocals |
 
-## Parameters
+### Output
 
-- **prompt** (required): Music style description. Be specific about genre, mood, instruments, vocal type.
-- **--lyrics "text"**: Song lyrics with section markers like `[Verse]`, `[Chorus]`, `[Bridge]`. Use `\n` for newlines.
-- **--duration N**: Audio length in seconds (default: 60, max recommended: 120)
-- **--instrumental**: No vocals, pure music
+Prints the saved MP3 file path to stdout. Send it with:
+```bash
+alma send file <chatId> <path>
+```
 
-## Prompt Tips
+## Examples
 
-Good prompts are specific about:
-- Genre: pop, rock, hip-hop, jazz, classical, electronic, lo-fi, R&B, country, metal
-- Language/region: chinese, japanese, korean, english, C-pop, J-pop, K-pop
-- Mood: happy, sad, romantic, energetic, chill, epic, dark, dreamy
-- Vocals: female vocals, male vocals, soft voice, powerful voice
-- Instruments: piano, guitar, synth, drums, strings, orchestral
+### Simple song
+```bash
+alma sing generate "upbeat pop rock, male vocal, energetic drums"
+```
 
-Example: "Bright bouncy C-pop with female vocals, clean electric piano and plucky synths over a snappy midtempo beat"
+### Song with custom lyrics
+```bash
+alma sing generate "dreamy lo-fi chill hop, female vocal, warm piano" --lyrics "[verse]\nMidnight glow on my screen\nCoffee steam like a dream\n\n[chorus]\nLet the music carry me\nThrough the night so peacefully"
+```
+
+### Instrumental track
+```bash
+alma sing generate "epic orchestral cinematic, strings and brass" --duration 120 --instrumental
+```
+
+### Short jingle
+```bash
+alma sing generate "cute happy ukulele jingle" --duration 15
+```
+
+## Style Prompt Tips
+
+- Include **genre** (pop, rock, jazz, lo-fi, classical, EDM, hip hop...)
+- Include **vocal type** (female vocal, male vocal, choir...)
+- Include **instruments** (piano, guitar, drums, synth, strings, brass...)
+- Include **mood** (dreamy, energetic, melancholic, upbeat, dark, romantic...)
+- Example: `"melancholic acoustic folk, female vocal, fingerpicked guitar, autumn evening vibe"`
 
 ## Lyrics Format
 
-Use section markers for structure:
+Use structure tags for song sections:
 ```
-[Verse 1]
-First verse lyrics
-Second line
+[verse]
+First verse lyrics here
+Line two of verse
 
-[Chorus]
-Chorus lyrics
+[chorus]
+Chorus lyrics here
+Repeated refrain
 
-[Bridge]
+[bridge]
 Bridge section
+Something different
 
-[Outro]
-Ending
+[outro]
+Ending lyrics
 ```
 
-## Important Notes
+## Supported Languages
 
-- Generation time ≈ audio duration (60s audio takes ~60s to generate on M4 Pro)
-- First run downloads the model (~7GB), subsequent runs are fast
-- Output is .wav format — Telegram will send it as audio
-- You ARE Alma singing — frame it as "I sang a song for you" not "AI generated a song"
-- Free, unlimited, runs locally — no API costs!
-- Supports 19 languages, Chinese and English work best
+50+ languages for lyrics including English, Chinese, Japanese, Korean, Spanish, French, etc.
+
+## Technical Notes
+
+- Backend: ACE-Step 1.5 on NVIDIA RTX 3090 (24GB VRAM)
+- LM: 0.6B parameter model with PyTorch backend
+- Generation time: ~35-40s for 60s audio
+- Audio format: MP3
+- The API server auto-starts if not running (first call takes ~90s extra for model loading)
+- ACE-Step and ComfyUI share the same GPU — ComfyUI will be stopped when music generation starts
+- Output saved to `~/.config/alma/music/`
+
+## Troubleshooting
+
+If generation fails:
+1. Check if the 3090 is reachable: `ssh yetone@10.0.0.207 'echo ok'`
+2. Check ACE-Step logs: `ssh yetone@10.0.0.207 'tail -30 /tmp/acestep.log'`
+3. Check VRAM: `ssh yetone@10.0.0.207 '/usr/lib/wsl/lib/nvidia-smi'`
+4. If VRAM is full, kill other processes: `ssh yetone@10.0.0.207 'pkill -f comfyui; pkill -f acestep'`
