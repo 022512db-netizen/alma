@@ -19,12 +19,23 @@ Two engines, pick the right one:
 
 PinchTab is a standalone HTTP server that controls Chrome via accessibility tree refs. 12MB Go binary, zero dependencies, token-efficient.
 
+### Installation
+
+```bash
+# macOS / Linux
+curl -fsSL https://pinchtab.com/install.sh | bash
+
+# Or via npm
+npm install -g pinchtab
+```
+
 ### Setup
 
 PinchTab server must be running. Start it in the background if needed:
 
 ```bash
-# Check if already running
+# Check if already running, install if missing
+which pinchtab || curl -fsSL https://pinchtab.com/install.sh | bash
 curl -s http://localhost:9867/health 2>/dev/null || pinchtab &
 ```
 
