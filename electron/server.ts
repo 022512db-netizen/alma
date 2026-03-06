@@ -10107,7 +10107,7 @@ ${memoryList}`;
             retryOfMessageId?: string | null;
             replaceMessageId?: string | null;
             toolKeys?: string[];
-            reasoningEffort?: 'off' | 'low' | 'medium' | 'high';
+            reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh';
             enabledMCPServerIds?: string[];
             sourceClient?: WebSocket;
             source?: string;
@@ -11155,7 +11155,13 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
                 // If the user provides SOUL.md, prefer a minimal system prompt so persona is primarily defined by SOUL.
                 const useMinimalSystemPrompt = Boolean(soulContext);
-                let systemPrompt = (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) + soulContext + userContext + globalConfigPrompt + parentThreadPrompt + skillsFirstPrompt;
+                let systemPrompt =
+                    (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) +
+                    soulContext +
+                    userContext +
+                    globalConfigPrompt +
+                    parentThreadPrompt +
+                    skillsFirstPrompt;
 
                 // Prompt user to set up USER.md if missing
                 if (userMdMissing) {
@@ -12013,8 +12019,25 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             return 16384;
                         case 'high':
                             return 32768;
+                        case 'xhigh':
+                            return 131072;
                         default:
                             return 0;
+                    }
+                };
+
+                // Map Alma's reasoning effort to OpenAI SDK's reasoningEffort value
+                // Alma uses: 'off' | 'low' | 'medium' | 'high' | 'xhigh'
+                // OpenAI SDK expects: 'low' | 'medium' | 'high' | 'xhigh' (or undefined for off)
+                const getOpenAIReasoningEffort = (effort: string): string | undefined => {
+                    switch (effort) {
+                        case 'low':
+                        case 'medium':
+                        case 'high':
+                        case 'xhigh':
+                            return effort;
+                        default:
+                            return undefined;
                     }
                 };
 
@@ -12088,14 +12111,22 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                 // OpenAI provider options
                 // Reference: opencode's implementation in transform.ts
-                const isOpenAIProvider = provider?.type === 'openai' || provider?.type === 'copilot' || pluginSdkType === 'openai';
+                const customProviderFormat =
+                    provider?.type === 'custom' ? provider?.apiFormat || (provider?.isResponseAPI ? 'openai-responses' : 'openai-chat') : null;
+                const isCustomOpenAIProvider =
+                    provider?.type === 'custom' && (customProviderFormat === 'openai-chat' || customProviderFormat === 'openai-responses');
+                const isOpenAIProvider = provider?.type === 'openai' || provider?.type === 'copilot' || pluginSdkType === 'openai' || isCustomOpenAIProvider;
                 if (isOpenAIProvider) {
+                    const openaiReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
                     providerOptions.openai = {
                         ...(providerOptions.openai || {}),
                         // promptCacheKey: Enable prompt caching with threadId as the cache key
                         // Reference: opencode transform.ts line 460-462
                         // Applied to ALL OpenAI providers (not just plugins)
                         promptCacheKey: threadId,
+                        // Pass reasoning effort to OpenAI SDK for models that support it (e.g., o-series, GPT-5 series)
+                        // The SDK sends this as `reasoning_effort` in the API request
+                        ...(openaiReasoningEffort ? { reasoningEffort: openaiReasoningEffort } : {}),
                     };
 
                     // Additional options for plugin providers using Responses API (e.g., openai-codex-auth)
