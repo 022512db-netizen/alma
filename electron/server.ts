@@ -1186,6 +1186,7 @@ export class APIServer {
     private mcpResourcesSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
+    private acpPermissionDeniedThreads = new Set<string>();
     // Mutex lock for settings operations to prevent race conditions
     private settingsLock: Promise<void> = Promise.resolve();
     // Cache for usage stats to avoid recomputing on every request
@@ -1450,6 +1451,11 @@ export class APIServer {
     private handleACPToolExecutionResult(result: ACPToolExecutionResult): void {
         try {
             const { toolCallId, output, isError, status, threadId, approvalDecision } = result;
+
+            // Track permission denials for ACP auto-continuation
+            if (status === 'permission-denied') {
+                this.acpPermissionDeniedThreads.add(threadId);
+            }
 
             // Find the message containing this tool call
             const messages = databaseService.getMessagesByThreadId(threadId);
@@ -9124,6 +9130,7 @@ export class APIServer {
             abortController.abort();
             this.activeGenerations.delete(threadId);
             this.generationTimerResetRefs.delete(threadId);
+            this.acpPermissionDeniedThreads.delete(threadId);
 
             // Kill any running foreground bash processes
             killAllForegroundProcesses();
@@ -10555,13 +10562,43 @@ ${memoryList}`;
                 const useAutoSkillSelection =
                     threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
 
-                // Always reload skills fresh from disk (no caching)
+                // Load skills (cached for 30s, see skillsManager)
                 // Load skills even when not using auto-selection, so always-inject skills are available
                 if ((useAutoSkillSelection && userTextForAnalysis.trim()) || !useAutoSkillSelection) {
                     await skillsManager.loadSkills(workspacePath || undefined);
                 }
                 const enabledSkills = useAutoSkillSelection ? skillsManager.getEnabledSkills() : [];
                 const skillsForAnalysis = skillsToSkillInfo(enabledSkills);
+
+                // Start plugin willSend hook early so it runs in parallel with analysis
+                // This hook can modify message content (e.g., nowledge-mem injects memory context)
+                // It may involve network calls so we start it now and await after analysis completes
+                const pluginHookPromise = (async (): Promise<UIMessage[] | null> => {
+                    const lastUserMessageIndex = messages.findLastIndex(m => m.role === 'user');
+                    if (lastUserMessageIndex < 0) return null;
+                    const lastUserMessage = messages[lastUserMessageIndex];
+                    const textParts = lastUserMessage.parts?.filter((p): p is { type: 'text'; text: string } => p.type === 'text') ?? [];
+                    const originalContent = textParts.map(p => p.text).join('\n');
+                    if (!originalContent) return null;
+
+                    const hookOutput: { content?: string; cancel?: boolean } = {};
+                    await pluginHooks.trigger('chat.message.willSend', { threadId, content: originalContent, model: modelId, providerId }, hookOutput);
+
+                    if (hookOutput.content && hookOutput.content !== originalContent) {
+                        console.log('[Plugins] chat.message.willSend hook modified content');
+                        const modifiedMessage: UIMessage = {
+                            ...lastUserMessage,
+                            parts: lastUserMessage.parts?.map(part => (part.type === 'text' ? { ...part, text: hookOutput.content! } : part)) ?? [
+                                { type: 'text', text: hookOutput.content },
+                            ],
+                        };
+                        return [...messages.slice(0, lastUserMessageIndex), modifiedMessage, ...messages.slice(lastUserMessageIndex + 1)];
+                    }
+                    return null;
+                })().catch(error => {
+                    console.error('[Plugins] chat.message.willSend hook error:', error);
+                    return null;
+                });
 
                 // Start all three analysis operations in parallel
                 console.log('[ParallelAnalysis] Starting parallel analysis - tools:', useAutoToolSelection, 'memory: true, skills:', useAutoSkillSelection);
@@ -11890,44 +11927,10 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     }
                 }
 
-                // Trigger chat.message.willSend hook for plugins to modify the message
-                const lastUserMessageIndex = messagesWithMemory.findLastIndex(m => m.role === 'user');
-                if (lastUserMessageIndex >= 0) {
-                    const lastUserMessage = messagesWithMemory[lastUserMessageIndex];
-                    // Extract text content from the message parts
-                    const textParts = lastUserMessage.parts?.filter((p): p is { type: 'text'; text: string } => p.type === 'text') ?? [];
-                    const originalContent = textParts.map(p => p.text).join('\n');
-
-                    if (originalContent) {
-                        const hookOutput: { content?: string; cancel?: boolean } = {};
-                        await pluginHooks.trigger(
-                            'chat.message.willSend',
-                            {
-                                threadId,
-                                content: originalContent,
-                                model: modelId,
-                                providerId,
-                            },
-                            hookOutput
-                        );
-
-                        // If hook modified the content, update the message
-                        if (hookOutput.content && hookOutput.content !== originalContent) {
-                            console.log('[Plugins] chat.message.willSend hook modified content');
-                            // Create a new message with the modified content
-                            const modifiedMessage: UIMessage = {
-                                ...lastUserMessage,
-                                parts: lastUserMessage.parts?.map(part => (part.type === 'text' ? { ...part, text: hookOutput.content! } : part)) ?? [
-                                    { type: 'text', text: hookOutput.content },
-                                ],
-                            };
-                            messagesWithMemory = [
-                                ...messagesWithMemory.slice(0, lastUserMessageIndex),
-                                modifiedMessage,
-                                ...messagesWithMemory.slice(lastUserMessageIndex + 1),
-                            ];
-                        }
-                    }
+                // Apply plugin hook result (was started in parallel with analysis)
+                const pluginHookResult = await pluginHookPromise;
+                if (pluginHookResult) {
+                    messagesWithMemory = pluginHookResult;
                 }
 
                 // Save UIMessages for prepareStep compaction persistence (before model conversion)
@@ -12440,11 +12443,13 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // when Gemini model stops without calling AttemptCompletion
                 let currentModelMessages = modelMessages;
                 let attemptCompletionRetryLoop = true;
+                let acpDenialContinuationCount = 0;
+                const MAX_ACP_DENIAL_CONTINUATIONS = 3;
 
-                // Generate message ID ONCE before the retry loop - all iterations use the same message
-                // This is critical: we don't want to create multiple assistant messages on retry
-                const uiMessageId = databaseService.generateId();
-                const messageStorageId = `${threadId}--${uiMessageId}`;
+                // Generate message ID before the retry loop - all iterations use the same message
+                // unless ACP auto-continuation creates a new message after permission denial
+                let uiMessageId = databaseService.generateId();
+                let messageStorageId = `${threadId}--${uiMessageId}`;
 
                 // Debug: Log the actual tools being passed to the LLM
                 console.log(`[Tools Debug] modelId: ${modelId}`);
@@ -13296,6 +13301,68 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         }
                     }
 
+                    // === ACP AUTO-CONTINUATION AFTER PERMISSION DENIAL ===
+                    // When user denies a tool in an ACP session, the remote model may stop its turn
+                    // without producing follow-up text. Auto-inject a continuation message so the
+                    // model can acknowledge the denial and suggest alternatives.
+                    if (
+                        isAcpProvider &&
+                        this.acpPermissionDeniedThreads.has(threadId) &&
+                        acpDenialContinuationCount < MAX_ACP_DENIAL_CONTINUATIONS &&
+                        !abortController.signal.aborted
+                    ) {
+                        this.acpPermissionDeniedThreads.delete(threadId);
+                        acpDenialContinuationCount++;
+                        console.log(`[ACP] Auto-continuing after permission denial (attempt ${acpDenialContinuationCount}/${MAX_ACP_DENIAL_CONTINUATIONS})`);
+
+                        // Clean up delta tracking for the current assistant message
+                        streamingDeltaTracker.cleanup(uiMessageId);
+
+                        // Save a continuation user message to the DB so the thread tree stays consistent
+                        const continuationUserUIMessage: UIMessage = {
+                            id: `user-acp-continue-${Date.now()}`,
+                            role: 'user',
+                            parts: [{ type: 'text', text: 'continue' }],
+                        };
+                        const continuationThread = databaseService.getThreadById(threadId);
+                        const continuationMeta = (continuationThread?.metadata || {}) as Record<string, unknown>;
+                        const continuationActivePath: string[] = Array.isArray(continuationMeta.activePath) ? (continuationMeta.activePath as string[]) : [];
+                        const [savedContinuationMsg] = databaseService.addMessage(threadId, continuationUserUIMessage, {
+                            parentId: continuationActivePath.length > 0 ? continuationActivePath[continuationActivePath.length - 1] : null,
+                            slotId: null,
+                            depth: continuationActivePath.length,
+                            appendToActivePath: true,
+                        });
+                        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedContinuationMsg));
+
+                        // Generate new IDs for the next assistant message
+                        uiMessageId = databaseService.generateId();
+                        messageStorageId = `${threadId}--${uiMessageId}`;
+
+                        // Recompute insertOptions for the new assistant message position
+                        const updatedThread = databaseService.getThreadById(threadId);
+                        const updatedMeta = (updatedThread?.metadata || {}) as Record<string, unknown>;
+                        const updatedActivePath: string[] = Array.isArray(updatedMeta.activePath) ? (updatedMeta.activePath as string[]) : [];
+                        insertOptions = {
+                            parentId: updatedActivePath.length > 0 ? updatedActivePath[updatedActivePath.length - 1] : null,
+                            slotId: null,
+                            depth: updatedActivePath.length,
+                            appendToActivePath: true,
+                        };
+
+                        // Add continuation to model messages for the next streamText call
+                        const continuationModelMessage: ModelMessage = {
+                            role: 'user',
+                            content: [{ type: 'text', text: 'continue' }],
+                        };
+                        currentModelMessages = [...currentModelMessages, continuationModelMessage];
+
+                        // Reset captured stream error for the new iteration
+                        capturedStreamError = null;
+
+                        continue;
+                    }
+
                     // Exit the retry loop - either AttemptCompletion was called or max retries reached
                     attemptCompletionRetryLoop = false;
 
@@ -13680,6 +13747,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     // Clean up and set thread as not generating
                     this.activeGenerations.delete(threadId);
                     this.generationTimerResetRefs.delete(threadId);
+                    this.acpPermissionDeniedThreads.delete(threadId);
                     toolHooksContext.clearContext();
                     clearCurrentModelContext(threadId);
                     clearSubagentContextForThread(threadId);
@@ -13713,6 +13781,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // Clean up
                 this.activeGenerations.delete(threadId);
                 this.generationTimerResetRefs.delete(threadId);
+                this.acpPermissionDeniedThreads.delete(threadId);
                 toolHooksContext.clearContext();
                 clearCurrentModelContext(threadId);
                 clearSubagentContextForThread(threadId);
@@ -13779,6 +13848,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             // Clean up
                             this.activeGenerations.delete(threadId);
                             this.generationTimerResetRefs.delete(threadId);
+                            this.acpPermissionDeniedThreads.delete(threadId);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -13809,6 +13879,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             console.error(`[RETRY] Max retries (${GENERATION_RETRY_MAX}) exceeded for ${errorType}`);
                             this.activeGenerations.delete(threadId);
                             this.generationTimerResetRefs.delete(threadId);
+                            this.acpPermissionDeniedThreads.delete(threadId);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -13830,6 +13901,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         // Reset the abort controller for retry
                         this.activeGenerations.delete(threadId);
                         this.generationTimerResetRefs.delete(threadId);
+                        this.acpPermissionDeniedThreads.delete(threadId);
                         const newAbortController = new AbortController();
                         this.activeGenerations.set(threadId, newAbortController);
                         await new Promise(resolve => setTimeout(resolve, delay));
@@ -13992,6 +14064,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             // Clean up
                             this.activeGenerations.delete(threadId);
                             this.generationTimerResetRefs.delete(threadId);
+                            this.acpPermissionDeniedThreads.delete(threadId);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -14111,6 +14184,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             // Clean up and notify completion
             this.activeGenerations.delete(threadId);
             this.generationTimerResetRefs.delete(threadId);
+            this.acpPermissionDeniedThreads.delete(threadId);
             databaseService.updateThread(threadId, { isGenerating: false });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
         }

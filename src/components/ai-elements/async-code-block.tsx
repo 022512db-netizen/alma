@@ -284,14 +284,19 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className,
     );
 
     return (
-        <div ref={containerRef} className={cn('my-4 w-full rounded-xl border border-border', className)} data-language={language} data-streamdown="code-block">
+        <div
+            ref={containerRef}
+            className={cn('my-4 w-full overflow-hidden rounded-xl border border-border', className)}
+            data-language={language}
+            data-streamdown="code-block"
+        >
             <div
-                className="flex items-center justify-between rounded-t-xl bg-muted p-3 text-muted-foreground text-xs"
+                className="flex items-center justify-between bg-muted px-3 py-1 text-muted-foreground text-xs"
                 data-language={language}
                 data-streamdown="code-block-header"
             >
                 <span className="ml-1 flex items-center gap-1.5 font-mono lowercase">
-                    <LanguageIcon language={language} size={14} />
+                    <LanguageIcon language={language} size={12} />
                     {language}
                 </span>
                 {!stickyState?.isSticky && copyButton}

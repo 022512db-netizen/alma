@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as fsp from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { app } from 'electron';
@@ -93,6 +94,11 @@ class SkillsManager {
     private claudePluginsPath: string;
     private getSkillStates: GetSkillStatesCallback | null = null;
     private saveSkillState: SaveSkillStateCallback | null = null;
+
+    // Cache management: avoid re-scanning filesystem on every message
+    private lastLoadTime = 0;
+    private lastWorkspacePath: string | undefined = undefined;
+    private static readonly CACHE_TTL_MS = 30_000; // 30 seconds
 
     constructor() {
         // Personal skills location: ~/.config/alma/skills/
@@ -212,12 +218,14 @@ class SkillsManager {
     private async scanSkillsDirectory(dirPath: string, source: SkillSource): Promise<FileSystemSkill[]> {
         const skills: FileSystemSkill[] = [];
 
-        if (!fs.existsSync(dirPath)) {
+        try {
+            await fsp.access(dirPath);
+        } catch {
             return skills;
         }
 
         try {
-            const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+            const entries = await fsp.readdir(dirPath, { withFileTypes: true });
 
             for (const entry of entries) {
                 const skillDir = path.join(dirPath, entry.name);
@@ -226,7 +234,7 @@ class SkillsManager {
                 let isDir = entry.isDirectory();
                 if (!isDir && entry.isSymbolicLink()) {
                     try {
-                        const stat = fs.statSync(skillDir);
+                        const stat = await fsp.stat(skillDir);
                         isDir = stat.isDirectory();
                     } catch {
                         // Broken symlink, skip it
@@ -236,12 +244,14 @@ class SkillsManager {
                 if (!isDir) continue;
                 const skillMdPath = path.join(skillDir, 'SKILL.md');
 
-                if (!fs.existsSync(skillMdPath)) {
+                try {
+                    await fsp.access(skillMdPath);
+                } catch {
                     continue;
                 }
 
                 try {
-                    const fullContent = fs.readFileSync(skillMdPath, 'utf-8');
+                    const fullContent = await fsp.readFile(skillMdPath, 'utf-8');
                     const parsed = this.parseSkillMd(fullContent);
 
                     if (!parsed) {
@@ -282,13 +292,15 @@ class SkillsManager {
         const skills: FileSystemSkill[] = [];
         const installedPluginsPath = path.join(this.claudePluginsPath, 'installed_plugins.json');
 
-        if (!fs.existsSync(installedPluginsPath)) {
+        try {
+            await fsp.access(installedPluginsPath);
+        } catch {
             console.log('[Skills] No installed_plugins.json found');
             return skills;
         }
 
         try {
-            const content = fs.readFileSync(installedPluginsPath, 'utf-8');
+            const content = await fsp.readFile(installedPluginsPath, 'utf-8');
             const installedPlugins: InstalledPluginsJson = JSON.parse(content);
 
             // Iterate over all installed plugins
@@ -296,7 +308,9 @@ class SkillsManager {
                 for (const installation of installations) {
                     const skillsDir = path.join(installation.installPath, 'skills');
 
-                    if (!fs.existsSync(skillsDir)) {
+                    try {
+                        await fsp.access(skillsDir);
+                    } catch {
                         continue;
                     }
 
@@ -316,13 +330,25 @@ class SkillsManager {
     /**
      * Load all skills from filesystem and merge with DB state
      */
+    /**
+     * Invalidate the skills cache so the next loadSkills() call will re-scan from disk.
+     */
+    invalidateCache(): void {
+        this.lastLoadTime = 0;
+    }
+
     async loadSkills(workspacePath?: string): Promise<Skill[]> {
+        // Return cached skills if still valid (same workspace, within TTL)
+        if (this.skills.size > 0 && Date.now() - this.lastLoadTime < SkillsManager.CACHE_TTL_MS && workspacePath === this.lastWorkspacePath) {
+            return Array.from(this.skills.values());
+        }
+
         console.log('[Skills] Loading skills...', workspacePath ? `workspace: ${workspacePath}` : '(no workspace)');
 
         // Install bundled skills for built-in defaults.
         // IMPORTANT: Do not overwrite user skills that share the same directory name.
         // Users should be able to customize a built-in skill by editing their copy.
-        this.installBundledSkills({ overwriteExisting: false });
+        await this.installBundledSkills({ overwriteExisting: false });
 
         // Scan personal skills
         const personalSkills = await this.scanSkillsDirectory(this.personalSkillsPath, 'personal');
@@ -404,6 +430,10 @@ class SkillsManager {
             this.skills.set(skill.id, skill);
         }
 
+        // Update cache metadata
+        this.lastLoadTime = Date.now();
+        this.lastWorkspacePath = workspacePath;
+
         console.log(`[Skills] Loaded ${this.skills.size} total skills`);
 
         return mergedSkills;
@@ -413,6 +443,7 @@ class SkillsManager {
      * Refresh skills from filesystem
      */
     async refresh(workspacePath?: string): Promise<Skill[]> {
+        this.invalidateCache();
         return this.loadSkills(workspacePath);
     }
 
@@ -461,6 +492,7 @@ class SkillsManager {
 
         skill.enabled = enabled;
         skill.updatedAt = new Date().toISOString();
+        this.invalidateCache();
 
         // Persist to DB if callback available
         if (this.saveSkillState) {
@@ -564,7 +596,7 @@ class SkillsManager {
      * Install bundled skills to personal skills directory (only if not already present).
      * Called on startup to ensure built-in skills are available out of the box.
      */
-    installBundledSkills(options?: { overwriteExisting?: boolean }): void {
+    async installBundledSkills(options?: { overwriteExisting?: boolean }): Promise<void> {
         try {
             this.ensurePersonalSkillsDir();
 
@@ -583,9 +615,12 @@ class SkillsManager {
 
             let bundledDir: string | null = null;
             for (const p of bundledPaths) {
-                if (fs.existsSync(p)) {
+                try {
+                    await fsp.access(p);
                     bundledDir = p;
                     break;
+                } catch {
+                    // not found, try next
                 }
             }
 
@@ -594,7 +629,7 @@ class SkillsManager {
                 return;
             }
 
-            const entries = fs.readdirSync(bundledDir, { withFileTypes: true });
+            const entries = await fsp.readdir(bundledDir, { withFileTypes: true });
             let installed = 0;
 
             const overwriteExisting = options?.overwriteExisting ?? true;
@@ -607,18 +642,31 @@ class SkillsManager {
                 const sourceSkillMd = path.join(bundledDir, skillName, 'SKILL.md');
 
                 // Skip if no SKILL.md in source
-                if (!fs.existsSync(sourceSkillMd)) continue;
+                try {
+                    await fsp.access(sourceSkillMd);
+                } catch {
+                    continue;
+                }
 
                 // Default behavior (historical): keep bundled skills synced.
                 // New behavior when overwriteExisting=false: only install missing skills.
-                if (fs.existsSync(destDir)) {
+                let destExists = false;
+                try {
+                    await fsp.access(destDir);
+                    destExists = true;
+                } catch {
+                    /* doesn't exist */
+                }
+
+                if (destExists) {
                     if (!overwriteExisting) continue;
 
                     const destSkillMd = path.join(destDir, 'SKILL.md');
-                    if (fs.existsSync(destSkillMd)) {
-                        const srcContent = fs.readFileSync(sourceSkillMd, 'utf-8');
-                        const dstContent = fs.readFileSync(destSkillMd, 'utf-8');
+                    try {
+                        const [srcContent, dstContent] = await Promise.all([fsp.readFile(sourceSkillMd, 'utf-8'), fsp.readFile(destSkillMd, 'utf-8')]);
                         if (srcContent === dstContent) continue; // Already up to date
+                    } catch {
+                        // dest SKILL.md doesn't exist, proceed with copy
                     }
                     // Content differs — update
                     this.copyDirSync(path.join(bundledDir, skillName), destDir);
@@ -776,6 +824,7 @@ class SkillsManager {
 
             // Remove from cache
             this.skills.delete(id);
+            this.invalidateCache();
 
             console.log(`[Skills] Deleted skill: ${skill.name}`);
             return true;
