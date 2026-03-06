@@ -233,7 +233,11 @@ const OptimizedImage = ({
 type UIPart = NonNullable<ChatMessage['message']['parts']>[number];
 type GroupedPart =
     | { type: 'single'; part: UIPart; index: number }
-    | { type: 'reasoning-with-images'; reasoningPart: ReasoningUIPart; imageParts: FileUIPart[]; startIndex: number };
+    | { type: 'reasoning-with-images'; reasoningPart: ReasoningUIPart; imageParts: FileUIPart[]; startIndex: number }
+    | { type: 'tool-group'; toolParts: Array<{ part: UIPart; index: number }>; startIndex: number };
+
+// Threshold: when a message has more than this many consecutive tool calls, auto-collapse them
+const TOOL_GROUP_COLLAPSE_THRESHOLD = 5;
 
 function groupPartsForRendering(parts: NonNullable<ChatMessage['message']['parts']>): GroupedPart[] {
     const groups: GroupedPart[] = [];
@@ -266,6 +270,23 @@ function groupPartsForRendering(parts: NonNullable<ChatMessage['message']['parts
 
             // Skip past reasoning and thinking images only
             i = i + 1 + skipCount;
+        } else if (isToolUIPart(part) || isDynamicToolPart(part)) {
+            // Collect consecutive tool parts into a group
+            const toolParts: Array<{ part: UIPart; index: number }> = [];
+            const startIndex = i;
+            while (i < parts.length && (isToolUIPart(parts[i]) || isDynamicToolPart(parts[i]))) {
+                toolParts.push({ part: parts[i], index: i });
+                i++;
+            }
+            // Only create a tool-group if there are enough consecutive tools to warrant collapsing
+            if (toolParts.length > TOOL_GROUP_COLLAPSE_THRESHOLD) {
+                groups.push({ type: 'tool-group', toolParts, startIndex });
+            } else {
+                // Not enough to group, add individually
+                for (const tp of toolParts) {
+                    groups.push({ type: 'single', part: tp.part, index: tp.index });
+                }
+            }
         } else {
             groups.push({ type: 'single', part, index: i });
             i++;
@@ -596,6 +617,152 @@ function formatToolNameWithRelativePath(toolName: unknown): string {
 
     return toolName;
 }
+
+// --- Collapsed Tool Group ---
+// Module-level map to persist collapsed state across virtual list unmount/mount cycles
+const toolGroupCollapsedState = new Map<string, boolean>();
+
+interface CollapsedToolGroupProps {
+    messageId: string;
+    toolParts: Array<{ part: UIPart; index: number }>;
+    startIndex: number;
+    isStreaming?: boolean;
+    pendingApprovalByToolCallId: Map<string, PendingToolApproval>;
+    optimisticApprovalDecisionByToolCallId: Map<string, PersistedApprovalDecision>;
+    isLastGroup?: boolean;
+    messageRole?: string;
+    subagentMessages?: Map<string, SubagentMessage>;
+}
+
+const CollapsedToolGroup = memo(function CollapsedToolGroup({
+    messageId,
+    toolParts,
+    startIndex,
+    isStreaming,
+    pendingApprovalByToolCallId,
+    optimisticApprovalDecisionByToolCallId,
+    isLastGroup,
+    messageRole,
+    subagentMessages,
+}: CollapsedToolGroupProps) {
+    const stateKey = `${messageId}-toolgroup-${startIndex}`;
+    // Default to collapsed; use persisted state if available
+    const [isCollapsed, setIsCollapsed] = useState(() => {
+        return toolGroupCollapsedState.get(stateKey) ?? true;
+    });
+
+    // Persist collapsed state
+    const handleToggle = useCallback(() => {
+        setIsCollapsed(prev => {
+            const next = !prev;
+            toolGroupCollapsedState.set(stateKey, next);
+            return next;
+        });
+    }, [stateKey]);
+
+    // Count completed / running / error tools
+    const summary = useMemo(() => {
+        let completed = 0;
+        let running = 0;
+        let error = 0;
+        for (const { part } of toolParts) {
+            if (isToolUIPart(part) || isDynamicToolPart(part)) {
+                const p = part as ToolUIPart | DynamicToolUIPart;
+                if (p.state === 'output-available') completed++;
+                else if (p.state === 'output-error' || p.state === 'output-denied') error++;
+                else running++;
+            }
+        }
+        return { completed, running, error, total: toolParts.length };
+    }, [toolParts]);
+
+    if (isCollapsed) {
+        return (
+            <div className="my-3 w-full max-w-xl min-w-[300px]">
+                <button
+                    type="button"
+                    className="flex w-full items-center gap-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2.5 text-sm text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors"
+                    onClick={handleToggle}
+                >
+                    <Wrench className="size-4 shrink-0" />
+                    <span className="font-medium">{summary.total} tool calls</span>
+                    <span className="flex items-center gap-2 text-xs">
+                        {summary.completed > 0 && <span className="text-green-600 dark:text-green-400">✓ {summary.completed}</span>}
+                        {summary.running > 0 && <span className="text-amber-600 dark:text-amber-400">⏳ {summary.running}</span>}
+                        {summary.error > 0 && <span className="text-red-600 dark:text-red-400">✗ {summary.error}</span>}
+                    </span>
+                    <span className="ml-auto text-xs">Click to expand</span>
+                </button>
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-0">
+            <div className="my-3 w-full max-w-xl min-w-[300px]">
+                <button
+                    type="button"
+                    className="flex w-full items-center gap-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors"
+                    onClick={handleToggle}
+                >
+                    <Wrench className="size-4 shrink-0" />
+                    <span className="font-medium">{summary.total} tool calls</span>
+                    <span className="ml-auto text-xs">Click to collapse</span>
+                </button>
+            </div>
+            {toolParts.map(({ part, index: i }) => {
+                if (!(isToolUIPart(part) || isDynamicToolPart(part))) return null;
+                const toolPart = part as ToolUIPart | DynamicToolUIPart;
+                const showCursor = isStreaming && isLastGroup && messageRole === 'assistant' && i === toolParts[toolParts.length - 1].index;
+
+                const rawToolName = extractRawToolName(toolPart);
+                if (rawToolName === 'Task') {
+                    const toolOutput = 'output' in toolPart ? toolPart.output : undefined;
+                    const taskId =
+                        toolOutput && typeof toolOutput === 'object' && 'taskId' in toolOutput ? (toolOutput as { taskId: string }).taskId : undefined;
+                    let subagentMessage = taskId ? subagentMessages?.get(taskId) : undefined;
+                    if (!subagentMessage && subagentMessages) {
+                        for (const msg of subagentMessages.values()) {
+                            if (msg.parentToolCallId === toolPart.toolCallId) {
+                                subagentMessage = msg;
+                                break;
+                            }
+                        }
+                    }
+                    return (
+                        <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                            <TaskToolBlock part={toolPart as ToolUIPart} subagentMessage={subagentMessage} />
+                        </div>
+                    );
+                }
+
+                if (rawToolName === 'AttemptCompletion') {
+                    return (
+                        <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                            <AttemptCompletionBlock part={toolPart} />
+                        </div>
+                    );
+                }
+
+                return (
+                    <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                        <ToolCallBlock
+                            part={toolPart}
+                            approval={
+                                pendingApprovalByToolCallId.get(toolPart.toolCallId) ??
+                                pendingApprovalByToolCallId.get(canonicalizeToolCallId(toolPart.toolCallId))
+                            }
+                            optimisticApprovalDecision={
+                                optimisticApprovalDecisionByToolCallId.get(toolPart.toolCallId) ??
+                                optimisticApprovalDecisionByToolCallId.get(canonicalizeToolCallId(toolPart.toolCallId))
+                            }
+                        />
+                    </div>
+                );
+            })}
+        </div>
+    );
+});
 
 interface ToolCallBlockProps {
     part: ToolUIPart | DynamicToolUIPart;
@@ -1559,6 +1726,26 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                 );
                             }
 
+                            // Handle tool-group (collapsed batch of consecutive tool calls)
+                            if (group.type === 'tool-group') {
+                                return (
+                                    <CollapsedToolGroup
+                                        key={`${message.id}-toolgroup-${group.startIndex}`}
+                                        messageId={message.id}
+                                        toolParts={group.toolParts}
+                                        startIndex={group.startIndex}
+                                        isStreaming={isStreaming}
+                                        pendingApprovalByToolCallId={pendingApprovalByToolCallId}
+                                        optimisticApprovalDecisionByToolCallId={optimisticApprovalDecisionByToolCallId}
+                                        isLastGroup={isLastGroup}
+                                        messageRole={message.message.role}
+                                        subagentMessages={subagentMessages}
+                                    />
+                                );
+                            }
+
+                            // At this point, group must be 'single' type (reasoning-with-images and tool-group returned above)
+                            if (group.type !== 'single') return null;
                             const { part, index: i } = group;
 
                             if (isToolUIPart(part) || isDynamicToolPart(part)) {
