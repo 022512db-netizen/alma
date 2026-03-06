@@ -38,6 +38,7 @@ import {
 } from '@/components/ai-elements/prompt-input';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
+import { PendingApprovalCards } from '@/components/PendingApprovalCards';
 
 /**
  * Safely extract model display name as a string.
@@ -2224,6 +2225,8 @@ export function Chat({
                     onInitialScrollComplete={() => setThreadContentReady(true)}
                     footerContent={
                         <>
+                            {/* Standalone approval cards for pending approvals without matching tool parts */}
+                            <PendingApprovalCards threadId={threadId} messages={visibleMessages} />
                             {/* Typing indicator */}
                             {((localIsLoading || retryingMessageId) &&
                                 visibleMessages.length > 0 &&

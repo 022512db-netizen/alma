@@ -216,25 +216,6 @@ function finalizeActiveRequest(requestId: string, outcome: Omit<ToolApprovalDeci
     setImmediate(processQueue);
 }
 
-function getPreferredWindow(): BrowserWindow | null {
-    const allWindows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed());
-    if (allWindows.length === 0) {
-        return null;
-    }
-
-    const focusedWindow = allWindows.find(window => window.isFocused());
-    if (focusedWindow) {
-        return focusedWindow;
-    }
-
-    const visibleWindow = allWindows.find(window => window.isVisible());
-    if (visibleWindow) {
-        return visibleWindow;
-    }
-
-    return allWindows[0] || null;
-}
-
 function broadcastApprovalResolution(decision: ToolApprovalDecision): void {
     const allWindows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed());
     for (const window of allWindows) {
@@ -247,18 +228,21 @@ function broadcastApprovalResolution(decision: ToolApprovalDecision): void {
 }
 
 function sendApprovalRequestToWindows(request: ToolApprovalDialogRequest): boolean {
-    const targetWindow = getPreferredWindow();
-    if (!targetWindow) {
+    const allWindows = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed());
+    if (allWindows.length === 0) {
         return false;
     }
 
-    try {
-        targetWindow.webContents.send('tool-approval-dialog-show', request);
-        return true;
-    } catch (error) {
-        console.warn('[ToolApproval] Failed to send request to window:', error);
-        return false;
+    let sent = false;
+    for (const window of allWindows) {
+        try {
+            window.webContents.send('tool-approval-dialog-show', request);
+            sent = true;
+        } catch (error) {
+            console.warn('[ToolApproval] Failed to send request to window:', error);
+        }
     }
+    return sent;
 }
 
 function processQueue(): void {

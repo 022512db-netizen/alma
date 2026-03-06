@@ -210,9 +210,13 @@ async function* withInactivityTimeout<T>(
         resetTimer();
     };
 
-    // Expose resetTimer to external callers (e.g. subagent/bash streaming)
+    // Expose a force-resume function to external callers (e.g. subagent/bash streaming,
+    // or permission denial that should unpause the timer).
     if (options?.externalResetRef) {
-        options.externalResetRef.current = resetTimer;
+        options.externalResetRef.current = () => {
+            paused = false;
+            resetTimer();
+        };
     }
 
     try {
@@ -1181,6 +1185,7 @@ export class APIServer {
     private skillsSyncClients = new Set<WebSocket>();
     private mcpResourcesSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
+    private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
     // Mutex lock for settings operations to prevent race conditions
     private settingsLock: Promise<void> = Promise.resolve();
     // Cache for usage stats to avoid recomputing on every request
@@ -1450,9 +1455,16 @@ export class APIServer {
             const messages = databaseService.getMessagesByThreadId(threadId);
             for (const dbMessage of messages) {
                 const parts = (dbMessage.message.parts || []) as UIPart[];
-                const toolPartIndex = parts.findIndex(
-                    (part: UIPart) => part && typeof part === 'object' && 'toolCallId' in part && (part as any).toolCallId === toolCallId
-                );
+                // Match by exact toolCallId first, then fall back to matching with _dup_N suffix stripped.
+                // ACP stream processing deduplicates tool call IDs by appending _dup_N suffixes,
+                // but the permission handler reports the original (un-suffixed) toolCallId.
+                const toolPartIndex = parts.findIndex((part: UIPart) => {
+                    if (!(part && typeof part === 'object' && 'toolCallId' in part)) return false;
+                    const partId = (part as any).toolCallId as string;
+                    if (partId === toolCallId) return true;
+                    // Strip _dup_N suffix and compare
+                    return partId.replace(/_dup_\d+$/, '') === toolCallId;
+                });
 
                 if (toolPartIndex === -1) {
                     continue;
@@ -1495,10 +1507,29 @@ export class APIServer {
                 if (updatedMessage) {
                     this.broadcastThreadSync('message_updated', updatedMessage);
                 }
+
+                // Resume inactivity timer after permission denial so the stream
+                // doesn't hang forever waiting for events that may never come.
+                if (status === 'permission-denied') {
+                    const timerRef = this.generationTimerResetRefs.get(threadId);
+                    if (timerRef?.current) {
+                        timerRef.current();
+                    }
+                }
+
                 return;
             }
 
             console.warn(`[ACP] Tool part not found for toolCallId: ${toolCallId}`);
+
+            // Even if tool part not found, resume inactivity timer on permission denial
+            // to prevent the stream from hanging indefinitely.
+            if (status === 'permission-denied') {
+                const timerRef = this.generationTimerResetRefs.get(threadId);
+                if (timerRef?.current) {
+                    timerRef.current();
+                }
+            }
         } catch (error) {
             console.error('[ACP] Error handling tool call update:', error);
         }
@@ -9092,6 +9123,7 @@ export class APIServer {
         if (abortController) {
             abortController.abort();
             this.activeGenerations.delete(threadId);
+            this.generationTimerResetRefs.delete(threadId);
 
             // Kill any running foreground bash processes
             killAllForegroundProcesses();
@@ -10398,27 +10430,33 @@ ${memoryList}`;
 
         console.log(`[Workspace] Final workspacePath for thread ${threadId}: ${workspacePath || 'null'}`);
 
-        // Create a workspace snapshot BEFORE assistant generation
+        // Start workspace snapshot creation concurrently (runs in parallel with analysis phase).
+        // Must resolve before the LLM stream starts to capture the "before" state.
         // Store snapshot ID on the USER message so "rollback to this message" means:
         // - Restore to state BEFORE this user message's assistant response
         // - Undo changes from the assistant response and all subsequent messages
         console.log(
             `[Snapshot] Pre-check: workspacePath=${workspacePath ? 'present' : 'null'}, userMessage=${userMessage ? 'present' : 'null'}, savedUserMessageId=${savedUserMessageId ?? 'undefined'}`
         );
+        let snapshotPromise: Promise<void> | null = null;
         if (workspacePath && userMessage && typeof savedUserMessageId === 'string') {
-            try {
-                const snapshotService = getSnapshotService(workspacePath);
-                const snapshot = await snapshotService.createSnapshot(`before response to user message: ${savedUserMessageId}`);
-                console.log(`[Snapshot] Created pre-generation snapshot ${snapshot.id} for user message ${savedUserMessageId}`);
+            const capturedWorkspacePath = workspacePath;
+            const capturedSavedUserMessageId = savedUserMessageId;
+            snapshotPromise = (async () => {
+                try {
+                    const snapshotService = getSnapshotService(capturedWorkspacePath);
+                    const snapshot = await snapshotService.createSnapshot(`before response to user message: ${capturedSavedUserMessageId}`);
+                    console.log(`[Snapshot] Created pre-generation snapshot ${snapshot.id} for user message ${capturedSavedUserMessageId}`);
 
-                // Update the user message with the snapshot ID
-                const updatedUserMessage = databaseService.updateMessageMetadata(savedUserMessageId, { snapshotId: snapshot.id });
-                if (updatedUserMessage) {
-                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedUserMessage));
+                    // Update the user message with the snapshot ID
+                    const updatedUserMessage = databaseService.updateMessageMetadata(capturedSavedUserMessageId, { snapshotId: snapshot.id });
+                    if (updatedUserMessage) {
+                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedUserMessage));
+                    }
+                } catch (error) {
+                    console.log(`[Snapshot] Failed to create pre-generation snapshot: ${error}`);
                 }
-            } catch (error) {
-                console.log(`[Snapshot] Failed to create pre-generation snapshot: ${error}`);
-            }
+            })();
         } else if (!workspacePath) {
             console.log(`[Snapshot] Skipping snapshot creation - no workspace path available for thread ${threadId}`);
         }
@@ -10616,6 +10654,11 @@ ${memoryList}`;
                 ]);
 
                 console.log('[ParallelAnalysis] All analyses completed');
+
+                // Ensure the snapshot is complete before starting the LLM stream
+                if (snapshotPromise) {
+                    await snapshotPromise;
+                }
 
                 // === PROCESS TOOL ANALYSIS RESULT ===
                 let effectiveToolKeys: string[] = opts?.toolKeys ?? [];
@@ -12704,6 +12747,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     // Mutable ref for subagent/bash streaming to reset the parent's inactivity timer.
                     // This prevents the parent stream from timing out while subagent tools are executing.
                     const inactivityTimerResetRef: InactivityTimerResetRef = { current: null };
+                    this.generationTimerResetRefs.set(threadId, inactivityTimerResetRef);
 
                     // Set up subagent context for Task tool streaming
                     const subagentRuntimeContext: SubagentRuntimeContext = {
@@ -13635,6 +13679,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                     // Clean up and set thread as not generating
                     this.activeGenerations.delete(threadId);
+                    this.generationTimerResetRefs.delete(threadId);
                     toolHooksContext.clearContext();
                     clearCurrentModelContext(threadId);
                     clearSubagentContextForThread(threadId);
@@ -13667,6 +13712,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                 // Clean up
                 this.activeGenerations.delete(threadId);
+                this.generationTimerResetRefs.delete(threadId);
                 toolHooksContext.clearContext();
                 clearCurrentModelContext(threadId);
                 clearSubagentContextForThread(threadId);
@@ -13732,6 +13778,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             console.error(`[RETRY] Max retries (${MAX_EMPTY_STREAM_RETRIES}) exceeded for empty stream`);
                             // Clean up
                             this.activeGenerations.delete(threadId);
+                            this.generationTimerResetRefs.delete(threadId);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -13761,6 +13808,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         if (emptyStreamRetryCount >= GENERATION_RETRY_MAX) {
                             console.error(`[RETRY] Max retries (${GENERATION_RETRY_MAX}) exceeded for ${errorType}`);
                             this.activeGenerations.delete(threadId);
+                            this.generationTimerResetRefs.delete(threadId);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -13781,6 +13829,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         console.log(`[RETRY] Waiting ${delay}ms before retry...`);
                         // Reset the abort controller for retry
                         this.activeGenerations.delete(threadId);
+                        this.generationTimerResetRefs.delete(threadId);
                         const newAbortController = new AbortController();
                         this.activeGenerations.set(threadId, newAbortController);
                         await new Promise(resolve => setTimeout(resolve, delay));
@@ -13942,6 +13991,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             const originalError = (error as any).originalError || error;
                             // Clean up
                             this.activeGenerations.delete(threadId);
+                            this.generationTimerResetRefs.delete(threadId);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -14060,6 +14110,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         } finally {
             // Clean up and notify completion
             this.activeGenerations.delete(threadId);
+            this.generationTimerResetRefs.delete(threadId);
             databaseService.updateThread(threadId, { isGenerating: false });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
         }
