@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatThreadWithMessages } from '@/services';
+import type { ChatMessage } from '@/services';
 import isEqual from 'react-fast-compare';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
@@ -1924,7 +1924,11 @@ const ChatMessageContent = memo(function ChatMessageContent({
 });
 
 interface ChatMessageProps {
-    currentThread: ChatThreadWithMessages;
+    threadId: string;
+    threadModel?: string;
+    enableArtifacts?: boolean;
+    isLastMessage: boolean;
+    nextAssistantMessage?: ChatMessage;
     message: ChatMessage;
     isLoading: boolean;
     selectedModel?: string;
@@ -1943,7 +1947,11 @@ interface ChatMessageProps {
 }
 
 export const ChatMessageCard = memo(function ChatMessageCard({
-    currentThread,
+    threadId,
+    threadModel,
+    enableArtifacts,
+    isLastMessage,
+    nextAssistantMessage,
     message,
     isLoading,
     selectedModel,
@@ -1963,13 +1971,11 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const renderStart = performance.now();
 
     // Determine if this message is currently streaming
-    const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
-    const messageIndex = currentThread.messages.findIndex(m => m.id === message.id);
     const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
     const isUser = message.message.role === 'user';
     const { t } = useI18n();
     const { track } = useAnalytics();
-    const modelForGeneration = selectedModel || currentThread.model;
+    const modelForGeneration = selectedModel || threadModel;
 
     const animateUserEntry = useMemo(() => {
         if (!isUser) return false;
@@ -1989,17 +1995,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const canCopy = plainText.trim().length > 0;
     const canGenerate = Boolean(modelForGeneration);
 
-    const nextAssistantResponse = useMemo(() => {
-        if (!isUser || messageIndex === -1) return undefined;
-        for (let i = messageIndex + 1; i < currentThread.messages.length; i += 1) {
-            const candidate = currentThread.messages[i];
-            if (candidate.message.role === 'user') break;
-            if (candidate.message.role === 'assistant') {
-                return candidate;
-            }
-        }
-        return undefined;
-    }, [currentThread.messages, isUser, messageIndex]);
+    const nextAssistantResponse = nextAssistantMessage;
 
     // More menu state
     const [menuOpen, setMenuOpen] = useState(false);
@@ -2105,16 +2101,16 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             // Convert ToolSelectionMode to array for API
             const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
 
-            await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
+            await chatThreadManager.stopGeneration(threadId).catch(() => {});
             // Retry mode: pass null for userMessage, backend will read messages from DB up to retryOfMessageId
-            await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, null, {
+            await chatThreadManager.generateResponse(threadId, modelForGeneration, null, {
                 retryOfMessageId: targetMessage.id,
                 tools: toolsForApi,
                 reasoningEffort,
                 enabledMCPServerIds: selectedMCPServers,
             });
         },
-        [currentThread.id, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]
+        [threadId, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]
     );
 
     const retryFromConversationEnd = useCallback(async () => {
@@ -2123,15 +2119,15 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         onRetryStart?.('');
         // Convert ToolSelectionMode to array for API
         const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
-        await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
+        await chatThreadManager.stopGeneration(threadId).catch(() => {});
         // Generate new response from conversation end - no retryOfMessageId needed
         // Backend will read all messages from activePath and generate a new response
-        await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, null, {
+        await chatThreadManager.generateResponse(threadId, modelForGeneration, null, {
             tools: toolsForApi,
             reasoningEffort,
             enabledMCPServerIds: selectedMCPServers,
         });
-    }, [currentThread.id, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
+    }, [threadId, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
 
     const markdownText = (message.message.parts || [])
         .map(p => {
@@ -2586,11 +2582,11 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             }`}
         >
             <ChatMessageContent
-                threadId={currentThread.id}
+                threadId={threadId}
                 message={message}
                 isLoading={messageIsStreaming}
                 animateUserEntry={!isDeleting && animateUserEntry}
-                enableArtifacts={currentThread.enableArtifacts}
+                enableArtifacts={enableArtifacts}
                 autoSelectedTools={autoSelectedTools}
                 autoSelectedSkills={autoSelectedSkills}
                 retrievedMemories={retrievedMemories}
@@ -2924,8 +2920,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                         className="w-full text-left px-3 h-8 leading-8 text-destructive hover:bg-destructive/10 flex items-center gap-2"
                                         onClick={async () => {
                                             try {
-                                                await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-                                                await chatThreadManager.deleteMessage(message.id, currentThread.id);
+                                                await chatThreadManager.stopGeneration(threadId).catch(() => {});
+                                                await chatThreadManager.deleteMessage(message.id, threadId);
                                                 setMenuOpen(false);
                                             } catch (err) {
                                                 console.error('Delete message failed:', err);

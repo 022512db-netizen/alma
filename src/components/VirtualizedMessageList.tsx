@@ -2,14 +2,16 @@ import { memo, forwardRef, useRef, useImperativeHandle, useCallback, useEffect, 
 import { VList, VListHandle } from 'virtua';
 import { FileUIPart } from 'ai';
 import { ChatMessageCard } from './ChatMessageCard';
-import type { ChatMessage, ChatThreadWithMessages, RetrievedMemory } from '@/types/chat';
+import type { ChatMessage, RetrievedMemory } from '@/types/chat';
 import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
-    currentThread: ChatThreadWithMessages;
+    threadId: string;
+    threadModel?: string;
+    enableArtifacts?: boolean;
     isLoading: boolean;
     selectedModel?: string;
     selectedTools?: ExtendedToolSelectionMode;
@@ -50,7 +52,9 @@ export const VirtualizedMessageList = memo(
         (
             {
                 messages,
-                currentThread,
+                threadId,
+                threadModel,
+                enableArtifacts,
                 isLoading,
                 selectedModel,
                 selectedTools,
@@ -433,10 +437,27 @@ export const VirtualizedMessageList = memo(
                     const showAutoSkills = isLastAssistant && skillAnalysisSelectedSkills.length > 0;
                     const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
 
+                    // Pre-compute nextAssistantMessage for user messages
+                    let nextAssistantMessage: ChatMessage | undefined;
+                    if (message.message.role === 'user') {
+                        for (let i = index + 1; i < messages.length; i++) {
+                            const candidate = messages[i];
+                            if (candidate.message.role === 'user') break;
+                            if (candidate.message.role === 'assistant') {
+                                nextAssistantMessage = candidate;
+                                break;
+                            }
+                        }
+                    }
+
                     return (
                         <div key={message.metadata?.slotId || message.id} data-message-id={message.id} className="pb-4">
                             <ChatMessageCard
-                                currentThread={currentThread}
+                                threadId={threadId}
+                                threadModel={threadModel}
+                                enableArtifacts={enableArtifacts}
+                                isLastMessage={isLastMessage}
+                                nextAssistantMessage={nextAssistantMessage}
                                 message={message}
                                 isLoading={isLoading}
                                 selectedModel={selectedModel}
@@ -457,8 +478,10 @@ export const VirtualizedMessageList = memo(
                     );
                 },
                 [
-                    messages.length,
-                    currentThread,
+                    messages,
+                    threadId,
+                    threadModel,
+                    enableArtifacts,
                     isLoading,
                     selectedModel,
                     selectedTools,

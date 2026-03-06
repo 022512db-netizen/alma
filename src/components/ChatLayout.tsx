@@ -509,71 +509,75 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     activePathRef.current = [...activePathRef.current, newMessage.id];
                 }
 
-                // Immediately add the message to React state, replacing any optimistic message at the same depth
-                setCurrentThread(prevThread => {
-                    if (!prevThread) return prevThread;
+                // Use startTransition so replacing the optimistic message doesn't block the main thread
+                startTransition(() => {
+                    setCurrentThread(prevThread => {
+                        if (!prevThread) return prevThread;
 
-                    // Check if message already exists (avoid duplicates)
-                    if (prevThread.messages.some(m => m.id === newMessage.id)) {
-                        return prevThread;
-                    }
-
-                    const newDepth = newMessage.metadata?.depth;
-
-                    // Find optimistic message at the same depth to replace
-                    // Optimistic messages have IDs starting with "optimistic-"
-                    let optimisticIndex = prevThread.messages.findIndex(m => m.id.startsWith('optimistic-') && m.metadata?.depth === newDepth);
-
-                    // Fallback: if depth doesn't match (can happen due to activePath vs messages.length mismatch),
-                    // find the last optimistic message with the same role
-                    if (optimisticIndex === -1) {
-                        optimisticIndex = prevThread.messages.findLastIndex(m => m.id.startsWith('optimistic-') && m.message.role === newMessage.message.role);
-                    }
-
-                    let messageWithSlotId = newMessage;
-
-                    if (optimisticIndex !== -1) {
-                        // Preserve the slotId from the optimistic message for smooth UI transition
-                        const optimisticSlotId = prevThread.messages[optimisticIndex].metadata?.slotId;
-                        if (optimisticSlotId && optimisticSlotId !== newMessage.metadata?.slotId) {
-                            messageWithSlotId = {
-                                ...newMessage,
-                                metadata: {
-                                    ...newMessage.metadata,
-                                    slotId: optimisticSlotId,
-                                },
-                            };
+                        // Check if message already exists (avoid duplicates)
+                        if (prevThread.messages.some(m => m.id === newMessage.id)) {
+                            return prevThread;
                         }
 
-                        // Replace the optimistic message with the real message
-                        const updatedMessages = [...prevThread.messages];
-                        updatedMessages[optimisticIndex] = messageWithSlotId;
-                        return applyPendingDeletions({
-                            ...prevThread,
-                            messages: updatedMessages,
-                        });
-                    }
+                        const newDepth = newMessage.metadata?.depth;
 
-                    // Check if there's an existing message with the same slotId to replace (retry scenario)
-                    const newSlotId = newMessage.metadata?.slotId;
-                    if (newSlotId) {
-                        const existingSlotIndex = prevThread.messages.findIndex(m => m.metadata?.slotId === newSlotId && m.id !== newMessage.id);
-                        if (existingSlotIndex !== -1) {
-                            // Replace the existing message with the new one (retry/regenerate)
-                            // Also truncate messages after the replaced message (they are no longer in the active path)
-                            const updatedMessages = prevThread.messages.slice(0, existingSlotIndex);
-                            updatedMessages.push(messageWithSlotId);
+                        // Find optimistic message at the same depth to replace
+                        // Optimistic messages have IDs starting with "optimistic-"
+                        let optimisticIndex = prevThread.messages.findIndex(m => m.id.startsWith('optimistic-') && m.metadata?.depth === newDepth);
+
+                        // Fallback: if depth doesn't match (can happen due to activePath vs messages.length mismatch),
+                        // find the last optimistic message with the same role
+                        if (optimisticIndex === -1) {
+                            optimisticIndex = prevThread.messages.findLastIndex(
+                                m => m.id.startsWith('optimistic-') && m.message.role === newMessage.message.role
+                            );
+                        }
+
+                        let messageWithSlotId = newMessage;
+
+                        if (optimisticIndex !== -1) {
+                            // Preserve the slotId from the optimistic message for smooth UI transition
+                            const optimisticSlotId = prevThread.messages[optimisticIndex].metadata?.slotId;
+                            if (optimisticSlotId && optimisticSlotId !== newMessage.metadata?.slotId) {
+                                messageWithSlotId = {
+                                    ...newMessage,
+                                    metadata: {
+                                        ...newMessage.metadata,
+                                        slotId: optimisticSlotId,
+                                    },
+                                };
+                            }
+
+                            // Replace the optimistic message with the real message
+                            const updatedMessages = [...prevThread.messages];
+                            updatedMessages[optimisticIndex] = messageWithSlotId;
                             return applyPendingDeletions({
                                 ...prevThread,
                                 messages: updatedMessages,
                             });
                         }
-                    }
 
-                    // No optimistic message or existing slot found, just append
-                    return applyPendingDeletions({
-                        ...prevThread,
-                        messages: [...prevThread.messages, messageWithSlotId],
+                        // Check if there's an existing message with the same slotId to replace (retry scenario)
+                        const newSlotId = newMessage.metadata?.slotId;
+                        if (newSlotId) {
+                            const existingSlotIndex = prevThread.messages.findIndex(m => m.metadata?.slotId === newSlotId && m.id !== newMessage.id);
+                            if (existingSlotIndex !== -1) {
+                                // Replace the existing message with the new one (retry/regenerate)
+                                // Also truncate messages after the replaced message (they are no longer in the active path)
+                                const updatedMessages = prevThread.messages.slice(0, existingSlotIndex);
+                                updatedMessages.push(messageWithSlotId);
+                                return applyPendingDeletions({
+                                    ...prevThread,
+                                    messages: updatedMessages,
+                                });
+                            }
+                        }
+
+                        // No optimistic message or existing slot found, just append
+                        return applyPendingDeletions({
+                            ...prevThread,
+                            messages: [...prevThread.messages, messageWithSlotId],
+                        });
                     });
                 });
                 return;

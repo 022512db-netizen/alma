@@ -2204,7 +2204,9 @@ export function Chat({
                 <VirtualizedMessageList
                     ref={virtualizedListRef}
                     messages={visibleMessages}
-                    currentThread={currentThread}
+                    threadId={currentThread.id}
+                    threadModel={currentThread.model}
+                    enableArtifacts={currentThread.enableArtifacts}
                     isLoading={localIsLoading}
                     selectedModel={selectedModel}
                     selectedTools={selectedTools}

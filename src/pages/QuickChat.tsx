@@ -768,10 +768,27 @@ export function QuickChat() {
                                 if (retryingMessageIndex !== -1 && index >= retryingMessageIndex) {
                                     return null;
                                 }
+                                const isLastMessage = index === currentThread.messages.length - 1;
+                                // Pre-compute nextAssistantMessage for user messages
+                                let nextAssistantMessage: ChatMessage | undefined;
+                                if (message.message.role === 'user') {
+                                    for (let i = index + 1; i < currentThread.messages.length; i++) {
+                                        const candidate = currentThread.messages[i];
+                                        if (candidate.message.role === 'user') break;
+                                        if (candidate.message.role === 'assistant') {
+                                            nextAssistantMessage = candidate;
+                                            break;
+                                        }
+                                    }
+                                }
                                 return (
                                     <ChatMessageCard
                                         key={message.id}
-                                        currentThread={currentThread}
+                                        threadId={currentThread.id}
+                                        threadModel={currentThread.model}
+                                        enableArtifacts={currentThread.enableArtifacts}
+                                        isLastMessage={isLastMessage}
+                                        nextAssistantMessage={nextAssistantMessage}
                                         message={message}
                                         isLoading={isLoading}
                                         selectedModel={selectedModel}
