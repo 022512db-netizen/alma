@@ -319,8 +319,10 @@ class SkillsManager {
     async loadSkills(workspacePath?: string): Promise<Skill[]> {
         console.log('[Skills] Loading skills...', workspacePath ? `workspace: ${workspacePath}` : '(no workspace)');
 
-        // Install bundled skills on first load (only copies missing ones)
-        this.installBundledSkills();
+        // Install bundled skills for built-in defaults.
+        // IMPORTANT: Do not overwrite user skills that share the same directory name.
+        // Users should be able to customize a built-in skill by editing their copy.
+        this.installBundledSkills({ overwriteExisting: false });
 
         // Scan personal skills
         const personalSkills = await this.scanSkillsDirectory(this.personalSkillsPath, 'personal');
@@ -562,7 +564,7 @@ class SkillsManager {
      * Install bundled skills to personal skills directory (only if not already present).
      * Called on startup to ensure built-in skills are available out of the box.
      */
-    installBundledSkills(): void {
+    installBundledSkills(options?: { overwriteExisting?: boolean }): void {
         try {
             this.ensurePersonalSkillsDir();
 
@@ -595,6 +597,8 @@ class SkillsManager {
             const entries = fs.readdirSync(bundledDir, { withFileTypes: true });
             let installed = 0;
 
+            const overwriteExisting = options?.overwriteExisting ?? true;
+
             for (const entry of entries) {
                 if (!entry.isDirectory()) continue;
 
@@ -605,8 +609,11 @@ class SkillsManager {
                 // Skip if no SKILL.md in source
                 if (!fs.existsSync(sourceSkillMd)) continue;
 
-                // Always sync bundled skills — overwrite if content differs
+                // Default behavior (historical): keep bundled skills synced.
+                // New behavior when overwriteExisting=false: only install missing skills.
                 if (fs.existsSync(destDir)) {
+                    if (!overwriteExisting) continue;
+
                     const destSkillMd = path.join(destDir, 'SKILL.md');
                     if (fs.existsSync(destSkillMd)) {
                         const srcContent = fs.readFileSync(sourceSkillMd, 'utf-8');
