@@ -61,6 +61,14 @@ export class FeishuBot {
     private running = false;
     private startedAt: number | null = null;
     private lastEventTime: number | null = null;
+    private healthCheckTimer: ReturnType<typeof setInterval> | null = null;
+    private consecutiveHealthFailures = 0;
+    private static readonly HEALTH_CHECK_INTERVAL_MS = 60_000;
+    private static readonly MAX_SILENCE_MS = 5 * 60 * 1000;
+    private lastPongTime: number = 0;
+    private livenessTimer: ReturnType<typeof setInterval> | null = null;
+    private static readonly LIVENESS_CHECK_INTERVAL_MS = 60_000; // Check every 60s
+    private static readonly LIVENESS_TIMEOUT_MS = 5 * 60_000; // 5 min without events = stale
     private groupHistory: Map<string, GroupMessage[]> = new Map();
     private lastBotReplyTime: Map<string, number> = new Map();
     private skippedMessages: Map<string, GroupMessage[]> = new Map();
@@ -629,10 +637,135 @@ export class FeishuBot {
         }, 2000);
     }
 
+    // ── Liveness Check ──
+
+    private startLivenessCheck(): void {
+        if (this.livenessTimer) clearInterval(this.livenessTimer);
+        this.livenessTimer = setInterval(() => {
+            const now = Date.now();
+            const lastActivity = this.lastEventTime || this.lastPongTime;
+            const silentMs = now - lastActivity;
+
+            if (silentMs > FeishuBot.LIVENESS_TIMEOUT_MS) {
+                debugLog(`[FeishuBot] WSClient appears stale (no activity for ${Math.round(silentMs / 1000)}s), restarting...`);
+                this.restartWSClient();
+            }
+        }, FeishuBot.LIVENESS_CHECK_INTERVAL_MS);
+    }
+
+    // ── Health Check ──
+
+    private startHealthCheck(): void {
+        if (this.healthCheckTimer) clearInterval(this.healthCheckTimer);
+        this.consecutiveHealthFailures = 0;
+
+        this.healthCheckTimer = setInterval(async () => {
+            if (!this.running) return;
+
+            const now = Date.now();
+            const silenceMs = this.lastEventTime ? now - this.lastEventTime : now - (this.startedAt || now);
+
+            // If we've received events recently, connection is alive
+            if (silenceMs < FeishuBot.MAX_SILENCE_MS) {
+                this.consecutiveHealthFailures = 0;
+                return;
+            }
+
+            // Long silence — verify connectivity with a lightweight API call
+            debugLog(`[FeishuBot] No events for ${Math.round(silenceMs / 1000)}s, checking connectivity...`);
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 10_000);
+            try {
+                const token = await this.getTenantAccessToken();
+                const resp = await fetch('https://open.feishu.cn/open-apis/bot/v3/info', {
+                    headers: { Authorization: `Bearer ${token}` },
+                    signal: controller.signal,
+                });
+                clearTimeout(timeout);
+                const data = await resp.json();
+                if (data.code === 0) {
+                    this.consecutiveHealthFailures = 0;
+                    debugLog('[FeishuBot] Health check passed (API reachable, connection likely idle)');
+                    return;
+                }
+                this.consecutiveHealthFailures++;
+                debugLog(`[FeishuBot] Health check: API error code ${data.code}, failures=${this.consecutiveHealthFailures}`);
+            } catch (err) {
+                clearTimeout(timeout);
+                this.consecutiveHealthFailures++;
+                debugLog(`[FeishuBot] Health check failed: ${err instanceof Error ? err.message : err}, failures=${this.consecutiveHealthFailures}`);
+            }
+
+            // After 3 consecutive failures, restart WSClient
+            if (this.consecutiveHealthFailures >= 3) {
+                debugLog('[FeishuBot] 3 consecutive health check failures, restarting WSClient...');
+                await this.restartWSClient();
+            }
+        }, FeishuBot.HEALTH_CHECK_INTERVAL_MS);
+    }
+
+    private createEventDispatcher(): Lark.EventDispatcher {
+        return new Lark.EventDispatcher({}).register({
+            'im.message.receive_v1': async (data: any) => {
+                try {
+                    const eventId = data?.event_id || data?.header?.event_id || `${data?.message?.message_id}_${Date.now()}`;
+                    if (this.processedEvents.has(eventId)) {
+                        debugLog('[FeishuBot] Duplicate event ignored:', eventId);
+                        return;
+                    }
+                    this.processedEvents.add(eventId);
+                    if (this.processedEvents.size > 1000) {
+                        const arr = Array.from(this.processedEvents);
+                        this.processedEvents = new Set(arr.slice(-500));
+                    }
+                    await this.handleMessageEvent(data);
+                } catch (err) {
+                    debugLog('[FeishuBot] WSClient event error:', err instanceof Error ? err.message : err);
+                }
+            },
+        });
+    }
+
+    private async restartWSClient(): Promise<void> {
+        debugLog('[FeishuBot] Restarting WSClient...');
+        this.consecutiveHealthFailures = 0;
+
+        if (this.wsClient) {
+            try {
+                this.wsClient.close({ force: true });
+            } catch (err) {
+                debugLog('[FeishuBot] Error closing WSClient:', err instanceof Error ? err.message : err);
+            }
+            this.wsClient = null;
+        }
+
+        // Invalidate token cache to force refresh on next use
+        this.tokenCache = null;
+
+        try {
+            this.wsClient = new Lark.WSClient({
+                appId: this.appId,
+                appSecret: this.appSecret,
+                loggerLevel: Lark.LoggerLevel.info,
+                autoReconnect: true,
+            });
+            this.wsClient.start({ eventDispatcher: this.createEventDispatcher() });
+            this.lastPongTime = Date.now();
+            debugLog('[FeishuBot] WSClient restarted successfully');
+        } catch (err) {
+            debugLog('[FeishuBot] Failed to restart WSClient:', err instanceof Error ? err.message : err);
+        }
+    }
+
     // ── Lifecycle ──
 
     async start(): Promise<void> {
-        if (this.running) return;
+        if (this.running && this.wsClient) return;
+        // Clean up any previous state if restarting
+        if (this.wsClient) {
+            try { this.wsClient.close({ force: true }); } catch { /* ignore */ }
+            this.wsClient = null;
+        }
         this.running = true;
         this.startedAt = Date.now();
 
@@ -651,49 +784,55 @@ export class FeishuBot {
             debugLog('[FeishuBot] Failed to get bot info:', err instanceof Error ? err.message : err);
         }
 
-        // Start WebSocket long connection
+        // Start WebSocket long connection with auto-reconnect
         this.wsClient = new Lark.WSClient({
             appId: this.appId,
             appSecret: this.appSecret,
             loggerLevel: Lark.LoggerLevel.info,
+            autoReconnect: true,
         });
 
-        this.wsClient.start({
-            eventDispatcher: new Lark.EventDispatcher({}).register({
-                'im.message.receive_v1': async (data: any) => {
-                    try {
-                        // Event dedup
-                        const eventId = data?.event_id || data?.header?.event_id || `${data?.message?.message_id}_${Date.now()}`;
-                        if (this.processedEvents.has(eventId)) {
-                            debugLog('[FeishuBot] Duplicate event ignored:', eventId);
-                            return;
-                        }
-                        this.processedEvents.add(eventId);
-                        if (this.processedEvents.size > 1000) {
-                            const arr = Array.from(this.processedEvents);
-                            this.processedEvents = new Set(arr.slice(-500));
-                        }
+        this.wsClient.start({ eventDispatcher: this.createEventDispatcher() });
 
-                        await this.handleMessageEvent(data);
-                    } catch (err) {
-                        debugLog('[FeishuBot] WSClient event error:', err instanceof Error ? err.message : err);
-                    }
-                },
-            }),
-        });
+        this.lastPongTime = Date.now();
+        this.startLivenessCheck();
 
-        debugLog('[FeishuBot] Started with WebSocket mode');
+        // Start health check watchdog to detect silent disconnects
+        this.startHealthCheck();
+
+        debugLog('[FeishuBot] Started with WebSocket mode (health check enabled)');
     }
 
     async stop(): Promise<void> {
         this.running = false;
-        // WSClient doesn't expose a stop method; setting to null allows GC
-        this.wsClient = null;
+
+        if (this.livenessTimer) {
+            clearInterval(this.livenessTimer);
+            this.livenessTimer = null;
+        }
+
+        if (this.healthCheckTimer) {
+            clearInterval(this.healthCheckTimer);
+            this.healthCheckTimer = null;
+        }
+
+        if (this.wsClient) {
+            try {
+                this.wsClient.close({ force: true });
+            } catch (err) {
+                debugLog('[FeishuBot] Error closing WSClient:', err instanceof Error ? err.message : err);
+            }
+            this.wsClient = null;
+        }
+
         debugLog('[FeishuBot] Stopped');
     }
 
     isRunning(): boolean {
-        return this.running;
+        if (!this.running) return false;
+        // Also check that WSClient is alive
+        if (!this.wsClient) return false;
+        return true;
     }
 
     getBotOpenId(): string | null {
@@ -704,6 +843,8 @@ export class FeishuBot {
         running: boolean;
         startedAt: number | null;
         lastEventTime: number | null;
+        wsConnected: boolean;
+        consecutiveHealthFailures: number;
         logFile: string;
     } {
         const date = new Date().toISOString().slice(0, 10);
@@ -712,6 +853,8 @@ export class FeishuBot {
             running: this.running,
             startedAt: this.startedAt,
             lastEventTime: this.lastEventTime,
+            wsConnected: this.wsClient !== null,
+            consecutiveHealthFailures: this.consecutiveHealthFailures,
             logFile,
         };
     }

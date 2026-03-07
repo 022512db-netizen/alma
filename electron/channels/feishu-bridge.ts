@@ -55,6 +55,14 @@ export class FeishuBridge {
     private activeGenerations = new Map<string, ActiveGeneration>();
     private recentlySentThreads = new Set<string>();
     private reconnectTimer: NodeJS.Timeout | null = null;
+    private consecutiveWsErrors = 0;
+    private wsPingTimer: ReturnType<typeof setInterval> | null = null;
+    private healthCheckTimer: ReturnType<typeof setInterval> | null = null;
+    private pingTimer: ReturnType<typeof setInterval> | null = null;
+    private reconnectAttempts = 0;
+    private static readonly MAX_RECONNECT_DELAY_MS = 30_000;
+    private static readonly BASE_RECONNECT_DELAY_MS = 1_000;
+    private static readonly PING_INTERVAL_MS = 30_000;
 
     constructor(settings: FeishuSettings, port: number) {
         this.settings = settings;
@@ -96,15 +104,29 @@ export class FeishuBridge {
 
         this.connectWebSocket();
         await this.bot.start();
+        this.startHealthCheck();
         console.log('[FeishuBridge] Started');
     }
 
     async stop(): Promise<void> {
         await this.bot?.stop();
         this.bot = null;
+        if (this.wsPingTimer) {
+            clearInterval(this.wsPingTimer);
+            this.wsPingTimer = null;
+        }
+        if (this.healthCheckTimer) {
+            clearInterval(this.healthCheckTimer);
+            this.healthCheckTimer = null;
+        }
+        if (this.pingTimer) {
+            clearInterval(this.pingTimer);
+            this.pingTimer = null;
+        }
         this.ws?.close();
         this.ws = null;
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+        this.consecutiveWsErrors = 0;
         this.activeGenerations.clear();
         console.log('[FeishuBridge] Stopped');
     }
@@ -117,6 +139,8 @@ export class FeishuBridge {
         running: boolean;
         startedAt: number | null;
         lastEventTime: number | null;
+        wsConnected: boolean;
+        consecutiveHealthFailures: number;
         logFile: string;
         bridgeLogFile: string;
     } {
@@ -124,6 +148,8 @@ export class FeishuBridge {
             running: false,
             startedAt: null,
             lastEventTime: null,
+            wsConnected: false,
+            consecutiveHealthFailures: 0,
             logFile: '',
         };
         const date = new Date().toISOString().slice(0, 10);
@@ -164,13 +190,33 @@ export class FeishuBridge {
 
     // ── Internal ──
 
+    private startHealthCheck(): void {
+        if (this.healthCheckTimer) clearInterval(this.healthCheckTimer);
+        this.healthCheckTimer = setInterval(async () => {
+            if (this.bot && !this.bot.isRunning()) {
+                debugLog('[FeishuBridge] Bot died unexpectedly, restarting...');
+                try {
+                    await this.bot.start();
+                    debugLog('[FeishuBridge] Bot restarted successfully');
+                } catch (err) {
+                    debugLog('[FeishuBridge] Failed to restart bot:', err instanceof Error ? err.message : err);
+                }
+            }
+        }, 30_000);
+    }
+
     private connectWebSocket(): void {
-        if (this.ws) this.ws.close();
+        if (this.ws) {
+            try { this.ws.close(); } catch { /* ignore */ }
+        }
 
         this.ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws/threads`);
 
         this.ws.on('open', () => {
             debugLog('[FeishuBridge] WebSocket connected');
+            this.reconnectAttempts = 0;
+            this.consecutiveWsErrors = 0;
+            this.startPing();
         });
 
         this.ws.on('message', data => {
@@ -184,6 +230,7 @@ export class FeishuBridge {
 
         this.ws.on('close', () => {
             debugLog('[FeishuBridge] WebSocket disconnected');
+            this.stopPing();
             this.cleanupAllGenerations('WebSocket disconnected');
             this.scheduleReconnect();
         });
@@ -193,10 +240,32 @@ export class FeishuBridge {
         });
     }
 
+    private startPing(): void {
+        this.stopPing();
+        this.pingTimer = setInterval(() => {
+            if (this.ws?.readyState === WebSocket.OPEN) {
+                this.ws.ping();
+            }
+        }, FeishuBridge.PING_INTERVAL_MS);
+    }
+
+    private stopPing(): void {
+        if (this.pingTimer) {
+            clearInterval(this.pingTimer);
+            this.pingTimer = null;
+        }
+    }
+
     private scheduleReconnect(): void {
         if (!this.bot?.isRunning()) return;
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-        this.reconnectTimer = setTimeout(() => this.connectWebSocket(), 3000);
+        const delay = Math.min(
+            FeishuBridge.BASE_RECONNECT_DELAY_MS * Math.pow(2, this.reconnectAttempts),
+            FeishuBridge.MAX_RECONNECT_DELAY_MS
+        );
+        this.reconnectAttempts++;
+        debugLog(`[FeishuBridge] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+        this.reconnectTimer = setTimeout(() => this.connectWebSocket(), delay);
     }
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
