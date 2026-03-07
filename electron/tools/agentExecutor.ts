@@ -9,6 +9,7 @@ import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext } from './toolHooks';
 import { skillsManager } from '../skills/skillsManager';
 import { spawn, execSync } from 'child_process';
+import { getWorkspaceRoot } from './utils';
 
 // Tool sets for different subagent types
 const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
@@ -349,7 +350,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
     }
 
     return new Promise(resolve => {
-        const args = ['-p', '--output-format', 'stream-json', '--max-turns', '50', '--dangerously-skip-permissions', '--no-session-persistence'];
+        const args = ['-p', '--verbose', '--output-format', 'stream-json', '--max-turns', '50', '--dangerously-skip-permissions', '--no-session-persistence'];
 
         // Include partial messages for real-time streaming when we have a streaming context
         if (context) {
@@ -363,6 +364,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
 
         const proc = spawn(claudePath, args, {
             env: cleanEnv,
+            cwd: getWorkspaceRoot(),
             stdio: ['pipe', 'pipe', 'pipe'],
         });
 
