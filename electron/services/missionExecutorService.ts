@@ -245,10 +245,15 @@ async function spawnAgentForGoal(mission: Mission, goal: MissionGoal): Promise<b
     const prompt = buildPromptForGoal(mission, goal);
     const task = createTask(`[${mission.id}] Goal #${goal.id}: ${goal.text.substring(0, 80)}`, prompt, 'coder');
 
+    // Determine which coding agent will be used
+    const acpxPath = await import('../tools/agentExecutor').then(m => m.getAcpxPath?.() ?? null).catch(() => null);
+    const claudePath = await import('../tools/agentExecutor').then(m => m.getClaudeCodePath?.() ?? null).catch(() => null);
+    const agentName = acpxPath ? 'Claude Code (acpx)' : claudePath ? 'Claude Code' : 'built-in';
+
     // Associate agent with mission
     mission.agents.push({
         taskId: task.id,
-        role: 'coder',
+        role: agentName,
         assignedAt: new Date().toISOString(),
         goalId: goal.id,
     });

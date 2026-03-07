@@ -1,6 +1,6 @@
 import { streamText, stepCountIs, readUIMessageStream, type LanguageModel, type UIMessage } from 'ai';
 import type { SubagentType, TaskRecord } from './taskManager';
-import { updateTaskResult, updateTaskStatus } from './taskManager';
+import { updateTaskResult, updateTaskStatus, appendTaskMessage } from './taskManager';
 import { builtInTools } from './builtInTools';
 import { getCurrentModel } from './modelRegistry';
 import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
@@ -322,7 +322,7 @@ class SubagentDeltaTracker {
 /**
  * Check if Claude Code CLI is available
  */
-function getAcpxPath(): string | null {
+export function getAcpxPath(): string | null {
     // Try common paths first (Electron may not have full shell PATH)
     const candidates = [
         path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin/acpx'),
@@ -344,7 +344,7 @@ function getAcpxPath(): string | null {
     }
 }
 
-function getClaudeCodePath(): string | null {
+export function getClaudeCodePath(): string | null {
     // Try common paths first (Electron may not have full shell PATH)
     const candidates = [
         path.join(os.homedir(), '.local/bin/claude'),
@@ -554,6 +554,10 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                 if (sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
                     // Text streaming chunk — accumulate and update text part
                     acpTextAccumulator += update.content.text;
+                    // Log text chunks (batched — only when sentence-like boundaries appear)
+                    if (update.content.text.includes('\n') || update.content.text.includes('.')) {
+                        appendTaskMessage(task.id, 'assistant', acpTextAccumulator);
+                    }
                     // Find or create text part
                     const textPartIndex = currentTurnParts.findIndex(p => p.type === 'text');
                     if (textPartIndex >= 0) {
@@ -565,9 +569,11 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                 } else if (sessionUpdate === 'tool_call') {
                     // New tool call — reset text accumulator (new turn segment)
                     if (acpTextAccumulator) {
+                        appendTaskMessage(task.id, 'assistant', acpTextAccumulator);
                         acpTextAccumulator = '';
                     }
                     const toolName = update._meta?.claudeCode?.toolName || update.title || 'unknown';
+                    appendTaskMessage(task.id, 'system', `🔧 Tool: ${toolName}`);
                     currentTurnParts.push({
                         // eslint-disable-next-line @typescript-eslint/no-explicit-any
                         type: `tool-${toolName}` as any,
@@ -597,9 +603,11 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                                 if (output.length > 2000) output = output.slice(0, 2000) + '\u2026[truncated]';
                                 part.state = 'output-available';
                                 part.output = output;
+                                appendTaskMessage(task.id, 'tool', `✅ ${output.substring(0, 500)}`);
                             } else if (update.status === 'error') {
                                 part.state = 'output-error';
                                 part.errorText = update.rawOutput || 'Tool execution failed';
+                                appendTaskMessage(task.id, 'tool', `❌ ${part.errorText}`);
                             }
                             // Write back
                             if (i < finishedTurnParts.length) {
