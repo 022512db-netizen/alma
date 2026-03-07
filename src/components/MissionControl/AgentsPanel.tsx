@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Bot, CheckCircle2, XCircle, Loader2, Clock, Terminal, Cpu, RefreshCw, Zap } from 'lucide-react';
+import { AgentLogo } from './AgentLogos';
 
 interface DiscoveredAgent {
     name: string;
@@ -71,11 +72,11 @@ function DiscoveredAgentCard({ agent }: { agent: DiscoveredAgent }) {
         >
             <div className="flex items-center gap-3 mb-2">
                 <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg ${
-                        agent.installed ? 'bg-emerald-500/10 border border-emerald-500/20' : 'bg-slate-500/10 border border-slate-500/20'
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                        agent.installed ? 'bg-white/[0.06] border border-white/[0.1]' : 'bg-slate-500/10 border border-slate-500/20 opacity-40'
                     }`}
                 >
-                    {agent.icon}
+                    <AgentLogo bin={agent.bin} className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
