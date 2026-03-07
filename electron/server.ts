@@ -1187,6 +1187,7 @@ export class APIServer {
     private activeGenerations = new Map<string, AbortController>();
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
     private acpPermissionDeniedThreads = new Set<string>();
+    private deniedAcpToolCallIds = new Map<string, Set<string>>();
     // Mutex lock for settings operations to prevent race conditions
     private settingsLock: Promise<void> = Promise.resolve();
     // Cache for usage stats to avoid recomputing on every request
@@ -1452,9 +1453,13 @@ export class APIServer {
         try {
             const { toolCallId, output, isError, status, threadId, approvalDecision } = result;
 
-            // Track permission denials for ACP auto-continuation
+            // Track permission denials for ACP auto-continuation and timer management
             if (status === 'permission-denied') {
                 this.acpPermissionDeniedThreads.add(threadId);
+                if (!this.deniedAcpToolCallIds.has(threadId)) {
+                    this.deniedAcpToolCallIds.set(threadId, new Set());
+                }
+                this.deniedAcpToolCallIds.get(threadId)!.add(toolCallId);
             }
 
             // Find the message containing this tool call
@@ -9131,6 +9136,7 @@ export class APIServer {
             this.activeGenerations.delete(threadId);
             this.generationTimerResetRefs.delete(threadId);
             this.acpPermissionDeniedThreads.delete(threadId);
+            this.deniedAcpToolCallIds.delete(threadId);
 
             // Kill any running foreground bash processes
             killAllForegroundProcesses();
@@ -13031,11 +13037,23 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         // Pause inactivity timer while tools are executing.
                         // Tool parts with state 'input-available' means the tool is running.
                         // The timeout should only fire during LLM streaming stalls, not tool execution.
+                        // Skip denied tools — their state stays 'input-available' in the stream's local state
+                        // because the ACP SDK doesn't emit tool-result for denied tools. Without this check,
+                        // the timer would be immediately re-paused after externalResetRef resumes it.
                         shouldPauseTimer: uiMessage => {
                             if (!uiMessage.parts) return false;
-                            return uiMessage.parts.some(
-                                part => (part as { type?: string }).type?.startsWith('tool-') && (part as { state?: string }).state === 'input-available'
-                            );
+                            const deniedIds = this.deniedAcpToolCallIds.get(threadId);
+                            return uiMessage.parts.some(part => {
+                                if (!(part as { type?: string }).type?.startsWith('tool-')) return false;
+                                if ((part as { state?: string }).state !== 'input-available') return false;
+                                if (deniedIds && deniedIds.size > 0) {
+                                    const tcId = (part as { toolCallId?: string }).toolCallId || '';
+                                    if (tcId && (deniedIds.has(tcId) || deniedIds.has(tcId.replace(/_dup_\d+$/, '')))) {
+                                        return false;
+                                    }
+                                }
+                                return true;
+                            });
                         },
                     });
 
@@ -13314,6 +13332,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         !abortController.signal.aborted
                     ) {
                         this.acpPermissionDeniedThreads.delete(threadId);
+                        this.deniedAcpToolCallIds.delete(threadId);
                         acpDenialContinuationCount++;
                         console.log(`[ACP] Auto-continuing after permission denial (attempt ${acpDenialContinuationCount}/${MAX_ACP_DENIAL_CONTINUATIONS})`);
 
@@ -13750,6 +13769,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     this.activeGenerations.delete(threadId);
                     this.generationTimerResetRefs.delete(threadId);
                     this.acpPermissionDeniedThreads.delete(threadId);
+                    this.deniedAcpToolCallIds.delete(threadId);
                     toolHooksContext.clearContext();
                     clearCurrentModelContext(threadId);
                     clearSubagentContextForThread(threadId);
@@ -13784,6 +13804,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 this.activeGenerations.delete(threadId);
                 this.generationTimerResetRefs.delete(threadId);
                 this.acpPermissionDeniedThreads.delete(threadId);
+                this.deniedAcpToolCallIds.delete(threadId);
                 toolHooksContext.clearContext();
                 clearCurrentModelContext(threadId);
                 clearSubagentContextForThread(threadId);
@@ -13851,6 +13872,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             this.activeGenerations.delete(threadId);
                             this.generationTimerResetRefs.delete(threadId);
                             this.acpPermissionDeniedThreads.delete(threadId);
+                            this.deniedAcpToolCallIds.delete(threadId);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -13882,6 +13904,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             this.activeGenerations.delete(threadId);
                             this.generationTimerResetRefs.delete(threadId);
                             this.acpPermissionDeniedThreads.delete(threadId);
+                            this.deniedAcpToolCallIds.delete(threadId);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -13904,6 +13927,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         this.activeGenerations.delete(threadId);
                         this.generationTimerResetRefs.delete(threadId);
                         this.acpPermissionDeniedThreads.delete(threadId);
+                        this.deniedAcpToolCallIds.delete(threadId);
                         const newAbortController = new AbortController();
                         this.activeGenerations.set(threadId, newAbortController);
                         await new Promise(resolve => setTimeout(resolve, delay));
@@ -14067,6 +14091,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             this.activeGenerations.delete(threadId);
                             this.generationTimerResetRefs.delete(threadId);
                             this.acpPermissionDeniedThreads.delete(threadId);
+                            this.deniedAcpToolCallIds.delete(threadId);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -14187,6 +14212,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             this.activeGenerations.delete(threadId);
             this.generationTimerResetRefs.delete(threadId);
             this.acpPermissionDeniedThreads.delete(threadId);
+            this.deniedAcpToolCallIds.delete(threadId);
             databaseService.updateThread(threadId, { isGenerating: false });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
         }
