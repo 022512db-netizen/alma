@@ -361,6 +361,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         const cleanEnv = { ...process.env };
         delete cleanEnv.CLAUDECODE;
         delete cleanEnv.CLAUDE_CODE_ENTRYPOINT;
+        cleanEnv.ALMA_AGENT_ID = task.id;
 
         const proc = spawn(claudePath, args, {
             env: cleanEnv,
