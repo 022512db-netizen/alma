@@ -15,6 +15,27 @@ import { createTask, listTasks, updateTaskResult, onTaskCompletion } from '../to
 import { executeAgentInBackground } from '../tools/agentExecutor';
 import { getAIModelByProviderId } from '../ai-model';
 import { databaseService } from '../database-sqlite';
+import type { UIMessage } from 'ai';
+
+/**
+ * Inject a mission progress message into the originating chat thread.
+ * Shows up as an assistant message in the conversation.
+ */
+function notifyThread(threadId: string | undefined, text: string): void {
+    if (!threadId) return;
+    try {
+        const uiMessage: UIMessage = {
+            id: `mission-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            role: 'assistant',
+            parts: [{ type: 'text', text }],
+            createdAt: new Date(),
+        };
+        databaseService.addMessage(threadId, uiMessage, {});
+        console.log(`[MissionExecutor] 💬 Notified thread ${threadId.substring(0, 8)}: ${text.substring(0, 60)}...`);
+    } catch (err) {
+        console.error('[MissionExecutor] Failed to notify thread:', err);
+    }
+}
 
 // Types
 interface MissionGoal {
@@ -205,6 +226,11 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                             goal.note = (task.result.result || 'Completed by agent').substring(0, 200);
                             logMission(mission, `Goal #${goalId} completed by agent ${task.id.substring(0, 8)}`, 'goal-done', task.id);
                             console.log(`[MissionExecutor] ✅ Goal #${goalId} of ${mission.id} completed`);
+                            const done = mission.goals.filter(g => g.status === 'done').length;
+                            notifyThread(
+                                mission.threadId,
+                                `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goalId} completed: ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`
+                            );
                         } else {
                             const retryKey = `${mission.id}:${goalId}`;
                             const retries = goalRetries.get(retryKey) || 0;
@@ -225,6 +251,10 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                                 goal.note = `Failed after ${retries + 1} attempts: ${(task.result.error || 'Unknown error').substring(0, 100)}`;
                                 logMission(mission, `Goal #${goalId} blocked after ${retries + 1} failures`, 'goal-blocked', task.id);
                                 console.log(`[MissionExecutor] 🔴 Goal #${goalId} of ${mission.id} blocked`);
+                                notifyThread(
+                                    mission.threadId,
+                                    `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goalId} blocked after ${retries + 1} attempts: ${goal.text}\nError: ${(task.result.error || 'Unknown').substring(0, 200)}`
+                                );
                             }
                         }
                         changed = true;
@@ -241,6 +271,10 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
             mission.summary = `All ${mission.goals.length} goals completed automatically`;
             logMission(mission, 'Mission auto-completed — all goals done', 'mission-complete');
             console.log(`[MissionExecutor] 🎉 Mission ${mission.id} auto-completed`);
+            notifyThread(
+                mission.threadId,
+                `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed successfully.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`
+            );
             changed = true;
         }
 
