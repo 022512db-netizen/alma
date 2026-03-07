@@ -15687,7 +15687,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
     // Agent task detail — get messages/logs for a specific running or completed task
     private async getAgentTaskDetail(req: express.Request, res: express.Response) {
         try {
-            const { getTask } = await import('./tools/taskManager');
+            const { getTask, getTaskMessages } = await import('./tools/taskManager');
             const taskId = req.params.taskId;
             const task = getTask(taskId);
             if (!task) {
@@ -15723,14 +15723,14 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // DB query may fail if thread doesn't exist
             }
 
-            // Merge DB messages with in-memory task messages (from appendTaskMessage)
-            const taskMessages = (task.messages ?? []).map(m => ({
+            // Read persisted log entries from disk (survives restarts)
+            const diskMessages = getTaskMessages(taskId).map(m => ({
                 role: m.role,
                 content: m.content?.substring(0, 2000) ?? '',
                 createdAt: m.timestamp,
             }));
-            // Use task messages if DB messages are empty (acpx mode doesn't write to DB)
-            const allMessages = messages.length > 0 ? messages : taskMessages;
+            // Use DB messages if available, otherwise disk logs
+            const allMessages = messages.length > 0 ? messages : diskMessages;
 
             res.json({
                 task: {

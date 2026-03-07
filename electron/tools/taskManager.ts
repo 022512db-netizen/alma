@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 
@@ -122,16 +122,37 @@ export function updateTaskStatus(taskId: string, status: TaskStatus): TaskRecord
     return existing;
 }
 
-/** Append a message to a task's execution log (persisted to disk). */
+const TASK_LOGS_DIR = join(TASKS_DIR, 'logs');
+
+/** Append a message to a task's execution log — written immediately to per-task JSONL file. */
 export function appendTaskMessage(taskId: string, role: string, content: string): void {
     const existing = tasks.get(taskId);
     if (!existing) return;
     if (!existing.messages) existing.messages = [];
-    existing.messages.push({ role, content, timestamp: new Date().toISOString() });
+    const entry = { role, content, timestamp: new Date().toISOString() };
+    existing.messages.push(entry);
     existing.updatedAt = new Date().toISOString();
-    // Persist, but throttle — don't write on every single chunk
-    if (existing.messages.length % 5 === 0 || role === 'system') {
-        persistTasks();
+
+    // Append to per-task JSONL file on disk (survives restarts)
+    try {
+        if (!existsSync(TASK_LOGS_DIR)) mkdirSync(TASK_LOGS_DIR, { recursive: true });
+        appendFileSync(join(TASK_LOGS_DIR, `${taskId}.jsonl`), JSON.stringify(entry) + '\n');
+    } catch (err) {
+        console.error(`[TaskManager] Failed to append log for ${taskId}:`, err);
+    }
+}
+
+/** Read persisted log entries for a task from disk. */
+export function getTaskMessages(taskId: string): Array<{ role: string; content: string; timestamp: string }> {
+    const logFile = join(TASK_LOGS_DIR, `${taskId}.jsonl`);
+    if (!existsSync(logFile)) return [];
+    try {
+        return readFileSync(logFile, 'utf-8')
+            .split('\n')
+            .filter(Boolean)
+            .map(line => JSON.parse(line));
+    } catch {
+        return [];
     }
 }
 
