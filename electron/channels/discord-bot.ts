@@ -26,6 +26,7 @@ export interface DiscordSettings {
     botToken: string;
     allowedGuildIds?: string[];
     allowedChannelIds?: string[];
+    replyToMentions?: boolean;
     ignoreNonMentionMessages?: boolean;
 }
 
@@ -47,6 +48,8 @@ export class DiscordBot {
     private running = false;
     private allowedGuildIds: Set<string>;
     private allowedChannelIds: Set<string>;
+    private replyToMentions: boolean;
+    private ignoreNonMentionMessages: boolean;
     private groupHistory: Map<string, GroupMessage[]> = new Map();
     private lastBotReplyTime: Map<string, number> = new Map();
     private skippedMessages: Map<string, GroupMessage[]> = new Map();
@@ -60,6 +63,7 @@ export class DiscordBot {
     private pendingDetection: Map<string, { senderName: string; text: string; msg: Message }[]> = new Map();
     private static readonly DETECTION_DEBOUNCE_MS = 1500;
 
+    private replyToMentions: boolean;
     private ignoreNonMentionMessages: boolean;
 
     private onMessage: (
@@ -95,6 +99,7 @@ export class DiscordBot {
         opts: {
             allowedGuildIds?: string[];
             allowedChannelIds?: string[];
+            replyToMentions?: boolean;
             ignoreNonMentionMessages?: boolean;
             onMessage: (
                 channelId: string,
@@ -113,7 +118,8 @@ export class DiscordBot {
         this.token = token;
         this.allowedGuildIds = new Set(opts.allowedGuildIds || []);
         this.allowedChannelIds = new Set(opts.allowedChannelIds || []);
-        this.ignoreNonMentionMessages = opts.ignoreNonMentionMessages || false;
+        this.replyToMentions = !!opts.replyToMentions;
+        this.ignoreNonMentionMessages = !!opts.ignoreNonMentionMessages;
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
         this.onShouldRespond = opts.onShouldRespond;
@@ -369,10 +375,21 @@ export class DiscordBot {
             const avatarUrl = msg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
             this.onMessage(channelId, userId, processedText, username, msg.id, imagePaths.length > 0 ? imagePaths : undefined, isGuild, avatarUrl);
         } else if (isGuild) {
-            // When ignoreNonMentionMessages is enabled, skip AI-based detection
-            // and only respond to direct mentions, replies, DMs, or name mentions
-            if (this.ignoreNonMentionMessages) return;
-
+            if (this.ignoreNonMentionMessages || this.replyToMentions) {
+                if (!this.skippedMessages.has(channelId)) this.skippedMessages.set(channelId, []);
+                const skipped = this.skippedMessages.get(channelId)!;
+                skipped.push({
+                    from: senderName,
+                    text: text || '[media]',
+                    isBot: msg.author.bot,
+                    timestamp: Date.now(),
+                    messageId: msg.id,
+                    username,
+                    userId,
+                });
+                while (skipped.length > 20) skipped.shift();
+                return;
+            }
             // Debounced detection for undirected group messages
             this.queueForDetection(channelId, senderName, text, msg);
         }

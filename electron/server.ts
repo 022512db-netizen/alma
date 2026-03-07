@@ -19312,6 +19312,7 @@ ${result.logs}
                                   return [];
                               }
                           })(),
+                    replyToMentions: !!discord.replyToMentions,
                     ignoreNonMentionMessages: !!discord.ignoreNonMentionMessages,
                 },
                 this.port

@@ -86,6 +86,7 @@ export class DiscordBridge {
         this.bot = new DiscordBot(this.settings.botToken, {
             allowedGuildIds: this.settings.allowedGuildIds,
             allowedChannelIds: this.settings.allowedChannelIds,
+            replyToMentions: this.settings.replyToMentions,
             ignoreNonMentionMessages: this.settings.ignoreNonMentionMessages,
             onMessage: (channelId, userId, text, username, messageId, imagePaths, isGuild, avatarUrl) =>
                 this.handleMessage(channelId, userId, text, username, messageId, imagePaths, isGuild, avatarUrl),
