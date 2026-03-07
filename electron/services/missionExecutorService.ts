@@ -11,7 +11,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { createTask, listTasks, updateTaskResult } from '../tools/taskManager';
+import { createTask, listTasks, updateTaskResult, onTaskCompletion } from '../tools/taskManager';
 import { executeAgentInBackground } from '../tools/agentExecutor';
 import { getAIModelByProviderId } from '../ai-model';
 import { databaseService } from '../database-sqlite';
@@ -363,28 +363,58 @@ export async function executeMissionCycle(): Promise<void> {
 
 // Timer handle
 let timer: ReturnType<typeof setInterval> | null = null;
+let running = false;
+let pendingTrigger = false;
+
+async function runCycleSafe(): Promise<void> {
+    if (running) {
+        pendingTrigger = true;
+        return;
+    }
+    running = true;
+    try {
+        await executeMissionCycle();
+    } catch (err) {
+        console.error('[MissionExecutor] Cycle failed:', err);
+    } finally {
+        running = false;
+        if (pendingTrigger) {
+            pendingTrigger = false;
+            // Re-run after a brief delay to batch rapid events
+            setTimeout(() => runCycleSafe(), 3000);
+        }
+    }
+}
+
+/**
+ * Event-driven trigger: call this when a task completes, fails, or a mission changes.
+ * Debounced to avoid rapid re-entries.
+ */
+let eventDebounce: ReturnType<typeof setTimeout> | null = null;
+export function triggerMissionCheck(): void {
+    if (eventDebounce) clearTimeout(eventDebounce);
+    eventDebounce = setTimeout(() => {
+        eventDebounce = null;
+        console.log('[MissionExecutor] Event-triggered cycle');
+        runCycleSafe();
+    }, 2000); // 2s debounce for batching rapid completion events
+}
 
 export function startMissionExecutor(): void {
     if (timer) return;
-    console.log(`[MissionExecutor] Started — checking every ${CHECK_INTERVAL_MS / 1000}s`);
+    console.log(`[MissionExecutor] Started — event-driven + ${CHECK_INTERVAL_MS / 1000}s safety interval`);
 
-    // Run immediately on start
-    setTimeout(async () => {
-        try {
-            await executeMissionCycle();
-        } catch (err) {
-            console.error('[MissionExecutor] Initial cycle failed:', err);
-        }
-    }, 15_000); // Wait 15s for server to be fully ready
+    // Register event-driven trigger: when ANY task completes, check missions
+    onTaskCompletion(taskId => {
+        console.log(`[MissionExecutor] Task ${taskId.substring(0, 8)} completed → triggering mission check`);
+        triggerMissionCheck();
+    });
 
-    // Then run on interval
-    timer = setInterval(async () => {
-        try {
-            await executeMissionCycle();
-        } catch (err) {
-            console.error('[MissionExecutor] Cycle failed:', err);
-        }
-    }, CHECK_INTERVAL_MS);
+    // Run on startup after server is ready
+    setTimeout(() => runCycleSafe(), 15_000);
+
+    // Safety net: periodic check for missed events
+    timer = setInterval(() => runCycleSafe(), CHECK_INTERVAL_MS);
 }
 
 export function stopMissionExecutor(): void {

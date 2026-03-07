@@ -80,6 +80,17 @@ export function updateTaskStatus(taskId: string, status: TaskStatus): TaskRecord
     return existing;
 }
 
+// Task completion listeners for event-driven systems (e.g. MissionExecutor)
+type TaskCompletionListener = (taskId: string, result: TaskResult) => void;
+const completionListeners: TaskCompletionListener[] = [];
+export function onTaskCompletion(listener: TaskCompletionListener): () => void {
+    completionListeners.push(listener);
+    return () => {
+        const idx = completionListeners.indexOf(listener);
+        if (idx >= 0) completionListeners.splice(idx, 1);
+    };
+}
+
 export function updateTaskResult(taskId: string, result: TaskResult): TaskRecord | undefined {
     const existing = tasks.get(taskId);
     if (!existing) return undefined;
@@ -87,5 +98,15 @@ export function updateTaskResult(taskId: string, result: TaskResult): TaskRecord
     existing.status = result.success ? 'completed' : 'failed';
     existing.updatedAt = new Date().toISOString();
     tasks.set(taskId, existing);
+
+    // Notify listeners (event-driven mission execution)
+    for (const listener of completionListeners) {
+        try {
+            listener(taskId, result);
+        } catch (err) {
+            console.error('[TaskManager] Completion listener error:', err);
+        }
+    }
+
     return existing;
 }
