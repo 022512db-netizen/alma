@@ -267,7 +267,16 @@ async function spawnAgentForGoal(mission: Mission, goal: MissionGoal): Promise<b
         return false;
     }
 
-    executeAgentInBackground(task, model);
+    console.log(`[MissionExecutor] Got model, executing agent for ${mission.id} goal #${goal.id}`);
+    try {
+        executeAgentInBackground(task, model);
+    } catch (err) {
+        goal.status = 'pending';
+        mission.agents.pop();
+        logMission(mission, `Agent spawn crashed for Goal #${goal.id}: ${err}`, 'agent-fail');
+        console.error(`[MissionExecutor] Agent spawn crashed:`, err);
+        return false;
+    }
 
     console.log(`[MissionExecutor] 🚀 Spawned agent ${task.id.substring(0, 8)} for ${mission.id} goal #${goal.id}`);
     return true;
