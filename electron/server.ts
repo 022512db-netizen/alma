@@ -15198,6 +15198,13 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     console.error('[ThreadArchiver] Init failed:', e);
                 }
 
+                // Start mission executor
+                try {
+                    this.initializeMissionExecutor();
+                } catch (e) {
+                    console.error('[MissionExecutor] Init failed:', e);
+                }
+
                 resolve(this.port);
             });
 
@@ -19554,6 +19561,11 @@ ${result.logs}
         } catch (err) {
             console.error('[ThreadArchiver] Init error:', err);
         }
+    }
+
+    private async initializeMissionExecutor(): Promise<void> {
+        const { startMissionExecutor } = await import('./services/missionExecutorService');
+        startMissionExecutor();
     }
 
     // Public methods for accessing prompt apps from main process

@@ -1,0 +1,340 @@
+/**
+ * MissionExecutorService — Autonomous mission execution engine.
+ *
+ * Runs on a timer, detects stalled missions (active + pending goals + no running agents),
+ * spawns coding agents to work on them, monitors progress, updates mission state.
+ *
+ * This is the CODE-LEVEL mechanism that makes Alma a proactive manager,
+ * not just a chatbot that creates mission cards and forgets about them.
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
+import { createTask, listTasks, updateTaskResult } from '../tools/taskManager';
+import { executeAgentInBackgroundWithCurrentModel } from '../tools/agentExecutor';
+
+// Types
+interface MissionGoal {
+    id: number;
+    text: string;
+    status: 'pending' | 'in-progress' | 'done' | 'blocked';
+    note?: string;
+}
+
+interface MissionAgent {
+    taskId: string;
+    role: string;
+    assignedAt: string;
+    goalId?: number;
+}
+
+interface Mission {
+    id: string;
+    description: string;
+    status: 'pending' | 'active' | 'completed' | 'cancelled';
+    goals: MissionGoal[];
+    agents: MissionAgent[];
+    logs: Array<{ text: string; at: string; type?: string; agent?: string }>;
+    createdAt: string;
+    updatedAt: string;
+    completedAt: string | null;
+    summary: string | null;
+}
+
+// Config
+const CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes for active missions
+const MAX_CONCURRENT_AGENTS_PER_MISSION = 1; // One agent at a time per mission
+const STUCK_AGENT_THRESHOLD_MS = 15 * 60 * 1000; // 15 minutes before considering agent stuck
+const MAX_RETRIES_PER_GOAL = 1;
+
+// State
+const goalRetries = new Map<string, number>(); // "missionId:goalId" → retry count
+
+function getMissionsPath(): string {
+    return path.join(os.homedir(), '.config', 'alma', 'missions', 'missions.json');
+}
+
+function readMissions(): Mission[] {
+    try {
+        const p = getMissionsPath();
+        if (!fs.existsSync(p)) return [];
+        return JSON.parse(fs.readFileSync(p, 'utf-8'));
+    } catch {
+        return [];
+    }
+}
+
+function writeMissions(missions: Mission[]): void {
+    try {
+        const p = getMissionsPath();
+        const dir = path.dirname(p);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(p, JSON.stringify(missions, null, 2), 'utf-8');
+    } catch (err) {
+        console.error('[MissionExecutor] Failed to write missions:', err);
+    }
+}
+
+function logMission(mission: Mission, text: string, type?: string, agent?: string): void {
+    mission.logs.push({
+        text,
+        at: new Date().toISOString(),
+        ...(type ? { type } : {}),
+        ...(agent ? { agent } : {}),
+    });
+    mission.updatedAt = new Date().toISOString();
+}
+
+function getNextPendingGoal(mission: Mission): MissionGoal | undefined {
+    return mission.goals.find(g => g.status === 'pending');
+}
+
+function getRunningAgentCount(mission: Mission): number {
+    const allTasks = listTasks();
+    return mission.agents.filter(a => {
+        const task = allTasks.find(t => t.id === a.taskId);
+        return task && (task.status === 'running' || task.status === 'created');
+    }).length;
+}
+
+function buildPromptForGoal(mission: Mission, goal: MissionGoal): string {
+    const completedGoals = mission.goals
+        .filter(g => g.status === 'done')
+        .map(g => `  ✅ ${g.text}${g.note ? ` (${g.note})` : ''}`)
+        .join('\n');
+
+    const pendingGoals = mission.goals
+        .filter(g => g.status === 'pending' && g.id !== goal.id)
+        .map(g => `  ⬜ ${g.text}`)
+        .join('\n');
+
+    return `You are working on a mission: "${mission.description}"
+
+Mission ID: ${mission.id}
+
+${completedGoals ? `Already completed:\n${completedGoals}\n` : ''}
+YOUR CURRENT TASK (Goal #${goal.id}):
+  → ${goal.text}
+
+${pendingGoals ? `Upcoming goals (not your responsibility yet):\n${pendingGoals}\n` : ''}
+Instructions:
+- Focus ONLY on completing Goal #${goal.id}
+- When done, output a clear summary of what you accomplished
+- If you encounter a blocker, explain what's blocking you
+- Work in the project directory that makes sense for this task
+- Be thorough but efficient`;
+}
+
+function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
+    let changed = false;
+    const allTasks = listTasks();
+
+    for (const mission of missions) {
+        if (mission.status !== 'active') continue;
+
+        for (const agent of mission.agents) {
+            const task = allTasks.find(t => t.id === agent.taskId);
+            if (!task) continue;
+
+            if (task.status === 'completed' && task.result) {
+                const goalId = agent.goalId;
+                if (goalId !== undefined) {
+                    const goal = mission.goals.find(g => g.id === goalId);
+                    if (goal && goal.status === 'in-progress') {
+                        if (task.result.success) {
+                            goal.status = 'done';
+                            goal.note = (task.result.result || 'Completed by agent').substring(0, 200);
+                            logMission(mission, `Goal #${goalId} completed by agent ${task.id.substring(0, 8)}`, 'goal-done', task.id);
+                            console.log(`[MissionExecutor] ✅ Goal #${goalId} of ${mission.id} completed`);
+                        } else {
+                            const retryKey = `${mission.id}:${goalId}`;
+                            const retries = goalRetries.get(retryKey) || 0;
+                            if (retries < MAX_RETRIES_PER_GOAL) {
+                                // Retry
+                                goal.status = 'pending';
+                                goal.note = `Retry ${retries + 1}: ${(task.result.error || 'Failed').substring(0, 100)}`;
+                                goalRetries.set(retryKey, retries + 1);
+                                logMission(
+                                    mission,
+                                    `Goal #${goalId} failed, will retry (${retries + 1}/${MAX_RETRIES_PER_GOAL}): ${task.result.error?.substring(0, 100)}`,
+                                    'goal-retry',
+                                    task.id
+                                );
+                                console.log(`[MissionExecutor] 🔄 Goal #${goalId} of ${mission.id} failed, retrying`);
+                            } else {
+                                goal.status = 'blocked';
+                                goal.note = `Failed after ${retries + 1} attempts: ${(task.result.error || 'Unknown error').substring(0, 100)}`;
+                                logMission(mission, `Goal #${goalId} blocked after ${retries + 1} failures`, 'goal-blocked', task.id);
+                                console.log(`[MissionExecutor] 🔴 Goal #${goalId} of ${mission.id} blocked`);
+                            }
+                        }
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // Auto-complete mission if all goals done
+        const allDone = mission.goals.every(g => g.status === 'done');
+        if (allDone && mission.goals.length > 0) {
+            mission.status = 'completed';
+            mission.completedAt = new Date().toISOString();
+            mission.summary = `All ${mission.goals.length} goals completed automatically`;
+            logMission(mission, 'Mission auto-completed — all goals done', 'mission-complete');
+            console.log(`[MissionExecutor] 🎉 Mission ${mission.id} auto-completed`);
+            changed = true;
+        }
+
+        // Check if all remaining goals are blocked
+        const allBlockedOrDone = mission.goals.every(g => g.status === 'done' || g.status === 'blocked');
+        if (allBlockedOrDone && mission.goals.some(g => g.status === 'blocked')) {
+            logMission(mission, 'All remaining goals are blocked — needs manual intervention', 'mission-stalled');
+            console.log(`[MissionExecutor] ⚠️ Mission ${mission.id} stalled — all goals done or blocked`);
+        }
+    }
+
+    return changed;
+}
+
+function spawnAgentForGoal(mission: Mission, goal: MissionGoal): boolean {
+    const prompt = buildPromptForGoal(mission, goal);
+    const task = createTask(`[${mission.id}] Goal #${goal.id}: ${goal.text.substring(0, 80)}`, prompt, 'coder');
+
+    // Associate agent with mission
+    mission.agents.push({
+        taskId: task.id,
+        role: 'coder',
+        assignedAt: new Date().toISOString(),
+        goalId: goal.id,
+    });
+
+    // Mark goal as in-progress
+    goal.status = 'in-progress';
+    logMission(mission, `Spawned agent ${task.id.substring(0, 8)} for Goal #${goal.id}: ${goal.text.substring(0, 80)}`, 'agent-spawn', task.id);
+
+    // Execute agent in background
+    const started = executeAgentInBackgroundWithCurrentModel(task);
+    if (!started) {
+        goal.status = 'pending';
+        logMission(mission, `Failed to start agent for Goal #${goal.id} — no model available`, 'agent-fail');
+        console.error(`[MissionExecutor] Failed to start agent for ${mission.id} goal #${goal.id}`);
+        return false;
+    }
+
+    console.log(`[MissionExecutor] 🚀 Spawned agent ${task.id.substring(0, 8)} for ${mission.id} goal #${goal.id}`);
+    return true;
+}
+
+function detectStuckAgents(missions: Mission[]): boolean {
+    let changed = false;
+    const allTasks = listTasks();
+
+    for (const mission of missions) {
+        if (mission.status !== 'active') continue;
+
+        for (const agent of mission.agents) {
+            const task = allTasks.find(t => t.id === agent.taskId);
+            if (!task || task.status !== 'running') continue;
+
+            const runTime = Date.now() - new Date(task.createdAt).getTime();
+            if (runTime > STUCK_AGENT_THRESHOLD_MS) {
+                // Mark as failed so it will be retried or blocked
+                updateTaskResult(task.id, {
+                    success: false,
+                    result: '',
+                    error: `Agent stuck for ${Math.round(runTime / 60000)} minutes — killed by executor`,
+                    completedAt: new Date().toISOString(),
+                });
+                logMission(mission, `Agent ${task.id.substring(0, 8)} killed — stuck for ${Math.round(runTime / 60000)}min`, 'agent-stuck', task.id);
+                console.log(`[MissionExecutor] ⏰ Killed stuck agent ${task.id.substring(0, 8)} on ${mission.id}`);
+                changed = true;
+            }
+        }
+    }
+
+    return changed;
+}
+
+/**
+ * Main execution loop — called on timer
+ */
+export function executeMissionCycle(): void {
+    const missions = readMissions();
+    if (missions.length === 0) return;
+
+    let changed = false;
+
+    // Step 1: Auto-activate pending missions
+    for (const m of missions) {
+        if (m.status === 'pending') {
+            m.status = 'active';
+            logMission(m, 'Auto-activated by mission executor', 'auto-activate');
+            console.log(`[MissionExecutor] ▶️ Auto-activated mission ${m.id}`);
+            changed = true;
+        }
+    }
+
+    // Step 2: Check completed agents and update goal statuses
+    if (checkAndUpdateCompletedAgents(missions)) {
+        changed = true;
+    }
+
+    // Step 3: Detect and kill stuck agents
+    if (detectStuckAgents(missions)) {
+        changed = true;
+    }
+
+    // Step 4: For each active mission with capacity, spawn agent for next pending goal
+    for (const m of missions) {
+        if (m.status !== 'active') continue;
+
+        const running = getRunningAgentCount(m);
+        if (running >= MAX_CONCURRENT_AGENTS_PER_MISSION) continue;
+
+        const nextGoal = getNextPendingGoal(m);
+        if (!nextGoal) continue;
+
+        if (spawnAgentForGoal(m, nextGoal)) {
+            changed = true;
+        }
+    }
+
+    if (changed) {
+        writeMissions(missions);
+    }
+}
+
+// Timer handle
+let timer: ReturnType<typeof setInterval> | null = null;
+
+export function startMissionExecutor(): void {
+    if (timer) return;
+    console.log(`[MissionExecutor] Started — checking every ${CHECK_INTERVAL_MS / 1000}s`);
+
+    // Run immediately on start
+    setTimeout(() => {
+        try {
+            executeMissionCycle();
+        } catch (err) {
+            console.error('[MissionExecutor] Initial cycle failed:', err);
+        }
+    }, 15_000); // Wait 15s for server to be fully ready
+
+    // Then run on interval
+    timer = setInterval(() => {
+        try {
+            executeMissionCycle();
+        } catch (err) {
+            console.error('[MissionExecutor] Cycle failed:', err);
+        }
+    }, CHECK_INTERVAL_MS);
+}
+
+export function stopMissionExecutor(): void {
+    if (timer) {
+        clearInterval(timer);
+        timer = null;
+        console.log('[MissionExecutor] Stopped');
+    }
+}
