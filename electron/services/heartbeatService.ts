@@ -557,8 +557,45 @@ export class HeartbeatService {
             // ignore
         }
 
+        // Task review — check for completed/failed background tasks that need user notification
+        let taskReviewHint = '';
+        try {
+            const { listTasks } = await import('../tools/taskManager');
+            const allTasks = listTasks();
+            const recentCompleted = allTasks.filter(t => {
+                if (t.status !== 'completed' && t.status !== 'failed') return false;
+                if (!t.result?.completedAt) return false;
+                // Only tasks completed in the last 30 minutes
+                const completedAge = Date.now() - new Date(t.result.completedAt).getTime();
+                return completedAge < 30 * 60 * 1000;
+            });
+            const stillRunning = allTasks.filter(t => t.status === 'running');
+            const parts: string[] = [];
+            if (recentCompleted.length > 0) {
+                parts.push('RECENTLY COMPLETED TASKS (report results to user if not already done):');
+                for (const t of recentCompleted.slice(-5)) {
+                    const status = t.result?.success ? '✅' : '❌';
+                    const summary = t.result?.result?.substring(0, 200) || t.result?.error?.substring(0, 200) || 'no details';
+                    parts.push(`  ${status} [${t.subagentType}] "${t.description}" — ${summary}`);
+                }
+            }
+            if (stillRunning.length > 0) {
+                parts.push('STILL RUNNING TASKS (check on these using TaskOutput):');
+                for (const t of stillRunning.slice(-5)) {
+                    const runTime = Math.round((Date.now() - new Date(t.createdAt).getTime()) / 60000);
+                    parts.push(`  ⏳ [${t.subagentType}] "${t.description}" — running for ${runTime}min`);
+                }
+            }
+            if (parts.length > 0) {
+                taskReviewHint = `\n\n---\nTASK REVIEW:\n${parts.join('\n')}\n\nIMPORTANT: If any completed task results have NOT been communicated to the user yet, tell them NOW. Use the appropriate channel (alma group send / alma discord send / alma dm) based on which chat the task originated from. For failed tasks, explain what went wrong and suggest next steps. For running tasks that seem stuck (>10 min), investigate with TaskOutput.`;
+            }
+        } catch {
+            // ignore task review errors
+        }
+
         // Empty HEARTBEAT.md skip optimization: if nothing needs attention, skip API call
-        const hasExtras = groupStatusText.length > 0 || reflectionHint.length > 0 || travelHint.length > 0 || emotionRefreshHint.length > 0;
+        const hasExtras =
+            groupStatusText.length > 0 || reflectionHint.length > 0 || travelHint.length > 0 || emotionRefreshHint.length > 0 || taskReviewHint.length > 0;
         if (!hasExtras) {
             // Check if HEARTBEAT.md has meaningful content (not just empty lines, comments, markdown headers)
             const meaningfulContent = heartbeatMd
@@ -576,8 +613,8 @@ export class HeartbeatService {
         }
 
         const messageText = heartbeatMd
-            ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}`
-            : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}`;
+            ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}${taskReviewHint}`
+            : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}${taskReviewHint}`;
 
         // Use tool model for routine heartbeats, main model for daily reflection
         const isReflection = reflectionHint.length > 0;
