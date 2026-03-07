@@ -15216,26 +15216,39 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     databaseService.updateThread(thread.id, { isGenerating: false });
                     resetCount++;
                     console.log(`[StartupRecovery] Reset stuck generation for thread: ${thread.id} ("${thread.title}")`);
+                }
 
-                    // Check if this thread had an active tool call (indicates long-running task)
-                    const messages = databaseService.getMessagesByThreadId(thread.id);
-                    if (messages.length > 0) {
-                        const lastMsg = messages[messages.length - 1];
-                        const msg = typeof lastMsg.message === 'string' ? JSON.parse(lastMsg.message) : lastMsg.message;
-                        const hadActiveTool = msg.parts?.some(
-                            (p: Record<string, unknown>) =>
-                                typeof p.type === 'string' &&
-                                (p.type.startsWith('tool-') || p.type === 'dynamic-tool') &&
-                                (p.state === 'input-available' || p.state === 'input-streaming' || p.state === 'output-error')
-                        );
-                        if (hadActiveTool) {
-                            threadsToResume.push({ id: thread.id, title: thread.title || 'Untitled', model: thread.model });
-                        }
+                // Check ALL threads for recently interrupted tool calls (within last 30 min).
+                // Tool parts may have been marked 'output-error' by stale-tool cleanup above,
+                // but the thread still needs to resume to handle the interruption.
+                const recentCutoff = Date.now() - 30 * 60 * 1000; // 30 minutes
+                const threadUpdatedAt = thread.updatedAt ? new Date(thread.updatedAt).getTime() : 0;
+                if (threadUpdatedAt < recentCutoff) continue; // Skip old threads
+
+                const messages = databaseService.getMessagesByThreadId(thread.id);
+                if (messages.length > 0) {
+                    const lastMsg = messages[messages.length - 1];
+                    const msg = typeof lastMsg.message === 'string' ? JSON.parse(lastMsg.message) : lastMsg.message;
+                    if (msg.role !== 'assistant') continue; // Only resume if last message is from assistant
+
+                    const hadInterruptedTool = msg.parts?.some(
+                        (p: Record<string, unknown>) =>
+                            typeof p.type === 'string' &&
+                            (p.type.startsWith('tool-') || p.type === 'dynamic-tool') &&
+                            (p.state === 'input-available' ||
+                                p.state === 'input-streaming' ||
+                                (p.state === 'output-error' && p.errorText === 'Interrupted (app restarted)'))
+                    );
+                    if (hadInterruptedTool && !threadsToResume.some(t => t.id === thread.id)) {
+                        threadsToResume.push({ id: thread.id, title: thread.title || 'Untitled', model: thread.model });
                     }
                 }
             }
             if (resetCount > 0) {
-                console.log(`[StartupRecovery] Reset ${resetCount} stuck thread(s), ${threadsToResume.length} eligible for resume`);
+                console.log(`[StartupRecovery] Reset ${resetCount} stuck generation(s)`);
+            }
+            if (threadsToResume.length > 0) {
+                console.log(`[StartupRecovery] Found ${threadsToResume.length} thread(s) with interrupted tasks to resume`);
             } else {
                 console.log('[StartupRecovery] No stuck generations found');
             }
