@@ -638,6 +638,30 @@ export class HeartbeatService {
                             reviewParts.push(`   🎉 All goals done! Consider: alma mission complete ${m.id} --summary "..."`);
                         }
                     }
+                    // Check for pending missions that need action
+                    const pendingMissions = missions.filter(m => m.status === 'pending');
+                    for (const m of pendingMissions) {
+                        reviewParts.push(`⏸️ Mission "${m.description}" (${m.id}) — PENDING, needs activation`);
+                    }
+
+                    const stalled = activeMissions.filter(m => {
+                        const pending = m.goals.filter(g => g.status === 'pending').length;
+                        return pending > 0 && (!m.agents || m.agents.length === 0);
+                    });
+
+                    if (stalled.length > 0) {
+                        reviewParts.push('\n⚠️ STALLED MISSIONS DETECTED! The following missions have pending goals but NO agents working on them:');
+                        for (const m of stalled) {
+                            const pendingGoals = m.goals.filter(g => g.status === 'pending');
+                            reviewParts.push(`   → ${m.id}: "${m.description}" — ${pendingGoals.length} pending goals, 0 agents`);
+                        }
+                        reviewParts.push('\n🚨 YOU MUST ACT NOW: For each stalled mission, either:');
+                        reviewParts.push('   1. Spawn a coding agent: Use Task tool or `acpx claude exec "..."` to work on the next pending goal');
+                        reviewParts.push('   2. Do it yourself if the task is simple enough');
+                        reviewParts.push('   3. Cancel the mission if it\'s no longer relevant: `alma mission cancel <id> --reason "..."`');
+                        reviewParts.push('   DO NOT just acknowledge this — take concrete action to advance the mission.');
+                    }
+
                     reviewParts.push(
                         '\nACTIONS: Check stuck agents (TaskOutput), read comms (alma comms read <id>), update progress, report milestones to user.'
                     );
