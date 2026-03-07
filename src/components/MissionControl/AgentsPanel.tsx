@@ -261,13 +261,16 @@ export function AgentsPanel() {
             /* ignore */
         }
         // Fallback
-        const candidates = ['http://localhost:23001', `${window.location.protocol}//${window.location.host}`];
+        const candidates = ['http://localhost:23001', 'http://localhost:23002', 'http://localhost:23003'];
         for (const c of candidates) {
             try {
-                const r = await fetch(`${c}/api/agents`, { signal: AbortSignal.timeout(2000) });
+                const r = await fetch(`${c}/api/health`, { signal: AbortSignal.timeout(2000) });
                 if (r.ok) {
-                    setBaseURL(c);
-                    return c;
+                    const data = await r.json();
+                    if (data?.status === 'ok') {
+                        setBaseURL(c);
+                        return c;
+                    }
                 }
             } catch {
                 /* try next */
