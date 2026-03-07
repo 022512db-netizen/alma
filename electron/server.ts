@@ -2912,6 +2912,7 @@ export class APIServer {
 
         // Agent discovery routes
         this.app.get('/api/agents', this.getAgents.bind(this));
+        this.app.get('/api/agents/tasks/:taskId', this.getAgentTaskDetail.bind(this));
 
         // Prompt Apps routes
         this.app.get('/api/prompt-apps', this.getPromptApps.bind(this));
@@ -15602,6 +15603,65 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         } catch (error) {
             console.error('Error getting agents:', error);
             res.status(500).json({ error: 'Failed to get agents' });
+        }
+    }
+
+    // Agent task detail — get messages/logs for a specific running or completed task
+    private async getAgentTaskDetail(req: express.Request, res: express.Response) {
+        try {
+            const { getTask } = await import('./tools/taskManager');
+            const taskId = req.params.taskId;
+            const task = getTask(taskId);
+            if (!task) {
+                return res.status(404).json({ error: 'Task not found' });
+            }
+
+            // Get subagent messages from DB (task ID is used as thread ID for subagents)
+            let messages: Array<{ role: string; content: string; createdAt?: string }> = [];
+            try {
+                const dbMessages = databaseService.getSubagentMessagesByThreadId(taskId);
+                messages = dbMessages.map(m => {
+                    let content = '';
+                    try {
+                        const parsed = JSON.parse(m.message);
+                        if (Array.isArray(parsed)) {
+                            content = parsed
+                                .filter((p: { type: string; text?: string }) => p.type === 'text' && p.text)
+                                .map((p: { text: string }) => p.text)
+                                .join('\n');
+                        } else if (typeof parsed === 'string') {
+                            content = parsed;
+                        }
+                    } catch {
+                        content = m.message || '';
+                    }
+                    return {
+                        role: m.role,
+                        content: content.substring(0, 2000), // truncate for UI
+                        createdAt: m.createdAt,
+                    };
+                });
+            } catch {
+                // DB query may fail if thread doesn't exist
+            }
+
+            res.json({
+                task: {
+                    id: task.id,
+                    description: task.description,
+                    prompt: task.prompt?.substring(0, 1000),
+                    type: task.subagentType,
+                    model: task.model,
+                    status: task.status,
+                    result: task.result,
+                    createdAt: task.createdAt,
+                    updatedAt: task.updatedAt,
+                },
+                messages,
+            });
+        } catch (error) {
+            console.error('Error getting agent task detail:', error);
+            res.status(500).json({ error: 'Failed to get task detail' });
         }
     }
 

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Bot, CheckCircle2, XCircle, Loader2, Clock, Terminal, Cpu, RefreshCw, Zap } from 'lucide-react';
+import { Bot, CheckCircle2, XCircle, Loader2, Clock, Terminal, Cpu, RefreshCw, Zap, ChevronDown } from 'lucide-react';
 import { AgentLogo } from './AgentLogos';
 
 interface DiscoveredAgent {
@@ -107,44 +107,135 @@ function DiscoveredAgentCard({ agent }: { agent: DiscoveredAgent }) {
     );
 }
 
-function RunningAgentRow({ task }: { task: RunningTask }) {
-    return (
-        <div className="flex items-center gap-3 rounded-lg border border-cyan-500/15 bg-cyan-500/5 px-4 py-3">
-            <Loader2 className="w-4 h-4 text-cyan-400 animate-spin flex-shrink-0" />
-            <div className="flex-1 min-w-0">
-                <p className="text-xs text-slate-200 truncate">{task.description}</p>
-                <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-500">
-                    <span className="font-mono">{task.id.substring(0, 8)}</span>
-                    <span className="capitalize">{task.type}</span>
-                    {task.model && <span className="font-mono">{task.model}</span>}
-                    <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {task.runMinutes}m
-                    </span>
-                    {task.runMinutes > 10 && <span className="text-amber-400">⚠️ may be stuck</span>}
-                </div>
+interface TaskMessage {
+    role: string;
+    content: string;
+    createdAt?: string;
+}
+
+function TaskDetailPanel({ taskId }: { taskId: string }) {
+    const [messages, setMessages] = useState<TaskMessage[]>([]);
+    const [prompt, setPrompt] = useState('');
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
+            try {
+                const info = await window.apiServer.getInfo();
+                if (!info.baseURL || cancelled) return;
+                const res = await fetch(`${info.baseURL}/api/agents/tasks/${taskId}`);
+                if (res.ok) {
+                    const data = await res.json();
+                    if (!cancelled) {
+                        setMessages(data.messages ?? []);
+                        setPrompt(data.task?.prompt ?? '');
+                    }
+                }
+            } catch {
+                /* ignore */
+            } finally {
+                if (!cancelled) setLoading(false);
+            }
+        };
+        load();
+        const interval = setInterval(load, 5000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [taskId]);
+
+    if (loading) {
+        return (
+            <div className="py-3 text-center">
+                <Loader2 className="w-4 h-4 text-cyan-400 animate-spin mx-auto" />
             </div>
+        );
+    }
+
+    return (
+        <div className="mt-3 space-y-2">
+            {prompt && (
+                <div className="rounded-lg border border-white/[0.04] bg-white/[0.02] p-3">
+                    <div className="text-[9px] text-slate-500 uppercase tracking-wider mb-1">Task Prompt</div>
+                    <p className="text-[11px] text-slate-400 leading-relaxed whitespace-pre-wrap">{prompt}</p>
+                </div>
+            )}
+            {messages.length > 0 ? (
+                <div className="space-y-1.5 max-h-64 overflow-y-auto custom-scrollbar">
+                    {messages.map((msg, i) => (
+                        <div
+                            key={i}
+                            className={`rounded-lg px-3 py-2 text-[11px] leading-relaxed ${
+                                msg.role === 'assistant'
+                                    ? 'border border-cyan-500/10 bg-cyan-500/5 text-slate-300'
+                                    : msg.role === 'user'
+                                      ? 'border border-white/[0.04] bg-white/[0.02] text-slate-400'
+                                      : 'border border-amber-500/10 bg-amber-500/5 text-slate-400'
+                            }`}
+                        >
+                            <div className="flex items-center gap-2 mb-1">
+                                <span className="font-mono text-[9px] text-slate-500 uppercase">{msg.role}</span>
+                                {msg.createdAt && <span className="font-mono text-[9px] text-slate-600">{new Date(msg.createdAt).toLocaleTimeString()}</span>}
+                            </div>
+                            <p className="whitespace-pre-wrap break-words">{msg.content || '(empty)'}</p>
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <div className="text-[11px] text-slate-600 italic py-2">No messages recorded yet</div>
+            )}
+        </div>
+    );
+}
+
+function RunningAgentRow({ task }: { task: RunningTask }) {
+    const [expanded, setExpanded] = useState(false);
+    return (
+        <div className="rounded-lg border border-cyan-500/15 bg-cyan-500/5 px-4 py-3">
+            <button onClick={() => setExpanded(!expanded)} className="w-full flex items-center gap-3 text-left">
+                <Loader2 className="w-4 h-4 text-cyan-400 animate-spin flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                    <p className="text-xs text-slate-200 truncate">{task.description}</p>
+                    <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-500">
+                        <span className="font-mono">{task.id.substring(0, 8)}</span>
+                        <span className="capitalize">{task.type}</span>
+                        {task.model && <span className="font-mono">{task.model}</span>}
+                        <span className="flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            {task.runMinutes}m
+                        </span>
+                        {task.runMinutes > 10 && <span className="text-amber-400">⚠️ may be stuck</span>}
+                    </div>
+                </div>
+                <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+            </button>
+            {expanded && <TaskDetailPanel taskId={task.id} />}
         </div>
     );
 }
 
 function RecentAgentRow({ task }: { task: RecentTask }) {
+    const [expanded, setExpanded] = useState(false);
     const isSuccess = task.status === 'completed' && task.success !== false;
     return (
-        <div
-            className={`flex items-center gap-3 rounded-lg border px-4 py-3 ${isSuccess ? 'border-white/[0.04] bg-white/[0.02]' : 'border-red-500/15 bg-red-500/5'}`}
-        >
-            {isSuccess ? <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" /> : <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />}
-            <div className="flex-1 min-w-0">
-                <p className="text-xs text-slate-300 truncate">{task.description}</p>
-                <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-500">
-                    <span className="font-mono">{task.id.substring(0, 8)}</span>
-                    <span className="capitalize">{task.type}</span>
-                    {task.model && <span className="font-mono">{task.model}</span>}
-                    {task.completedAt && <span>{formatTimestamp(task.completedAt)}</span>}
+        <div className={`rounded-lg border px-4 py-3 ${isSuccess ? 'border-white/[0.04] bg-white/[0.02]' : 'border-red-500/15 bg-red-500/5'}`}>
+            <button onClick={() => setExpanded(!expanded)} className="w-full flex items-center gap-3 text-left">
+                {isSuccess ? <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" /> : <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />}
+                <div className="flex-1 min-w-0">
+                    <p className="text-xs text-slate-300 truncate">{task.description}</p>
+                    <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-500">
+                        <span className="font-mono">{task.id.substring(0, 8)}</span>
+                        <span className="capitalize">{task.type}</span>
+                        {task.model && <span className="font-mono">{task.model}</span>}
+                        {task.completedAt && <span>{formatTimestamp(task.completedAt)}</span>}
+                    </div>
+                    {task.error && <p className="text-[10px] text-red-400/70 mt-1 truncate">{task.error}</p>}
                 </div>
-                {task.error && <p className="text-[10px] text-red-400/70 mt-1 truncate">{task.error}</p>}
-            </div>
+                <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+            </button>
+            {expanded && <TaskDetailPanel taskId={task.id} />}
         </div>
     );
 }
