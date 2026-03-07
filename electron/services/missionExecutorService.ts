@@ -45,7 +45,7 @@ interface Mission {
 }
 
 // Config
-const CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes for active missions
+const CHECK_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes for active missions
 const MAX_CONCURRENT_AGENTS_PER_MISSION = 1; // One agent at a time per mission
 const STUCK_AGENT_THRESHOLD_MS = 15 * 60 * 1000; // 15 minutes before considering agent stuck
 const MAX_RETRIES_PER_GOAL = 1;
