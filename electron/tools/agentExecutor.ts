@@ -319,6 +319,15 @@ class SubagentDeltaTracker {
 /**
  * Check if Claude Code CLI is available
  */
+function getAcpxPath(): string | null {
+    try {
+        const p = execSync('which acpx', { encoding: 'utf-8' }).trim();
+        return p || null;
+    } catch {
+        return null;
+    }
+}
+
 function getClaudeCodePath(): string | null {
     try {
         const path = execSync('which claude', { encoding: 'utf-8' }).trim();
@@ -350,6 +359,9 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
     }
 
     return new Promise(resolve => {
+        // Use direct Claude Code for streaming (acpx integration for Bash-level agent calls,
+        // but agentExecutor needs stream-json for real-time UI updates)
+        const execPath = claudePath;
         const args = ['-p', '--verbose', '--output-format', 'stream-json', '--max-turns', '50', '--dangerously-skip-permissions', '--no-session-persistence'];
 
         // Include partial messages for real-time streaming when we have a streaming context
@@ -363,7 +375,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         delete cleanEnv.CLAUDE_CODE_ENTRYPOINT;
         cleanEnv.ALMA_AGENT_ID = task.id;
 
-        const proc = spawn(claudePath, args, {
+        const proc = spawn(execPath, args, {
             env: cleanEnv,
             cwd: getWorkspaceRoot(),
             stdio: ['pipe', 'pipe', 'pipe'],
@@ -537,6 +549,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         });
 
         // Send the prompt via stdin
+        // Both claude (-p) and acpx (exec --file -) read from stdin
         proc.stdin?.write(task.prompt);
         proc.stdin?.end();
 
@@ -642,9 +655,10 @@ export async function executeAgent(
 }> {
     const { maxSteps = 10, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
 
-    // For coder tasks, try Claude Code CLI first
+    // For coder tasks, try Claude Code CLI first (acpx available: ${!!getAcpxPath()})
     if (task.subagentType === 'coder' && getClaudeCodePath()) {
-        console.log(`[Agent] Using Claude Code CLI for coder task: ${task.id}`);
+        const acpxAvailable = !!getAcpxPath();
+        console.log(`[Agent] Using Claude Code CLI for coder task: ${task.id} (acpx: ${acpxAvailable})`);
         try {
             return await executeWithClaudeCode(task, options);
         } catch (err) {
