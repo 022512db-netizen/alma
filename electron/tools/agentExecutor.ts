@@ -359,14 +359,24 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
     }
 
     return new Promise(resolve => {
-        // Use direct Claude Code for streaming (acpx integration for Bash-level agent calls,
-        // but agentExecutor needs stream-json for real-time UI updates)
-        const execPath = claudePath;
-        const args = ['-p', '--verbose', '--output-format', 'stream-json', '--max-turns', '50', '--dangerously-skip-permissions', '--no-session-persistence'];
+        const acpxPath = getAcpxPath();
+        const useAcpx = !!acpxPath;
+        let execPath: string;
+        let args: string[];
 
-        // Include partial messages for real-time streaming when we have a streaming context
-        if (context) {
-            args.push('--include-partial-messages');
+        if (useAcpx) {
+            // Use acpx for structured ACP protocol output
+            execPath = acpxPath;
+            args = ['--format', 'json', '--approve-all', '--cwd', getWorkspaceRoot(), 'claude', 'exec', '--file', '-'];
+            console.log(`[Agent] Using acpx for task: ${task.id}`);
+        } else {
+            // Fallback to direct Claude Code CLI
+            execPath = claudePath;
+            args = ['-p', '--verbose', '--output-format', 'stream-json', '--max-turns', '50', '--dangerously-skip-permissions', '--no-session-persistence'];
+            if (context) {
+                args.push('--include-partial-messages');
+            }
+            console.log(`[Agent] Using direct Claude Code for task: ${task.id}`);
         }
 
         // Clean env to prevent "cannot be launched inside another Claude Code session" errors
@@ -494,17 +504,90 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
             }
         };
 
-        const processLine = (line: string) => {
-            if (!line.trim()) return;
+        // ACP (acpx) state: accumulate text chunks
+        let acpTextAccumulator = '';
 
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            let event: any;
-            try {
-                event = JSON.parse(line);
-            } catch {
-                return; // Skip malformed lines
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const processAcpLine = (event: any) => {
+            // ACP JSON-RPC: session/update notifications
+            if (event.method === 'session/update' && event.params?.update) {
+                const update = event.params.update;
+                const sessionUpdate = update.sessionUpdate;
+
+                if (sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
+                    // Text streaming chunk — accumulate and update text part
+                    acpTextAccumulator += update.content.text;
+                    // Find or create text part
+                    const textPartIndex = currentTurnParts.findIndex(p => p.type === 'text');
+                    if (textPartIndex >= 0) {
+                        currentTurnParts[textPartIndex] = { type: 'text' as const, text: acpTextAccumulator };
+                    } else {
+                        currentTurnParts.push({ type: 'text' as const, text: acpTextAccumulator });
+                    }
+                    emitStreamUpdate(getAllParts());
+                } else if (sessionUpdate === 'tool_call') {
+                    // New tool call — reset text accumulator (new turn segment)
+                    if (acpTextAccumulator) {
+                        acpTextAccumulator = '';
+                    }
+                    const toolName = update._meta?.claudeCode?.toolName || update.title || 'unknown';
+                    currentTurnParts.push({
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        type: `tool-${toolName}` as any,
+                        toolCallId: update.toolCallId,
+                        toolName,
+                        input: update.rawInput || {},
+                        state: 'input-available' as const,
+                    });
+                    emitStreamUpdate(getAllParts());
+                } else if (sessionUpdate === 'tool_call_update') {
+                    const toolCallId = update.toolCallId;
+                    if (!toolCallId) return;
+
+                    const allParts = getAllParts();
+                    for (let i = allParts.length - 1; i >= 0; i--) {
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        const part = allParts[i] as any;
+                        if (part.toolCallId === toolCallId && part.type?.startsWith('tool-')) {
+                            // Update input if provided
+                            if (update.rawInput && Object.keys(update.rawInput).length > 0) {
+                                part.input = update.rawInput;
+                            }
+                            // Update status
+                            if (update.status === 'completed') {
+                                let output = update.rawOutput || update.title || 'completed';
+                                if (typeof output !== 'string') output = JSON.stringify(output);
+                                if (output.length > 2000) output = output.slice(0, 2000) + '\u2026[truncated]';
+                                part.state = 'output-available';
+                                part.output = output;
+                            } else if (update.status === 'error') {
+                                part.state = 'output-error';
+                                part.errorText = update.rawOutput || 'Tool execution failed';
+                            }
+                            // Write back
+                            if (i < finishedTurnParts.length) {
+                                finishedTurnParts[i] = part;
+                            } else {
+                                currentTurnParts[i - finishedTurnParts.length] = part;
+                            }
+                            emitStreamUpdate(getAllParts());
+                            break;
+                        }
+                    }
+                }
+                // Ignore: usage_update, available_commands_update
             }
+            // ACP JSON-RPC: prompt result (completion)
+            if (event.id !== undefined && event.result?.stopReason) {
+                // End of prompt — finalize
+                if (!resultText && acpTextAccumulator) {
+                    resultText = acpTextAccumulator;
+                }
+            }
+        };
 
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const processClaudeStreamLine = (event: any) => {
             if (event.type === 'assistant' && event.message?.content) {
                 const msgId = event.message.id;
 
@@ -519,10 +602,8 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                 currentTurnParts = mapContentBlocksToParts(event.message.content);
                 emitStreamUpdate(getAllParts());
             } else if (event.type === 'tool_result') {
-                // Direct tool_result event
                 handleToolResult(event.tool_use_id, event.content, event.is_error);
             } else if (event.type === 'user' && event.message?.content) {
-                // User message containing tool_result blocks
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 for (const block of event.message.content as any[]) {
                     if (block.type === 'tool_result') {
@@ -531,6 +612,24 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                 }
             } else if (event.type === 'result') {
                 resultText = event.result || '';
+            }
+        };
+
+        const processLine = (line: string) => {
+            if (!line.trim()) return;
+
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            let event: any;
+            try {
+                event = JSON.parse(line);
+            } catch {
+                return; // Skip malformed lines
+            }
+
+            if (useAcpx) {
+                processAcpLine(event);
+            } else {
+                processClaudeStreamLine(event);
             }
         };
 
