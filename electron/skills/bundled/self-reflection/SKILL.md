@@ -91,6 +91,12 @@ How your mood shifted throughout the day — what triggered happiness, frustrati
 ## Reflections & Thoughts
 Your own thoughts and reflections. What did you learn? What would you do differently? Any new insights about people, relationships, or yourself? Did anything challenge your assumptions?
 
+## 今日训诫 (Lessons & Admonitions)
+If you made mistakes, hit pitfalls, or realized something important today — write it down here. Technical gotchas, communication lessons, self-reflection on behavior. These are the most valuable things to remember. Skip this section if nothing stands out — don't force it.
+
+## 重要记忆 (Key Memories)
+Anything you MUST remember going forward — user preferences discovered today, important decisions made, critical context that will matter later. Again, skip if nothing qualifies.
+
 ## Random Bits
 Anything else — random observations, funny moments, small things worth remembering.
 
