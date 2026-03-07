@@ -279,6 +279,50 @@ function generateUniqueId(prefix: string): string {
 
 const SEQUENCE_NUMBER_PLACEHOLDER = -1;
 
+
+/**
+ * Recursively normalize a JSON Schema object to ensure OpenAI compatibility.
+ * - Ensures `required` is `[]` (not undefined/null) for object schemas
+ * - Ensures `properties` is `{}` (not undefined/null) for object schemas
+ * This fixes strict validation errors with models like GPT-5.4.
+ */
+function normalizeJsonSchema(schema: Record<string, unknown>): Record<string, unknown> {
+    if (!schema || typeof schema !== 'object') return schema;
+
+    const result = { ...schema };
+
+    if (result.type === 'object') {
+        if (result.properties == null) {
+            result.properties = {};
+        }
+        if (result.required == null) {
+            result.required = [];
+        }
+        // Recursively normalize nested properties
+        if (typeof result.properties === 'object' && result.properties !== null) {
+            const props = result.properties as Record<string, Record<string, unknown>>;
+            const normalized: Record<string, Record<string, unknown>> = {};
+            for (const [key, value] of Object.entries(props)) {
+                normalized[key] = normalizeJsonSchema(value);
+            }
+            result.properties = normalized;
+        }
+    }
+
+    // Handle array items
+    if (result.items && typeof result.items === 'object') {
+        result.items = normalizeJsonSchema(result.items as Record<string, unknown>);
+    }
+
+    // Handle combinators
+    for (const combinator of ['anyOf', 'oneOf', 'allOf']) {
+        if (Array.isArray(result[combinator])) {
+            result[combinator] = (result[combinator] as Record<string, unknown>[]).map(s => normalizeJsonSchema(s));
+        }
+    }
+
+    return result;
+}
 // ============================================================================
 // Main Handler
 // ============================================================================
@@ -449,7 +493,7 @@ async function* innerRunStream(body: CreateResponseParams, responseObject: Respo
                     type: 'function',
                     function: {
                         name: funcTool.name,
-                        parameters: (funcTool.parameters || {}) as FunctionParameters,
+                        parameters: normalizeJsonSchema(funcTool.parameters || {}) as FunctionParameters,
                         description: funcTool.description,
                         strict: funcTool.strict,
                     },
