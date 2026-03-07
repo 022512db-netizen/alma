@@ -1,0 +1,267 @@
+import { useState, useEffect, useCallback } from 'react';
+import { Bot, CheckCircle2, XCircle, Loader2, Clock, Terminal, Cpu, RefreshCw, Zap } from 'lucide-react';
+
+interface DiscoveredAgent {
+    name: string;
+    bin: string;
+    type: string;
+    icon: string;
+    installed: boolean;
+    path: string | null;
+    version: string | null;
+}
+
+interface RunningTask {
+    id: string;
+    description: string;
+    type: string;
+    model?: string;
+    status: string;
+    createdAt: string;
+    updatedAt: string;
+    runMinutes: number;
+}
+
+interface RecentTask {
+    id: string;
+    description: string;
+    type: string;
+    model?: string;
+    status: string;
+    success?: boolean;
+    createdAt: string;
+    completedAt?: string;
+    error?: string;
+}
+
+interface AgentStats {
+    totalDiscovered: number;
+    totalRunning: number;
+    totalCompleted: number;
+    totalFailed: number;
+}
+
+interface AgentsData {
+    discovered: DiscoveredAgent[];
+    running: RunningTask[];
+    recent: RecentTask[];
+    stats: AgentStats;
+}
+
+function formatTimestamp(iso: string): string {
+    return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function StatBadge({ icon, label, value, accent }: { icon: React.ReactNode; label: string; value: number; accent?: string }) {
+    return (
+        <div className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2">
+            <span className={accent ?? 'text-cyan-400/60'}>{icon}</span>
+            <span className="text-[10px] uppercase tracking-wider text-slate-500">{label}</span>
+            <span className="font-mono text-sm font-semibold text-slate-200">{value}</span>
+        </div>
+    );
+}
+
+function DiscoveredAgentCard({ agent }: { agent: DiscoveredAgent }) {
+    return (
+        <div
+            className={`rounded-xl border p-4 transition-all ${
+                agent.installed ? 'border-emerald-500/20 bg-emerald-500/5 hover:border-emerald-500/30' : 'border-white/[0.04] bg-white/[0.02] opacity-50'
+            }`}
+        >
+            <div className="flex items-center gap-3 mb-2">
+                <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg ${
+                        agent.installed ? 'bg-emerald-500/10 border border-emerald-500/20' : 'bg-slate-500/10 border border-slate-500/20'
+                    }`}
+                >
+                    {agent.icon}
+                </div>
+                <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-slate-200">{agent.name}</span>
+                        {agent.installed ? (
+                            <span className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full border border-emerald-500/30 text-emerald-400 bg-emerald-500/10">
+                                <CheckCircle2 className="w-2.5 h-2.5" /> ONLINE
+                            </span>
+                        ) : (
+                            <span className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-full border border-slate-500/30 text-slate-500">
+                                NOT FOUND
+                            </span>
+                        )}
+                    </div>
+                    <div className="font-mono text-[10px] text-slate-500 truncate">{agent.installed ? agent.path : `$ ${agent.bin}`}</div>
+                </div>
+            </div>
+            {agent.installed && agent.version && (
+                <div className="text-[10px] text-slate-500 mt-1">
+                    <span className="text-slate-600">Version: </span>
+                    <span className="font-mono">{agent.version}</span>
+                </div>
+            )}
+            <div className="mt-2 text-[10px] text-slate-600">
+                Type: <span className="text-slate-400 capitalize">{agent.type}</span>
+            </div>
+        </div>
+    );
+}
+
+function RunningAgentRow({ task }: { task: RunningTask }) {
+    return (
+        <div className="flex items-center gap-3 rounded-lg border border-cyan-500/15 bg-cyan-500/5 px-4 py-3">
+            <Loader2 className="w-4 h-4 text-cyan-400 animate-spin flex-shrink-0" />
+            <div className="flex-1 min-w-0">
+                <p className="text-xs text-slate-200 truncate">{task.description}</p>
+                <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-500">
+                    <span className="font-mono">{task.id.substring(0, 8)}</span>
+                    <span className="capitalize">{task.type}</span>
+                    {task.model && <span className="font-mono">{task.model}</span>}
+                    <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {task.runMinutes}m
+                    </span>
+                    {task.runMinutes > 10 && <span className="text-amber-400">⚠️ may be stuck</span>}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function RecentAgentRow({ task }: { task: RecentTask }) {
+    const isSuccess = task.status === 'completed' && task.success !== false;
+    return (
+        <div
+            className={`flex items-center gap-3 rounded-lg border px-4 py-3 ${isSuccess ? 'border-white/[0.04] bg-white/[0.02]' : 'border-red-500/15 bg-red-500/5'}`}
+        >
+            {isSuccess ? <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" /> : <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />}
+            <div className="flex-1 min-w-0">
+                <p className="text-xs text-slate-300 truncate">{task.description}</p>
+                <div className="flex items-center gap-3 mt-1 text-[10px] text-slate-500">
+                    <span className="font-mono">{task.id.substring(0, 8)}</span>
+                    <span className="capitalize">{task.type}</span>
+                    {task.model && <span className="font-mono">{task.model}</span>}
+                    {task.completedAt && <span>{formatTimestamp(task.completedAt)}</span>}
+                </div>
+                {task.error && <p className="text-[10px] text-red-400/70 mt-1 truncate">{task.error}</p>}
+            </div>
+        </div>
+    );
+}
+
+export function AgentsPanel() {
+    const [data, setData] = useState<AgentsData | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [lastRefresh, setLastRefresh] = useState(new Date());
+
+    const fetchData = useCallback(async () => {
+        try {
+            const info = await window.apiServer.getInfo();
+            if (!info.baseURL) return;
+            const res = await fetch(`${info.baseURL}/api/agents`);
+            if (res.ok) {
+                setData(await res.json());
+                setLastRefresh(new Date());
+            }
+        } catch (err) {
+            console.error('Failed to fetch agents:', err);
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchData();
+        const interval = setInterval(fetchData, 10_000);
+        return () => clearInterval(interval);
+    }, [fetchData]);
+
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center h-full">
+                <div className="text-center space-y-3">
+                    <div className="w-10 h-10 rounded-full border-2 border-cyan-500/30 border-t-cyan-400 animate-spin mx-auto" />
+                    <p className="text-xs text-slate-500 font-mono">SCANNING AGENTS...</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (!data) {
+        return (
+            <div className="flex items-center justify-center h-full">
+                <p className="text-sm text-slate-500">Failed to load agent data</p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="p-6 overflow-y-auto h-full custom-scrollbar space-y-6">
+            {/* Stats */}
+            <div className="flex items-center gap-3 flex-wrap">
+                <StatBadge icon={<Cpu className="w-3.5 h-3.5" />} label="Discovered" value={data.stats.totalDiscovered} />
+                <StatBadge icon={<Loader2 className="w-3.5 h-3.5" />} label="Running" value={data.stats.totalRunning} accent="text-cyan-400" />
+                <StatBadge icon={<CheckCircle2 className="w-3.5 h-3.5" />} label="Completed" value={data.stats.totalCompleted} accent="text-emerald-400" />
+                <StatBadge icon={<XCircle className="w-3.5 h-3.5" />} label="Failed" value={data.stats.totalFailed} accent="text-red-400" />
+                <div className="ml-auto flex items-center gap-2">
+                    <span className="text-[10px] font-mono text-slate-600">{lastRefresh.toLocaleTimeString()}</span>
+                    <button onClick={fetchData} className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-400 hover:bg-white/[0.04] transition-colors">
+                        <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                </div>
+            </div>
+
+            {/* Discovered Agents */}
+            <div>
+                <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
+                    <Terminal className="w-4 h-4 text-cyan-400/60" />
+                    Discovered Agents
+                </h3>
+                <div className="grid grid-cols-2 gap-3">
+                    {data.discovered.map(agent => (
+                        <DiscoveredAgentCard key={agent.bin} agent={agent} />
+                    ))}
+                </div>
+            </div>
+
+            {/* Running Agents */}
+            <div>
+                <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
+                    <Zap className="w-4 h-4 text-cyan-400/60" />
+                    Running Agents
+                    {data.running.length > 0 && <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />}
+                </h3>
+                {data.running.length > 0 ? (
+                    <div className="space-y-2">
+                        {data.running.map(task => (
+                            <RunningAgentRow key={task.id} task={task} />
+                        ))}
+                    </div>
+                ) : (
+                    <div className="rounded-xl border border-white/[0.04] bg-white/[0.02] py-8 text-center">
+                        <Bot className="w-8 h-8 text-slate-700 mx-auto mb-2" />
+                        <p className="text-xs text-slate-600">No agents currently running</p>
+                    </div>
+                )}
+            </div>
+
+            {/* Recent Tasks */}
+            <div>
+                <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
+                    <Clock className="w-4 h-4 text-cyan-400/60" />
+                    Recent Activity
+                </h3>
+                {data.recent.length > 0 ? (
+                    <div className="space-y-2">
+                        {data.recent.map(task => (
+                            <RecentAgentRow key={task.id} task={task} />
+                        ))}
+                    </div>
+                ) : (
+                    <div className="rounded-xl border border-white/[0.04] bg-white/[0.02] py-8 text-center">
+                        <p className="text-xs text-slate-600">No recent agent activity</p>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}

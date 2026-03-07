@@ -2910,6 +2910,9 @@ export class APIServer {
         this.app.get('/api/missions/:id', this.getMission.bind(this));
         this.app.get('/api/missions/:id/comms', this.getMissionComms.bind(this));
 
+        // Agent discovery routes
+        this.app.get('/api/agents', this.getAgents.bind(this));
+
         // Prompt Apps routes
         this.app.get('/api/prompt-apps', this.getPromptApps.bind(this));
         this.app.post('/api/prompt-apps', this.createPromptApp.bind(this));
@@ -15523,6 +15526,82 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         } catch (error) {
             console.error('Error getting mission comms:', error);
             res.status(500).json({ error: 'Failed to get mission comms' });
+        }
+    }
+
+    // Agent discovery API
+    private async getAgents(_req: express.Request, res: express.Response) {
+        try {
+            const { execSync } = await import('child_process');
+            const { listTasks } = await import('./tools/taskManager');
+
+            // Discover installed CLI agents
+            const agentDefs = [
+                { name: 'Claude Code', bin: 'claude', type: 'coding', icon: '🤖' },
+                { name: 'Codex', bin: 'codex', type: 'coding', icon: '🧬' },
+                { name: 'OpenCode', bin: 'opencode', type: 'coding', icon: '💻' },
+                { name: 'Pi', bin: 'pi', type: 'coding', icon: '🥧' },
+            ];
+
+            const discovered = [];
+            for (const def of agentDefs) {
+                try {
+                    const binPath = execSync(`which ${def.bin} 2>/dev/null`, { encoding: 'utf-8', timeout: 3000 }).trim();
+                    if (binPath) {
+                        let version = '';
+                        try {
+                            version = execSync(`${def.bin} --version 2>/dev/null`, { encoding: 'utf-8', timeout: 5000 }).trim();
+                        } catch {
+                            /* ignore */
+                        }
+                        discovered.push({ ...def, installed: true, path: binPath, version });
+                    }
+                } catch {
+                    discovered.push({ ...def, installed: false, path: null, version: null });
+                }
+            }
+
+            // List running/recent tasks (subagents spawned by Alma)
+            const allTasks = listTasks();
+            const runningTasks = allTasks.filter(t => t.status === 'running' || t.status === 'created' || t.status === 'resumed');
+            const recentCompleted = allTasks
+                .filter(t => t.status === 'completed' || t.status === 'failed')
+                .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+                .slice(0, 20);
+
+            res.json({
+                discovered,
+                running: runningTasks.map(t => ({
+                    id: t.id,
+                    description: t.description,
+                    type: t.subagentType,
+                    model: t.model,
+                    status: t.status,
+                    createdAt: t.createdAt,
+                    updatedAt: t.updatedAt,
+                    runMinutes: Math.round((Date.now() - new Date(t.createdAt).getTime()) / 60000),
+                })),
+                recent: recentCompleted.map(t => ({
+                    id: t.id,
+                    description: t.description,
+                    type: t.subagentType,
+                    model: t.model,
+                    status: t.status,
+                    success: t.result?.success,
+                    createdAt: t.createdAt,
+                    completedAt: t.result?.completedAt,
+                    error: t.result?.error,
+                })),
+                stats: {
+                    totalDiscovered: discovered.filter(d => d.installed).length,
+                    totalRunning: runningTasks.length,
+                    totalCompleted: allTasks.filter(t => t.status === 'completed').length,
+                    totalFailed: allTasks.filter(t => t.status === 'failed').length,
+                },
+            });
+        } catch (error) {
+            console.error('Error getting agents:', error);
+            res.status(500).json({ error: 'Failed to get agents' });
         }
     }
 
