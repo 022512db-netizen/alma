@@ -15,6 +15,46 @@ export interface MissionAgent {
 export interface MissionLog {
     text: string;
     at: string;
+    type?: 'info' | 'progress' | 'warning' | 'error' | 'decision';
+    agent?: string;
+}
+
+export interface MissionSource {
+    type: 'user' | 'agent' | 'cron' | 'heartbeat' | 'group-chat' | 'dm';
+    platform?: string; // telegram, discord, etc.
+    chatId?: string;
+    userId?: string;
+    userName?: string;
+    triggerMessage?: string;
+    threadId?: string;
+}
+
+export interface ExecutionRecord {
+    id: string;
+    agent: string;
+    action: string;
+    status: 'running' | 'success' | 'failed' | 'skipped';
+    startedAt: string;
+    completedAt?: string;
+    duration?: number; // ms
+    output?: string;
+    error?: string;
+}
+
+export interface CommsMessage {
+    from: string;
+    text: string;
+    at: string;
+}
+
+export interface MissionReport {
+    generatedAt?: string;
+    summary?: string;
+    findings?: string[];
+    decisions?: string[];
+    blockers?: string[];
+    nextSteps?: string[];
+    metrics?: Record<string, string | number>;
 }
 
 export interface Mission {
@@ -24,6 +64,10 @@ export interface Mission {
     goals: MissionGoal[];
     agents: MissionAgent[];
     logs: MissionLog[];
+    source?: MissionSource;
+    executions?: ExecutionRecord[];
+    report?: MissionReport;
+    comms?: CommsMessage[];
     createdAt: string;
     updatedAt: string;
     completedAt: string | null;

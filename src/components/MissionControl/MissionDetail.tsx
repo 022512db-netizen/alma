@@ -1,58 +1,410 @@
-import { ArrowLeft, Users, Target, Clock, CheckCircle2, Circle, AlertCircle } from 'lucide-react';
-import type { Mission } from './MissionCard';
+import { useState, useEffect, useCallback } from 'react';
+import {
+    ArrowLeft,
+    Users,
+    Target,
+    Clock,
+    CheckCircle2,
+    Circle,
+    AlertCircle,
+    MessageSquare,
+    FileText,
+    Zap,
+    Globe,
+    Bot,
+    Timer,
+    AlertTriangle,
+    ChevronDown,
+    ChevronRight,
+    XCircle,
+    Loader2,
+    CheckCheck,
+    SkipForward,
+} from 'lucide-react';
+import type { Mission, MissionLog, ExecutionRecord, CommsMessage } from './MissionCard';
 
-const goalStatusIcon = {
-    completed: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />,
-    active: <AlertCircle className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />,
-    pending: <Circle className="w-3.5 h-3.5 text-slate-600" />,
-};
+// ─── Helpers ────────────────────────────────────────────────
 
-const statusBadge = {
+const statusBadge: Record<string, string> = {
     pending: 'border-amber-500/40 text-amber-400 bg-amber-500/10',
     active: 'border-cyan-500/40 text-cyan-400 bg-cyan-500/10',
     completed: 'border-emerald-500/40 text-emerald-400 bg-emerald-500/10',
     cancelled: 'border-red-500/40 text-red-400 bg-red-500/10',
 };
 
+const goalStatusIcon: Record<string, React.ReactNode> = {
+    completed: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />,
+    active: <AlertCircle className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />,
+    pending: <Circle className="w-3.5 h-3.5 text-slate-600" />,
+    blocked: <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />,
+};
+
+const execStatusIcon: Record<string, React.ReactNode> = {
+    running: <Loader2 className="w-3.5 h-3.5 text-cyan-400 animate-spin" />,
+    success: <CheckCheck className="w-3.5 h-3.5 text-emerald-400" />,
+    failed: <XCircle className="w-3.5 h-3.5 text-red-400" />,
+    skipped: <SkipForward className="w-3.5 h-3.5 text-slate-500" />,
+};
+
+const execStatusColor: Record<string, string> = {
+    running: 'border-cyan-500/20 bg-cyan-500/5',
+    success: 'border-emerald-500/20 bg-emerald-500/5',
+    failed: 'border-red-500/20 bg-red-500/5',
+    skipped: 'border-slate-500/20 bg-slate-500/5',
+};
+
+const logTypeColor: Record<string, string> = {
+    info: 'border-cyan-500/50',
+    progress: 'border-emerald-500/50',
+    warning: 'border-amber-500/50',
+    error: 'border-red-500/50',
+    decision: 'border-purple-500/50',
+};
+
+const sourceTypeIcon: Record<string, React.ReactNode> = {
+    user: <Users className="w-4 h-4" />,
+    agent: <Bot className="w-4 h-4" />,
+    cron: <Timer className="w-4 h-4" />,
+    heartbeat: <Zap className="w-4 h-4" />,
+    'group-chat': <MessageSquare className="w-4 h-4" />,
+    dm: <MessageSquare className="w-4 h-4" />,
+};
+
 function formatTimestamp(iso: string): string {
     const d = new Date(iso);
-    return d.toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-    });
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-function TimelineEvent({ log, isLast }: { log: { text: string; at: string }; isLast: boolean }) {
+function formatDuration(ms: number): string {
+    if (ms < 1000) return `${ms}ms`;
+    if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+    return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
+}
+
+// ─── Section wrapper ────────────────────────────────────────
+
+function Section({ title, icon, children, defaultOpen = true }: { title: string; icon: React.ReactNode; children: React.ReactNode; defaultOpen?: boolean }) {
+    const [open, setOpen] = useState(defaultOpen);
     return (
-        <div className="relative flex gap-3 pb-6 last:pb-0">
-            {/* Vertical line */}
-            {!isLast && <div className="absolute left-[5px] top-3 bottom-0 w-px bg-gradient-to-b from-cyan-500/30 to-transparent" />}
-            {/* Dot */}
-            <div className="relative z-10 mt-1.5 w-[11px] h-[11px] rounded-full border-2 border-cyan-500/50 bg-[#0a0e17] flex-shrink-0" />
-            {/* Content */}
-            <div className="min-w-0 flex-1">
-                <p className="text-xs text-slate-300 leading-relaxed">{log.text}</p>
-                <span className="text-[10px] font-mono text-slate-600 mt-0.5 block">{formatTimestamp(log.at)}</span>
-            </div>
+        <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl overflow-hidden">
+            <button onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-white/[0.02] transition-colors">
+                <span className="text-cyan-400/60">{icon}</span>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex-1">{title}</h3>
+                {open ? <ChevronDown className="w-3.5 h-3.5 text-slate-600" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-600" />}
+            </button>
+            {open && <div className="px-4 pb-4 pt-1">{children}</div>}
         </div>
     );
 }
+
+// ─── Source Card ─────────────────────────────────────────────
+
+function SourceCard({ mission }: { mission: Mission }) {
+    const src = mission.source;
+    return (
+        <Section title="Mission Origin" icon={<Globe className="w-4 h-4" />}>
+            {src ? (
+                <div className="space-y-3">
+                    <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+                            {sourceTypeIcon[src.type] || <Globe className="w-4 h-4" />}
+                        </div>
+                        <div>
+                            <div className="text-xs text-slate-200 font-medium capitalize">{src.type.replace('-', ' ')}</div>
+                            {src.platform && <div className="text-[10px] text-slate-500 font-mono">{src.platform}</div>}
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        {src.userName && (
+                            <div>
+                                <span className="text-slate-500">Initiated by: </span>
+                                <span className="text-slate-300">{src.userName}</span>
+                            </div>
+                        )}
+                        {src.userId && (
+                            <div>
+                                <span className="text-slate-500">User ID: </span>
+                                <span className="font-mono text-slate-400">{src.userId}</span>
+                            </div>
+                        )}
+                        {src.chatId && (
+                            <div>
+                                <span className="text-slate-500">Chat: </span>
+                                <span className="font-mono text-slate-400">{src.chatId}</span>
+                            </div>
+                        )}
+                        {src.threadId && (
+                            <div>
+                                <span className="text-slate-500">Thread: </span>
+                                <span className="font-mono text-slate-400">{src.threadId}</span>
+                            </div>
+                        )}
+                    </div>
+                    {src.triggerMessage && (
+                        <div className="rounded-lg border border-white/[0.04] bg-white/[0.02] p-3">
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Trigger Message</div>
+                            <p className="text-xs text-slate-300 leading-relaxed italic">&ldquo;{src.triggerMessage}&rdquo;</p>
+                        </div>
+                    )}
+                </div>
+            ) : (
+                <div className="text-xs text-slate-500 italic">
+                    <div className="flex items-center gap-2">
+                        <span className="text-slate-600">Created:</span>
+                        <span className="font-mono text-slate-400">{formatTimestamp(mission.createdAt)}</span>
+                    </div>
+                    <div className="mt-1 text-[10px] text-slate-600">No detailed source info recorded</div>
+                </div>
+            )}
+        </Section>
+    );
+}
+
+// ─── Execution Records ──────────────────────────────────────
+
+function ExecutionRecords({ executions }: { executions?: ExecutionRecord[] }) {
+    return (
+        <Section title="Execution Records" icon={<Zap className="w-4 h-4" />}>
+            {executions && executions.length > 0 ? (
+                <div className="space-y-2">
+                    {executions.map(exec => (
+                        <div key={exec.id} className={`rounded-lg border p-3 ${execStatusColor[exec.status] || 'border-white/[0.04]'}`}>
+                            <div className="flex items-center justify-between mb-2">
+                                <div className="flex items-center gap-2">
+                                    {execStatusIcon[exec.status]}
+                                    <span className="text-xs font-medium text-slate-200">{exec.action}</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    {exec.duration != null && <span className="font-mono text-[10px] text-slate-500">{formatDuration(exec.duration)}</span>}
+                                    <span className="font-mono text-[10px] text-slate-600">{exec.id}</span>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-3 text-[10px] text-slate-500">
+                                <span>
+                                    <Bot className="w-3 h-3 inline mr-1" />
+                                    {exec.agent}
+                                </span>
+                                <span>{formatTimestamp(exec.startedAt)}</span>
+                                {exec.completedAt && <span>→ {formatTimestamp(exec.completedAt)}</span>}
+                            </div>
+                            {exec.output && (
+                                <pre className="mt-2 text-[10px] text-slate-400 bg-black/20 rounded p-2 overflow-x-auto font-mono whitespace-pre-wrap max-h-32 overflow-y-auto custom-scrollbar">
+                                    {exec.output}
+                                </pre>
+                            )}
+                            {exec.error && (
+                                <pre className="mt-2 text-[10px] text-red-400/80 bg-red-500/5 border border-red-500/10 rounded p-2 overflow-x-auto font-mono whitespace-pre-wrap max-h-32 overflow-y-auto custom-scrollbar">
+                                    {exec.error}
+                                </pre>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <div className="text-xs text-slate-600 italic">No execution records yet</div>
+            )}
+        </Section>
+    );
+}
+
+// ─── Mission Report ─────────────────────────────────────────
+
+function ReportSection({ mission }: { mission: Mission }) {
+    const report = mission.report;
+    return (
+        <Section title="Execution Report" icon={<FileText className="w-4 h-4" />} defaultOpen={!!report}>
+            {report ? (
+                <div className="space-y-4">
+                    {report.generatedAt && <div className="text-[10px] text-slate-500 font-mono">Report generated: {formatTimestamp(report.generatedAt)}</div>}
+                    {report.summary && (
+                        <div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Summary</div>
+                            <p className="text-xs text-slate-300 leading-relaxed">{report.summary}</p>
+                        </div>
+                    )}
+                    {report.findings && report.findings.length > 0 && (
+                        <div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Key Findings</div>
+                            <ul className="space-y-1">
+                                {report.findings.map((f, i) => (
+                                    <li key={i} className="flex items-start gap-2 text-xs text-slate-300">
+                                        <span className="text-cyan-400 mt-0.5">▸</span>
+                                        {f}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                    {report.decisions && report.decisions.length > 0 && (
+                        <div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Decisions Made</div>
+                            <ul className="space-y-1">
+                                {report.decisions.map((d, i) => (
+                                    <li key={i} className="flex items-start gap-2 text-xs text-slate-300">
+                                        <span className="text-purple-400 mt-0.5">◆</span>
+                                        {d}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                    {report.blockers && report.blockers.length > 0 && (
+                        <div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Blockers</div>
+                            <ul className="space-y-1">
+                                {report.blockers.map((b, i) => (
+                                    <li key={i} className="flex items-start gap-2 text-xs text-red-400/80">
+                                        <span className="text-red-400 mt-0.5">⚠</span>
+                                        {b}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                    {report.nextSteps && report.nextSteps.length > 0 && (
+                        <div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Next Steps</div>
+                            <ul className="space-y-1">
+                                {report.nextSteps.map((s, i) => (
+                                    <li key={i} className="flex items-start gap-2 text-xs text-slate-300">
+                                        <span className="text-amber-400 mt-0.5">→</span>
+                                        {s}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                    {report.metrics && Object.keys(report.metrics).length > 0 && (
+                        <div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Metrics</div>
+                            <div className="grid grid-cols-2 gap-2">
+                                {Object.entries(report.metrics).map(([k, v]) => (
+                                    <div key={k} className="rounded-lg border border-white/[0.04] bg-white/[0.02] px-3 py-2">
+                                        <div className="text-[10px] text-slate-500">{k}</div>
+                                        <div className="font-mono text-sm text-slate-200">{v}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            ) : (
+                <div className="text-xs text-slate-600 italic">
+                    {mission.summary ? <p className="text-xs text-slate-300 leading-relaxed">{mission.summary}</p> : 'No execution report generated yet'}
+                </div>
+            )}
+        </Section>
+    );
+}
+
+// ─── Comms / Sync Logs ──────────────────────────────────────
+
+function CommsSection({ missionId, comms: initialComms }: { missionId: string; comms?: CommsMessage[] }) {
+    const [comms, setComms] = useState<CommsMessage[]>(initialComms ?? []);
+
+    const fetchComms = useCallback(async () => {
+        try {
+            const info = await window.apiServer.getInfo();
+            if (!info.baseURL) return;
+            const res = await fetch(`${info.baseURL}/api/missions/${missionId}/comms`);
+            if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data) && data.length > 0) setComms(data);
+            }
+        } catch {
+            /* ignore */
+        }
+    }, [missionId]);
+
+    useEffect(() => {
+        fetchComms();
+        const interval = setInterval(fetchComms, 15_000);
+        return () => clearInterval(interval);
+    }, [fetchComms]);
+
+    return (
+        <Section title="Sync Logs & Communications" icon={<MessageSquare className="w-4 h-4" />} defaultOpen={comms.length > 0}>
+            {comms.length > 0 ? (
+                <div className="space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
+                    {comms.map((msg, i) => (
+                        <div key={`${msg.at}-${i}`} className="flex gap-3 rounded-lg border border-white/[0.04] bg-white/[0.02] px-3 py-2">
+                            <div className="w-6 h-6 rounded-full bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center flex-shrink-0 mt-0.5">
+                                <Bot className="w-3 h-3 text-cyan-400" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 mb-0.5">
+                                    <span className="text-[10px] font-medium text-cyan-400">{msg.from}</span>
+                                    <span className="text-[9px] font-mono text-slate-600">{formatTimestamp(msg.at)}</span>
+                                </div>
+                                <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">{msg.text}</p>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <div className="text-xs text-slate-600 italic">No communications recorded</div>
+            )}
+        </Section>
+    );
+}
+
+// ─── Activity Timeline (logs) ───────────────────────────────
+
+function ActivityTimeline({ logs }: { logs: MissionLog[] }) {
+    const reversed = [...logs].reverse();
+    return (
+        <Section title="Activity Timeline" icon={<Clock className="w-4 h-4" />}>
+            {reversed.length > 0 ? (
+                <div className="space-y-0">
+                    {reversed.map((log, i) => (
+                        <div key={`${log.at}-${i}`} className="relative flex gap-3 pb-5 last:pb-0">
+                            {i < reversed.length - 1 && (
+                                <div className="absolute left-[5px] top-3 bottom-0 w-px bg-gradient-to-b from-cyan-500/30 to-transparent" />
+                            )}
+                            <div
+                                className={`relative z-10 mt-1.5 w-[11px] h-[11px] rounded-full border-2 bg-[#0a0e17] flex-shrink-0 ${logTypeColor[log.type ?? 'info'] ?? 'border-cyan-500/50'}`}
+                            />
+                            <div className="min-w-0 flex-1">
+                                <p className="text-xs text-slate-300 leading-relaxed">{log.text}</p>
+                                <div className="flex items-center gap-2 mt-0.5">
+                                    <span className="text-[10px] font-mono text-slate-600">{formatTimestamp(log.at)}</span>
+                                    {log.agent && (
+                                        <span className="text-[9px] text-slate-500">
+                                            <Bot className="w-3 h-3 inline mr-0.5" />
+                                            {log.agent}
+                                        </span>
+                                    )}
+                                    {log.type && log.type !== 'info' && (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded border border-white/[0.06] text-slate-500 capitalize">
+                                            {log.type}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <div className="text-xs text-slate-600 italic">No activity recorded</div>
+            )}
+        </Section>
+    );
+}
+
+// ─── Main Detail ────────────────────────────────────────────
 
 export function MissionDetail({ mission, onBack }: { mission: Mission; onBack: () => void }) {
     const completedGoals = mission.goals.filter(g => g.status === 'completed').length;
     const pct = mission.goals.length > 0 ? (completedGoals / mission.goals.length) * 100 : 0;
 
     return (
-        <div className="space-y-6">
-            {/* Back button + header */}
+        <div className="space-y-5">
+            {/* Back + header */}
             <div>
                 <button onClick={onBack} className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-cyan-400 transition-colors mb-4">
                     <ArrowLeft className="w-3.5 h-3.5" />
                     All Missions
                 </button>
-
                 <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 mb-2">
@@ -68,17 +420,18 @@ export function MissionDetail({ mission, onBack }: { mission: Mission; onBack: (
                 </div>
             </div>
 
-            {/* Stats row */}
-            <div className="grid grid-cols-3 gap-3">
+            {/* Stats strip */}
+            <div className="grid grid-cols-4 gap-3">
                 {[
                     { icon: <Target className="w-4 h-4" />, label: 'Objectives', value: `${completedGoals}/${mission.goals.length}` },
                     { icon: <Users className="w-4 h-4" />, label: 'Agents', value: String(mission.agents.length) },
+                    { icon: <Zap className="w-4 h-4" />, label: 'Executions', value: String(mission.executions?.length ?? 0) },
                     { icon: <Clock className="w-4 h-4" />, label: 'Created', value: formatTimestamp(mission.createdAt) },
-                ].map(stat => (
-                    <div key={stat.label} className="rounded-lg border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-3 text-center">
-                        <div className="flex justify-center text-cyan-400/60 mb-1">{stat.icon}</div>
-                        <div className="text-sm font-mono text-slate-200">{stat.value}</div>
-                        <div className="text-[10px] text-slate-500 mt-0.5">{stat.label}</div>
+                ].map(s => (
+                    <div key={s.label} className="rounded-lg border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-3 text-center">
+                        <div className="flex justify-center text-cyan-400/60 mb-1">{s.icon}</div>
+                        <div className="text-sm font-mono text-slate-200">{s.value}</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">{s.label}</div>
                     </div>
                 ))}
             </div>
@@ -92,69 +445,72 @@ export function MissionDetail({ mission, onBack }: { mission: Mission; onBack: (
                 <div className="h-2 rounded-full bg-slate-700/50 overflow-hidden">
                     <div
                         className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-cyan-400 transition-all duration-700"
-                        style={{
-                            width: `${pct}%`,
-                            boxShadow: pct > 0 ? '0 0 12px rgba(6, 182, 212, 0.4)' : 'none',
-                        }}
+                        style={{ width: `${pct}%`, boxShadow: pct > 0 ? '0 0 12px rgba(6, 182, 212, 0.4)' : 'none' }}
                     />
                 </div>
             </div>
 
+            {/* 1. Mission Origin */}
+            <SourceCard mission={mission} />
+
             {/* Objectives */}
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-4">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Objectives</h3>
+            <Section title="Objectives" icon={<Target className="w-4 h-4" />}>
                 <div className="space-y-2.5">
                     {mission.goals.map(goal => (
                         <div key={goal.id} className="flex items-start gap-2.5">
-                            <div className="mt-0.5">{goalStatusIcon[goal.status]}</div>
+                            <div className="mt-0.5">{goalStatusIcon[goal.status] ?? goalStatusIcon.pending}</div>
                             <div className="min-w-0 flex-1">
                                 <p
-                                    className={`text-xs leading-relaxed ${goal.status === 'completed' ? 'text-slate-500 line-through' : goal.status === 'active' ? 'text-slate-200' : 'text-slate-400'}`}
+                                    className={`text-xs leading-relaxed ${goal.status === 'completed' ? 'text-slate-500 line-through' : goal.status === 'active' ? 'text-slate-200' : goal.status === 'blocked' ? 'text-amber-400/80' : 'text-slate-400'}`}
                                 >
                                     {goal.text}
                                 </p>
+                                {goal.note && <p className="text-[10px] text-slate-500 mt-0.5 italic">{goal.note}</p>}
                             </div>
                             <span className="font-mono text-[10px] text-slate-600 flex-shrink-0">{goal.id}</span>
                         </div>
                     ))}
                 </div>
-            </div>
+            </Section>
 
             {/* Agents */}
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-4">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Assigned Agents</h3>
-                <div className="space-y-2">
-                    {mission.agents.map(agent => (
-                        <div key={agent.taskId} className="flex items-center justify-between rounded-lg border border-white/[0.04] bg-white/[0.02] px-3 py-2">
-                            <div className="flex items-center gap-2">
-                                <div className="w-6 h-6 rounded-full bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
-                                    <Users className="w-3 h-3 text-cyan-400" />
+            <Section title="Assigned Agents" icon={<Users className="w-4 h-4" />}>
+                {mission.agents.length > 0 ? (
+                    <div className="space-y-2">
+                        {mission.agents.map(agent => (
+                            <div
+                                key={agent.taskId}
+                                className="flex items-center justify-between rounded-lg border border-white/[0.04] bg-white/[0.02] px-3 py-2"
+                            >
+                                <div className="flex items-center gap-2">
+                                    <div className="w-6 h-6 rounded-full bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
+                                        <Bot className="w-3 h-3 text-cyan-400" />
+                                    </div>
+                                    <div>
+                                        <span className="text-xs text-slate-300">{agent.role || 'Agent'}</span>
+                                        <div className="text-[10px] font-mono text-slate-600">{agent.taskId}</div>
+                                    </div>
                                 </div>
-                                <span className="text-xs text-slate-300">{agent.role}</span>
+                                <span className="text-[10px] text-slate-600">{formatTimestamp(agent.assignedAt)}</span>
                             </div>
-                            <span className="font-mono text-[10px] text-slate-600">{agent.taskId}</span>
-                        </div>
-                    ))}
-                </div>
-            </div>
+                        ))}
+                    </div>
+                ) : (
+                    <div className="text-xs text-slate-600 italic">No agents assigned</div>
+                )}
+            </Section>
 
-            {/* Timeline */}
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-4">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">Mission Log</h3>
-                <div>
-                    {[...mission.logs].reverse().map((log, i) => (
-                        <TimelineEvent key={`${log.at}-${i}`} log={log} isLast={i === mission.logs.length - 1} />
-                    ))}
-                </div>
-            </div>
+            {/* 2. Execution Records */}
+            <ExecutionRecords executions={mission.executions} />
 
-            {/* Summary */}
-            {mission.summary && (
-                <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-4">
-                    <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Summary</h3>
-                    <p className="text-xs text-slate-300 leading-relaxed">{mission.summary}</p>
-                </div>
-            )}
+            {/* 3. Execution Report */}
+            <ReportSection mission={mission} />
+
+            {/* 4. Sync Logs & Comms */}
+            <CommsSection missionId={mission.id} comms={mission.comms} />
+
+            {/* Activity Timeline (original logs) */}
+            <ActivityTimeline logs={mission.logs} />
         </div>
     );
 }
