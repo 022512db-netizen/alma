@@ -422,11 +422,18 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         ];
         cleanEnv.PATH = [...extraPaths, cleanEnv.PATH || ''].join(':');
 
+        console.log(`[Agent] Spawning: ${execPath} ${args.join(' ')}`);
+        console.log(`[Agent] CWD: ${getWorkspaceRoot()}`);
+        console.log(`[Agent] Prompt length: ${task.prompt?.length ?? 0} chars`);
+
         const proc = spawn(execPath, args, {
             env: cleanEnv,
             cwd: getWorkspaceRoot(),
             stdio: ['pipe', 'pipe', 'pipe'],
         });
+
+        console.log(`[Agent] PID: ${proc.pid ?? 'NONE'}`);
+        appendTaskMessage(task.id, 'system', `🚀 Spawned ${useAcpx ? 'acpx' : 'Claude Code'} (PID: ${proc.pid ?? '?'})`);
 
         let stderr = '';
         let resultText = '';
@@ -705,6 +712,9 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         }
 
         proc.on('close', code => {
+            console.log(`[Agent] Process closed: PID=${proc.pid} code=${code} stderr=${stderr.substring(0, 500)}`);
+            appendTaskMessage(task.id, 'system', `Process exited with code ${code}${stderr ? ': ' + stderr.substring(0, 200) : ''}`);
+
             // Process any remaining data in the line buffer
             if (lineBuffer.trim()) {
                 processLine(lineBuffer);
@@ -764,6 +774,8 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         });
 
         proc.on('error', err => {
+            console.error(`[Agent] Spawn error: ${err.message}`);
+            appendTaskMessage(task.id, 'system', `❌ Spawn error: ${err.message}`);
             const errorMsg = `Failed to spawn Claude Code: ${err.message}`;
 
             // Send error completion event
