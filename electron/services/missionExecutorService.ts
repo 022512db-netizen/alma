@@ -29,16 +29,18 @@ export function setThreadNotifier(notifier: ThreadNotifier): void {
  * Inject a mission progress message into the originating chat thread.
  * Uses the injected notifier which handles both DB write and WebSocket broadcast.
  */
-function notifyThread(threadId: string | undefined, text: string): void {
+function notifyThread(threadId: string | undefined, text: string, missionId?: string): void {
     if (!threadId || !threadNotifier) return;
     try {
+        // Include mission marker so the chat UI renders an interactive card
+        const markedText = missionId ? `<!-- mission:${missionId} -->\n${text}` : text;
         const uiMessage: UIMessage = {
             id: `mission-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             role: 'assistant',
             parts: [
                 {
                     type: 'text',
-                    text,
+                    text: markedText,
                 },
             ],
             createdAt: new Date(),
@@ -242,7 +244,8 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                             const done = mission.goals.filter(g => g.status === 'done').length;
                             notifyThread(
                                 mission.threadId,
-                                `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goalId} completed: ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`
+                                `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goalId} completed: ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`,
+                                mission.id
                             );
                         } else {
                             const retryKey = `${mission.id}:${goalId}`;
@@ -266,7 +269,8 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                                 console.log(`[MissionExecutor] 🔴 Goal #${goalId} of ${mission.id} blocked`);
                                 notifyThread(
                                     mission.threadId,
-                                    `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goalId} blocked after ${retries + 1} attempts: ${goal.text}\nError: ${(task.result.error || 'Unknown').substring(0, 200)}`
+                                    `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goalId} blocked after ${retries + 1} attempts: ${goal.text}\nError: ${(task.result.error || 'Unknown').substring(0, 200)}`,
+                                    mission.id
                                 );
                             }
                         }
@@ -286,7 +290,8 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
             console.log(`[MissionExecutor] 🎉 Mission ${mission.id} auto-completed`);
             notifyThread(
                 mission.threadId,
-                `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed successfully.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`
+                `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed successfully.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`,
+                mission.id
             );
             changed = true;
         }
