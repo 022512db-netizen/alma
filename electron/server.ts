@@ -97,6 +97,7 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
+import { maybeCreateMission } from './services/autoMissionService';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -10291,6 +10292,34 @@ ${memoryList}`;
                         });
                     }
                 }
+
+                // Auto-mission creation: fire-and-forget analysis of user message
+                // Extract text from message parts for analysis
+                const userTextParts = uiMessage.parts.filter((p): p is { type: 'text'; text: string } => p.type === 'text').map(p => p.text);
+                const userText = userTextParts.join('\n');
+                if (userText.length >= 10) {
+                    // Build context from recent messages in this thread
+                    const recentDbMessages = databaseService.getMessagesByThreadId(threadId);
+                    const contextMsgs = recentDbMessages
+                        .slice(-5)
+                        .map(m => {
+                            const textPart = m.message.parts?.find((p: { type: string }) => p.type === 'text') as { type: 'text'; text: string } | undefined;
+                            return { role: m.message.role, text: textPart?.text || '' };
+                        })
+                        .filter(m => m.text.length > 0);
+
+                    maybeCreateMission(userText, threadId, contextMsgs)
+                        .then(result => {
+                            if (result.created && result.mission) {
+                                console.log(`[AutoMission] Created mission ${result.mission.id} for thread ${threadId}: "${result.mission.description}"`);
+                            } else {
+                                console.log(`[AutoMission] Skipped for thread ${threadId}: ${result.reason}`);
+                            }
+                        })
+                        .catch(err => {
+                            console.error('[AutoMission] Background creation failed:', err);
+                        });
+                }
             }
         }
 
@@ -11103,6 +11132,16 @@ MISSION MANAGEMENT — You are an **orchestrator and manager**, not just a chatb
 4. **Log events**: \`alma mission log <id> "what happened"\` — log important decisions, blockers, findings
 5. **Complete/Cancel**: \`alma mission complete <id> --summary "result"\` or \`alma mission cancel <id> --reason "why"\`
 This is NOT optional. Every significant task should be tracked. The owner monitors Mission Control to see what you're working on. If Mission Control is empty, the owner assumes you're doing nothing. Simple one-shot questions (weather, translation) don't need missions, but anything involving code changes, research, multi-step investigation, or creative work DOES.
+
+**AUTO-MISSION CREATION — When you receive a task, IMMEDIATELY decide if it needs a mission BEFORE you start working.** Create a mission automatically (without asking) when ANY of these apply:
+- The task requires **2 or more distinct steps** (e.g., "add a feature and write tests", "research X then implement Y")
+- The task involves **code changes across multiple files** (refactoring, new features, bug fixes touching several modules)
+- The task requires **research + action** (investigate an issue, then fix it)
+- The task is **open-ended or exploratory** (optimize performance, improve UX, clean up codebase)
+- The task will take **more than a few minutes** to complete
+- The user says something like "帮我做 X" / "implement X" / "fix X" where X is non-trivial
+Do NOT create missions for: single quick questions, translations, one-line fixes, weather checks, or simple lookups.
+Your FIRST action upon receiving a qualifying task should be: \`alma mission create "concise description" --goals "goal1" "goal2" ...\` followed immediately by \`alma mission activate <id>\`. Then start working. The user should see the mission appear in Mission Control within seconds of giving you the task.
 
 **CRITICAL: You must ACTIVELY PUSH missions forward.** Creating a mission is step 1. You must immediately start working on it:
 - Activate it: \`alma mission activate <id>\`

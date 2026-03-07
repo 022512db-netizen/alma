@@ -34,7 +34,9 @@ const statusBadge: Record<string, string> = {
 
 const goalStatusIcon: Record<string, React.ReactNode> = {
     completed: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />,
+    done: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />,
     active: <AlertCircle className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />,
+    'in-progress': <AlertCircle className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />,
     pending: <Circle className="w-3.5 h-3.5 text-slate-600" />,
     blocked: <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />,
 };
@@ -394,7 +396,7 @@ function ActivityTimeline({ logs }: { logs: MissionLog[] }) {
 // ─── Main Detail ────────────────────────────────────────────
 
 export function MissionDetail({ mission, onBack }: { mission: Mission; onBack: () => void }) {
-    const completedGoals = mission.goals.filter(g => g.status === 'completed').length;
+    const completedGoals = mission.goals.filter(g => g.status === 'completed' || g.status === 'done').length;
     const pct = mission.goals.length > 0 ? (completedGoals / mission.goals.length) * 100 : 0;
 
     return (
@@ -461,7 +463,7 @@ export function MissionDetail({ mission, onBack }: { mission: Mission; onBack: (
                             <div className="mt-0.5">{goalStatusIcon[goal.status] ?? goalStatusIcon.pending}</div>
                             <div className="min-w-0 flex-1">
                                 <p
-                                    className={`text-xs leading-relaxed ${goal.status === 'completed' ? 'text-slate-500 line-through' : goal.status === 'active' ? 'text-slate-200' : goal.status === 'blocked' ? 'text-amber-400/80' : 'text-slate-400'}`}
+                                    className={`text-xs leading-relaxed ${goal.status === 'completed' || goal.status === 'done' ? 'text-slate-500 line-through' : goal.status === 'active' || goal.status === 'in-progress' ? 'text-slate-200' : goal.status === 'blocked' ? 'text-amber-400/80' : 'text-slate-400'}`}
                                 >
                                     {goal.text}
                                 </p>

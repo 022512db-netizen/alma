@@ -3,7 +3,7 @@ import { Users, Target, Clock, ChevronRight } from 'lucide-react';
 export interface MissionGoal {
     id: string;
     text: string;
-    status: 'completed' | 'active' | 'pending';
+    status: 'completed' | 'done' | 'active' | 'in-progress' | 'pending' | 'blocked';
 }
 
 export interface MissionAgent {
@@ -98,7 +98,7 @@ const statusConfig = {
 };
 
 function GoalProgress({ goals }: { goals: MissionGoal[] }) {
-    const completed = goals.filter(g => g.status === 'completed').length;
+    const completed = goals.filter(g => g.status === 'completed' || g.status === 'done').length;
     const total = goals.length;
     const pct = total > 0 ? (completed / total) * 100 : 0;
 

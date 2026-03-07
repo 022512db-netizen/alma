@@ -593,6 +593,13 @@ export class HeartbeatService {
             // ignore task review errors
         }
 
+        // Sync mission status with actual task state before reviewing
+        try {
+            await syncMissionStatusWithTasks();
+        } catch {
+            // ignore sync errors — mission review still works with stale data
+        }
+
         // Mission review — check active missions and their agent status
         let missionReviewHint = '';
         try {
