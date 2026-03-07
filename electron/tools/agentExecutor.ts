@@ -9,6 +9,9 @@ import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext } from './toolHooks';
 import { skillsManager } from '../skills/skillsManager';
 import { spawn, execSync } from 'child_process';
+import * as path from 'path';
+import * as os from 'os';
+import * as fs from 'fs';
 import { getWorkspaceRoot } from './utils';
 
 // Tool sets for different subagent types
@@ -320,6 +323,19 @@ class SubagentDeltaTracker {
  * Check if Claude Code CLI is available
  */
 function getAcpxPath(): string | null {
+    // Try common paths first (Electron may not have full shell PATH)
+    const candidates = [
+        path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin/acpx'),
+        path.join(os.homedir(), '.local/bin/acpx'),
+        '/usr/local/bin/acpx',
+    ];
+    for (const c of candidates) {
+        try {
+            if (fs.existsSync(c)) return c;
+        } catch {
+            /* skip */
+        }
+    }
     try {
         const p = execSync('which acpx', { encoding: 'utf-8' }).trim();
         return p || null;
@@ -329,9 +345,22 @@ function getAcpxPath(): string | null {
 }
 
 function getClaudeCodePath(): string | null {
+    // Try common paths first (Electron may not have full shell PATH)
+    const candidates = [
+        path.join(os.homedir(), '.local/bin/claude'),
+        '/usr/local/bin/claude',
+        path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin/claude'),
+    ];
+    for (const c of candidates) {
+        try {
+            if (fs.existsSync(c)) return c;
+        } catch {
+            /* skip */
+        }
+    }
     try {
-        const path = execSync('which claude', { encoding: 'utf-8' }).trim();
-        return path || null;
+        const p = execSync('which claude', { encoding: 'utf-8' }).trim();
+        return p || null;
     } catch {
         return null;
     }
@@ -384,6 +413,14 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         delete cleanEnv.CLAUDECODE;
         delete cleanEnv.CLAUDE_CODE_ENTRYPOINT;
         cleanEnv.ALMA_AGENT_ID = task.id;
+        // Ensure PATH includes common tool locations (Electron may strip them)
+        const extraPaths = [
+            path.join(os.homedir(), '.local/bin'),
+            path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin'),
+            '/usr/local/bin',
+            '/opt/homebrew/bin',
+        ];
+        cleanEnv.PATH = [...extraPaths, cleanEnv.PATH || ''].join(':');
 
         const proc = spawn(execPath, args, {
             env: cleanEnv,
