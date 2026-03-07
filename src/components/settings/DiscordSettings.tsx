@@ -8,7 +8,7 @@ import { AppSettings } from '@/types';
 import { useProviders } from '@/hooks';
 import { apiClient, ModelWithCapabilities } from '@/services';
 import { type ProviderType } from '@/components/ui/provider-logo';
-import { Eye, EyeOff, Bot, Shield, Hash, Cpu } from 'lucide-react';
+import { Eye, EyeOff, Bot, Shield, Hash, Cpu, AtSign } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 import { ChannelWorkspaceBindings } from './ChannelWorkspaceBindings';
 
@@ -269,6 +269,22 @@ export function DiscordSettings({ settings, onUpdate }: DiscordSettingsProps) {
                                         ))}
                                     </div>
                                 )}
+                            </div>
+                            {/* Mention-only mode */}
+                            <div className="flex items-center justify-between pt-2 border-t">
+                                <div>
+                                    <div className="flex items-center gap-2">
+                                        <AtSign size={14} className="text-muted-foreground" />
+                                        <Label className="text-sm font-medium">Mention-only Mode</Label>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                        Only respond when @mentioned, replied to, or DMed. Ignores all other messages.
+                                    </p>
+                                </div>
+                                <Switch
+                                    checked={discord.ignoreNonMentionMessages || false}
+                                    onCheckedChange={checked => updateDiscord({ ignoreNonMentionMessages: checked })}
+                                />
                             </div>
                         </div>
                     </Card>

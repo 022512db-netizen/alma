@@ -26,6 +26,7 @@ export interface DiscordSettings {
     botToken: string;
     allowedGuildIds?: string[];
     allowedChannelIds?: string[];
+    ignoreNonMentionMessages?: boolean;
 }
 
 interface GroupMessage {
@@ -58,6 +59,8 @@ export class DiscordBot {
     private detectionDebounce: Map<string, ReturnType<typeof setTimeout>> = new Map();
     private pendingDetection: Map<string, { senderName: string; text: string; msg: Message }[]> = new Map();
     private static readonly DETECTION_DEBOUNCE_MS = 1500;
+
+    private ignoreNonMentionMessages: boolean;
 
     private onMessage: (
         channelId: string,
@@ -92,6 +95,7 @@ export class DiscordBot {
         opts: {
             allowedGuildIds?: string[];
             allowedChannelIds?: string[];
+            ignoreNonMentionMessages?: boolean;
             onMessage: (
                 channelId: string,
                 userId: string,
@@ -109,6 +113,7 @@ export class DiscordBot {
         this.token = token;
         this.allowedGuildIds = new Set(opts.allowedGuildIds || []);
         this.allowedChannelIds = new Set(opts.allowedChannelIds || []);
+        this.ignoreNonMentionMessages = opts.ignoreNonMentionMessages || false;
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
         this.onShouldRespond = opts.onShouldRespond;
@@ -364,6 +369,10 @@ export class DiscordBot {
             const avatarUrl = msg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
             this.onMessage(channelId, userId, processedText, username, msg.id, imagePaths.length > 0 ? imagePaths : undefined, isGuild, avatarUrl);
         } else if (isGuild) {
+            // When ignoreNonMentionMessages is enabled, skip AI-based detection
+            // and only respond to direct mentions, replies, DMs, or name mentions
+            if (this.ignoreNonMentionMessages) return;
+
             // Debounced detection for undirected group messages
             this.queueForDetection(channelId, senderName, text, msg);
         }

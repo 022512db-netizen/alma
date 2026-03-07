@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { CircleX, Cog, ImageIcon, MessageSquare, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, Music, CheckSquare, X } from 'lucide-react';
+import { CircleX, Cog, ImageIcon, MessageSquare, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, Music, CheckSquare, X, Rocket } from 'lucide-react';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -964,6 +964,20 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                             >
                                 <ImageIcon size={14} />
                                 <span className="text-sm">{t('gallery.title')}</span>
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    setIsMoreMenuOpen(false);
+                                    if (window.missionControlWindow) {
+                                        window.missionControlWindow.open().catch(console.error);
+                                    }
+                                }}
+                            >
+                                <Rocket size={14} />
+                                <span className="text-sm">Mission Control</span>
                             </Button>
                             <Button
                                 variant="ghost"

@@ -19157,6 +19157,7 @@ ${result.logs}
                                   return [];
                               }
                           })(),
+                    ignoreNonMentionMessages: !!discord.ignoreNonMentionMessages,
                 },
                 this.port
             );

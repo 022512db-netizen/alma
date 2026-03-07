@@ -179,6 +179,7 @@ export interface AppSettings {
         allowedChannelIds?: string[];
         defaultModel?: string;
         channelWorkspaceMap?: Record<string, string>; // channelId -> workspaceId binding
+        ignoreNonMentionMessages?: boolean; // Only respond when @mentioned, replied to, or DMed
     };
 
     // Feishu (飞书) settings
