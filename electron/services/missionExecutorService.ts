@@ -295,8 +295,31 @@ function detectStuckAgents(missions: Mission[]): boolean {
         if (mission.status !== 'active') continue;
 
         for (const agent of mission.agents) {
+            // Find the corresponding goal
+            const goal = mission.goals.find(g => String(g.id) === String(agent.goalId));
+            if (!goal || (goal.status !== 'in-progress' && goal.status !== 'active')) continue;
+
             const task = allTasks.find(t => t.id === agent.taskId);
-            if (!task || task.status !== 'running') continue;
+
+            // Orphan detection: task doesn't exist in memory (e.g. after HMR/restart)
+            if (!task) {
+                const agentAge = Date.now() - new Date(agent.assignedAt).getTime();
+                if (agentAge > 60_000) {
+                    // Agent assigned >1min ago but task gone — treat as orphan
+                    goal.status = 'pending';
+                    logMission(
+                        mission,
+                        `Orphan agent ${agent.taskId.substring(0, 8)} (goal #${goal.id}) — task lost after restart, resetting goal`,
+                        'agent-orphan',
+                        agent.taskId
+                    );
+                    console.log(`[MissionExecutor] 👻 Orphan agent ${agent.taskId.substring(0, 8)} on ${mission.id} goal #${goal.id} — resetting`);
+                    changed = true;
+                }
+                continue;
+            }
+
+            if (task.status !== 'running') continue;
 
             const runTime = Date.now() - new Date(task.createdAt).getTime();
             if (runTime > STUCK_AGENT_THRESHOLD_MS) {
