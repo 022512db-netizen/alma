@@ -1,4 +1,4 @@
-import { tool, zodSchema } from 'ai';
+import { tool, zodSchema, jsonSchema } from 'ai';
 import { z } from 'zod';
 import { browserManager } from './browserManager';
 
@@ -49,11 +49,7 @@ export const browserClickTool = tool<z.infer<typeof browserClickInput>, z.infer<
 const browserTypeInput = z.object({
     selector: z.string().describe('CSS selector of the input or textarea element'),
     text: z.string().describe('Text to type into the element'),
-    pressEnter: z
-        .boolean()
-        .optional()
-        .default(false)
-        .describe('Whether to press Enter after typing (useful for search boxes)'),
+    pressEnter: z.boolean().optional().default(false).describe('Whether to press Enter after typing (useful for search boxes)'),
 });
 
 const browserTypeOutput = z.object({
@@ -85,13 +81,10 @@ const browserScreenshotOutput = z.object({
     error: z.string().optional(),
 });
 
-export const browserScreenshotTool = tool<
-    z.infer<typeof browserScreenshotInput>,
-    z.infer<typeof browserScreenshotOutput>
->({
+export const browserScreenshotTool = tool<z.infer<typeof browserScreenshotInput>, z.infer<typeof browserScreenshotOutput>>({
     description:
         'Take a screenshot of the browser window. Returns a resized image for visual analysis. Use this to see what the page looks like, verify actions worked, or identify interactive elements.',
-    inputSchema: zodSchema(browserScreenshotInput),
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserScreenshotOutput),
     execute: async () => {
         return browserManager.screenshot();
@@ -124,7 +117,7 @@ const browserReadOutput = z.object({
 export const browserReadTool = tool<z.infer<typeof browserReadInput>, z.infer<typeof browserReadOutput>>({
     description:
         'Read the current browser page content as markdown. Uses Mozilla Readability for article extraction with fallbacks. Good for understanding page content textually.',
-    inputSchema: zodSchema(browserReadInput),
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserReadOutput),
     execute: async () => {
         return browserManager.readContent();
@@ -142,9 +135,8 @@ const browserBackOutput = z.object({
 });
 
 export const browserBackTool = tool<z.infer<typeof browserBackInput>, z.infer<typeof browserBackOutput>>({
-    description:
-        'Go back to the previous page in browser history. Returns success=false if there is no previous page.',
-    inputSchema: zodSchema(browserBackInput),
+    description: 'Go back to the previous page in browser history. Returns success=false if there is no previous page.',
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserBackOutput),
     execute: async () => {
         return browserManager.goBack();
@@ -162,9 +154,8 @@ const browserForwardOutput = z.object({
 });
 
 export const browserForwardTool = tool<z.infer<typeof browserForwardInput>, z.infer<typeof browserForwardOutput>>({
-    description:
-        'Go forward to the next page in browser history. Returns success=false if there is no next page.',
-    inputSchema: zodSchema(browserForwardInput),
+    description: 'Go forward to the next page in browser history. Returns success=false if there is no next page.',
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserForwardOutput),
     execute: async () => {
         return browserManager.goForward();
@@ -182,7 +173,7 @@ const browserReloadOutput = z.object({
 
 export const browserReloadTool = tool<z.infer<typeof browserReloadInput>, z.infer<typeof browserReloadOutput>>({
     description: 'Reload the current browser page. Waits for the page to finish loading before returning.',
-    inputSchema: zodSchema(browserReloadInput),
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserReloadOutput),
     execute: async () => {
         return browserManager.reload();
@@ -201,8 +192,8 @@ const browserReadDomOutput = z.object({
 
 export const browserReadDomTool = tool<z.infer<typeof browserReadDomInput>, z.infer<typeof browserReadDomOutput>>({
     description:
-        'Read all interactive DOM elements on the current page (links, buttons, inputs, selects, textareas, etc.). Returns a JSON array with each element\'s tag, id, name, type, text, href, placeholder, aria-label, value, and a CSS selector hint. Use this to discover what you can click or type into before using BrowserClick or BrowserType.',
-    inputSchema: zodSchema(browserReadDomInput),
+        "Read all interactive DOM elements on the current page (links, buttons, inputs, selects, textareas, etc.). Returns a JSON array with each element's tag, id, name, type, text, href, placeholder, aria-label, value, and a CSS selector hint. Use this to discover what you can click or type into before using BrowserClick or BrowserType.",
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserReadDomOutput),
     execute: async () => {
         return browserManager.readDom();
@@ -240,7 +231,7 @@ const browserCloseOutput = z.object({
 
 export const browserCloseTool = tool<z.infer<typeof browserCloseInput>, z.infer<typeof browserCloseOutput>>({
     description: 'Close the browser window. Call this when you are done browsing to clean up resources.',
-    inputSchema: zodSchema(browserCloseInput),
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserCloseOutput),
     execute: async () => {
         browserManager.close();

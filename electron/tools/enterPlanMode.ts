@@ -1,4 +1,4 @@
-import { tool, zodSchema } from 'ai';
+import { tool, zodSchema, jsonSchema } from 'ai';
 import { z } from 'zod';
 import { enterPlanMode as enterState } from './planState';
 
@@ -12,7 +12,7 @@ const planModeOutputSchema = z.object({
 
 export const enterPlanModeTool = tool<z.infer<typeof emptySchema>, z.infer<typeof planModeOutputSchema>>({
     description: 'Switch into plan mode before outlining multi-step solutions.',
-    inputSchema: zodSchema(emptySchema),
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(planModeOutputSchema),
     execute: async () => {
         const state = enterState();

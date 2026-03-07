@@ -1,4 +1,4 @@
-import { tool, zodSchema } from 'ai';
+import { tool, zodSchema, jsonSchema } from 'ai';
 import { z } from 'zod';
 import { chromeRelayManager } from './chromeRelayManager';
 
@@ -20,7 +20,7 @@ const chromeRelayListTabsOutput = z.object({
 export const chromeRelayListTabsTool = tool<z.infer<typeof chromeRelayListTabsInput>, z.infer<typeof chromeRelayListTabsOutput>>({
     description:
         "List all open tabs in the user's real Chrome browser. Returns tab IDs, URLs, titles, and active state. Use this to discover which tabs are available before interacting with them.",
-    inputSchema: zodSchema(chromeRelayListTabsInput),
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(chromeRelayListTabsOutput),
     execute: async () => {
         const tabs = await chromeRelayManager.listTabs();

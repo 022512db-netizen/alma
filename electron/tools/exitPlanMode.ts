@@ -1,4 +1,4 @@
-import { tool, zodSchema } from 'ai';
+import { tool, zodSchema, jsonSchema } from 'ai';
 import { z } from 'zod';
 import { exitPlanMode as exitState } from './planState';
 
@@ -12,7 +12,7 @@ const outputSchema = z.object({
 
 export const exitPlanModeTool = tool<z.infer<typeof emptySchema>, z.infer<typeof outputSchema>>({
     description: 'Exit plan mode after finalizing an execution strategy.',
-    inputSchema: zodSchema(emptySchema),
+    inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(outputSchema),
     execute: async () => {
         const state = exitState();
