@@ -167,7 +167,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                         // Ignore parse errors
                     }
                 }
-                return fetch(input, { ...modifiedInit, headers });
+                return networkFetch(input, { ...modifiedInit, headers });
             };
             const anthropic = createAnthropic({
                 apiKey: '',

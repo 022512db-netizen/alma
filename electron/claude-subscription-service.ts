@@ -1,7 +1,8 @@
-import { app, net, safeStorage, shell } from 'electron';
+import { app, safeStorage, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { networkFetch } from './network';
 
 // Claude OAuth configuration for Pro/Max subscriptions
 // Based on opencode-anthropic-auth implementation
@@ -181,7 +182,8 @@ class ClaudeSubscriptionService {
 
         // Token exchange uses JSON body (as per opencode implementation)
         // User-Agent is critical - Anthropic validates this and rejects non-matching requests
-        const response = await net.fetch(CONFIG.API_URLS.TOKEN, {
+        // Use networkFetch to respect proxy settings
+        const response = await networkFetch(CONFIG.API_URLS.TOKEN, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -239,7 +241,8 @@ class ClaudeSubscriptionService {
 
         // Token refresh uses JSON body (as per opencode implementation)
         // User-Agent is critical - Anthropic validates this and rejects non-matching requests
-        const response = await net.fetch(CONFIG.API_URLS.TOKEN, {
+        // Use networkFetch to respect proxy settings
+        const response = await networkFetch(CONFIG.API_URLS.TOKEN, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',

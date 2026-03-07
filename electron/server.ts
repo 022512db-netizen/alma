@@ -4681,8 +4681,8 @@ export class APIServer {
                             hasAuthorization: !!modelFetchHeaders.authorization,
                             anthropicBeta: modelFetchHeaders['anthropic-beta'],
                         });
-                        // Use native fetch like opencode does
-                        const response = await fetch('https://api.anthropic.com/v1/models', {
+                        // Use networkFetch to respect proxy settings
+                        const response = await networkFetch('https://api.anthropic.com/v1/models', {
                             headers: modelFetchHeaders,
                         });
 
@@ -5533,8 +5533,8 @@ export class APIServer {
                         }
                     }
 
-                    // Use native fetch like opencode does (not networkFetch)
-                    return fetch(input, {
+                    // Use networkFetch to respect proxy settings
+                    return networkFetch(input, {
                         ...modifiedInit,
                         headers,
                     });
