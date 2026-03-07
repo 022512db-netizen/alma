@@ -59,8 +59,35 @@ async function getDefaultModel() {
         if (!settingsRow) return null;
         const settings = JSON.parse(settingsRow.settingsData);
         const defaultModelStr: string | undefined = settings?.chat?.defaultModel;
-        if (!defaultModelStr || !defaultModelStr.includes(':')) return null;
-        const [providerId, modelId] = defaultModelStr.split(':');
+        if (!defaultModelStr) return null;
+
+        let providerId: string;
+        let modelId: string;
+
+        if (defaultModelStr.includes(':')) {
+            // Format: providerId:modelId
+            [providerId, modelId] = defaultModelStr.split(':');
+        } else {
+            // Format: just modelId — need to find matching provider
+            modelId = defaultModelStr;
+            const sqlite = databaseService.getSqlite();
+            if (!sqlite) return null;
+            const row = sqlite
+                .prepare(
+                    `SELECT id FROM providers
+                     WHERE enabled = 1 AND api_key != '' AND api_key != 'dummy'
+                     AND (models LIKE ? OR available_models LIKE ?)
+                     LIMIT 1`
+                )
+                .get(`%${modelId}%`, `%${modelId}%`) as { id: string } | undefined;
+            if (!row) {
+                console.error(`[MissionExecutor] No provider found for model: ${modelId}`);
+                return null;
+            }
+            providerId = row.id;
+        }
+
+        console.log(`[MissionExecutor] Resolving model: provider=${providerId}, model=${modelId}`);
         return await getAIModelByProviderId(providerId, modelId);
     } catch (err) {
         console.error('[MissionExecutor] Failed to get default model:', err);
