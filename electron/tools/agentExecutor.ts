@@ -396,7 +396,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         if (useAcpx) {
             // Use acpx for structured ACP protocol output
             execPath = acpxPath;
-            args = ['--format', 'json', '--approve-all', '--cwd', getWorkspaceRoot(), 'claude', 'exec', '--dangerously-skip-permissions', '--file', '-'];
+            args = ['--format', 'json', '--approve-all', '--cwd', getWorkspaceRoot(), 'claude', 'exec', '--file', '-'];
             console.log(`[Agent] Using acpx for task: ${task.id}`);
         } else {
             // Fallback to direct Claude Code CLI

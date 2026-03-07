@@ -47,6 +47,7 @@ interface Mission {
 // Config
 const CHECK_INTERVAL_MS = 2 * 60 * 1000; // 2 minutes for active missions
 const MAX_CONCURRENT_AGENTS_PER_MISSION = 1; // One agent at a time per mission
+const MAX_GLOBAL_CONCURRENT_AGENTS = 2; // Max agents across ALL missions (budget protection)
 const STUCK_AGENT_THRESHOLD_MS = 15 * 60 * 1000; // 15 minutes before considering agent stuck
 const MAX_RETRIES_PER_GOAL = 1;
 
@@ -370,11 +371,18 @@ export async function executeMissionCycle(): Promise<void> {
     }
 
     // Step 4: For each active mission with capacity, spawn agent for next pending goal
+    const allTasks = listTasks();
+    const globalRunning = allTasks.filter(t => t.status === 'running' || t.status === 'created').length;
+
     for (const m of missions) {
         if (m.status !== 'active') continue;
+        if (globalRunning >= MAX_GLOBAL_CONCURRENT_AGENTS) {
+            console.log(`[MissionExecutor] Global agent limit reached (${globalRunning}/${MAX_GLOBAL_CONCURRENT_AGENTS}), skipping ${m.id}`);
+            break;
+        }
 
-        const running = getRunningAgentCount(m);
-        if (running >= MAX_CONCURRENT_AGENTS_PER_MISSION) continue;
+        const mRunning = getRunningAgentCount(m);
+        if (mRunning >= MAX_CONCURRENT_AGENTS_PER_MISSION) continue;
 
         const nextGoal = getNextPendingGoal(m);
         if (!nextGoal) continue;
