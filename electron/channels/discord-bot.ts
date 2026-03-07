@@ -19,6 +19,7 @@ function botDebugLog(msg: string, ...args: unknown[]) {
 }
 import * as path from 'path';
 import * as os from 'os';
+import { execSync } from 'child_process';
 
 export interface DiscordSettings {
     enabled: boolean;
@@ -76,8 +77,6 @@ export class DiscordBot {
         try {
             const dbPath = path.join(os.homedir(), 'Library', 'Application Support', 'alma', 'chat_threads.db');
             if (!fs.existsSync(dbPath)) return null;
-            // eslint-disable-next-line @typescript-eslint/no-var-requires
-            const { execSync } = require('child_process');
             const result = execSync(
                 `sqlite3 "${dbPath}" "SELECT api_key FROM providers WHERE type='openai' AND enabled=1 AND api_key != '' AND api_key != 'dummy' LIMIT 1;"`,
                 { encoding: 'utf-8', timeout: 5000 }
@@ -236,9 +235,7 @@ export class DiscordBot {
                 // Try OpenAI Whisper API first
                 const openaiKey = this.getOpenAIApiKey();
                 if (openaiKey) {
-                    // eslint-disable-next-line @typescript-eslint/no-var-requires
-                    const { execSync: execSyncWhisper } = require('child_process');
-                    const result = execSyncWhisper(
+                    const result = execSync(
                         `curl -s -X POST https://api.openai.com/v1/audio/transcriptions -H "Authorization: Bearer ${openaiKey}" -F "file=@${audioPath}" -F "model=whisper-1" -F "language=zh"`,
                         { encoding: 'utf-8', timeout: 30000 }
                     );
@@ -252,8 +249,6 @@ export class DiscordBot {
                     }
                 }
                 // Fallback to local whisper CLI
-                // eslint-disable-next-line @typescript-eslint/no-var-requires
-                const { execSync } = require('child_process');
                 execSync(`whisper "${audioPath}" --model turbo --language zh --output_format txt --output_dir /tmp 2>/dev/null`, {
                     timeout: 180000, // 3 min (model download + transcribe)
                     encoding: 'utf-8',
