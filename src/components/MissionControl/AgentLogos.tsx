@@ -42,9 +42,24 @@ export function CodeAgentLogo({ className = 'w-6 h-6', color = '#06b6d4' }: { cl
     );
 }
 
+// acpx — ACP protocol bridge icon
+export function AcpxLogo({ className = 'w-6 h-6' }: { className?: string }) {
+    return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="12" r="9" stroke="#06b6d4" strokeWidth="1.5" opacity="0.3" />
+            <circle cx="12" cy="6" r="2" fill="#06b6d4" />
+            <circle cx="6.5" cy="16" r="2" fill="#22d3ee" />
+            <circle cx="17.5" cy="16" r="2" fill="#22d3ee" />
+            <path d="M12 8L7.5 14.5M12 8L16.5 14.5M7.5 16H16.5" stroke="#06b6d4" strokeWidth="1.2" strokeLinecap="round" />
+        </svg>
+    );
+}
+
 // Map agent binary name → logo component
 export function AgentLogo({ bin, className = 'w-6 h-6' }: { bin: string; className?: string }) {
     switch (bin) {
+        case 'acpx':
+            return <AcpxLogo className={className} />;
         case 'claude':
             return <ClaudeLogo className={className} />;
         case 'codex':

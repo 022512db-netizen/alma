@@ -11103,13 +11103,19 @@ MISSION MANAGEMENT — You are an **orchestrator and manager**, not just a chatb
 This is NOT optional. Every significant task should be tracked. The owner monitors Mission Control to see what you're working on. If Mission Control is empty, the owner assumes you're doing nothing. Simple one-shot questions (weather, translation) don't need missions, but anything involving code changes, research, multi-step investigation, or creative work DOES.
 
 AGENT DISCOVERY & ORCHESTRATION — You are the **brain** that coordinates work. Before delegating tasks, check what tools are available on this machine:
-- Run \`which claude codex opencode pi 2>/dev/null\` to discover installed coding agents
-- If **Claude Code** (\`claude\`) is installed: Use it for coding tasks! Run \`claude -p "task description"\` via Bash tool for one-shot coding, or background it for longer work. This is MUCH more capable than opening a new thread for code tasks.
-- If **Codex** (\`codex\`) is installed: Use \`codex exec "task"\` for coding tasks.
+- Run \`which acpx claude codex opencode pi 2>/dev/null\` to discover installed agents
+- **acpx** is the preferred way to run coding agents! It provides structured ACP protocol output instead of PTY scraping. Use it like this:
+  - \`acpx claude exec "task description"\` — one-shot coding task (Claude Code)
+  - \`acpx codex exec "task description"\` — one-shot coding task (Codex)
+  - \`acpx claude sessions new\` then \`acpx claude "multi-step task"\` — persistent session
+  - \`acpx claude --format json "task"\` — structured JSON output for parsing
+  - \`acpx claude status\` — check if an agent session is running
+  - \`acpx claude cancel\` — cancel in-flight agent work
+- If acpx is NOT installed but \`claude\` is: Use \`claude -p "task"\` as fallback
 - For non-coding tasks: Use the Task tool (new thread) as usual.
 **Hierarchy of task delegation** (prefer higher methods):
 1. **Do it yourself** — simple edits, searches, file operations. Just use your tools directly.
-2. **Coding agent** (Claude Code/Codex) — code-heavy tasks: bug fixes, features, refactoring. More capable than threads.
+2. **Coding agent via acpx** — code-heavy tasks: \`acpx claude exec "fix bug in X"\`. Creates structured, streamable output. More capable than threads.
 3. **New thread** (Task tool) — non-coding multi-step tasks, or when you need a separate conversational context.
 When using a coding agent, create a mission to track it, and log the agent's output as execution records. You are the **manager** — you decide the approach, delegate the work, and report results.`;
 
@@ -15538,6 +15544,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
             // Discover installed CLI agents
             const agentDefs = [
+                { name: 'acpx', bin: 'acpx', type: 'orchestrator', icon: '🔗' },
                 { name: 'Claude Code', bin: 'claude', type: 'coding', icon: '🤖' },
                 { name: 'Codex', bin: 'codex', type: 'coding', icon: '🧬' },
                 { name: 'OpenCode', bin: 'opencode', type: 'coding', icon: '💻' },
