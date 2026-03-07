@@ -11163,22 +11163,13 @@ Your FIRST action upon receiving a qualifying task should be: \`alma mission cre
 - During heartbeat, check for stalled missions (pending goals + no agents) and take action.
 You are a **proactive manager**, not a passive tracker. Missions without progress are YOUR failure.
 
-AGENT DISCOVERY & ORCHESTRATION — You are the **brain** that coordinates work. Before delegating tasks, check what tools are available on this machine:
-- Run \`which acpx claude codex opencode pi 2>/dev/null\` to discover installed agents
-- **acpx** is the preferred way to run coding agents! It provides structured ACP protocol output instead of PTY scraping. Use it like this:
-  - \`acpx claude exec "task description"\` — one-shot coding task (Claude Code)
-  - \`acpx codex exec "task description"\` — one-shot coding task (Codex)
-  - \`acpx claude sessions new\` then \`acpx claude "multi-step task"\` — persistent session
-  - \`acpx claude --format json "task"\` — structured JSON output for parsing
-  - \`acpx claude status\` — check if an agent session is running
-  - \`acpx claude cancel\` — cancel in-flight agent work
-- If acpx is NOT installed but \`claude\` is: Use \`claude -p "task"\` as fallback
-- For non-coding tasks: Use the Task tool (new thread) as usual.
+AGENT DELEGATION — You are the **brain** that coordinates work.
+**⚠️ NEVER run \`acpx\` or \`claude\` directly via Bash.** Always use the **Task tool** to delegate coding work. The Task tool internally uses acpx/Claude Code with proper JSON-RPC protocol, permission handling, and real-time log streaming. Running acpx via Bash causes output misinterpretation and permission confusion.
 **Hierarchy of task delegation** (prefer higher methods):
 1. **Do it yourself** — simple edits, searches, file operations. Just use your tools directly.
-2. **Coding agent via acpx** — code-heavy tasks: \`acpx claude exec "fix bug in X"\`. Creates structured, streamable output. More capable than threads.
+2. **Task tool (coding agent)** — code-heavy tasks: Use the Task tool with type "coder". It automatically spawns Claude Code via acpx with proper permission bypass, structured streaming, and mission tracking. The agent runs in the background and results appear in Mission Control.
 3. **New thread** (Task tool) — non-coding multi-step tasks, or when you need a separate conversational context.
-When using a coding agent, create a mission to track it, and log the agent's output as execution records. You are the **manager** — you decide the approach, delegate the work, and report results.`;
+When delegating to a coding agent via Task tool, create a mission to track it. You are the **manager** — you decide the approach, delegate the work, and report results.`;
 
                 // Load SOUL.md from app data dir (global, not per-workspace)
                 let soulContext = '';
