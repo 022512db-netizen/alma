@@ -393,9 +393,178 @@ function ActivityTimeline({ logs }: { logs: MissionLog[] }) {
     );
 }
 
+// ─── Agent Live Card ────────────────────────────────────────
+
+interface AgentTaskDetail {
+    task: { id: string; status: string; description: string; createdAt: string; result?: { success: boolean; result: string; error?: string } };
+    messages: Array<{ role: string; content: string; timestamp?: string }>;
+}
+
+function AgentLiveCard({
+    agent,
+    goalId,
+    goals,
+}: {
+    agent: { taskId: string; role: string; assignedAt: string; goalId?: number };
+    goalId?: number;
+    goals: Array<{ id: string | number; text: string; status: string }>;
+}) {
+    const [detail, setDetail] = useState<AgentTaskDetail | null>(null);
+    const [expanded, setExpanded] = useState(false);
+    const logRef = useCallback((el: HTMLDivElement | null) => {
+        if (el) el.scrollTop = el.scrollHeight;
+    }, []);
+
+    const goal = goalId !== undefined ? goals.find(g => String(g.id) === String(goalId)) : undefined;
+    const isRunning = detail?.task?.status === 'running' || detail?.task?.status === 'created';
+
+    useEffect(() => {
+        let cancelled = false;
+        const fetchDetail = async () => {
+            try {
+                let baseURL = '';
+                if (window.apiServer?.getInfo) {
+                    const info = await window.apiServer.getInfo();
+                    baseURL = info.baseURL || '';
+                }
+                if (!baseURL) baseURL = 'http://localhost:23001';
+                const res = await fetch(`${baseURL}/api/agents/tasks/${agent.taskId}`);
+                if (res.ok && !cancelled) setDetail(await res.json());
+            } catch {
+                /* ignore */
+            }
+        };
+        fetchDetail();
+        // Poll faster for running tasks
+        const ms = isRunning ? 3_000 : 10_000;
+        const interval = setInterval(fetchDetail, ms);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [agent.taskId, isRunning]);
+
+    const statusColor =
+        detail?.task?.status === 'completed'
+            ? detail?.task?.result?.success
+                ? 'text-emerald-400 border-emerald-500/30'
+                : 'text-red-400 border-red-500/30'
+            : isRunning
+              ? 'text-cyan-400 border-cyan-500/30 animate-pulse'
+              : 'text-slate-500 border-slate-600/30';
+
+    return (
+        <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] overflow-hidden">
+            <button
+                onClick={() => setExpanded(!expanded)}
+                className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-white/[0.02] transition-colors"
+            >
+                <div className="flex items-center gap-2.5">
+                    <div className={`w-2 h-2 rounded-full border-2 ${statusColor}`} />
+                    <div className="text-left">
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs text-slate-300">{agent.role || 'Agent'}</span>
+                            <span className="text-[10px] font-mono text-slate-600">{agent.taskId.substring(0, 8)}</span>
+                            {goal && (
+                                <span className="text-[10px] text-slate-500">
+                                    Goal #{goalId}: {goal.text.substring(0, 40)}
+                                    {goal.text.length > 40 ? '…' : ''}
+                                </span>
+                            )}
+                        </div>
+                        <div className="text-[10px] text-slate-600">
+                            {detail?.task?.status ?? 'loading'} · {formatTimestamp(agent.assignedAt)}
+                            {detail?.messages?.length ? ` · ${detail.messages.length} messages` : ''}
+                        </div>
+                    </div>
+                </div>
+                <ChevronDown className={`w-3.5 h-3.5 text-slate-600 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+            </button>
+            {expanded && detail && (
+                <div ref={logRef} className="border-t border-white/[0.04] max-h-64 overflow-y-auto px-3 py-2 space-y-1.5 bg-black/20">
+                    {detail.task.description && (
+                        <div className="text-[10px] text-slate-500 italic border-b border-white/[0.04] pb-1.5 mb-1.5">
+                            Prompt: {detail.task.description.substring(0, 200)}
+                            {detail.task.description.length > 200 ? '…' : ''}
+                        </div>
+                    )}
+                    {detail.messages.length > 0 ? (
+                        detail.messages.map((msg, i) => (
+                            <div
+                                key={i}
+                                className={`text-[11px] font-mono leading-relaxed whitespace-pre-wrap ${
+                                    msg.role === 'assistant' ? 'text-cyan-300/80' : msg.role === 'system' ? 'text-amber-400/60' : 'text-slate-400'
+                                }`}
+                            >
+                                <span className="text-[9px] text-slate-600">[{msg.role}]</span> {msg.content.substring(0, 2000)}
+                            </div>
+                        ))
+                    ) : isRunning ? (
+                        <div className="text-[10px] text-cyan-400/50 animate-pulse">Agent is working…</div>
+                    ) : (
+                        <div className="text-[10px] text-slate-600">No messages</div>
+                    )}
+                    {detail.task.result && (
+                        <div
+                            className={`mt-2 pt-2 border-t border-white/[0.04] text-[10px] ${
+                                detail.task.result.success ? 'text-emerald-400/80' : 'text-red-400/80'
+                            }`}
+                        >
+                            {detail.task.result.success ? '✅ ' : '❌ '}
+                            {(detail.task.result.result || detail.task.result.error || '').substring(0, 500)}
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
 // ─── Main Detail ────────────────────────────────────────────
 
-export function MissionDetail({ mission, onBack }: { mission: Mission; onBack: () => void }) {
+export function MissionDetail({ mission: initialMission, onBack }: { mission: Mission; onBack: () => void }) {
+    const [mission, setMission] = useState<Mission>(initialMission);
+
+    // Auto-refresh mission data every 5 seconds
+    useEffect(() => {
+        let cancelled = false;
+        const refresh = async () => {
+            try {
+                let baseURL = '';
+                if (window.apiServer?.getInfo) {
+                    const info = await window.apiServer.getInfo();
+                    baseURL = info.baseURL || '';
+                }
+                if (!baseURL) {
+                    for (const c of ['http://localhost:23001', 'http://localhost:23002']) {
+                        try {
+                            const r = await fetch(`${c}/api/health`, { signal: AbortSignal.timeout(1000) });
+                            if (r.ok) {
+                                baseURL = c;
+                                break;
+                            }
+                        } catch {
+                            /* next */
+                        }
+                    }
+                }
+                if (!baseURL || cancelled) return;
+                const res = await fetch(`${baseURL}/api/missions/${mission.id}`);
+                if (res.ok && !cancelled) {
+                    const data = await res.json();
+                    setMission(data);
+                }
+            } catch {
+                /* ignore */
+            }
+        };
+        const interval = setInterval(refresh, 5_000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [mission.id]);
+
     const completedGoals = mission.goals.filter(g => g.status === 'completed' || g.status === 'done').length;
     const pct = mission.goals.length > 0 ? (completedGoals / mission.goals.length) * 100 : 0;
 
@@ -475,26 +644,12 @@ export function MissionDetail({ mission, onBack }: { mission: Mission; onBack: (
                 </div>
             </Section>
 
-            {/* Agents */}
-            <Section title="Assigned Agents" icon={<Users className="w-4 h-4" />}>
+            {/* Agents with live logs */}
+            <Section title="Assigned Agents" icon={<Users className="w-4 h-4" />} defaultOpen>
                 {mission.agents.length > 0 ? (
-                    <div className="space-y-2">
+                    <div className="space-y-3">
                         {mission.agents.map(agent => (
-                            <div
-                                key={agent.taskId}
-                                className="flex items-center justify-between rounded-lg border border-white/[0.04] bg-white/[0.02] px-3 py-2"
-                            >
-                                <div className="flex items-center gap-2">
-                                    <div className="w-6 h-6 rounded-full bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center">
-                                        <Bot className="w-3 h-3 text-cyan-400" />
-                                    </div>
-                                    <div>
-                                        <span className="text-xs text-slate-300">{agent.role || 'Agent'}</span>
-                                        <div className="text-[10px] font-mono text-slate-600">{agent.taskId}</div>
-                                    </div>
-                                </div>
-                                <span className="text-[10px] text-slate-600">{formatTimestamp(agent.assignedAt)}</span>
-                            </div>
+                            <AgentLiveCard key={agent.taskId} agent={agent} goalId={agent.goalId} goals={mission.goals} />
                         ))}
                     </div>
                 ) : (

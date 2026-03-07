@@ -4404,7 +4404,7 @@ export class APIServer {
                     break;
                 }
                 case 'google': {
-                    const googleBaseURL = provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta';
+                    const googleBaseURL = (provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
                     const isCustomBaseURL = !!provider.baseURL;
                     try {
                         const response = await networkFetch(`${googleBaseURL}/models?key=${provider.apiKey}`);

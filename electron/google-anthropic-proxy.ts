@@ -428,7 +428,7 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
 
     // Construct the API URL
     // The plugin's custom fetch will handle URL transformation if needed
-    const baseUrl = options.baseUrl || 'https://generativelanguage.googleapis.com/v1beta';
+    const baseUrl = (options.baseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
     const endpoint = body.stream ? 'streamGenerateContent' : 'generateContent';
     const apiUrl = `${baseUrl}/models/${body.model}:${endpoint}`;
 

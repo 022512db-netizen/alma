@@ -10,6 +10,7 @@ export interface MissionAgent {
     taskId: string;
     role: string;
     assignedAt: string;
+    goalId?: number;
 }
 
 export interface MissionLog {
