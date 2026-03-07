@@ -2904,6 +2904,12 @@ export class APIServer {
         this.app.get('/api/gallery/images', this.getGalleryImages.bind(this));
         this.app.get('/api/gallery/images/:id', this.getGalleryImageById.bind(this));
 
+        // Mission Control routes
+        this.app.get('/api/missions', this.getMissions.bind(this));
+        this.app.get('/api/missions/stats', this.getMissionStats.bind(this));
+        this.app.get('/api/missions/:id', this.getMission.bind(this));
+        this.app.get('/api/missions/:id/comms', this.getMissionComms.bind(this));
+
         // Prompt Apps routes
         this.app.get('/api/prompt-apps', this.getPromptApps.bind(this));
         this.app.post('/api/prompt-apps', this.createPromptApp.bind(this));
@@ -15360,6 +15366,87 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         } catch (error) {
             console.error('Error getting gallery image:', error);
             res.status(500).json({ error: 'Failed to get gallery image' });
+        }
+    }
+
+    // Mission Control API
+    private getMissionsDir(): string {
+        return path.join(os.homedir(), '.config', 'alma', 'missions');
+    }
+
+    private readMissionsFile(): any[] {
+        const filePath = path.join(this.getMissionsDir(), 'missions.json');
+        if (!fs.existsSync(filePath)) return [];
+        try {
+            return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+        } catch {
+            return [];
+        }
+    }
+
+    private getMissions(_req: express.Request, res: express.Response) {
+        try {
+            const missions = this.readMissionsFile();
+            res.json(missions);
+        } catch (error) {
+            console.error('Error reading missions:', error);
+            res.status(500).json({ error: 'Failed to read missions' });
+        }
+    }
+
+    private getMissionStats(_req: express.Request, res: express.Response) {
+        try {
+            const missions = this.readMissionsFile();
+            const stats = {
+                total: missions.length,
+                active: missions.filter((m: any) => m.status === 'active').length,
+                completed: missions.filter((m: any) => m.status === 'completed').length,
+                cancelled: missions.filter((m: any) => m.status === 'cancelled').length,
+                totalGoals: missions.reduce((sum: number, m: any) => sum + (m.goals?.length || 0), 0),
+                completedGoals: missions.reduce((sum: number, m: any) => sum + (m.goals?.filter((g: any) => g.status === 'completed').length || 0), 0),
+                totalAgents: missions.reduce((sum: number, m: any) => sum + (m.agents?.length || 0), 0),
+            };
+            res.json(stats);
+        } catch (error) {
+            console.error('Error getting mission stats:', error);
+            res.status(500).json({ error: 'Failed to get mission stats' });
+        }
+    }
+
+    private getMission(req: express.Request, res: express.Response) {
+        try {
+            const missions = this.readMissionsFile();
+            const mission = missions.find((m: any) => m.id === req.params.id);
+            if (!mission) {
+                return res.status(404).json({ error: 'Mission not found' });
+            }
+            res.json(mission);
+        } catch (error) {
+            console.error('Error getting mission:', error);
+            res.status(500).json({ error: 'Failed to get mission' });
+        }
+    }
+
+    private getMissionComms(req: express.Request, res: express.Response) {
+        try {
+            const commsFile = path.join(this.getMissionsDir(), `${req.params.id}.comms.jsonl`);
+            if (!fs.existsSync(commsFile)) {
+                return res.json([]);
+            }
+            const lines = fs.readFileSync(commsFile, 'utf-8').split('\n').filter(Boolean);
+            const comms = lines
+                .map((line: string) => {
+                    try {
+                        return JSON.parse(line);
+                    } catch {
+                        return null;
+                    }
+                })
+                .filter(Boolean);
+            res.json(comms);
+        } catch (error) {
+            console.error('Error getting mission comms:', error);
+            res.status(500).json({ error: 'Failed to get mission comms' });
         }
     }
 

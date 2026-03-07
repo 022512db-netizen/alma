@@ -67,6 +67,10 @@ interface Window {
         navigateToThread: (threadId: string) => Promise<string>;
         onNavigateToImage: (callback: (imageId: string) => void) => () => void;
     };
+    missionControlWindow: {
+        open: () => Promise<string>;
+        close: () => Promise<void>;
+    };
     lightboxWindow: {
         open: (params: {
             images: Array<{

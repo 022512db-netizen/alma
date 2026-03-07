@@ -99,6 +99,7 @@ export default defineConfig({
                     'prompt-app-runner': path.resolve(__dirname, 'prompt-app-runner.html'),
                     livecoding: path.resolve(__dirname, 'livecoding.html'),
                     share: path.resolve(__dirname, 'share.html'),
+                    'mission-control': path.resolve(__dirname, 'mission-control.html'),
                 },
             },
         },

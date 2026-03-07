@@ -116,6 +116,12 @@ contextBridge.exposeInMainWorld('galleryWindow', {
     },
 });
 
+// Expose mission control window API
+contextBridge.exposeInMainWorld('missionControlWindow', {
+    open: () => ipcRenderer.invoke('mission-control-window-open'),
+    close: () => ipcRenderer.invoke('mission-control-window-close'),
+});
+
 interface GalleryImageMeta {
     id: string;
     mediaType: string;

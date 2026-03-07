@@ -188,6 +188,7 @@ let win: BrowserWindow | null;
 let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
+let missionControlWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
 let liveCodingWin: BrowserWindow | null = null;
 let shareWin: BrowserWindow | null = null;
@@ -1235,6 +1236,65 @@ ipcMain.handle('gallery-navigate-to-thread', (_, threadId: string) => {
         return 'navigated';
     }
     return 'failed';
+});
+
+// Mission Control window management IPC handlers
+ipcMain.handle('mission-control-window-open', async () => {
+    await app.whenReady();
+
+    if (missionControlWin && !missionControlWin.isDestroyed()) {
+        missionControlWin.focus();
+        return 'focused';
+    }
+
+    const isMacMC = process.platform === 'darwin';
+
+    missionControlWin = new BrowserWindow({
+        width: 1100,
+        height: 750,
+        minWidth: 700,
+        minHeight: 500,
+        title: 'Mission Control',
+        transparent: isMacMC,
+        backgroundColor: isMacMC ? undefined : '#0a0e17',
+        modal: false,
+        resizable: true,
+        autoHideMenuBar: true,
+        titleBarStyle: isMacMC ? 'hiddenInset' : 'hidden',
+        trafficLightPosition: isMacMC ? { x: -100, y: -100 } : undefined,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    if (VITE_DEV_SERVER_URL) {
+        missionControlWin.loadURL(`${VITE_DEV_SERVER_URL}/mission-control.html`);
+    } else {
+        missionControlWin.loadFile(path.join(RENDERER_DIST, 'mission-control.html'));
+    }
+
+    missionControlWin.webContents.once('did-finish-load', () => {
+        if (missionControlWin && !missionControlWin.isDestroyed()) {
+            applyLiquidGlassEffect(missionControlWin);
+        }
+    });
+
+    missionControlWin.on('closed', () => {
+        missionControlWin = null;
+    });
+
+    setupContextMenu(missionControlWin);
+
+    return 'opened';
+});
+
+ipcMain.handle('mission-control-window-close', () => {
+    if (missionControlWin && !missionControlWin.isDestroyed()) {
+        missionControlWin.close();
+    }
 });
 
 // Share window handlers
