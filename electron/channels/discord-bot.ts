@@ -71,6 +71,23 @@ export class DiscordBot {
     private onCommand: (channelId: string, userId: string, command: string, args: string) => void;
     private onShouldRespond: (channelId: string, senderName: string, text: string, history: GroupMessage[]) => Promise<boolean>;
 
+    /** Get OpenAI API key from providers database for Whisper transcription */
+    private getOpenAIApiKey(): string | null {
+        try {
+            const dbPath = path.join(os.homedir(), 'Library', 'Application Support', 'alma', 'chat_threads.db');
+            if (!fs.existsSync(dbPath)) return null;
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const { execSync } = require('child_process');
+            const result = execSync(
+                `sqlite3 "${dbPath}" "SELECT api_key FROM providers WHERE type='openai' AND enabled=1 AND api_key != '' AND api_key != 'dummy' LIMIT 1;"`,
+                { encoding: 'utf-8', timeout: 5000 }
+            ).trim();
+            return result || null;
+        } catch {
+            return null;
+        }
+    }
+
     constructor(
         token: string,
         opts: {
@@ -211,18 +228,38 @@ export class DiscordBot {
             }
         }
 
-        // Transcribe audio attachments with Whisper
+        // Transcribe audio attachments with OpenAI Whisper API (fast, reliable)
+        // Falls back to local whisper CLI if no API key available
         const transcriptions: string[] = [];
         for (const audioPath of audioPaths) {
             try {
+                // Try OpenAI Whisper API first
+                const openaiKey = this.getOpenAIApiKey();
+                if (openaiKey) {
+                    // eslint-disable-next-line @typescript-eslint/no-var-requires
+                    const { execSync: execSyncWhisper } = require('child_process');
+                    const result = execSyncWhisper(
+                        `curl -s -X POST https://api.openai.com/v1/audio/transcriptions -H "Authorization: Bearer ${openaiKey}" -F "file=@${audioPath}" -F "model=whisper-1" -F "language=zh"`,
+                        { encoding: 'utf-8', timeout: 30000 }
+                    );
+                    const resp = { ok: true, json: async () => JSON.parse(result) };
+                    if (resp.ok) {
+                        const data = (await resp.json()) as { text?: string };
+                        if (data.text?.trim()) {
+                            transcriptions.push(data.text.trim());
+                            continue;
+                        }
+                    }
+                }
+                // Fallback to local whisper CLI
                 // eslint-disable-next-line @typescript-eslint/no-var-requires
                 const { execSync } = require('child_process');
                 execSync(`whisper "${audioPath}" --model turbo --language zh --output_format txt --output_dir /tmp 2>/dev/null`, {
-                    timeout: 60000,
+                    timeout: 180000, // 3 min (model download + transcribe)
                     encoding: 'utf-8',
                 });
-                const txtPath = audioPath.replace(/\.[^.]+$/, '.txt');
                 const tmpTxtPath = path.join('/tmp', path.basename(audioPath).replace(/\.[^.]+$/, '.txt'));
+                const txtPath = audioPath.replace(/\.[^.]+$/, '.txt');
                 const transcriptFile = fs.existsSync(tmpTxtPath) ? tmpTxtPath : txtPath;
                 if (fs.existsSync(transcriptFile)) {
                     const transcript = fs.readFileSync(transcriptFile, 'utf-8').trim();
@@ -230,8 +267,8 @@ export class DiscordBot {
                         transcriptions.push(transcript);
                     }
                 }
-            } catch {
-                // Whisper failed, ignore
+            } catch (err) {
+                botDebugLog(`[DiscordBot] Whisper transcription failed for ${audioPath}: ${err}`);
             }
         }
 
