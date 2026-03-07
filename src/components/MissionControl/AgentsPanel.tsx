@@ -245,11 +245,42 @@ export function AgentsPanel() {
     const [isLoading, setIsLoading] = useState(true);
     const [lastRefresh, setLastRefresh] = useState(new Date());
 
+    const [baseURL, setBaseURL] = useState('');
+
+    const resolveBaseURL = useCallback(async (): Promise<string> => {
+        if (baseURL) return baseURL;
+        try {
+            if (window.apiServer?.getInfo) {
+                const info = await window.apiServer.getInfo();
+                if (info.baseURL) {
+                    setBaseURL(info.baseURL);
+                    return info.baseURL;
+                }
+            }
+        } catch {
+            /* ignore */
+        }
+        // Fallback
+        const candidates = ['http://localhost:23001', `${window.location.protocol}//${window.location.host}`];
+        for (const c of candidates) {
+            try {
+                const r = await fetch(`${c}/api/agents`, { signal: AbortSignal.timeout(2000) });
+                if (r.ok) {
+                    setBaseURL(c);
+                    return c;
+                }
+            } catch {
+                /* try next */
+            }
+        }
+        return '';
+    }, [baseURL]);
+
     const fetchData = useCallback(async () => {
         try {
-            const info = await window.apiServer.getInfo();
-            if (!info.baseURL) return;
-            const res = await fetch(`${info.baseURL}/api/agents`);
+            const url = await resolveBaseURL();
+            if (!url) return;
+            const res = await fetch(`${url}/api/agents`);
             if (res.ok) {
                 setData(await res.json());
                 setLastRefresh(new Date());
@@ -259,7 +290,7 @@ export function AgentsPanel() {
         } finally {
             setIsLoading(false);
         }
-    }, []);
+    }, [resolveBaseURL]);
 
     useEffect(() => {
         fetchData();

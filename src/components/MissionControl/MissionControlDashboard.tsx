@@ -116,10 +116,31 @@ export function MissionControlDashboard() {
     useEffect(() => {
         const init = async () => {
             try {
-                const info = await window.apiServer.getInfo();
-                if (info.baseURL) {
-                    setBaseURL(info.baseURL);
-                    fetchData(info.baseURL);
+                let url = '';
+                if (window.apiServer?.getInfo) {
+                    const info = await window.apiServer.getInfo();
+                    url = info.baseURL || '';
+                }
+                // Fallback: try common dev/prod URLs
+                if (!url) {
+                    const candidates = ['http://localhost:23001', `${window.location.protocol}//${window.location.host}`];
+                    for (const c of candidates) {
+                        try {
+                            const r = await fetch(`${c}/api/missions`, { signal: AbortSignal.timeout(2000) });
+                            if (r.ok) {
+                                url = c;
+                                break;
+                            }
+                        } catch {
+                            /* try next */
+                        }
+                    }
+                }
+                if (url) {
+                    setBaseURL(url);
+                    fetchData(url);
+                } else {
+                    setIsLoading(false);
                 }
             } catch (err) {
                 console.error('Error initializing mission control:', err);
