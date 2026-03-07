@@ -4504,7 +4504,7 @@ Environment:
             const goals = goalsIdx >= 0 ? args.slice(goalsIdx + 1).map((g, i) => ({ id: i + 1, text: g, status: 'pending' })) : [];
             const id = 'm-' + Date.now().toString(36);
             const mission = {
-                id, description: desc, status: 'active', goals, agents: [], logs: [],
+                id, description: desc, status: 'pending', goals, agents: [], logs: [],
                 createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
                 completedAt: null, summary: null,
             };
@@ -4579,6 +4579,19 @@ Environment:
             mission.updatedAt = new Date().toISOString();
             saveMissions(missions);
             console.log(`Agent ${args[agentIdx + 1]} assigned to ${mid}`);
+            return;
+        }
+
+        if (subcmd === 'activate' || subcmd === 'start') {
+            const mid = args[2];
+            if (!mid) { console.error(`Usage: alma mission activate <missionId>`); process.exit(1); }
+            const missions = loadMissions();
+            const mission = missions.find(m => m.id === mid);
+            if (!mission) { console.error(`Mission ${mid} not found`); process.exit(1); }
+            mission.status = 'active';
+            mission.updatedAt = new Date().toISOString();
+            saveMissions(missions);
+            console.log(`Mission ${mid} → active`);
             return;
         }
 

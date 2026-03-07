@@ -15399,6 +15399,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             const missions = this.readMissionsFile();
             const stats = {
                 total: missions.length,
+                pending: missions.filter((m: any) => m.status === 'pending').length,
                 active: missions.filter((m: any) => m.status === 'active').length,
                 completed: missions.filter((m: any) => m.status === 'completed').length,
                 cancelled: missions.filter((m: any) => m.status === 'cancelled').length,

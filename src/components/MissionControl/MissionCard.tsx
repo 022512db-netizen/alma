@@ -20,7 +20,7 @@ export interface MissionLog {
 export interface Mission {
     id: string;
     description: string;
-    status: 'active' | 'completed' | 'cancelled';
+    status: 'pending' | 'active' | 'completed' | 'cancelled';
     goals: MissionGoal[];
     agents: MissionAgent[];
     logs: MissionLog[];
@@ -31,6 +31,11 @@ export interface Mission {
 }
 
 const statusConfig = {
+    pending: {
+        label: 'PENDING',
+        dotClass: 'bg-amber-400',
+        badgeClass: 'border-amber-500/40 text-amber-400 bg-amber-500/10',
+    },
     active: {
         label: 'ACTIVE',
         dotClass: 'bg-cyan-400 animate-pulse',

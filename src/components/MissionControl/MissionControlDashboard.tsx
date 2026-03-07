@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Rocket, Activity, CheckCircle2, XCircle, Target, RefreshCw } from 'lucide-react';
+import { Rocket, Activity, CheckCircle2, XCircle, Clock, Target, RefreshCw } from 'lucide-react';
 import { MissionCard, type Mission } from './MissionCard';
 import { MissionDetail } from './MissionDetail';
 
 interface MissionStats {
     total: number;
+    pending: number;
     active: number;
     completed: number;
     cancelled: number;
@@ -25,6 +26,14 @@ interface KanbanColumnDef {
 }
 
 const columns: KanbanColumnDef[] = [
+    {
+        key: 'pending',
+        label: 'Pending',
+        icon: <Clock className="w-3.5 h-3.5" />,
+        dotClass: 'bg-amber-400',
+        countKey: 'pending',
+        emptyText: 'No pending missions',
+    },
     {
         key: 'active',
         label: 'Active',
@@ -148,7 +157,7 @@ export function MissionControlDashboard() {
     }
 
     // Group missions by status
-    const grouped: Record<Mission['status'], Mission[]> = { active: [], completed: [], cancelled: [] };
+    const grouped: Record<Mission['status'], Mission[]> = { pending: [], active: [], completed: [], cancelled: [] };
     for (const m of missions) {
         if (grouped[m.status]) grouped[m.status].push(m);
     }

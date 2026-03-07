@@ -8,6 +8,7 @@ const goalStatusIcon = {
 };
 
 const statusBadge = {
+    pending: 'border-amber-500/40 text-amber-400 bg-amber-500/10',
     active: 'border-cyan-500/40 text-cyan-400 bg-cyan-500/10',
     completed: 'border-emerald-500/40 text-emerald-400 bg-emerald-500/10',
     cancelled: 'border-red-500/40 text-red-400 bg-red-500/10',
