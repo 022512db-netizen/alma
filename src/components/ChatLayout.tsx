@@ -159,11 +159,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
     const applyThreadUpdate = useCallback(
         (mutator: (thread: ChatThreadWithMessages) => ChatThreadWithMessages) => {
-            setCurrentThread(prevThread => {
-                if (!prevThread) return prevThread;
-                const nextThread = mutator(prevThread);
-                if (!nextThread || nextThread === prevThread) return prevThread;
-                return applyPendingDeletions(nextThread);
+            const _t0 = performance.now();
+            startTransition(() => {
+                setCurrentThread(prevThread => {
+                    if (!prevThread) return prevThread;
+                    const nextThread = mutator(prevThread);
+                    if (!nextThread || nextThread === prevThread) return prevThread;
+                    console.log(`[PERF] applyThreadUpdate: mutator ran in ${(performance.now() - _t0).toFixed(1)}ms`);
+                    return applyPendingDeletions(nextThread);
+                });
             });
         },
         [applyPendingDeletions]
@@ -494,6 +498,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
             // Handle message_added: preserve slotId from optimistic message at same position
             if (message.type === 'message_added') {
+                console.log(`[PERF] message_added received at ${performance.now().toFixed(1)}ms`);
                 const newMessage = message.data as ChatMessage;
 
                 // Always initialize delta accumulator (keeps state when user switches away and back)

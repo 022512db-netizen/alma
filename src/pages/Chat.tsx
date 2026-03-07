@@ -1849,6 +1849,7 @@ export function Chat({
 
     const sendMessage = async () => {
         if (!currentThread) return;
+        const _sendStart = performance.now();
 
         setGenerationError(null);
 
@@ -2094,6 +2095,12 @@ export function Chat({
         };
 
         let shouldRollbackOptimistic = true;
+
+        console.log(`[PERF] sendMessage: setup + optimistic update took ${(performance.now() - _sendStart).toFixed(1)}ms`);
+        // Schedule a check after React renders to measure total render time
+        requestAnimationFrame(() => {
+            console.log(`[PERF] sendMessage: first frame after send at +${(performance.now() - _sendStart).toFixed(1)}ms`);
+        });
 
         try {
             // Ensure we follow bottom when sending and streaming

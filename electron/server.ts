@@ -10163,6 +10163,7 @@ ${memoryList}`;
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
         let savedUserMessageId: string | undefined;
+        const _genStart = Date.now();
 
         // Step 1: If new message mode, save the user message to the database
         if (userMessage) {
@@ -10224,6 +10225,8 @@ ${memoryList}`;
                 }
             }
         }
+
+        console.log(`[PERF] generateChatResponse: user message save took ${Date.now() - _genStart}ms`);
 
         // Step 2: Read messages from database for generation
         // Use getThreadWithMessages to get only messages in the active path (handles branching correctly)
@@ -10443,6 +10446,8 @@ ${memoryList}`;
 
         console.log(`[Workspace] Final workspacePath for thread ${threadId}: ${workspacePath || 'null'}`);
 
+        console.log(`[PERF] generateChatResponse: workspace setup took ${Date.now() - _genStart}ms`);
+
         // Start workspace snapshot creation concurrently (runs in parallel with analysis phase).
         // Must resolve before the LLM stream starts to capture the "before" state.
         // Store snapshot ID on the USER message so "rollback to this message" means:
@@ -10567,6 +10572,8 @@ ${memoryList}`;
                 }
                 const useAutoSkillSelection =
                     threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
+
+                console.log(`[PERF] generateChatResponse: pre-analysis setup took ${Date.now() - _genStart}ms`);
 
                 // Load skills (cached for 30s, see skillsManager)
                 // Load skills even when not using auto-selection, so always-inject skills are available
@@ -10696,6 +10703,7 @@ ${memoryList}`;
                     }),
                 ]);
 
+                console.log(`[PERF] generateChatResponse: parallel analysis completed at ${Date.now() - _genStart}ms`);
                 console.log('[ParallelAnalysis] All analyses completed');
 
                 // Ensure the snapshot is complete before starting the LLM stream
