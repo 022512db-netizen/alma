@@ -12,7 +12,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { createTask, listTasks, updateTaskResult } from '../tools/taskManager';
-import { executeAgentInBackgroundWithCurrentModel } from '../tools/agentExecutor';
+import { executeAgentInBackground } from '../tools/agentExecutor';
+import { getAIModelByProviderId } from '../ai-model';
+import { databaseService } from '../database-sqlite';
 
 // Types
 interface MissionGoal {
@@ -50,6 +52,21 @@ const MAX_RETRIES_PER_GOAL = 1;
 
 // State
 const goalRetries = new Map<string, number>(); // "missionId:goalId" → retry count
+
+async function getDefaultModel() {
+    try {
+        const settingsRow = databaseService.getSettings();
+        if (!settingsRow) return null;
+        const settings = JSON.parse(settingsRow.settingsData);
+        const defaultModelStr: string | undefined = settings?.chat?.defaultModel;
+        if (!defaultModelStr || !defaultModelStr.includes(':')) return null;
+        const [providerId, modelId] = defaultModelStr.split(':');
+        return await getAIModelByProviderId(providerId, modelId);
+    } catch (err) {
+        console.error('[MissionExecutor] Failed to get default model:', err);
+        return null;
+    }
+}
 
 function getMissionsPath(): string {
     return path.join(os.homedir(), '.config', 'alma', 'missions', 'missions.json');
@@ -197,7 +214,7 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
     return changed;
 }
 
-function spawnAgentForGoal(mission: Mission, goal: MissionGoal): boolean {
+async function spawnAgentForGoal(mission: Mission, goal: MissionGoal): Promise<boolean> {
     const prompt = buildPromptForGoal(mission, goal);
     const task = createTask(`[${mission.id}] Goal #${goal.id}: ${goal.text.substring(0, 80)}`, prompt, 'coder');
 
@@ -213,14 +230,17 @@ function spawnAgentForGoal(mission: Mission, goal: MissionGoal): boolean {
     goal.status = 'in-progress';
     logMission(mission, `Spawned agent ${task.id.substring(0, 8)} for Goal #${goal.id}: ${goal.text.substring(0, 80)}`, 'agent-spawn', task.id);
 
-    // Execute agent in background
-    const started = executeAgentInBackgroundWithCurrentModel(task);
-    if (!started) {
+    // Get default model and execute agent
+    const model = await getDefaultModel();
+    if (!model) {
         goal.status = 'pending';
+        mission.agents.pop(); // Remove the agent entry we just added
         logMission(mission, `Failed to start agent for Goal #${goal.id} — no model available`, 'agent-fail');
-        console.error(`[MissionExecutor] Failed to start agent for ${mission.id} goal #${goal.id}`);
+        console.error(`[MissionExecutor] Failed to start agent for ${mission.id} goal #${goal.id} — no model`);
         return false;
     }
+
+    executeAgentInBackground(task, model);
 
     console.log(`[MissionExecutor] 🚀 Spawned agent ${task.id.substring(0, 8)} for ${mission.id} goal #${goal.id}`);
     return true;
@@ -259,7 +279,7 @@ function detectStuckAgents(missions: Mission[]): boolean {
 /**
  * Main execution loop — called on timer
  */
-export function executeMissionCycle(): void {
+export async function executeMissionCycle(): Promise<void> {
     const missions = readMissions();
     if (missions.length === 0) return;
 
@@ -295,7 +315,7 @@ export function executeMissionCycle(): void {
         const nextGoal = getNextPendingGoal(m);
         if (!nextGoal) continue;
 
-        if (spawnAgentForGoal(m, nextGoal)) {
+        if (await spawnAgentForGoal(m, nextGoal)) {
             changed = true;
         }
     }
@@ -313,18 +333,18 @@ export function startMissionExecutor(): void {
     console.log(`[MissionExecutor] Started — checking every ${CHECK_INTERVAL_MS / 1000}s`);
 
     // Run immediately on start
-    setTimeout(() => {
+    setTimeout(async () => {
         try {
-            executeMissionCycle();
+            await executeMissionCycle();
         } catch (err) {
             console.error('[MissionExecutor] Initial cycle failed:', err);
         }
     }, 15_000); // Wait 15s for server to be fully ready
 
     // Then run on interval
-    timer = setInterval(() => {
+    timer = setInterval(async () => {
         try {
-            executeMissionCycle();
+            await executeMissionCycle();
         } catch (err) {
             console.error('[MissionExecutor] Cycle failed:', err);
         }
