@@ -132,7 +132,20 @@ function logMission(mission: Mission, text: string, type?: string, agent?: strin
 }
 
 function getNextPendingGoal(mission: Mission): MissionGoal | undefined {
-    return mission.goals.find(g => g.status === 'pending');
+    return mission.goals.find(g => {
+        if (g.status !== 'pending') return false;
+
+        // Count how many agents have already attempted this goal
+        const attempts = mission.agents.filter(a => String(a.goalId) === String(g.id)).length;
+        if (attempts > MAX_RETRIES_PER_GOAL + 1) {
+            // Too many attempts — block this goal
+            g.status = 'blocked';
+            g.note = `Blocked after ${attempts} failed attempts`;
+            console.log(`[MissionExecutor] 🚫 Goal #${g.id} blocked after ${attempts} attempts`);
+            return false;
+        }
+        return true;
+    });
 }
 
 function getRunningAgentCount(mission: Mission): number {
@@ -306,7 +319,14 @@ function detectStuckAgents(missions: Mission[]): boolean {
             if (!task) {
                 const agentAge = Date.now() - new Date(agent.assignedAt).getTime();
                 if (agentAge > 60_000) {
-                    // Agent assigned >1min ago but task gone — treat as orphan
+                    // Check if another agent already completed this goal (don't reset a done goal)
+                    const otherCompleted = mission.agents.some(a => {
+                        if (String(a.goalId) !== String(agent.goalId) || a.taskId === agent.taskId) return false;
+                        const otherTask = allTasks.find(t => t.id === a.taskId);
+                        return otherTask?.status === 'completed' && otherTask?.result?.success;
+                    });
+                    if (otherCompleted) continue; // Another agent finished this goal, skip
+
                     goal.status = 'pending';
                     logMission(
                         mission,

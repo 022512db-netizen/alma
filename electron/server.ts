@@ -6733,6 +6733,9 @@ export class APIServer {
                 case 'custom':
                     baseUrl = provider.baseURL || '';
                     break;
+                case 'google':
+                    baseUrl = provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta';
+                    break;
                 case 'cloudflare-ai-gateway':
                     baseUrl = provider.baseURL || '';
                     break;
@@ -6782,7 +6785,16 @@ export class APIServer {
 
             console.log(`[Anthropic API] Proxying to ${baseUrl} (provider: ${provider.name}, model: ${targetModel})`);
 
-            await handleAnthropicApiRequest(req, res, baseUrl, apiKey);
+            // Google providers need special handling: use x-goog-api-key header instead of Bearer token
+            if (provider.type === 'google') {
+                const proxyOptions: ProxyOptions = {
+                    baseUrl,
+                    apiKey,
+                };
+                await handleAnthropicApiViaGoogle(req, res, proxyOptions);
+            } else {
+                await handleAnthropicApiRequest(req, res, baseUrl, apiKey);
+            }
         } catch (error) {
             console.error('[Anthropic API] Error:', error);
             res.status(500).json({
