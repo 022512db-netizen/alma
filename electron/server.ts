@@ -15723,6 +15723,15 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 // DB query may fail if thread doesn't exist
             }
 
+            // Merge DB messages with in-memory task messages (from appendTaskMessage)
+            const taskMessages = (task.messages ?? []).map(m => ({
+                role: m.role,
+                content: m.content?.substring(0, 2000) ?? '',
+                createdAt: m.timestamp,
+            }));
+            // Use task messages if DB messages are empty (acpx mode doesn't write to DB)
+            const allMessages = messages.length > 0 ? messages : taskMessages;
+
             res.json({
                 task: {
                     id: task.id,
@@ -15735,7 +15744,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     createdAt: task.createdAt,
                     updatedAt: task.updatedAt,
                 },
-                messages,
+                messages: allMessages,
             });
         } catch (error) {
             console.error('Error getting agent task detail:', error);
