@@ -9263,15 +9263,17 @@ export class APIServer {
             const sqlite = databaseService.getSqlite();
             if (!sqlite) return;
 
-            // Find messages with stuck tool states
+            // Find messages with stuck tool states (only recent — within last 30 minutes)
+            const cutoffTime = new Date(Date.now() - 30 * 60 * 1000).toISOString();
             const rows = sqlite
                 .prepare(
                     `SELECT id, message FROM chat_messages
-                     WHERE message LIKE '%"state":"input-available"%'
-                        OR message LIKE '%"state":"input-streaming"%'
+                     WHERE (message LIKE '%"state":"input-available"%'
+                        OR message LIKE '%"state":"input-streaming"%')
+                        AND created_at > ?
                      ORDER BY created_at DESC LIMIT 100`
                 )
-                .all() as Array<{ id: string; message: string }>;
+                .all(cutoffTime) as Array<{ id: string; message: string }>;
 
             let fixed = 0;
             for (const row of rows) {
@@ -15005,11 +15007,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         this.initializeDefaultWorkspace();
         logServer('Default workspace initialized');
 
-        // Startup recovery: reset any threads stuck in isGenerating state
-        // This handles cases where the app crashed or was force-quit during generation
-        logServer('Checking for stuck generations...');
-        this.resetStuckGenerations();
-        logServer('Stuck generations check complete');
+        // Note: resetStuckGenerations is called AFTER cleanupStaleToolStates (in server listen callback)
+        // to properly detect "Interrupted (app restarted)" tool states
+        logServer('Startup recovery will run after server is ready');
 
         // Initialize model capabilities cache and MCP client in background (don't block app startup)
         logServer('Starting background initializations...');
@@ -15149,6 +15149,10 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
 
                 // Cleanup stale tool states from previous crashes/restarts
                 this.cleanupStaleToolStates();
+
+                // Startup recovery: detect interrupted tasks and resume them
+                // Must run AFTER cleanupStaleToolStates so we can detect "Interrupted (app restarted)" markers
+                this.resetStuckGenerations();
 
                 // Start background usage data migration if needed
                 this.startBackgroundUsageMigrationIfNeeded();
