@@ -17,20 +17,33 @@ import { getAIModelByProviderId } from '../ai-model';
 import { databaseService } from '../database-sqlite';
 import type { UIMessage } from 'ai';
 
+// Thread notification callback — injected by server.ts with WebSocket broadcast support
+type ThreadNotifier = (threadId: string, message: UIMessage) => void;
+let threadNotifier: ThreadNotifier | null = null;
+
+export function setThreadNotifier(notifier: ThreadNotifier): void {
+    threadNotifier = notifier;
+}
+
 /**
  * Inject a mission progress message into the originating chat thread.
- * Shows up as an assistant message in the conversation.
+ * Uses the injected notifier which handles both DB write and WebSocket broadcast.
  */
 function notifyThread(threadId: string | undefined, text: string): void {
-    if (!threadId) return;
+    if (!threadId || !threadNotifier) return;
     try {
         const uiMessage: UIMessage = {
             id: `mission-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             role: 'assistant',
-            parts: [{ type: 'text', text }],
+            parts: [
+                {
+                    type: 'text',
+                    text,
+                },
+            ],
             createdAt: new Date(),
         };
-        databaseService.addMessage(threadId, uiMessage, {});
+        threadNotifier(threadId, uiMessage);
         console.log(`[MissionExecutor] 💬 Notified thread ${threadId.substring(0, 8)}: ${text.substring(0, 60)}...`);
     } catch (err) {
         console.error('[MissionExecutor] Failed to notify thread:', err);

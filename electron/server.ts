@@ -19629,7 +19629,19 @@ ${result.logs}
     }
 
     private async initializeMissionExecutor(): Promise<void> {
-        const { startMissionExecutor } = await import('./services/missionExecutorService');
+        const { startMissionExecutor, setThreadNotifier } = await import('./services/missionExecutorService');
+
+        // Wire up real-time thread notification: mission events → WebSocket → chat UI
+        setThreadNotifier((threadId: string, uiMessage: UIMessage) => {
+            try {
+                const [savedMsg] = databaseService.addMessage(threadId, uiMessage, { appendToActivePath: true });
+                const forBroadcast = this.extractAndPersistImages(savedMsg);
+                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
+            } catch (err) {
+                console.error('[MissionExecutor] Thread notification failed:', err);
+            }
+        });
+
         startMissionExecutor();
     }
 
