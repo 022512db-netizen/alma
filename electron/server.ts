@@ -15729,8 +15729,13 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 content: m.content?.substring(0, 2000) ?? '',
                 createdAt: m.timestamp,
             }));
-            // Use DB messages if available, otherwise disk logs
-            const allMessages = messages.length > 0 ? messages : diskMessages;
+            // Fallback chain: DB messages → disk JSONL → in-memory task.messages
+            const memMessages = (task.messages ?? []).map(m => ({
+                role: m.role,
+                content: m.content?.substring(0, 2000) ?? '',
+                createdAt: m.timestamp,
+            }));
+            const allMessages = messages.length > 0 ? messages : diskMessages.length > 0 ? diskMessages : memMessages;
 
             res.json({
                 task: {
