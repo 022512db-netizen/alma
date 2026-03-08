@@ -634,41 +634,20 @@ export class DatabaseService {
         } catch {}
 
         // Migration: Remove NOT NULL from chat_messages.metadata
-        // SQLite can't ALTER COLUMN, so we recreate the table with the constraint removed.
+        // Instead of risky table recreation, just ensure NULLs are patched.
+        // The NOT NULL constraint in existing tables is harmless as long as we
+        // always provide metadata in INSERT statements (schema default handles new installs).
         try {
-            const msgCols = this.sqlite.prepare("PRAGMA table_info('chat_messages')").all() as { name: string; notnull: number }[];
-            const metaCol = msgCols.find(c => c.name === 'metadata');
-            if (metaCol && metaCol.notnull === 1) {
-                // Get the original CREATE TABLE statement from sqlite_master
-                const row = this.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_messages'").get() as
-                    | { sql: string }
-                    | undefined;
-                if (row?.sql) {
-                    // Replace "metadata TEXT NOT NULL DEFAULT '{}'" with "metadata TEXT DEFAULT '{}'"
-                    const newSql = row.sql.replace(/metadata\s+TEXT\s+NOT\s+NULL/i, 'metadata TEXT').replace('chat_messages', 'chat_messages_new');
-                    const colNames = msgCols.map(c => c.name).join(', ');
-
-                    this.sqlite.exec('PRAGMA foreign_keys=OFF');
-                    this.sqlite.exec('BEGIN TRANSACTION');
-                    this.sqlite.exec("UPDATE chat_messages SET metadata = '{}' WHERE metadata IS NULL");
-                    this.sqlite.exec(newSql);
-                    this.sqlite.exec(`INSERT INTO chat_messages_new (${colNames}) SELECT ${colNames} FROM chat_messages`);
-                    this.sqlite.exec('DROP TABLE chat_messages');
-                    this.sqlite.exec('ALTER TABLE chat_messages_new RENAME TO chat_messages');
-                    this.sqlite.exec('COMMIT');
-                    this.sqlite.exec('PRAGMA foreign_keys=ON');
-                    console.log('[DB] Migrated chat_messages: removed NOT NULL from metadata');
-                }
-            }
-        } catch (err) {
-            console.error('[DB] Failed to migrate chat_messages metadata:', err);
-            try {
-                this.sqlite.exec('ROLLBACK');
-            } catch {}
-            try {
-                this.sqlite.exec('PRAGMA foreign_keys=ON');
-            } catch {}
-        }
+            this.sqlite.exec("UPDATE chat_messages SET metadata = '{}' WHERE metadata IS NULL");
+        } catch {}
+        // Clean up any leftover temp table from a previous failed migration attempt
+        try {
+            this.sqlite.exec('DROP TABLE IF EXISTS chat_messages_new');
+        } catch {}
+        // Fix: if id column lost PRIMARY KEY from a prior migration, add index as workaround
+        try {
+            this.sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_id ON chat_messages(id)');
+        } catch {}
 
         try {
             this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN parent_id TEXT');
