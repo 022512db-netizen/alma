@@ -71,7 +71,7 @@ import { setSubagentContextForThread, clearSubagentContextForThread, type Subage
 import { setBashStreamingContextForThread, clearBashStreamingContextForThread, type BashStreamingContext } from './tools/bashStreamingContext';
 import { killAllForegroundProcesses } from './tools/shellManager';
 import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, ToolOutputStreamingDelta } from './streaming-delta-types';
-import { runWithWorkspaceAsync } from './tools/utils';
+import { runWithWorkspaceAsync, setHashlineEnabled } from './tools/utils';
 import { getSnapshotService } from './snapshotService';
 import { resolveWindowsAcpCommand } from './acp-utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
@@ -8456,7 +8456,6 @@ export class APIServer {
 
             // Update hashline edit mode if tools settings changed
             if (mergedSettings.tools) {
-                const { setHashlineEnabled } = await import('./tools/utils');
                 const toolsSettings = mergedSettings.tools as Record<string, unknown>;
                 setHashlineEnabled(toolsSettings.hashlineEdit === true);
                 console.log(`[Tools] Hashline edit mode ${toolsSettings.hashlineEdit ? 'enabled' : 'disabled'}`);
@@ -15248,7 +15247,6 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
                 // Load hashline edit mode setting
                 try {
-                    const { setHashlineEnabled } = await import('./tools/utils');
                     const hlSettings = databaseService.getSettings();
                     if (hlSettings?.settingsData) {
                         const parsed = JSON.parse(hlSettings.settingsData);
