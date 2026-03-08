@@ -592,24 +592,44 @@ export class CronService {
             throw new Error(`Thread ${threadId} not found`);
         }
 
-        const messageText = job.payload.systemEvent || job.payload.agentTurn || `[CronJob: ${job.name}]`;
+        const rawMessage = job.payload.systemEvent || job.payload.agentTurn || `[CronJob: ${job.name}]`;
+        const messageText = job.payload.deliverTo
+            ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to Telegram chat ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary. If there is NOTHING to report, output EXACTLY "(no output)" and nothing else.]`
+            : rawMessage;
 
-        // Only inject a system event into the thread — do NOT trigger LLM generation.
-        // The message will be seen by the model on the next user message or heartbeat.
-        const sqlite = databaseService.getSqlite();
-        if (!sqlite) throw new Error('Database not initialized');
+        // Resolve model for this thread
+        const settingsRow2 = databaseService.getSettings();
+        const settings2 = settingsRow2 ? JSON.parse(settingsRow2.settingsData) : {};
+        const model = job.payload.model || thread.model || settings2?.chat?.defaultModel;
+        if (!model) {
+            throw new Error('No model configured for main session cron job');
+        }
 
-        const now = new Date().toISOString();
-        const msgData = JSON.stringify({
-            role: 'user',
-            parts: [{ type: 'text', text: `[System Event - CronJob "${job.name}"]: ${messageText}` }],
-        });
-        sqlite
-            .prepare('INSERT INTO chat_messages (id, thread_id, message, metadata, created_at, updated_at, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .run(randomUUID(), threadId, msgData, '{}', now, now, now);
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+            throw new Error('WebSocket not connected — cannot trigger LLM generation');
+        }
 
-        console.log(`[CronService] Injected system event into thread ${threadId} (no LLM call)`);
-        this.recordRun(job.id, 'injected (main session, no LLM)', null);
+        // Track for response handling (reuse isolated tracking)
+        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id });
+
+        // Trigger LLM generation via WebSocket (same as isolated mode, but in existing thread)
+        this.ws.send(
+            JSON.stringify({
+                type: 'generate_response',
+                data: {
+                    threadId,
+                    model,
+                    userMessage: {
+                        role: 'user',
+                        parts: [{ type: 'text', text: `[System Event - CronJob "${job.name}"]: ${messageText}` }],
+                    },
+                    source: 'cron',
+                },
+            })
+        );
+
+        console.log(`[CronService] Main session job "${job.name}" triggered LLM in thread ${threadId} with model ${model}`);
+        this.recordRun(job.id, `triggered (main session, model: ${model})`, null);
     }
 
     /**
