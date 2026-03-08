@@ -77,8 +77,10 @@ function getSqliteVecLoadablePath(): string {
     throw new Error(`sqlite-vec extension not found. Tried paths: ${possiblePaths.join(', ')}`);
 }
 
-// Vector dimensions - OpenAI text-embedding-3-small uses 1536 dimensions
-const EMBEDDING_DIMENSIONS = 1536;
+// Default vector dimensions (OpenAI text-embedding-3-small)
+// This is only used as a fallback for initial table creation;
+// the table will be recreated with the correct dimensions on first use.
+const DEFAULT_EMBEDDING_DIMENSIONS = 1536;
 
 export interface EmbeddingProvider {
     type: 'openai' | 'google' | 'custom';
@@ -199,7 +201,7 @@ export class MemoryService {
         const createVectorTable = `
             CREATE VIRTUAL TABLE IF NOT EXISTS memory_embeddings USING vec0(
                 memory_id TEXT PRIMARY KEY,
-                embedding FLOAT[${EMBEDDING_DIMENSIONS}]
+                embedding FLOAT[${DEFAULT_EMBEDDING_DIMENSIONS}]
             )
         `;
 
@@ -236,6 +238,32 @@ export class MemoryService {
         }
 
         console.log('Memory tables created');
+    }
+
+    // Ensure the vector table has the correct dimensions for the given embedding.
+    // On a fresh install, the table is created with DEFAULT_EMBEDDING_DIMENSIONS (1536).
+    // If the user configured a model with different dimensions, we need to recreate
+    // the table before inserting the first embedding.
+    private ensureVectorTableDimensions(dimensions: number): void {
+        if (!this.sqlite) return;
+
+        // Check if the table has any rows - only safe to recreate when empty
+        const count = this.sqlite.prepare('SELECT COUNT(*) as cnt FROM memory_embeddings').get() as { cnt: number };
+        if (count.cnt > 0) {
+            // Table has data; don't recreate (the rebuild flow handles model changes
+            // when there are existing embeddings)
+            return;
+        }
+
+        // Drop and recreate with the correct dimensions
+        console.log(`[MemoryService] Recreating empty vector table with ${dimensions} dimensions (was ${DEFAULT_EMBEDDING_DIMENSIONS})`);
+        this.sqlite.exec('DROP TABLE IF EXISTS memory_embeddings');
+        this.sqlite.exec(`
+            CREATE VIRTUAL TABLE memory_embeddings USING vec0(
+                memory_id TEXT PRIMARY KEY,
+                embedding FLOAT[${dimensions}]
+            )
+        `);
     }
 
     // Get the stored embedding model
@@ -494,6 +522,9 @@ export class MemoryService {
             updatedAt: now,
         };
 
+        // Ensure vector table dimensions match the embedding
+        this.ensureVectorTableDimensions(embedding.length);
+
         // Insert into memories table
         const result = this.db.insert(memories).values(newMemory).returning().get();
 
@@ -512,6 +543,9 @@ export class MemoryService {
         if (!this.db || !this.sqlite) {
             throw new Error('MemoryService not initialized');
         }
+
+        // Ensure vector table dimensions match the query embedding
+        this.ensureVectorTableDimensions(queryEmbedding.length);
 
         const limit = options?.limit || 10;
         const threshold = options?.threshold || 0;
