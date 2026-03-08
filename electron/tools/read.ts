@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, assertFileExists } from './utils';
+import { resolveWorkspacePath, assertFileExists, isHashlineEnabled } from './utils';
 import { computeLineHash } from './hashline';
 
 const MAX_LINES = 2000;
@@ -50,15 +50,17 @@ export const readTool = tool<z.infer<typeof readInputSchema>, z.infer<typeof rea
         const endIdx = Math.min(totalLines, startIdx + effectiveLimit);
         const selected = allLines.slice(startIdx, endIdx);
 
-        // Format with hashline tags: LINE#HASH:content
-        const hashlined = selected.map((line, i) => {
-            const lineNum = startIdx + i + 1; // 1-indexed
-            const hash = computeLineHash(lineNum, line);
-            return `${lineNum}#${hash}:${line}`;
-        });
+        // Optionally format with hashline tags: LINE#HASH:content
+        const outputLines = isHashlineEnabled()
+            ? selected.map((line, i) => {
+                  const lineNum = startIdx + i + 1; // 1-indexed
+                  const hash = computeLineHash(lineNum, line);
+                  return `${lineNum}#${hash}:${line}`;
+              })
+            : selected;
 
         // Check byte size of selected content
-        let content = hashlined.join('\n');
+        let content = outputLines.join('\n');
         let truncatedByBytes = false;
         if (Buffer.byteLength(content, 'utf8') > MAX_BYTES) {
             const encoded = Buffer.from(content, 'utf8');

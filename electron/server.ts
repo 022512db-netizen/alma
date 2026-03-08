@@ -8454,6 +8454,14 @@ export class APIServer {
             // Return the parsed settings
             const result = JSON.parse(savedSettings.settingsData);
 
+            // Update hashline edit mode if tools settings changed
+            if (mergedSettings.tools) {
+                const { setHashlineEnabled } = await import('./tools/utils');
+                const toolsSettings = mergedSettings.tools as Record<string, unknown>;
+                setHashlineEnabled(toolsSettings.hashlineEdit === true);
+                console.log(`[Tools] Hashline edit mode ${toolsSettings.hashlineEdit ? 'enabled' : 'disabled'}`);
+            }
+
             // Broadcast settings update to all connected clients
             this.broadcastSettingsSync('settings_updated', result);
 
@@ -15237,6 +15245,20 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 // Startup recovery: detect interrupted tasks and resume them
                 // Must run AFTER cleanupStaleToolStates so we can detect "Interrupted (app restarted)" markers
                 this.resetStuckGenerations();
+
+                // Load hashline edit mode setting
+                try {
+                    const { setHashlineEnabled } = await import('./tools/utils');
+                    const hlSettings = databaseService.getSettings();
+                    if (hlSettings?.settingsData) {
+                        const parsed = JSON.parse(hlSettings.settingsData);
+                        const enabled = parsed?.tools?.hashlineEdit === true;
+                        setHashlineEnabled(enabled);
+                        if (enabled) console.log('[Tools] Hashline edit mode enabled');
+                    }
+                } catch (e) {
+                    console.error('[Tools] Failed to load hashline setting:', e);
+                }
 
                 // Start background usage data migration if needed
                 this.startBackgroundUsageMigrationIfNeeded();

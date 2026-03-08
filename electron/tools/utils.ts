@@ -18,6 +18,19 @@ export const WORKSPACE_ROOT = DEFAULT_WORKSPACE_ROOT;
 
 export const DEFAULT_MAX_BYTES = 200_000;
 
+// ============================================================================
+// Hashline edit mode toggle
+// ============================================================================
+let _hashlineEnabled = false;
+
+export function setHashlineEnabled(enabled: boolean): void {
+    _hashlineEnabled = enabled;
+}
+
+export function isHashlineEnabled(): boolean {
+    return _hashlineEnabled;
+}
+
 // Get the current workspace root (from AsyncLocalStorage or default)
 export function getWorkspaceRoot(): string {
     return workspaceStorage.getStore() || DEFAULT_WORKSPACE_ROOT;
@@ -119,7 +132,7 @@ export function formatDuration(start: number): number {
  * Note: z.coerce.boolean() can't be used because Boolean("false") === true in JS.
  */
 export function coercedBoolean() {
-    return z.preprocess((val) => {
+    return z.preprocess(val => {
         if (typeof val === 'string') {
             if (val === 'true') return true;
             if (val === 'false') return false;

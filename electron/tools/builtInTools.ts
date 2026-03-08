@@ -4,7 +4,7 @@ import { bashTool } from './bash';
 import { globTool } from './glob';
 import { grepTool } from './grep';
 import { readTool } from './read';
-import { editTool } from './edit';
+import { getEditTool } from './edit';
 import { writeTool } from './write';
 import { bashOutputTool } from './bashOutput';
 import { killShellTool } from './killShell';
@@ -53,7 +53,9 @@ const rawBuiltInTools = {
     // File operations
     Read: readTool,
     Write: writeTool,
-    Edit: editTool,
+    get Edit() {
+        return getEditTool();
+    },
     // File search
     Glob: globTool,
     Grep: grepTool,

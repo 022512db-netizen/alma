@@ -1,19 +1,198 @@
 import fs from 'node:fs/promises';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, relativeToWorkspace, assertFileExists } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace, assertFileExists, isHashlineEnabled } from './utils';
 import { applyHashlineEdits, HashlineMismatchError, type HashlineEdit, parseTag } from './hashline';
 
 // ============================================================================
-// Hashline Edit Tool
-//
-// Uses LINE#HASH references from read output instead of exact string matching.
-// Based on the hashline approach from oh-my-pi (can1357/oh-my-pi).
+// Fuzzy Matching Utilities (for str_replace mode, ported from avante.nvim)
 // ============================================================================
 
-const anchorSchema = z.string().describe('Line reference in LINE#ID format (e.g. "5#ZP") from the most recent read output');
+function normalizeLineEndings(str: string): string {
+    return str.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
 
-const editOpSchema = z.object({
+function trimTrailingSpace(str: string): string {
+    return str.replace(/[ \t\r]+$/, '');
+}
+
+function trimAllSpace(str: string): string {
+    return str.replace(/\s+/g, '');
+}
+
+function trimEscapes(str: string): string {
+    return str
+        .replace(/\/\/n/g, '/n')
+        .replace(/\/\/r/g, '/r')
+        .replace(/\/\/t/g, '/t')
+        .replace(/\/"/g, '"')
+        .replace(/\\"/g, '"')
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, '\r')
+        .replace(/\\t/g, '\t');
+}
+
+type CompareFn = (lineA: string, lineB: string) => boolean;
+
+function tryFindMatch(originalLines: string[], targetLines: string[], compareFn: CompareFn): { startLine: number; endLine: number } | null {
+    if (targetLines.length === 0) return null;
+    if (originalLines.length < targetLines.length) return null;
+    for (let i = 0; i <= originalLines.length - targetLines.length; i++) {
+        let match = true;
+        for (let j = 0; j < targetLines.length; j++) {
+            if (!compareFn(originalLines[i + j], targetLines[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return { startLine: i, endLine: i + targetLines.length - 1 };
+    }
+    return null;
+}
+
+function fuzzyMatch(originalLines: string[], targetLines: string[]): { startLine: number; endLine: number } | null {
+    let result = tryFindMatch(originalLines, targetLines, (a, b) => a === b);
+    if (result) return result;
+    result = tryFindMatch(originalLines, targetLines, (a, b) => trimTrailingSpace(a) === trimTrailingSpace(b));
+    if (result) return result;
+    result = tryFindMatch(originalLines, targetLines, (a, b) => trimAllSpace(a) === trimAllSpace(b));
+    if (result) return result;
+    result = tryFindMatch(originalLines, targetLines, (a, b) => a === trimEscapes(b));
+    if (result) return result;
+    result = tryFindMatch(originalLines, targetLines, (a, b) => trimAllSpace(a) === trimAllSpace(trimEscapes(b)));
+    return result;
+}
+
+// ============================================================================
+// Shared helpers
+// ============================================================================
+
+const coercedBoolean = () =>
+    z.preprocess(val => {
+        if (typeof val === 'string') return val === 'true' || val === '1';
+        return val;
+    }, z.boolean());
+
+// ============================================================================
+// str_replace mode (classic)
+// ============================================================================
+
+const strReplaceInputSchema = z.object({
+    file_path: z.string(),
+    old_string: z.string().min(1),
+    new_string: z.string().optional().default(''),
+    replace_all: coercedBoolean().optional().default(false),
+});
+
+const strReplaceOutputSchema = z.object({
+    file_path: z.string(),
+    replacements: z.number(),
+    changed: z.boolean(),
+    preview: z.string().optional(),
+    start_line: z.number().optional(),
+});
+
+const strReplaceTool = tool<z.infer<typeof strReplaceInputSchema>, z.infer<typeof strReplaceOutputSchema>>({
+    description: 'Perform search-and-replace operations inside a file. Always inspect the file with Read first.',
+    inputSchema: zodSchema(strReplaceInputSchema),
+    outputSchema: zodSchema(strReplaceOutputSchema),
+    execute: async ({ file_path, old_string, new_string = '', replace_all = false }) => {
+        const resolved = resolveWorkspacePath(file_path);
+        await assertFileExists(resolved);
+
+        const original = await fs.readFile(resolved, 'utf8');
+
+        let occurrences = original.split(old_string).length - 1;
+        let normalizedOldString = old_string;
+        let useNormalized = false;
+        if (occurrences === 0) {
+            normalizedOldString = normalizeLineEndings(old_string);
+            const normalizedOriginal = normalizeLineEndings(original);
+            occurrences = normalizedOriginal.split(normalizedOldString).length - 1;
+            useNormalized = occurrences > 0;
+        }
+
+        if (occurrences === 0) {
+            const normalizedOriginal = normalizeLineEndings(original);
+            const originalLines = normalizedOriginal.split('\n');
+            const targetLines = normalizeLineEndings(old_string).split('\n');
+            const matchResult = fuzzyMatch(originalLines, targetLines);
+            if (!matchResult) {
+                return {
+                    file_path: relativeToWorkspace(resolved),
+                    replacements: 0,
+                    changed: false,
+                    preview: original.slice(0, 400),
+                };
+            }
+            const { startLine, endLine } = matchResult;
+            const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
+            const newLines = normalizeLineEndings(new_string)
+                .split('\n')
+                .map(line => line.replace(/\s+$/, ''));
+            const beforeLines = originalLines.slice(0, startLine);
+            const afterLines = originalLines.slice(endLine + 1);
+            const updatedLines = [...beforeLines, ...newLines, ...afterLines];
+            let updated = updatedLines.join('\n');
+            if (originalLineEnding === '\r\n') {
+                updated = updated.replace(/\n/g, '\r\n');
+            }
+            await fs.writeFile(resolved, updated, 'utf8');
+            const changeIndex = beforeLines.join('\n').length + (beforeLines.length > 0 ? 1 : 0);
+            const anchorCandidate = new_string ? updated.indexOf(newLines[0]) : changeIndex;
+            const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
+            const snippetStart = Math.max(0, anchor - 200);
+            const snippet = updated.slice(snippetStart, snippetStart + 400);
+            return {
+                file_path: relativeToWorkspace(resolved),
+                replacements: 1,
+                changed: true,
+                preview: snippet,
+                start_line: startLine + 1,
+            };
+        }
+
+        const searchString = useNormalized ? normalizedOldString : old_string;
+        const workingContent = useNormalized ? normalizeLineEndings(original) : original;
+        const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
+        const normalizedNewString = useNormalized ? normalizeLineEndings(new_string).replace(/\n/g, originalLineEnding) : new_string;
+
+        let changeIndex = workingContent.indexOf(searchString);
+        const startLine = workingContent.slice(0, changeIndex).split('\n').length;
+        let updated: string;
+        let replacements = 1;
+        if (replace_all) {
+            updated = workingContent.split(searchString).join(normalizedNewString);
+            replacements = occurrences;
+            changeIndex = normalizedNewString ? updated.indexOf(normalizedNewString) : changeIndex;
+        } else {
+            updated = `${workingContent.slice(0, changeIndex)}${normalizedNewString}${workingContent.slice(changeIndex + searchString.length)}`;
+        }
+        if (useNormalized && originalLineEnding === '\r\n') {
+            updated = updated.replace(/\n/g, '\r\n');
+        }
+        await fs.writeFile(resolved, updated, 'utf8');
+        const anchorCandidate = new_string ? updated.indexOf(new_string) : changeIndex;
+        const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
+        const snippetStart = Math.max(0, anchor - 200);
+        const snippet = updated.slice(snippetStart, snippetStart + 400);
+        return {
+            file_path: relativeToWorkspace(resolved),
+            replacements,
+            changed: true,
+            preview: snippet,
+            start_line: startLine,
+        };
+    },
+});
+
+// ============================================================================
+// Hashline mode
+// ============================================================================
+
+const anchorSchema = z.string().describe('Line reference in LINE#ID format (e.g. "5#ZP") from read output');
+
+const hashlineEditOpSchema = z.object({
     op: z
         .enum(['replace', 'append', 'prepend'])
         .describe(
@@ -21,47 +200,30 @@ const editOpSchema = z.object({
                 'append: insert new lines after pos (or at EOF if pos omitted). ' +
                 'prepend: insert new lines before pos (or at BOF if pos omitted).'
         ),
-    pos: anchorSchema.optional().describe('Anchor line reference. Required for replace, optional for append/prepend.'),
+    pos: anchorSchema.optional().describe('Anchor line reference. Required for replace.'),
     end: anchorSchema.optional().describe('End of range (inclusive). Only for range replace.'),
-    lines: z
-        .array(z.string())
-        .nullable()
-        .optional()
-        .describe('Replacement/insertion content. null or [] to delete lines. ' + 'Each string is one line with proper indentation.'),
+    lines: z.array(z.string()).nullable().optional().describe('Replacement/insertion content. null or [] to delete lines.'),
 });
 
-const editInputSchema = z.object({
-    path: z.string().describe('Path to the file to edit (relative to workspace or absolute)'),
-    edits: z.array(editOpSchema).min(1).describe('Array of edit operations to apply (batched, bottom-up)'),
+const hashlineInputSchema = z.object({
+    path: z.string().describe('Path to the file to edit'),
+    edits: z.array(hashlineEditOpSchema).min(1).describe('Edit operations to apply (batched, bottom-up)'),
 });
 
-const editOutputSchema = z.object({
+const hashlineOutputSchema = z.object({
     result: z.string(),
     changed: z.boolean(),
     firstChangedLine: z.number().optional(),
 });
 
-export const editTool = tool<z.infer<typeof editInputSchema>, z.infer<typeof editOutputSchema>>({
-    description: `Applies precise, surgical file edits by referencing LINE#ID tags from read output. Each tag uniquely identifies a line, so edits remain stable even when lines shift.
+const hashlineEditTool = tool<z.infer<typeof hashlineInputSchema>, z.infer<typeof hashlineOutputSchema>>({
+    description: `Applies precise file edits by referencing LINE#ID tags from read output. Each tag uniquely identifies a line.
 
-WORKFLOW:
-1. Read the file first to get fresh LINE#ID tags.
-2. Submit ONE edit call per file with ALL operations batched. Re-read between edit calls.
-3. Use replace for changing existing lines, append/prepend for inserting new content.
-
-OPERATIONS:
-- replace: rewrite line at pos, or range pos..end (inclusive). lines=null to delete.
-- append: insert lines after pos (omit pos for EOF).
-- prepend: insert lines before pos (omit pos for BOF).
-
-RULES:
-- Tags MUST match the most recent read output exactly (LINE#ID format like "5#ZP").
-- Anchor on declaration/header lines, not blank lines or lone closers like }.
-- For append/prepend, lines must contain ONLY new content, not existing surrounding code.
-- Match surrounding indentation exactly.
-- If replacing a block that ends with }, include the closing } in the range (set end to include it).`,
-    inputSchema: zodSchema(editInputSchema),
-    outputSchema: zodSchema(editOutputSchema),
+WORKFLOW: Read file → get LINE#ID tags → submit edits referencing those tags.
+OPERATIONS: replace (single/range), append (after pos or EOF), prepend (before pos or BOF).
+Tags MUST match the most recent read output. Stale tags are rejected with updated references.`,
+    inputSchema: zodSchema(hashlineInputSchema),
+    outputSchema: zodSchema(hashlineOutputSchema),
     execute: async ({ path, edits: rawEdits }) => {
         const resolved = resolveWorkspacePath(path);
         await assertFileExists(resolved);
@@ -69,15 +231,11 @@ RULES:
         const original = await fs.readFile(resolved, 'utf8');
         const normalizedOriginal = original.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
-        // Parse edit operations
         const edits: HashlineEdit[] = rawEdits.map(rawEdit => {
             const lines = rawEdit.lines === null || rawEdit.lines === undefined ? [] : rawEdit.lines;
-
             switch (rawEdit.op) {
                 case 'replace': {
-                    if (!rawEdit.pos) {
-                        throw new Error('replace requires a pos reference');
-                    }
+                    if (!rawEdit.pos) throw new Error('replace requires a pos reference');
                     const pos = parseTag(rawEdit.pos);
                     const end = rawEdit.end ? parseTag(rawEdit.end) : undefined;
                     return { op: 'replace' as const, pos, end, lines };
@@ -95,30 +253,23 @@ RULES:
 
         try {
             const result = applyHashlineEdits(normalizedOriginal, edits);
-
             if (normalizedOriginal === result.lines) {
-                let diagnostic = `No changes made to ${path}. The edits produced identical content.`;
-                if (result.noopEdits && result.noopEdits.length > 0) {
-                    const details = result.noopEdits.map(e => `Edit ${e.editIndex}: replacement for ${e.loc} is identical to current content`).join('\n');
-                    diagnostic += `\n${details}\nRe-read the file to see the current state.`;
+                let diagnostic = `No changes made to ${path}.`;
+                if (result.noopEdits?.length) {
+                    diagnostic += '\n' + result.noopEdits.map(e => `Edit ${e.editIndex}: identical content at ${e.loc}`).join('\n');
+                    diagnostic += '\nRe-read the file to see current state.';
                 }
-                return {
-                    result: diagnostic,
-                    changed: false,
-                };
+                return { result: diagnostic, changed: false };
             }
 
-            // Restore original line endings
             let finalContent = result.lines;
             if (original.includes('\r\n')) {
                 finalContent = finalContent.replace(/\n/g, '\r\n');
             }
-
             await fs.writeFile(resolved, finalContent, 'utf8');
 
             const addedLines = result.lines.split('\n').length - normalizedOriginal.split('\n').length;
             const warningText = result.warnings?.length ? `\nWarnings: ${result.warnings.join('; ')}` : '';
-
             return {
                 result: `Applied ${edits.length} edit(s) to ${relativeToWorkspace(resolved)} (net ${addedLines >= 0 ? '+' : ''}${addedLines} lines)${warningText}`,
                 changed: true,
@@ -126,13 +277,29 @@ RULES:
             };
         } catch (err) {
             if (err instanceof HashlineMismatchError) {
-                // Return the mismatch error with updated tags so the model can retry
-                return {
-                    result: err.message,
-                    changed: false,
-                };
+                return { result: err.message, changed: false };
             }
             throw err;
         }
     },
 });
+
+// ============================================================================
+// Export: dynamically selects mode based on setting
+// ============================================================================
+
+/**
+ * Returns the appropriate edit tool based on the hashline setting.
+ * When hashline is enabled, uses LINE#HASH reference-based editing.
+ * When disabled (default), uses classic str_replace matching.
+ */
+export function getEditTool() {
+    if (isHashlineEnabled()) {
+        return hashlineEditTool;
+    }
+    return strReplaceTool;
+}
+
+// Default export for backward compatibility — evaluated at import time.
+// For dynamic mode switching, use getEditTool() instead.
+export const editTool = strReplaceTool;
