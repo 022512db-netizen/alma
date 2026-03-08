@@ -323,11 +323,16 @@ class SubagentDeltaTracker {
  * Check if Claude Code CLI is available
  */
 export function getAcpxPath(): string | null {
-    // Try common paths first (Electron may not have full shell PATH)
+    // Prefer bundled acpx from node_modules, then common global paths
     const candidates = [
+        // Bundled with Alma (always available)
+        path.join(__dirname, '..', 'node_modules', '.bin', 'acpx'),
+        path.join(__dirname, '..', '..', 'node_modules', '.bin', 'acpx'),
+        // Global installs
         path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin/acpx'),
         path.join(os.homedir(), '.local/bin/acpx'),
         '/usr/local/bin/acpx',
+        '/opt/homebrew/bin/acpx',
     ];
     for (const c of candidates) {
         try {

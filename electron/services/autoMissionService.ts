@@ -228,11 +228,33 @@ export async function maybeCreateMission(
             return { created: false, reason: 'Message too short' };
         }
 
-        // Skip if there are already too many active missions (prevent spam)
+        // Auto-cleanup stale missions before checking limit
         const existing = readMissions();
         const activeMissions = existing.filter(m => m.status === 'active' || m.status === 'pending');
-        if (activeMissions.length >= 5) {
-            return { created: false, reason: 'Too many active missions already' };
+        const now = Date.now();
+        const STALE_THRESHOLD_MS = 24 * 60 * 60 * 1000; // 24 hours
+        let cleaned = 0;
+        for (const m of activeMissions) {
+            const updatedAt = new Date(m.updatedAt).getTime();
+            const isStale = now - updatedAt > STALE_THRESHOLD_MS;
+            const hasProgress = m.goals.some((g: MissionGoal) => g.status === 'done' || g.status === 'in-progress');
+            // Cancel missions that are stale AND have no progress at all
+            if (isStale && !hasProgress) {
+                m.status = 'cancelled';
+                m.updatedAt = new Date().toISOString();
+                m.summary = 'Auto-cancelled: no progress for 24+ hours';
+                cleaned++;
+                console.log(`[AutoMission] Auto-cancelled stale mission ${m.id}: "${m.description}"`);
+            }
+        }
+        if (cleaned > 0) {
+            writeMissions(existing);
+        }
+
+        // Re-check active count after cleanup
+        const stillActive = existing.filter(m => m.status === 'active' || m.status === 'pending');
+        if (stillActive.length >= 5) {
+            return { created: false, reason: `Too many active missions (${stillActive.length}). Use \`alma mission list\` to review and cancel stale ones.` };
         }
 
         // Analyze with LLM
