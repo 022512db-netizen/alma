@@ -547,9 +547,57 @@ export function triggerMissionCheck(): void {
     }, 2000); // 2s debounce for batching rapid completion events
 }
 
+/**
+ * Startup reconciliation: ensure mission/goal/task states are consistent
+ * after a restart. Processes die but state files persist — this fixes the gap.
+ */
+function reconcileOnStartup(): void {
+    const missions = readMissions();
+    const allTasks = listTasks();
+    let changed = false;
+
+    for (const mission of missions) {
+        if (mission.status !== 'active') continue;
+
+        for (const goal of mission.goals) {
+            // Fix goals stuck in 'in-progress' with no live agent
+            if (goal.status === 'in-progress' || goal.status === 'active') {
+                const goalAgents = mission.agents.filter(a => String(a.goalId) === String(goal.id));
+                const hasLiveAgent = goalAgents.some(a => {
+                    const task = allTasks.find(t => t.id === a.taskId);
+                    return task && (task.status === 'running' || task.status === 'created');
+                });
+
+                if (!hasLiveAgent) {
+                    // No live agent for this in-progress goal — reset to pending
+                    console.log(`[MissionExecutor] 🔧 Reconcile: goal #${goal.id} of ${mission.id} was in-progress with no live agent → pending`);
+                    goal.status = 'pending';
+                    goal.note = (goal.note || '') + ' [reset after restart]';
+                    changed = true;
+                }
+            }
+        }
+
+        // Reset retry counters for all goals (fresh start after restart)
+        for (const goal of mission.goals) {
+            goalRetries.delete(`${mission.id}:${goal.id}`);
+        }
+    }
+
+    if (changed) {
+        writeMissions(missions);
+    }
+
+    const resetGoals = missions.reduce((n, m) => n + m.goals.filter(g => g.note?.includes('[reset after restart]')).length, 0);
+    console.log(`[MissionExecutor] Startup reconciliation: ${resetGoals} goals reset, retry counters cleared`);
+}
+
 export function startMissionExecutor(): void {
     if (timer) return;
     console.log(`[MissionExecutor] Started — event-driven + ${CHECK_INTERVAL_MS / 1000}s safety interval`);
+
+    // Step 0: Reconcile state after restart
+    reconcileOnStartup();
 
     // Register event-driven trigger: when ANY task completes, check missions
     onTaskCompletion(taskId => {
@@ -557,8 +605,8 @@ export function startMissionExecutor(): void {
         triggerMissionCheck();
     });
 
-    // Run on startup after server is ready
-    setTimeout(() => runCycleSafe(), 15_000);
+    // Run first cycle shortly after startup (gives reconciliation time to settle)
+    setTimeout(() => runCycleSafe(), 5_000);
 
     // Safety net: periodic check for missed events
     timer = setInterval(() => runCycleSafe(), CHECK_INTERVAL_MS);
