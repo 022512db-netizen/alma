@@ -11763,35 +11763,21 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 const isTelegramGroup = opts?.source === 'telegram-group';
                 if (isTelegramSource) {
                     // Discover active Telegram groups from README.md or log files
-                    let groupListInfo = '';
-                    try {
-                        const groupsDir = path.join(os.homedir(), '.config', 'alma', 'groups');
-                        const readmePath = path.join(groupsDir, 'README.md');
-                        if (fs.existsSync(readmePath)) {
-                            const readme = fs.readFileSync(readmePath, 'utf-8');
-                            groupListInfo = `\n\nTELEGRAM GROUPS DIRECTORY (auto-maintained at ~/.config/alma/groups/README.md):\n${readme}`;
-                        } else if (fs.existsSync(groupsDir)) {
-                            const files = fs.readdirSync(groupsDir).filter(f => f.endsWith('.log'));
-                            const groupIds = [...new Set(files.map(f => f.split('_')[0]))].filter(id => id.startsWith('-'));
-                            if (groupIds.length > 0) {
-                                groupListInfo = `\n\nACTIVE TELEGRAM GROUPS — You are currently in these group chats:\n${groupIds.map(id => `- Chat ID: ${id} (use \`alma group history ${id}\` to see recent messages)`).join('\n')}\nUse \`alma group list\` for full details. Use \`alma group search <keyword>\` to search across all groups.`;
-                            }
-                        }
-                    } catch {
-                        // ignore
-                    }
+                    // Only tell Alma how to look up groups — don't inject the full directory into prompt
+                    // (the README.md can grow unbounded as groups/members increase)
+                    const groupListInfo = `\n\nTELEGRAM GROUPS — Use CLI to look up group info on demand:
+- \`alma group list\` — list all groups with chat IDs and member counts
+- \`alma group history <chatId> [limit]\` — read recent messages from a group
+- \`alma group search <keyword>\` — search across all group logs
+- \`cat ~/.config/alma/groups/README.md\` — full group directory with member lists
+Do NOT memorize or cache group member lists — always query fresh when needed.`;
 
                     // Discover active Discord channels from log files
-                    let discordListInfo = '';
+                    // Same principle: don't inject channel lists into prompt — query on demand
+                    const discordListInfo = '';
                     try {
-                        const groupsDir = path.join(os.homedir(), '.config', 'alma', 'groups');
-                        if (fs.existsSync(groupsDir)) {
-                            const files = fs.readdirSync(groupsDir).filter((f: string) => f.startsWith('discord_') && f.endsWith('.log'));
-                            const channelIds = [...new Set(files.map((f: string) => f.replace('discord_', '').split('_')[0]))];
-                            if (channelIds.length > 0) {
-                                discordListInfo = `\n\nACTIVE DISCORD CHANNELS — You are also connected to these Discord channels:\n${channelIds.map(id => `- Channel ID: ${id} (use \`alma discord send ${id} "message"\` to send)`).join('\n')}\nTo send to Discord: \`alma discord send <channelId> "message"\`. To DM: \`alma discord dm <userId> "message"\`.`;
-                            }
-                        }
+                        // Keep the try/catch structure but don't inject lists
+                        // Discord commands are documented in the Discord channel prompt section
                     } catch {
                         // ignore
                     }
