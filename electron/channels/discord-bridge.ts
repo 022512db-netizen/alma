@@ -697,28 +697,32 @@ Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing out
                     }
                 }
 
-                // Inject KNOWN PEOPLE listing for group awareness
+                // Don't inject full people list — only current speaker + count + CLI hints
                 let peopleContext = '';
                 try {
                     const profileDir = path.join(os.homedir(), '.config', 'alma', 'people');
                     if (fs.existsSync(profileDir)) {
-                        const files = fs.readdirSync(profileDir).filter((f: string) => f.endsWith('.md'));
-                        const summaries: string[] = [];
-                        for (const f of files) {
+                        const allFiles = fs.readdirSync(profileDir).filter((f: string) => f.endsWith('.md'));
+                        const totalCount = allFiles.length;
+
+                        // Try to find the current speaker's profile
+                        const senderName = message.author?.username || message.author?.displayName || '';
+                        let senderProfile = '';
+                        for (const f of allFiles) {
                             const name = f.replace('.md', '');
-                            const content = fs.readFileSync(path.join(profileDir, f), 'utf-8').trim();
-                            if (content) {
-                                const firstLine = content.split('\n')[0].substring(0, 80);
-                                const lineCount = content.split('\n').filter((l: string) => l.trim()).length;
-                                const avatarPath = path.join(profileDir, `${name}.avatar.jpg`);
-                                const hasAvatar = fs.existsSync(avatarPath);
-                                const avatarHint = hasAvatar ? ` [avatar: ${avatarPath}]` : '';
-                                summaries.push(`- ${name}: ${firstLine} (${lineCount} lines${avatarHint} — use \`alma people show ${name}\` for full profile)`);
+                            if (name.toLowerCase() === senderName.toLowerCase()) {
+                                const content = fs.readFileSync(path.join(profileDir, f), 'utf-8').trim();
+                                if (content) {
+                                    senderProfile = `\n\nCURRENT SPEAKER PROFILE (${name}):\n${content.substring(0, 500)}`;
+                                }
+                                break;
                             }
                         }
-                        if (summaries.length > 0) {
-                            peopleContext = `\n\nKNOWN PEOPLE (summaries — run \`alma people show <name>\` to see full profile before responding to someone):\n${summaries.join('\n')}`;
-                        }
+
+                        peopleContext = `\n\nPEOPLE PROFILES — You know ${totalCount} people. Use CLI to look up profiles on demand:
+- \`alma people list\` — list all known people
+- \`alma people show <name>\` — read someone's full profile
+When someone talks to you, check their profile if you need context about them.${senderProfile}`;
                     }
                 } catch {
                     // ignore

@@ -207,7 +207,11 @@ export class FeishuBridge {
 
     private connectWebSocket(): void {
         if (this.ws) {
-            try { this.ws.close(); } catch { /* ignore */ }
+            try {
+                this.ws.close();
+            } catch {
+                /* ignore */
+            }
         }
 
         this.ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws/threads`);
@@ -259,10 +263,7 @@ export class FeishuBridge {
     private scheduleReconnect(): void {
         if (!this.bot?.isRunning()) return;
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-        const delay = Math.min(
-            FeishuBridge.BASE_RECONNECT_DELAY_MS * Math.pow(2, this.reconnectAttempts),
-            FeishuBridge.MAX_RECONNECT_DELAY_MS
-        );
+        const delay = Math.min(FeishuBridge.BASE_RECONNECT_DELAY_MS * Math.pow(2, this.reconnectAttempts), FeishuBridge.MAX_RECONNECT_DELAY_MS);
         this.reconnectAttempts++;
         debugLog(`[FeishuBridge] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
         this.reconnectTimer = setTimeout(() => this.connectWebSocket(), delay);
@@ -537,27 +538,14 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 }
 
                 // Inject KNOWN PEOPLE listing
+                // Don't inject full people list — only count + CLI hints
                 let peopleContext = '';
                 try {
                     const profileDir = path.join(os.homedir(), '.config', 'alma', 'people');
                     if (fs.existsSync(profileDir)) {
-                        const files = fs.readdirSync(profileDir).filter((f: string) => f.endsWith('.md'));
-                        const summaries: string[] = [];
-                        for (const f of files) {
-                            const name = f.replace('.md', '');
-                            const content = fs.readFileSync(path.join(profileDir, f), 'utf-8').trim();
-                            if (content) {
-                                const firstLine = content.split('\n')[0].substring(0, 80);
-                                const lineCount = content.split('\n').filter((l: string) => l.trim()).length;
-                                const avatarPath = path.join(profileDir, `${name}.avatar.jpg`);
-                                const hasAvatar = fs.existsSync(avatarPath);
-                                const avatarHint = hasAvatar ? ` [avatar: ${avatarPath}]` : '';
-                                summaries.push(`- ${name}: ${firstLine} (${lineCount} lines${avatarHint} — use \`alma people show ${name}\` for full profile)`);
-                            }
-                        }
-                        if (summaries.length > 0) {
-                            peopleContext = `\n\nKNOWN PEOPLE (summaries — run \`alma people show <name>\` to see full profile before responding to someone):\n${summaries.join('\n')}`;
-                        }
+                        const allFiles = fs.readdirSync(profileDir).filter((f: string) => f.endsWith('.md'));
+                        const totalCount = allFiles.length;
+                        peopleContext = `\n\nPEOPLE PROFILES — You know ${totalCount} people. Use \`alma people list\` or \`alma people show <name>\` to look up profiles on demand.`;
                     }
                 } catch {
                     // ignore
