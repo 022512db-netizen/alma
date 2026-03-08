@@ -190,7 +190,7 @@ export class DatabaseService {
                 model TEXT,
                 is_generating BOOLEAN DEFAULT FALSE,
                 reasoning_effort TEXT DEFAULT 'medium',
-                metadata TEXT NOT NULL,
+                metadata TEXT DEFAULT '{}',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
@@ -205,7 +205,7 @@ export class DatabaseService {
                 depth INTEGER NOT NULL DEFAULT 0,
                 message TEXT NOT NULL,
                 timestamp TEXT NOT NULL,
-                metadata TEXT NOT NULL DEFAULT '{}',
+                metadata TEXT DEFAULT '{}',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE
@@ -632,6 +632,43 @@ export class DatabaseService {
         try {
             this.sqlite.exec('UPDATE chat_messages SET updated_at = created_at WHERE updated_at IS NULL');
         } catch {}
+
+        // Migration: Remove NOT NULL from chat_messages.metadata
+        // SQLite can't ALTER COLUMN, so we recreate the table with the constraint removed.
+        try {
+            const msgCols = this.sqlite.prepare("PRAGMA table_info('chat_messages')").all() as { name: string; notnull: number }[];
+            const metaCol = msgCols.find(c => c.name === 'metadata');
+            if (metaCol && metaCol.notnull === 1) {
+                // Get the original CREATE TABLE statement from sqlite_master
+                const row = this.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_messages'").get() as
+                    | { sql: string }
+                    | undefined;
+                if (row?.sql) {
+                    // Replace "metadata TEXT NOT NULL DEFAULT '{}'" with "metadata TEXT DEFAULT '{}'"
+                    const newSql = row.sql.replace(/metadata\s+TEXT\s+NOT\s+NULL/i, 'metadata TEXT').replace('chat_messages', 'chat_messages_new');
+                    const colNames = msgCols.map(c => c.name).join(', ');
+
+                    this.sqlite.exec('PRAGMA foreign_keys=OFF');
+                    this.sqlite.exec('BEGIN TRANSACTION');
+                    this.sqlite.exec("UPDATE chat_messages SET metadata = '{}' WHERE metadata IS NULL");
+                    this.sqlite.exec(newSql);
+                    this.sqlite.exec(`INSERT INTO chat_messages_new (${colNames}) SELECT ${colNames} FROM chat_messages`);
+                    this.sqlite.exec('DROP TABLE chat_messages');
+                    this.sqlite.exec('ALTER TABLE chat_messages_new RENAME TO chat_messages');
+                    this.sqlite.exec('COMMIT');
+                    this.sqlite.exec('PRAGMA foreign_keys=ON');
+                    console.log('[DB] Migrated chat_messages: removed NOT NULL from metadata');
+                }
+            }
+        } catch (err) {
+            console.error('[DB] Failed to migrate chat_messages metadata:', err);
+            try {
+                this.sqlite.exec('ROLLBACK');
+            } catch {}
+            try {
+                this.sqlite.exec('PRAGMA foreign_keys=ON');
+            } catch {}
+        }
 
         try {
             this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN parent_id TEXT');

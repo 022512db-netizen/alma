@@ -253,7 +253,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
     skillIds: text('skill_ids', { mode: 'json' }).$type<string[] | '__auto_skill__'>(), // Skill selection: array of skill IDs or '__auto_skill__'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    metadata: text('metadata', { mode: 'json' }).$type<any>().notNull(),
+    metadata: text('metadata', { mode: 'json' }).$type<any>().default('{}'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
@@ -273,7 +273,7 @@ export const chatMessages = sqliteTable('chat_messages', {
     parentToolCallId: text('parent_tool_call_id'), // toolCallId of the parent tool-Task part
     message: text('message', { mode: 'json' }).$type<UIMessage>().notNull(),
     timestamp: text('timestamp').notNull(),
-    metadata: text('metadata', { mode: 'json' }).$type<ChatMessageMetadata>().notNull().default('{}'),
+    metadata: text('metadata', { mode: 'json' }).$type<ChatMessageMetadata>().default('{}'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
