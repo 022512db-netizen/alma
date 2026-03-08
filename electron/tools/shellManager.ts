@@ -211,30 +211,26 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
     }, 10_000);
 
     return new Promise<RunResult>((resolve, reject) => {
-        child.stdout?.on('data', chunk => {
-            lastOutputTime = Date.now();
-            const text = chunk.toString();
-            stdoutChunks.push(text);
-            onStream?.({ stdout: text });
-        });
-        child.stderr?.on('data', chunk => {
-            lastOutputTime = Date.now();
-            const text = chunk.toString();
-            stderrChunks.push(text);
-            onStream?.({ stderr: text });
-        });
-        child.on('error', error => {
+        let settled = false;
+        let exitGraceTimeout: NodeJS.Timeout | undefined;
+
+        const cleanup = () => {
             activeForegroundProcesses.delete(child);
             clearInterval(stallCheck);
             if (timeoutHandle) clearTimeout(timeoutHandle);
             if (forceKillTimeout) clearTimeout(forceKillTimeout);
-            reject(error);
-        });
-        child.on('close', (code: number | null) => {
-            activeForegroundProcesses.delete(child);
-            clearInterval(stallCheck);
-            if (timeoutHandle) clearTimeout(timeoutHandle);
-            if (forceKillTimeout) clearTimeout(forceKillTimeout);
+            if (exitGraceTimeout) clearTimeout(exitGraceTimeout);
+        };
+
+        const doResolve = (code: number | null) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+
+            // Destroy stdio streams to ensure no lingering fd references
+            // (e.g. from background processes started by shell init scripts)
+            child.stdout?.destroy();
+            child.stderr?.destroy();
 
             let stderr = stderrChunks.join('');
             if (stalled) {
@@ -248,6 +244,45 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
                 durationMs: Math.round(performance.now() - start),
                 timedOut: timedOut || stalled,
             });
+        };
+
+        child.stdout?.on('data', chunk => {
+            lastOutputTime = Date.now();
+            const text = chunk.toString();
+            stdoutChunks.push(text);
+            onStream?.({ stdout: text });
+        });
+        child.stderr?.on('data', chunk => {
+            lastOutputTime = Date.now();
+            const text = chunk.toString();
+            stderrChunks.push(text);
+            onStream?.({ stderr: text });
+        });
+        child.on('error', error => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(error);
+        });
+        // The 'close' event fires when all stdio streams are closed.
+        // This is the ideal resolution point since all output has been collected.
+        child.on('close', (code: number | null) => {
+            doResolve(code);
+        });
+        // The 'exit' event fires when the process exits, but stdio streams
+        // may still be open (e.g. if background processes started by shell
+        // init scripts inherited the file descriptors). Use a grace period
+        // to let 'close' fire naturally, then force-resolve to avoid hanging.
+        child.on('exit', (code: number | null) => {
+            if (settled) return;
+            exitGraceTimeout = setTimeout(() => {
+                if (!settled) {
+                    console.warn(
+                        '[shellManager] Process exited but "close" event did not fire within grace period — force-resolving (likely background process holding stdio fds)'
+                    );
+                    doResolve(code);
+                }
+            }, 2_000);
         });
     });
 }
