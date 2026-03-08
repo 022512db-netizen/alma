@@ -464,6 +464,45 @@ export async function executeMissionCycle(): Promise<void> {
         }
     }
 
+    // Step 5: Handle stuck missions — no running agents, no pending goals available, mission still active
+    for (const m of missions) {
+        if (m.status !== 'active') continue;
+        const mRunning = getRunningAgentCount(m);
+        if (mRunning > 0) continue; // agents are working, not stuck
+
+        const pendingGoals = m.goals.filter(g => g.status === 'pending');
+        const blockedGoals = m.goals.filter(g => g.status === 'blocked');
+        const doneGoals = m.goals.filter(g => g.status === 'done');
+        const inProgressGoals = m.goals.filter(g => g.status === 'in-progress' || g.status === 'active');
+
+        // No running agents and no in-progress goals — mission is stuck
+        if (inProgressGoals.length === 0) {
+            if (pendingGoals.length === 0 && blockedGoals.length > 0) {
+                // All remaining goals are blocked — cancel mission
+                m.status = 'cancelled';
+                m.updatedAt = new Date().toISOString();
+                m.summary = `Cancelled: ${blockedGoals.length} goal(s) blocked, ${doneGoals.length}/${m.goals.length} completed`;
+                logMission(m, `Mission auto-cancelled — all remaining goals blocked`, 'mission-cancel');
+                console.log(`[MissionExecutor] ❌ Mission ${m.id} cancelled — all goals blocked`);
+                notifyThread(
+                    m.threadId,
+                    `❌ **Mission Cancelled** — ${m.description}\n\n${doneGoals.length}/${m.goals.length} goals completed, ${blockedGoals.length} blocked.\n${blockedGoals.map(g => `🔴 ${g.text}: ${g.note || 'failed'}`).join('\n')}`,
+                    m.id
+                );
+                changed = true;
+            } else if (pendingGoals.length > 0 && !getNextPendingGoal(m)) {
+                // Has pending goals but getNextPendingGoal returns null (all exhausted attempts)
+                // Reset attempt counts and try again — don't give up silently
+                console.log(`[MissionExecutor] 🔄 Mission ${m.id} has ${pendingGoals.length} pending goals but all exhausted — resetting retry counters`);
+                for (const g of pendingGoals) {
+                    goalRetries.delete(`${m.id}:${g.id}`);
+                }
+                logMission(m, `Reset retry counters for ${pendingGoals.length} pending goals`, 'retry-reset');
+                changed = true;
+            }
+        }
+    }
+
     if (changed) {
         writeMissions(missions);
     }
