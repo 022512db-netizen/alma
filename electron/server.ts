@@ -4407,7 +4407,11 @@ export class APIServer {
                     const googleBaseURL = (provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
                     const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const response = await networkFetch(`${googleBaseURL}/models?key=${provider.apiKey}`);
+                        const response = await networkFetch(`${googleBaseURL}/models?key=${provider.apiKey}`, {
+                            headers: {
+                                'x-goog-api-key': provider.apiKey,
+                            },
+                        });
                         if (response.ok) {
                             const data = await response.json();
                             // Google API returns more detailed model info
