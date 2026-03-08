@@ -8850,6 +8850,15 @@ export class APIServer {
                                 model = settings?.chat?.defaultModel;
                             }
 
+                            // If model is unprefixed (no colon), try to resolve provider
+                            if (model && !model.includes(':')) {
+                                const resolvedModel = this.resolveUnprefixedModel(model);
+                                if (resolvedModel) {
+                                    console.log(`[WS] Resolved unprefixed model "${model}" → "${resolvedModel}"`);
+                                    model = resolvedModel;
+                                }
+                            }
+
                             await this.generateChatResponse(threadId, model, userMessage, {
                                 retryOfMessageId,
                                 replaceMessageId,
@@ -9205,6 +9214,31 @@ export class APIServer {
         }
 
         return null;
+    }
+
+    /**
+     * Resolve an unprefixed model ID (e.g. "claude-opus-4-6") to "providerId:modelId"
+     * by finding a matching enabled provider in the database.
+     */
+    resolveUnprefixedModel(modelId: string): string | null {
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (!sqlite) return null;
+            const row = sqlite
+                .prepare(
+                    `SELECT id FROM providers
+                     WHERE enabled = 1 AND api_key != '' AND api_key != 'dummy'
+                     AND (models LIKE ? OR available_models LIKE ?)
+                     LIMIT 1`
+                )
+                .get(`%${modelId}%`, `%${modelId}%`) as { id: string } | undefined;
+            if (row) {
+                return `${row.id}:${modelId}`;
+            }
+            return null;
+        } catch {
+            return null;
+        }
     }
 
     // Stop generation for a specific thread
@@ -10593,9 +10627,17 @@ ${memoryList}`;
             try {
                 // Parse model string to get provider ID and model name (needed before conversion for normalization)
                 console.log(`[Generation] Model string received: "${model}" (type: ${typeof model})`);
-                const parsedModel = parseModelString(model);
+                let parsedModel = parseModelString(model);
                 if (!parsedModel) {
-                    throw new Error(`Invalid model format. Expected format: providerId:modelName, got: "${model}"`);
+                    // Try to resolve unprefixed model ID by finding matching provider
+                    const resolved = this.resolveUnprefixedModel(model);
+                    if (resolved) {
+                        console.log(`[Generation] Resolved unprefixed model "${model}" → "${resolved}"`);
+                        parsedModel = parseModelString(resolved);
+                    }
+                    if (!parsedModel) {
+                        throw new Error(`Invalid model format. Expected format: providerId:modelName, got: "${model}"`);
+                    }
                 }
                 const { providerId, modelId } = parsedModel;
 
