@@ -100,6 +100,11 @@ export interface AppSettings {
         syncProvider?: 'icloud' | 'dropbox' | 'google-drive';
     };
 
+    // Tools settings
+    tools: {
+        hashlineEdit: boolean; // Use LINE#HASH reference-based editing instead of str_replace
+    };
+
     // Security settings
     security: {
         encryptApiKeys: boolean;

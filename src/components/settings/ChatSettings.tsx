@@ -399,6 +399,33 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                     )}
                 </div>
             </Card>
+            {/* Hashline Edit Mode */}
+            <Card className="p-4">
+                <h3 className="text-sm font-semibold mb-3">{t('settings.chat.hashlineEdit', 'Edit Tool Mode')}</h3>
+                <div className="flex items-center gap-3">
+                    <Checkbox
+                        id="hashlineEdit"
+                        checked={settings.tools?.hashlineEdit ?? false}
+                        onCheckedChange={checked => {
+                            onUpdate({
+                                tools: {
+                                    ...settings.tools,
+                                    hashlineEdit: checked === true,
+                                },
+                            });
+                        }}
+                    />
+                    <Label htmlFor="hashlineEdit" className="text-sm">
+                        {t('settings.chat.hashlineEditLabel', 'Hashline edit mode (experimental)')}
+                    </Label>
+                </div>
+                <p className="text-xs text-gray-500 mt-2">
+                    {t(
+                        'settings.chat.hashlineEditDesc',
+                        'When enabled, the Read tool outputs LINE#HASH tags and the Edit tool references them instead of exact string matching. This improves edit reliability across all models by eliminating whitespace/content reproduction errors. Based on the hashline approach from oh-my-pi.'
+                    )}
+                </p>
+            </Card>
         </div>
     );
 }
