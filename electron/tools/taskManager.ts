@@ -66,6 +66,26 @@ function loadTasks(): void {
 // Load on module init
 loadTasks();
 
+// Startup cleanup: mark all running/created tasks as failed
+// (process died on restart, these agents are gone)
+let cleanedCount = 0;
+for (const [, task] of tasks) {
+    if (task.status === 'running' || task.status === 'created') {
+        task.status = 'completed';
+        task.result = {
+            success: false,
+            result: '',
+            error: 'Process terminated on app restart',
+            completedAt: new Date().toISOString(),
+        };
+        cleanedCount++;
+    }
+}
+if (cleanedCount > 0) {
+    saveTasks();
+    console.log(`[TaskManager] Cleaned up ${cleanedCount} zombie tasks from previous session`);
+}
+
 export function createTask(
     description: string,
     prompt: string,
