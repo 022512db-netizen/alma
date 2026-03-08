@@ -648,6 +648,39 @@ export class DatabaseService {
         try {
             this.sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_id ON chat_messages(id)');
         } catch {}
+        // Fix: prior metadata migration left FK references pointing to "chat_messages_old"
+        // in gallery_images and usage_records tables. Recreate those tables with correct FK.
+        try {
+            const brokenFk = this.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND sql LIKE '%chat_messages_old%'").all() as {
+                name: string;
+            }[];
+            if (brokenFk.length > 0) {
+                this.sqlite.exec('PRAGMA foreign_keys=OFF');
+                this.sqlite.exec('BEGIN TRANSACTION');
+                for (const { name } of brokenFk) {
+                    const orig = this.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(name) as { sql: string } | undefined;
+                    if (!orig?.sql) continue;
+                    const fixedSql = orig.sql.replace(/["']?chat_messages_old["']?/g, 'chat_messages').replace(name, `${name}_fk_fix`);
+                    const cols = (this.sqlite.prepare(`PRAGMA table_info('${name}')`).all() as { name: string }[]).map(c => c.name);
+                    const colList = cols.join(', ');
+                    this.sqlite.exec(fixedSql);
+                    this.sqlite.exec(`INSERT INTO ${name}_fk_fix (${colList}) SELECT ${colList} FROM ${name}`);
+                    this.sqlite.exec(`DROP TABLE ${name}`);
+                    this.sqlite.exec(`ALTER TABLE ${name}_fk_fix RENAME TO ${name}`);
+                }
+                this.sqlite.exec('COMMIT');
+                this.sqlite.exec('PRAGMA foreign_keys=ON');
+                console.log(`[DB] Fixed broken FK references in: ${brokenFk.map(t => t.name).join(', ')}`);
+            }
+        } catch (err) {
+            console.error('[DB] Failed to fix broken FK references:', err);
+            try {
+                this.sqlite.exec('ROLLBACK');
+            } catch {}
+            try {
+                this.sqlite.exec('PRAGMA foreign_keys=ON');
+            } catch {}
+        }
 
         try {
             this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN parent_id TEXT');
