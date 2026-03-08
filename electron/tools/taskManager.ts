@@ -82,7 +82,7 @@ for (const [, task] of tasks) {
     }
 }
 if (cleanedCount > 0) {
-    saveTasks();
+    persistTasks();
     console.log(`[TaskManager] Cleaned up ${cleanedCount} zombie tasks from previous session`);
 }
 
