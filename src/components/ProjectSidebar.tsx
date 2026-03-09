@@ -18,6 +18,8 @@ import {
     Trash2,
     ArrowUpCircle,
     X,
+    Rocket,
+    MessageSquare,
 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
@@ -192,7 +194,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     const navigate = useNavigate();
     const location = useLocation();
     const { settings, updateSettings } = useSettings();
-    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } = useThreads();
+    const [showExternalThreads, setShowExternalThreads] = useState(() => localStorage.getItem('alma-show-external-threads') === 'true');
+    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
+        useThreads(showExternalThreads);
     const { workspaces, mutate: mutateWorkspaces } = useWorkspaces({ includeWorktrees: true });
     const { openManager, openRunner } = usePromptAppsContext();
     const [isResizing, setIsResizing] = useState(false);
@@ -1779,6 +1783,20 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                     className="justify-start gap-2 px-2"
                                     onClick={() => {
                                         setIsMoreMenuOpen(false);
+                                        if (window.missionControlWindow) {
+                                            window.missionControlWindow.open().catch(console.error);
+                                        }
+                                    }}
+                                >
+                                    <Rocket size={14} />
+                                    <span className="text-sm">Mission Control</span>
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="justify-start gap-2 px-2"
+                                    onClick={() => {
+                                        setIsMoreMenuOpen(false);
                                         if (window.liveCodingWindow) {
                                             window.liveCodingWindow.open().catch(console.error);
                                         }
@@ -1802,6 +1820,21 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                 >
                                     <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
                                     <span className="text-sm">{t('settings.title')}</span>
+                                </Button>
+                                <div className="h-px bg-border my-1" />
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="justify-start gap-2 px-2"
+                                    onClick={() => {
+                                        const next = !showExternalThreads;
+                                        setShowExternalThreads(next);
+                                        localStorage.setItem('alma-show-external-threads', String(next));
+                                        setIsMoreMenuOpen(false);
+                                    }}
+                                >
+                                    <MessageSquare size={14} />
+                                    <span className="text-sm">{showExternalThreads ? 'Hide' : 'Show'} External Chats</span>
                                 </Button>
                             </PopoverContent>
                         </Popover>

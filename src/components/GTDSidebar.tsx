@@ -18,6 +18,8 @@ import {
     ListTodo,
     ImageIcon,
     Music,
+    Rocket,
+    MessageSquare,
     ArrowUpCircle,
     CheckSquare,
     Square,
@@ -392,7 +394,9 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
     const navigate = useNavigate();
     const location = useLocation();
     const { settings, updateSettings } = useSettings();
-    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } = useThreads();
+    const [showExternalThreads, setShowExternalThreads] = useState(() => localStorage.getItem('alma-show-external-threads') === 'true');
+    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
+        useThreads(showExternalThreads);
     const { openManager, openRunner } = usePromptAppsContext();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
@@ -1576,6 +1580,20 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                                 className="justify-start gap-2 px-2"
                                 onClick={() => {
                                     setIsMoreMenuOpen(false);
+                                    if (window.missionControlWindow) {
+                                        window.missionControlWindow.open().catch(console.error);
+                                    }
+                                }}
+                            >
+                                <Rocket size={14} />
+                                <span className="text-sm">Mission Control</span>
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    setIsMoreMenuOpen(false);
                                     if (window.liveCodingWindow) {
                                         window.liveCodingWindow.open().catch(console.error);
                                     }
@@ -1599,6 +1617,21 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                             >
                                 <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
                                 <span className="text-sm">{t('settings.title')}</span>
+                            </Button>
+                            <div className="h-px bg-border my-1" />
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    const next = !showExternalThreads;
+                                    setShowExternalThreads(next);
+                                    localStorage.setItem('alma-show-external-threads', String(next));
+                                    setIsMoreMenuOpen(false);
+                                }}
+                            >
+                                <MessageSquare size={14} />
+                                <span className="text-sm">{showExternalThreads ? 'Hide' : 'Show'} External Chats</span>
                             </Button>
                         </PopoverContent>
                     </Popover>
