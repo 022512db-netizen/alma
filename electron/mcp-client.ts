@@ -99,6 +99,25 @@ export function toDnsFormat(name: string): string {
         .replace(/^-|-$/g, ''); // Remove leading/trailing hyphens
 }
 
+/**
+ * Sanitize an MCP tool name to match OpenAI's tool name regex: ^[a-zA-Z0-9_-]*$
+ * Replaces invalid characters (slashes, dots, spaces, etc.) with underscores.
+ */
+export function sanitizeMCPToolName(name: string): string {
+    return name
+        .replace(/[^a-zA-Z0-9_-]/g, '_') // Replace invalid chars with underscores
+        .replace(/_+/g, '_') // Collapse multiple underscores into one
+        .replace(/^_|_$/g, ''); // Remove leading/trailing underscores
+}
+
+/**
+ * Build a full MCP tool ID from server name and tool name.
+ * Format: {dns-server-name}__{sanitized-tool-name}
+ */
+export function buildMCPToolId(server: string, tool: string): string {
+    return `${toDnsFormat(server)}__${sanitizeMCPToolName(tool)}`;
+}
+
 class MCPClientManager extends EventEmitter {
     private servers: Map<string, MCPServerInstance> = new Map();
     private configPath: string;
@@ -540,7 +559,7 @@ class MCPClientManager extends EventEmitter {
             if (!instance.initialized) continue;
 
             for (const mcpTool of instance.tools) {
-                const toolId = `${toDnsFormat(serverName)}__${mcpTool.name}`;
+                const toolId = buildMCPToolId(serverName, mcpTool.name);
 
                 // Convert MCP inputSchema to Zod schema
                 const zodProperties: Record<string, z.ZodTypeAny> = {};

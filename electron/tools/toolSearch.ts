@@ -1,7 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { generateText } from 'ai';
-import { mcpClientManager, toDnsFormat } from '../mcp-client';
+import { mcpClientManager, buildMCPToolId } from '../mcp-client';
 import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
@@ -109,7 +109,7 @@ interface MCPToolInfo {
 function getMCPTools(): MCPToolInfo[] {
     const allMCPTools = mcpClientManager.getAllTools();
     return allMCPTools.map(({ serverName, tool: mcpTool }) => ({
-        id: `${toDnsFormat(serverName)}__${mcpTool.name}`,
+        id: buildMCPToolId(serverName, mcpTool.name),
         name: mcpTool.name,
         description: mcpTool.description || `Tool from MCP server: ${serverName}`,
         serverName,

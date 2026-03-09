@@ -98,7 +98,7 @@ import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage,
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
 import { maybeCreateMission } from './services/autoMissionService';
-import { mcpClientManager, toDnsFormat } from './mcp-client';
+import { mcpClientManager, buildMCPToolId } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
@@ -10723,7 +10723,7 @@ ${memoryList}`;
                 const mcpToolsForAnalysis = allMcpTools
                     .filter(t => enabledServerIdSet.has(t.serverName))
                     .map(t => ({
-                        id: `${toDnsFormat(t.serverName)}__${t.tool.name}`,
+                        id: buildMCPToolId(t.serverName, t.tool.name),
                         name: t.tool.name,
                         description: t.tool.description || t.tool.name,
                         serverName: t.serverName,
@@ -18610,7 +18610,7 @@ ${result.logs}
             const allTools = mcpClientManager.getAllTools();
             // Format for frontend consumption
             const tools = allTools.map(({ serverName, tool }) => ({
-                id: `${toDnsFormat(serverName)}__${tool.name}`,
+                id: buildMCPToolId(serverName, tool.name),
                 serverName,
                 name: tool.name,
                 description: tool.description,
