@@ -600,16 +600,15 @@ export async function executeMissionCycle(): Promise<void> {
         // No running agents and no in-progress goals — mission is stuck
         if (inProgressGoals.length === 0) {
             if (pendingGoals.length === 0 && blockedGoals.length > 0) {
-                // All remaining goals are blocked — cancel mission
-                m.status = 'cancelled';
-                m.updatedAt = new Date().toISOString();
-                m.summary = `Cancelled: ${blockedGoals.length} goal(s) blocked, ${doneGoals.length}/${m.goals.length} completed`;
-                logMission(m, `Mission auto-cancelled — all remaining goals blocked`, 'mission-cancel');
-                console.log(`[MissionExecutor] ❌ Mission ${m.id} cancelled — all goals blocked`);
-                notifyThread(
-                    m.threadId,
-                    `❌ **Mission Cancelled** — ${m.description}\n\n${doneGoals.length}/${m.goals.length} goals completed, ${blockedGoals.length} blocked.\n${blockedGoals.map(g => `🔴 ${g.text}: ${g.note || 'failed'}`).join('\n')}`,
-                    m.id
+                // All remaining goals are blocked — keep mission active, notify owner for manual review
+                // Missions should never be auto-cancelled; they either complete or require explicit user action
+                console.log(
+                    `[MissionExecutor] ⚠️ Mission ${m.id} stalled — ${blockedGoals.length} blocked, ${doneGoals.length}/${m.goals.length} done. Waiting for manual retry.`
+                );
+                logMission(
+                    m,
+                    `Mission stalled — ${blockedGoals.length} goal(s) blocked, ${doneGoals.length}/${m.goals.length} completed. Use Retry button in Mission Control to resume.`,
+                    'warning'
                 );
                 changed = true;
             } else if (pendingGoals.length > 0 && !getNextPendingGoal(m)) {
