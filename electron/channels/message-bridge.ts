@@ -10,7 +10,11 @@ import { WebSocket } from 'ws';
 import fs, { appendFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { TelegramBot, type TelegramSettings } from './telegram-bot';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 import { networkFetch } from '../network';
 import { setPendingReactionCallback } from '../tools/setReaction';
 import { setPendingSendVoiceCallback } from '../tools/sendVoice'; // kept for cleanup
