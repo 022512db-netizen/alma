@@ -175,7 +175,7 @@ async function analyzeMessage(userMessage: string, contextMessages?: Array<{ rol
 /**
  * Create a mission from analysis results.
  */
-function createMission(description: string, goals: string[], threadId?: string): Mission {
+function createMission(description: string, goals: string[], threadId?: string, source?: MissionSource): Mission {
     const id = 'm-' + Date.now().toString(36);
     const now = new Date().toISOString();
 
@@ -201,6 +201,7 @@ function createMission(description: string, goals: string[], threadId?: string):
         completedAt: null,
         summary: null,
         ...(threadId ? { threadId } : {}),
+        ...(source ? { source } : {}),
     };
 
     const missions = readMissions();
@@ -217,10 +218,21 @@ function createMission(description: string, goals: string[], threadId?: string):
  * This runs asynchronously and should not block the chat response.
  * Returns the created mission info (if any) for context injection.
  */
+export interface MissionSource {
+    type: 'user' | 'agent' | 'cron' | 'heartbeat' | 'group-chat' | 'dm';
+    platform?: string;
+    chatId?: string;
+    userId?: string;
+    userName?: string;
+    triggerMessage?: string;
+    threadId?: string;
+}
+
 export async function maybeCreateMission(
     userMessage: string,
     threadId?: string,
-    contextMessages?: Array<{ role: string; text: string }>
+    contextMessages?: Array<{ role: string; text: string }>,
+    source?: MissionSource
 ): Promise<AutoMissionResult> {
     try {
         // Skip very short messages (unlikely to be multi-step tasks)
@@ -250,7 +262,7 @@ export async function maybeCreateMission(
         }
 
         // Create the mission
-        const mission = createMission(analysis.description, analysis.goals, threadId);
+        const mission = createMission(analysis.description, analysis.goals, threadId, source);
 
         return {
             created: true,

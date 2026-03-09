@@ -100,14 +100,16 @@ export function toDnsFormat(name: string): string {
 }
 
 /**
- * Sanitize an MCP tool name to match OpenAI's tool name regex: ^[a-zA-Z0-9_-]*$
+ * Sanitize a tool name to match OpenAI's tool name regex: ^[a-zA-Z0-9_-]+$
  * Replaces invalid characters (slashes, dots, spaces, etc.) with underscores.
+ * Returns a fallback name if the result would be empty.
  */
 export function sanitizeMCPToolName(name: string): string {
-    return name
+    const sanitized = name
         .replace(/[^a-zA-Z0-9_-]/g, '_') // Replace invalid chars with underscores
         .replace(/_+/g, '_') // Collapse multiple underscores into one
         .replace(/^_|_$/g, ''); // Remove leading/trailing underscores
+    return sanitized || 'unnamed_tool';
 }
 
 /**

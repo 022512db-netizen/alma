@@ -407,6 +407,137 @@ function ActivityTimeline({ logs }: { logs: MissionLog[] }) {
     );
 }
 
+// ─── Agent Result Card (structured display) ────────────────
+
+/** Extract actionable items from raw agent result text */
+function parseAgentResult(text: string): {
+    links: Array<{ url: string; label: string }>;
+    commits: string[];
+    files: string[];
+    summary: string;
+} {
+    const links: Array<{ url: string; label: string }> = [];
+    const commits: string[] = [];
+    const files: string[] = [];
+
+    // Extract URLs (PR links, issue links, etc.)
+    const urlRegex = /https?:\/\/[^\s<>")\]]+/g;
+    for (const match of text.matchAll(urlRegex)) {
+        const url = match[0].replace(/[.,;:!?]+$/, ''); // Trim trailing punctuation
+        if (url.includes('github.com') && url.includes('/pull/')) {
+            links.push({ url, label: `PR ${url.match(/\/pull\/(\d+)/)?.[1] || ''}` });
+        } else if (url.includes('github.com') && url.includes('/issues/')) {
+            links.push({ url, label: `Issue ${url.match(/\/issues\/(\d+)/)?.[1] || ''}` });
+        } else if (url.includes('github.com') && url.includes('/commit/')) {
+            links.push({ url, label: `Commit ${url.match(/\/commit\/([a-f0-9]{7,})/)?.[1]?.substring(0, 7) || ''}` });
+        } else if (!url.includes('localhost') && !url.includes('127.0.0.1')) {
+            links.push({ url, label: url.length > 60 ? url.substring(0, 57) + '...' : url });
+        }
+    }
+
+    // Extract commit hashes (7+ hex chars, often prefixed by "commit" or standalone)
+    const commitRegex = /\b(?:commit\s+)?([a-f0-9]{7,40})\b/gi;
+    for (const match of text.matchAll(commitRegex)) {
+        const hash = match[1];
+        // Skip if it's already part of a URL
+        if (!links.some(l => l.url.includes(hash)) && commits.length < 5) {
+            commits.push(hash.substring(0, 7));
+        }
+    }
+
+    // Extract file paths (common patterns)
+    const fileRegex = /(?:created?|modified?|edited?|updated?|changed?|wrote|deleted?)\s+[`"]?([a-zA-Z0-9_\-/.]+\.[a-zA-Z]{1,10})[`"]?/gi;
+    for (const match of text.matchAll(fileRegex)) {
+        if (files.length < 8) files.push(match[1]);
+    }
+
+    // Build a clean summary: first meaningful sentence(s), max 200 chars
+    const cleaned = text
+        .replace(/```[\s\S]*?```/g, '') // Remove code blocks
+        .replace(/https?:\/\/[^\s]+/g, '') // Remove URLs (shown separately)
+        .replace(/\n{2,}/g, '\n') // Collapse blank lines
+        .trim();
+    const firstLines = cleaned.split('\n').filter(l => l.trim().length > 5);
+    const summary = firstLines.slice(0, 3).join(' ').substring(0, 300);
+
+    return { links, commits, files, summary };
+}
+
+function AgentResultCard({ result }: { result: { success: boolean; result: string; error?: string } }) {
+    const [expanded, setExpanded] = useState(false);
+    const text = result.result || result.error || '';
+    const parsed = parseAgentResult(text);
+    const isLong = text.length > 200;
+    const hasStructured = parsed.links.length > 0 || parsed.commits.length > 0 || parsed.files.length > 0;
+
+    return (
+        <div
+            className={`ml-5.5 rounded border px-2.5 py-2 text-[11px] leading-relaxed ${
+                result.success ? 'border-emerald-500/20 bg-emerald-500/5' : 'border-red-500/20 bg-red-500/5'
+            }`}
+        >
+            {/* Status + summary */}
+            <div className={result.success ? 'text-emerald-300/90' : 'text-red-300/90'}>
+                <span className="font-semibold">{result.success ? '✅ ' : '❌ '}</span>
+                {parsed.summary || text.substring(0, 200)}
+            </div>
+
+            {/* Actionable items */}
+            {hasStructured && (
+                <div className="mt-2 space-y-1.5">
+                    {parsed.links.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                            {parsed.links.map((link, i) => (
+                                <a
+                                    key={i}
+                                    href={link.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-400 hover:bg-cyan-500/20 transition-colors"
+                                >
+                                    🔗 {link.label}
+                                </a>
+                            ))}
+                        </div>
+                    )}
+                    {parsed.commits.length > 0 && (
+                        <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                            <span className="text-slate-500">Commits:</span>
+                            {parsed.commits.map((c, i) => (
+                                <code key={i} className="rounded bg-white/5 px-1.5 py-0.5 font-mono text-amber-400/80">
+                                    {c}
+                                </code>
+                            ))}
+                        </div>
+                    )}
+                    {parsed.files.length > 0 && (
+                        <div className="text-[10px] text-slate-500">
+                            Files:{' '}
+                            {parsed.files.map((f, i) => (
+                                <code key={i} className="mx-0.5 text-slate-400">
+                                    {f}
+                                </code>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Expand/collapse for long text */}
+            {isLong && (
+                <button onClick={() => setExpanded(!expanded)} className="mt-1.5 text-[10px] text-slate-500 hover:text-slate-300 transition-colors">
+                    {expanded ? '▲ Collapse' : '▼ Show full output'}
+                </button>
+            )}
+            {expanded && (
+                <pre className="mt-1.5 max-h-48 overflow-y-auto rounded bg-black/30 p-2 text-[10px] text-slate-400 whitespace-pre-wrap custom-scrollbar">
+                    {text}
+                </pre>
+            )}
+        </div>
+    );
+}
+
 // ─── Mission Outcome ────────────────────────────────────────
 
 function OutcomeSection({ mission }: { mission: Mission }) {
@@ -547,16 +678,7 @@ function OutcomeSection({ mission }: { mission: Mission }) {
                                     <p className="text-xs text-slate-300 flex-1">{gr.goalText}</p>
                                 </div>
                                 {gr.agentResult ? (
-                                    <div
-                                        className={`ml-5.5 rounded border px-2.5 py-2 text-[11px] leading-relaxed whitespace-pre-wrap ${
-                                            gr.agentResult.success
-                                                ? 'border-emerald-500/20 bg-emerald-500/5 text-emerald-300/90'
-                                                : 'border-red-500/20 bg-red-500/5 text-red-300/90'
-                                        }`}
-                                    >
-                                        <span className="font-semibold">{gr.agentResult.success ? '✅ ' : '❌ '}</span>
-                                        {(gr.agentResult.result || gr.agentResult.error || t('missionControl.noDetails')).substring(0, 800)}
-                                    </div>
+                                    <AgentResultCard result={gr.agentResult} />
                                 ) : gr.agentStatus === 'running' ? (
                                     <div className="ml-5.5 flex items-center gap-1.5 text-[10px] text-cyan-400">
                                         <Loader2 className="w-3 h-3 animate-spin" />

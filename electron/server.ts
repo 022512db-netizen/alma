@@ -10375,7 +10375,36 @@ ${memoryList}`;
                         })
                         .filter(m => m.text.length > 0);
 
-                    maybeCreateMission(userText, threadId, contextMsgs)
+                    // Build mission source from thread's channel mapping
+                    let missionSource: Parameters<typeof maybeCreateMission>[3];
+                    try {
+                        const sqlite = databaseService.getSqlite();
+                        if (sqlite) {
+                            const mapping = sqlite
+                                .prepare(
+                                    'SELECT platform, external_chat_id, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1'
+                                )
+                                .get(threadId) as { platform: string; external_chat_id: string; external_user_id: string } | undefined;
+                            if (mapping) {
+                                const isGroup = mapping.external_user_id === 'group' || mapping.external_chat_id !== mapping.external_user_id;
+                                missionSource = {
+                                    type: isGroup ? 'group-chat' : 'dm',
+                                    platform: mapping.platform,
+                                    chatId: mapping.external_chat_id,
+                                    userId: mapping.external_user_id,
+                                    triggerMessage: userText.substring(0, 500),
+                                    threadId,
+                                };
+                                // Try to get user name from message prefix
+                                const nameMatch = userText.match(/^\[From:\s*(.+?)\s*(?:\(|@|\[)/);
+                                if (nameMatch) missionSource.userName = nameMatch[1];
+                            }
+                        }
+                    } catch {
+                        /* ignore — source is optional */
+                    }
+
+                    maybeCreateMission(userText, threadId, contextMsgs, missionSource)
                         .then(result => {
                             if (result.created && result.mission) {
                                 console.log(`[AutoMission] Created mission ${result.mission.id} for thread ${threadId}: "${result.mission.description}"`);
