@@ -22,6 +22,7 @@ import {
     SkipForward,
     RotateCcw,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { Mission, MissionLog, ExecutionRecord, CommsMessage } from './MissionCard';
 
 // ─── Helpers ────────────────────────────────────────────────
@@ -78,10 +79,10 @@ function formatTimestamp(iso: string): string {
     return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-function formatDuration(ms: number): string {
-    if (ms < 1000) return `${ms}ms`;
-    if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-    return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
+function formatDuration(ms: number, t: (key: string, opts?: Record<string, unknown>) => string): string {
+    if (ms < 1000) return t('missionControl.duration.ms', { value: ms });
+    if (ms < 60_000) return t('missionControl.duration.seconds', { value: (ms / 1000).toFixed(1) });
+    return t('missionControl.duration.minutesSeconds', { minutes: Math.floor(ms / 60_000), seconds: Math.round((ms % 60_000) / 1000) });
 }
 
 // ─── Section wrapper ────────────────────────────────────────
@@ -103,9 +104,10 @@ function Section({ title, icon, children, defaultOpen = true }: { title: string;
 // ─── Source Card ─────────────────────────────────────────────
 
 function SourceCard({ mission }: { mission: Mission }) {
+    const { t } = useTranslation();
     const src = mission.source;
     return (
-        <Section title="Mission Origin" icon={<Globe className="w-4 h-4" />}>
+        <Section title={t('missionControl.missionOrigin')} icon={<Globe className="w-4 h-4" />}>
             {src ? (
                 <div className="space-y-3">
                     <div className="flex items-center gap-3">
@@ -113,39 +115,41 @@ function SourceCard({ mission }: { mission: Mission }) {
                             {sourceTypeIcon[src.type] || <Globe className="w-4 h-4" />}
                         </div>
                         <div>
-                            <div className="text-xs text-slate-200 font-medium capitalize">{src.type.replace('-', ' ')}</div>
+                            <div className="text-xs text-slate-200 font-medium capitalize">
+                                {t(`missionControl.sourceTypes.${src.type}`, { defaultValue: src.type.replace('-', ' ') })}
+                            </div>
                             {src.platform && <div className="text-[10px] text-slate-500 font-mono">{src.platform}</div>}
                         </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
                         {src.userName && (
                             <div>
-                                <span className="text-slate-500">Initiated by: </span>
+                                <span className="text-slate-500">{t('missionControl.initiatedBy')}</span>
                                 <span className="text-slate-300">{src.userName}</span>
                             </div>
                         )}
                         {src.userId && (
                             <div>
-                                <span className="text-slate-500">User ID: </span>
+                                <span className="text-slate-500">{t('missionControl.userId')}</span>
                                 <span className="font-mono text-slate-400">{src.userId}</span>
                             </div>
                         )}
                         {src.chatId && (
                             <div>
-                                <span className="text-slate-500">Chat: </span>
+                                <span className="text-slate-500">{t('missionControl.chat')}</span>
                                 <span className="font-mono text-slate-400">{src.chatId}</span>
                             </div>
                         )}
                         {src.threadId && (
                             <div>
-                                <span className="text-slate-500">Thread: </span>
+                                <span className="text-slate-500">{t('missionControl.thread')}</span>
                                 <span className="font-mono text-slate-400">{src.threadId}</span>
                             </div>
                         )}
                     </div>
                     {src.triggerMessage && (
                         <div className="rounded-lg border border-white/[0.04] bg-white/[0.02] p-3">
-                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Trigger Message</div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">{t('missionControl.triggerMessage')}</div>
                             <p className="text-xs text-slate-300 leading-relaxed italic">&ldquo;{src.triggerMessage}&rdquo;</p>
                         </div>
                     )}
@@ -153,10 +157,10 @@ function SourceCard({ mission }: { mission: Mission }) {
             ) : (
                 <div className="text-xs text-slate-500 italic">
                     <div className="flex items-center gap-2">
-                        <span className="text-slate-600">Created:</span>
+                        <span className="text-slate-600">{t('missionControl.created')}</span>
                         <span className="font-mono text-slate-400">{formatTimestamp(mission.createdAt)}</span>
                     </div>
-                    <div className="mt-1 text-[10px] text-slate-600">No detailed source info recorded</div>
+                    <div className="mt-1 text-[10px] text-slate-600">{t('missionControl.noSourceInfo')}</div>
                 </div>
             )}
         </Section>
@@ -166,8 +170,9 @@ function SourceCard({ mission }: { mission: Mission }) {
 // ─── Execution Records ──────────────────────────────────────
 
 function ExecutionRecords({ executions }: { executions?: ExecutionRecord[] }) {
+    const { t } = useTranslation();
     return (
-        <Section title="Execution Records" icon={<Zap className="w-4 h-4" />}>
+        <Section title={t('missionControl.executionRecords')} icon={<Zap className="w-4 h-4" />}>
             {executions && executions.length > 0 ? (
                 <div className="space-y-2">
                     {executions.map(exec => (
@@ -178,7 +183,7 @@ function ExecutionRecords({ executions }: { executions?: ExecutionRecord[] }) {
                                     <span className="text-xs font-medium text-slate-200">{exec.action}</span>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    {exec.duration != null && <span className="font-mono text-[10px] text-slate-500">{formatDuration(exec.duration)}</span>}
+                                    {exec.duration != null && <span className="font-mono text-[10px] text-slate-500">{formatDuration(exec.duration, t)}</span>}
                                     <span className="font-mono text-[10px] text-slate-600">{exec.id}</span>
                                 </div>
                             </div>
@@ -204,7 +209,7 @@ function ExecutionRecords({ executions }: { executions?: ExecutionRecord[] }) {
                     ))}
                 </div>
             ) : (
-                <div className="text-xs text-slate-600 italic">No execution records yet</div>
+                <div className="text-xs text-slate-600 italic">{t('missionControl.noExecutionRecords')}</div>
             )}
         </Section>
     );
@@ -213,21 +218,27 @@ function ExecutionRecords({ executions }: { executions?: ExecutionRecord[] }) {
 // ─── Mission Report ─────────────────────────────────────────
 
 function ReportSection({ mission }: { mission: Mission }) {
+    const { t } = useTranslation();
     const report = mission.report;
     return (
-        <Section title="Execution Report" icon={<FileText className="w-4 h-4" />} defaultOpen={!!report}>
+        <Section title={t('missionControl.executionReport')} icon={<FileText className="w-4 h-4" />} defaultOpen={!!report}>
             {report ? (
                 <div className="space-y-4">
-                    {report.generatedAt && <div className="text-[10px] text-slate-500 font-mono">Report generated: {formatTimestamp(report.generatedAt)}</div>}
+                    {report.generatedAt && (
+                        <div className="text-[10px] text-slate-500 font-mono">
+                            {t('missionControl.reportGenerated')}
+                            {formatTimestamp(report.generatedAt)}
+                        </div>
+                    )}
                     {report.summary && (
                         <div>
-                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Summary</div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">{t('missionControl.summary')}</div>
                             <p className="text-xs text-slate-300 leading-relaxed">{report.summary}</p>
                         </div>
                     )}
                     {report.findings && report.findings.length > 0 && (
                         <div>
-                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Key Findings</div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">{t('missionControl.keyFindings')}</div>
                             <ul className="space-y-1">
                                 {report.findings.map((f, i) => (
                                     <li key={i} className="flex items-start gap-2 text-xs text-slate-300">
@@ -240,7 +251,7 @@ function ReportSection({ mission }: { mission: Mission }) {
                     )}
                     {report.decisions && report.decisions.length > 0 && (
                         <div>
-                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Decisions Made</div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">{t('missionControl.decisionsMade')}</div>
                             <ul className="space-y-1">
                                 {report.decisions.map((d, i) => (
                                     <li key={i} className="flex items-start gap-2 text-xs text-slate-300">
@@ -253,7 +264,7 @@ function ReportSection({ mission }: { mission: Mission }) {
                     )}
                     {report.blockers && report.blockers.length > 0 && (
                         <div>
-                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Blockers</div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">{t('missionControl.blockers')}</div>
                             <ul className="space-y-1">
                                 {report.blockers.map((b, i) => (
                                     <li key={i} className="flex items-start gap-2 text-xs text-red-400/80">
@@ -266,7 +277,7 @@ function ReportSection({ mission }: { mission: Mission }) {
                     )}
                     {report.nextSteps && report.nextSteps.length > 0 && (
                         <div>
-                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Next Steps</div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">{t('missionControl.nextSteps')}</div>
                             <ul className="space-y-1">
                                 {report.nextSteps.map((s, i) => (
                                     <li key={i} className="flex items-start gap-2 text-xs text-slate-300">
@@ -279,7 +290,7 @@ function ReportSection({ mission }: { mission: Mission }) {
                     )}
                     {report.metrics && Object.keys(report.metrics).length > 0 && (
                         <div>
-                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">Metrics</div>
+                            <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1">{t('missionControl.metrics')}</div>
                             <div className="grid grid-cols-2 gap-2">
                                 {Object.entries(report.metrics).map(([k, v]) => (
                                     <div key={k} className="rounded-lg border border-white/[0.04] bg-white/[0.02] px-3 py-2">
@@ -293,7 +304,7 @@ function ReportSection({ mission }: { mission: Mission }) {
                 </div>
             ) : (
                 <div className="text-xs text-slate-600 italic">
-                    {mission.summary ? <p className="text-xs text-slate-300 leading-relaxed">{mission.summary}</p> : 'No execution report generated yet'}
+                    {mission.summary ? <p className="text-xs text-slate-300 leading-relaxed">{mission.summary}</p> : t('missionControl.noReport')}
                 </div>
             )}
         </Section>
@@ -325,8 +336,9 @@ function CommsSection({ missionId, comms: initialComms }: { missionId: string; c
         return () => clearInterval(interval);
     }, [fetchComms]);
 
+    const { t } = useTranslation();
     return (
-        <Section title="Sync Logs & Communications" icon={<MessageSquare className="w-4 h-4" />} defaultOpen={comms.length > 0}>
+        <Section title={t('missionControl.syncLogs')} icon={<MessageSquare className="w-4 h-4" />} defaultOpen={comms.length > 0}>
             {comms.length > 0 ? (
                 <div className="space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
                     {comms.map((msg, i) => (
@@ -345,7 +357,7 @@ function CommsSection({ missionId, comms: initialComms }: { missionId: string; c
                     ))}
                 </div>
             ) : (
-                <div className="text-xs text-slate-600 italic">No communications recorded</div>
+                <div className="text-xs text-slate-600 italic">{t('missionControl.noCommunications')}</div>
             )}
         </Section>
     );
@@ -354,9 +366,10 @@ function CommsSection({ missionId, comms: initialComms }: { missionId: string; c
 // ─── Activity Timeline (logs) ───────────────────────────────
 
 function ActivityTimeline({ logs }: { logs: MissionLog[] }) {
+    const { t } = useTranslation();
     const reversed = [...logs].reverse();
     return (
-        <Section title="Activity Timeline" icon={<Clock className="w-4 h-4" />}>
+        <Section title={t('missionControl.activityTimeline')} icon={<Clock className="w-4 h-4" />}>
             {reversed.length > 0 ? (
                 <div className="space-y-0">
                     {reversed.map((log, i) => (
@@ -379,7 +392,7 @@ function ActivityTimeline({ logs }: { logs: MissionLog[] }) {
                                     )}
                                     {log.type && log.type !== 'info' && (
                                         <span className="text-[9px] px-1.5 py-0.5 rounded border border-white/[0.06] text-slate-500 capitalize">
-                                            {log.type}
+                                            {t(`missionControl.logTypes.${log.type}`, { defaultValue: log.type })}
                                         </span>
                                     )}
                                 </div>
@@ -388,7 +401,7 @@ function ActivityTimeline({ logs }: { logs: MissionLog[] }) {
                     ))}
                 </div>
             ) : (
-                <div className="text-xs text-slate-600 italic">No activity recorded</div>
+                <div className="text-xs text-slate-600 italic">{t('missionControl.noActivity')}</div>
             )}
         </Section>
     );
@@ -397,6 +410,7 @@ function ActivityTimeline({ logs }: { logs: MissionLog[] }) {
 // ─── Mission Outcome ────────────────────────────────────────
 
 function OutcomeSection({ mission }: { mission: Mission }) {
+    const { t } = useTranslation();
     const [goalResults, setGoalResults] = useState<
         Array<{
             goalId: string;
@@ -499,7 +513,9 @@ function OutcomeSection({ mission }: { mission: Mission }) {
         <div className={`rounded-xl border ${outcomeBorder} backdrop-blur-xl overflow-hidden`}>
             <div className="px-4 py-3 flex items-center gap-2 border-b border-white/[0.04]">
                 {outcomeIcon}
-                <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex-1">{isTerminal ? 'Mission Outcome' : 'Current Results'}</h3>
+                <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex-1">
+                    {isTerminal ? t('missionControl.missionOutcome') : t('missionControl.currentResults')}
+                </h3>
                 {hasAnyResult && (
                     <div className="flex items-center gap-2 text-[10px] font-mono">
                         {successCount > 0 && <span className="text-emerald-400">✓ {successCount}</span>}
@@ -511,7 +527,7 @@ function OutcomeSection({ mission }: { mission: Mission }) {
                 {/* Mission summary */}
                 {mission.summary && (
                     <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
-                        <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1.5">Summary</div>
+                        <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1.5">{t('missionControl.summary')}</div>
                         <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">{mission.summary}</p>
                     </div>
                 )}
@@ -520,7 +536,7 @@ function OutcomeSection({ mission }: { mission: Mission }) {
                 {loading ? (
                     <div className="flex items-center gap-2 text-xs text-slate-500">
                         <Loader2 className="w-3 h-3 animate-spin" />
-                        Loading results...
+                        {t('missionControl.loadingResults')}
                     </div>
                 ) : (
                     <div className="space-y-2">
@@ -539,17 +555,17 @@ function OutcomeSection({ mission }: { mission: Mission }) {
                                         }`}
                                     >
                                         <span className="font-semibold">{gr.agentResult.success ? '✅ ' : '❌ '}</span>
-                                        {(gr.agentResult.result || gr.agentResult.error || 'No details').substring(0, 800)}
+                                        {(gr.agentResult.result || gr.agentResult.error || t('missionControl.noDetails')).substring(0, 800)}
                                     </div>
                                 ) : gr.agentStatus === 'running' ? (
                                     <div className="ml-5.5 flex items-center gap-1.5 text-[10px] text-cyan-400">
                                         <Loader2 className="w-3 h-3 animate-spin" />
-                                        Agent running...
+                                        {t('missionControl.agentRunning')}
                                     </div>
                                 ) : gr.goalStatus === 'blocked' ? (
-                                    <div className="ml-5.5 text-[10px] text-amber-400/80 italic">Blocked — agent failed to complete</div>
+                                    <div className="ml-5.5 text-[10px] text-amber-400/80 italic">{t('missionControl.blockedFailed')}</div>
                                 ) : gr.goalStatus === 'pending' ? (
-                                    <div className="ml-5.5 text-[10px] text-slate-600 italic">Awaiting execution</div>
+                                    <div className="ml-5.5 text-[10px] text-slate-600 italic">{t('missionControl.awaitingExecution')}</div>
                                 ) : null}
                             </div>
                         ))}
@@ -557,14 +573,13 @@ function OutcomeSection({ mission }: { mission: Mission }) {
                 )}
 
                 {/* Review hint for completed missions */}
-                {isTerminal && !mission.summary && !hasAnyResult && (
-                    <div className="text-xs text-slate-500 italic">No outcome data available. Agent results may have been cleared.</div>
-                )}
+                {isTerminal && !mission.summary && !hasAnyResult && <div className="text-xs text-slate-500 italic">{t('missionControl.noOutcomeData')}</div>}
 
                 {/* Completion time */}
                 {mission.completedAt && (
                     <div className="text-[10px] text-slate-500 text-right font-mono">
-                        {mission.status === 'completed' ? 'Completed' : 'Cancelled'} at {formatTimestamp(mission.completedAt)}
+                        {mission.status === 'completed' ? t('missionControl.completedAt') : t('missionControl.cancelledAt')}{' '}
+                        {formatTimestamp(mission.completedAt)}
                     </div>
                 )}
             </div>
@@ -588,6 +603,7 @@ function AgentLiveCard({
     goalId?: number;
     goals: Array<{ id: string | number; text: string; status: string }>;
 }) {
+    const { t } = useTranslation();
     const [detail, setDetail] = useState<AgentTaskDetail | null>(null);
     const [expanded, setExpanded] = useState(false);
     const logRef = useCallback((el: HTMLDivElement | null) => {
@@ -642,18 +658,20 @@ function AgentLiveCard({
                     <div className={`w-2 h-2 rounded-full border-2 ${statusColor}`} />
                     <div className="text-left">
                         <div className="flex items-center gap-2">
-                            <span className="text-xs text-slate-300">{agent.role || 'Agent'}</span>
+                            <span className="text-xs text-slate-300">{agent.role || t('missionControl.agent')}</span>
                             <span className="text-[10px] font-mono text-slate-600">{agent.taskId.substring(0, 8)}</span>
                             {goal && (
                                 <span className="text-[10px] text-slate-500">
-                                    Goal #{goalId}: {goal.text.substring(0, 40)}
+                                    {t('missionControl.goalLabel')}
+                                    {goalId}: {goal.text.substring(0, 40)}
                                     {goal.text.length > 40 ? '…' : ''}
                                 </span>
                             )}
                         </div>
                         <div className="text-[10px] text-slate-600">
-                            {detail?.task?.status ?? 'loading'} · {formatTimestamp(agent.assignedAt)}
-                            {detail?.messages?.length ? ` · ${detail.messages.length} messages` : ''}
+                            {t(`missionControl.taskStatuses.${detail?.task?.status ?? 'loading'}`, { defaultValue: detail?.task?.status ?? 'loading' })} ·{' '}
+                            {formatTimestamp(agent.assignedAt)}
+                            {detail?.messages?.length ? ` · ${detail.messages.length} ${t('missionControl.messages')}` : ''}
                         </div>
                     </div>
                 </div>
@@ -663,7 +681,7 @@ function AgentLiveCard({
                 <div ref={logRef} className="border-t border-white/[0.04] max-h-64 overflow-y-auto px-3 py-2 space-y-1.5 bg-black/20">
                     {detail.task.description && (
                         <div className="text-[10px] text-slate-500 italic border-b border-white/[0.04] pb-1.5 mb-1.5">
-                            Prompt: {detail.task.description.substring(0, 200)}
+                            {t('missionControl.prompt')} {detail.task.description.substring(0, 200)}
                             {detail.task.description.length > 200 ? '…' : ''}
                         </div>
                     )}
@@ -679,9 +697,9 @@ function AgentLiveCard({
                             </div>
                         ))
                     ) : isRunning ? (
-                        <div className="text-[10px] text-cyan-400/50 animate-pulse">Agent is working…</div>
+                        <div className="text-[10px] text-cyan-400/50 animate-pulse">{t('missionControl.agentWorking')}</div>
                     ) : (
-                        <div className="text-[10px] text-slate-600">No messages</div>
+                        <div className="text-[10px] text-slate-600">{t('missionControl.noMessages')}</div>
                     )}
                     {detail.task.result && (
                         <div
@@ -702,6 +720,7 @@ function AgentLiveCard({
 // ─── Main Detail ────────────────────────────────────────────
 
 export function MissionDetail({ mission: initialMission, onBack }: { mission: Mission; onBack: () => void }) {
+    const { t } = useTranslation();
     const [mission, setMission] = useState<Mission>(initialMission);
     const [retryingGoals, setRetryingGoals] = useState<Set<string>>(new Set());
 
@@ -785,7 +804,7 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
             <div>
                 <button onClick={onBack} className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-cyan-400 transition-colors mb-4">
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    All Missions
+                    {t('missionControl.allMissions')}
                 </button>
                 <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0 flex-1">
@@ -794,7 +813,7 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
                             <span
                                 className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wider ${statusBadge[mission.status]}`}
                             >
-                                {mission.status.toUpperCase()}
+                                {t(`missionControl.status.${mission.status}Upper` as const)}
                             </span>
                         </div>
                         <h2 className="text-base text-slate-100 leading-relaxed">{mission.description}</h2>
@@ -805,10 +824,10 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
             {/* Stats strip */}
             <div className="grid grid-cols-4 gap-3">
                 {[
-                    { icon: <Target className="w-4 h-4" />, label: 'Objectives', value: `${completedGoals}/${mission.goals.length}` },
-                    { icon: <Users className="w-4 h-4" />, label: 'Agents', value: String(mission.agents.length) },
-                    { icon: <Zap className="w-4 h-4" />, label: 'Executions', value: String(mission.executions?.length ?? 0) },
-                    { icon: <Clock className="w-4 h-4" />, label: 'Created', value: formatTimestamp(mission.createdAt) },
+                    { icon: <Target className="w-4 h-4" />, label: t('missionControl.objectives'), value: `${completedGoals}/${mission.goals.length}` },
+                    { icon: <Users className="w-4 h-4" />, label: t('missionControl.agent'), value: String(mission.agents.length) },
+                    { icon: <Zap className="w-4 h-4" />, label: t('missionControl.agents.executions'), value: String(mission.executions?.length ?? 0) },
+                    { icon: <Clock className="w-4 h-4" />, label: t('missionControl.created'), value: formatTimestamp(mission.createdAt) },
                 ].map(s => (
                     <div key={s.label} className="rounded-lg border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-3 text-center">
                         <div className="flex justify-center text-cyan-400/60 mb-1">{s.icon}</div>
@@ -821,7 +840,7 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
             {/* Progress */}
             <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-4">
                 <div className="flex items-center justify-between text-xs mb-2">
-                    <span className="text-slate-400">Mission Progress</span>
+                    <span className="text-slate-400">{t('missionControl.missionProgress')}</span>
                     <span className="font-mono text-cyan-400">{Math.round(pct)}%</span>
                 </div>
                 <div className="h-2 rounded-full bg-slate-700/50 overflow-hidden">
@@ -839,7 +858,7 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
             <SourceCard mission={mission} />
 
             {/* Objectives */}
-            <Section title="Objectives" icon={<Target className="w-4 h-4" />}>
+            <Section title={t('missionControl.objectives')} icon={<Target className="w-4 h-4" />}>
                 <div className="space-y-2.5">
                     {mission.goals.map(goal => (
                         <div key={goal.id} className="flex items-start gap-2.5">
@@ -857,10 +876,10 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
                                     onClick={() => handleRetryGoal(String(goal.id))}
                                     disabled={retryingGoals.has(String(goal.id))}
                                     className="flex-shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-amber-400 hover:bg-amber-500/20 hover:text-amber-300 transition-colors disabled:opacity-50"
-                                    title="Retry this goal"
+                                    title={t('missionControl.retryGoal')}
                                 >
                                     <RotateCcw className={`w-3 h-3 ${retryingGoals.has(String(goal.id)) ? 'animate-spin' : ''}`} />
-                                    Retry
+                                    {t('missionControl.retry')}
                                 </button>
                             )}
                             <span className="font-mono text-[10px] text-slate-600 flex-shrink-0">{goal.id}</span>
@@ -870,7 +889,7 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
             </Section>
 
             {/* Agents with live logs */}
-            <Section title="Assigned Agents" icon={<Users className="w-4 h-4" />} defaultOpen>
+            <Section title={t('missionControl.assignedAgents')} icon={<Users className="w-4 h-4" />} defaultOpen>
                 {mission.agents.length > 0 ? (
                     <div className="space-y-3">
                         {mission.agents.map(agent => (
@@ -878,7 +897,7 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
                         ))}
                     </div>
                 ) : (
-                    <div className="text-xs text-slate-600 italic">No agents assigned</div>
+                    <div className="text-xs text-slate-600 italic">{t('missionControl.noAgents')}</div>
                 )}
             </Section>
 

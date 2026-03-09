@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Target, CheckCircle2, Circle, AlertTriangle, Loader2, ChevronDown, ExternalLink } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 interface MissionGoal {
     id: string | number;
@@ -25,19 +26,25 @@ const goalIcon: Record<string, React.ReactNode> = {
     blocked: <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />,
 };
 
-const statusConfig: Record<string, { label: string; color: string; bg: string; glow: string }> = {
-    active: { label: 'ACTIVE', color: 'text-cyan-400', bg: 'bg-cyan-500/10 border-cyan-500/30', glow: 'shadow-[0_0_15px_rgba(6,182,212,0.15)]' },
+const statusConfig: Record<string, { labelKey: string; color: string; bg: string; glow: string }> = {
+    active: {
+        labelKey: 'missionControl.status.activeUpper',
+        color: 'text-cyan-400',
+        bg: 'bg-cyan-500/10 border-cyan-500/30',
+        glow: 'shadow-[0_0_15px_rgba(6,182,212,0.15)]',
+    },
     completed: {
-        label: 'COMPLETED',
+        labelKey: 'missionControl.status.completedUpper',
         color: 'text-emerald-400',
         bg: 'bg-emerald-500/10 border-emerald-500/30',
         glow: 'shadow-[0_0_15px_rgba(16,185,129,0.15)]',
     },
-    pending: { label: 'PENDING', color: 'text-amber-400', bg: 'bg-amber-500/10 border-amber-500/30', glow: '' },
-    cancelled: { label: 'CANCELLED', color: 'text-red-400', bg: 'bg-red-500/10 border-red-500/30', glow: '' },
+    pending: { labelKey: 'missionControl.status.pendingUpper', color: 'text-amber-400', bg: 'bg-amber-500/10 border-amber-500/30', glow: '' },
+    cancelled: { labelKey: 'missionControl.status.cancelledUpper', color: 'text-red-400', bg: 'bg-red-500/10 border-red-500/30', glow: '' },
 };
 
 export function MissionProgressCard({ missionId, initialText }: { missionId: string; initialText?: string }) {
+    const { t } = useTranslation();
     const [mission, setMission] = useState<MissionData | null>(null);
     const [expanded, setExpanded] = useState(false);
     const [error, setError] = useState(false);
@@ -113,7 +120,7 @@ export function MissionProgressCard({ missionId, initialText }: { missionId: str
                 <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                         <span className="text-xs font-medium text-slate-200 truncate">{mission.description}</span>
-                        <span className={`text-[9px] font-bold tracking-widest ${cfg.color}`}>{cfg.label}</span>
+                        <span className={`text-[9px] font-bold tracking-widest ${cfg.color}`}>{t(cfg.labelKey)}</span>
                     </div>
                     <div className="flex items-center gap-3 mt-1">
                         {/* Mini progress bar */}
@@ -179,7 +186,7 @@ export function MissionProgressCard({ missionId, initialText }: { missionId: str
                         className="flex items-center gap-1.5 text-[10px] text-cyan-400/60 hover:text-cyan-400 transition-colors pt-1"
                     >
                         <ExternalLink className="w-3 h-3" />
-                        Open in Mission Control
+                        {t('missionControl.openInMissionControl')}
                     </button>
                 </div>
             </div>

@@ -1586,7 +1586,7 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                                 }}
                             >
                                 <Rocket size={14} />
-                                <span className="text-sm">Mission Control</span>
+                                <span className="text-sm">{t('missionControl.title')}</span>
                             </Button>
                             <Button
                                 variant="ghost"
@@ -1631,7 +1631,7 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                                 }}
                             >
                                 <MessageSquare size={14} />
-                                <span className="text-sm">{showExternalThreads ? 'Hide' : 'Show'} External Chats</span>
+                                <span className="text-sm">{showExternalThreads ? t('sidebar.hideExternalChats') : t('sidebar.showExternalChats')}</span>
                             </Button>
                         </PopoverContent>
                     </Popover>

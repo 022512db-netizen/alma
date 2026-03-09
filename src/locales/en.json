@@ -1431,7 +1431,9 @@
         "project": {
             "uncategorized": "Uncategorized",
             "working": "Working..."
-        }
+        },
+        "hideExternalChats": "Hide External Chats",
+        "showExternalChats": "Show External Chats"
     },
     "windowControls": {
         "minimize": "Minimize",
@@ -1843,6 +1845,54 @@
         "prompt": "Prompt:",
         "messages": "messages",
         "goalLabel": "Goal #",
+        "missionOutcome": "Mission Outcome",
+        "currentResults": "Current Results",
+        "loadingResults": "Loading results...",
+        "agentRunning": "Agent running...",
+        "blockedFailed": "Blocked — agent failed to complete",
+        "awaitingExecution": "Awaiting execution",
+        "noOutcomeData": "No outcome data available. Agent results may have been cleared.",
+        "completedAt": "Completed",
+        "cancelledAt": "Cancelled",
+        "noDetails": "No details",
+        "openInMissionControl": "Open in Mission Control",
+        "retryGoal": "Retry this goal",
+        "emptyContent": "(empty)",
+        "title": "Mission Control",
+        "sourceTypes": {
+            "group-chat": "Group Chat",
+            "direct-message": "Direct Message",
+            "api": "API",
+            "webhook": "Webhook",
+            "schedule": "Schedule",
+            "manual": "Manual"
+        },
+        "logTypes": {
+            "progress": "Progress",
+            "warning": "Warning",
+            "error": "Error",
+            "decision": "Decision",
+            "info": "Info"
+        },
+        "taskStatuses": {
+            "loading": "Loading",
+            "running": "Running",
+            "created": "Created",
+            "completed": "Completed",
+            "failed": "Failed",
+            "queued": "Queued"
+        },
+        "duration": {
+            "ms": "{{value}}ms",
+            "seconds": "{{value}}s",
+            "minutesSeconds": "{{minutes}}m {{seconds}}s"
+        },
+        "roles": {
+            "assistant": "Assistant",
+            "user": "User",
+            "system": "System"
+        },
+        "minutesSuffix": "{{value}}m",
         "agents": {
             "scanning": "SCANNING AGENTS...",
             "failedToLoad": "Failed to load agent data",

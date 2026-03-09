@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Rocket, Activity, CheckCircle2, XCircle, Clock, Target, RefreshCw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { MissionCard, type Mission } from './MissionCard';
 import { MissionDetail } from './MissionDetail';
 
@@ -18,45 +19,45 @@ const REFRESH_INTERVAL = 10_000;
 
 interface KanbanColumnDef {
     key: Mission['status'];
-    label: string;
+    labelKey: string;
     icon: React.ReactNode;
     dotClass: string;
     countKey: keyof MissionStats;
-    emptyText: string;
+    emptyKey: string;
 }
 
 const columns: KanbanColumnDef[] = [
     {
         key: 'pending',
-        label: 'Pending',
+        labelKey: 'missionControl.status.pending',
         icon: <Clock className="w-3.5 h-3.5" />,
         dotClass: 'bg-amber-400',
         countKey: 'pending',
-        emptyText: 'No pending missions',
+        emptyKey: 'missionControl.empty.pending',
     },
     {
         key: 'active',
-        label: 'Active',
+        labelKey: 'missionControl.status.active',
         icon: <Activity className="w-3.5 h-3.5" />,
         dotClass: 'bg-cyan-400 animate-pulse',
         countKey: 'active',
-        emptyText: 'No active missions',
+        emptyKey: 'missionControl.empty.active',
     },
     {
         key: 'completed',
-        label: 'Completed',
+        labelKey: 'missionControl.status.completed',
         icon: <CheckCircle2 className="w-3.5 h-3.5" />,
         dotClass: 'bg-emerald-400',
         countKey: 'completed',
-        emptyText: 'No completed missions',
+        emptyKey: 'missionControl.empty.completed',
     },
     {
         key: 'cancelled',
-        label: 'Cancelled',
+        labelKey: 'missionControl.status.cancelled',
         icon: <XCircle className="w-3.5 h-3.5" />,
         dotClass: 'bg-red-400',
         countKey: 'cancelled',
-        emptyText: 'No cancelled missions',
+        emptyKey: 'missionControl.empty.cancelled',
     },
 ];
 
@@ -71,19 +72,20 @@ function StatPill({ icon, label, value }: { icon: React.ReactNode; label: string
 }
 
 function KanbanColumn({ col, missions, count, onSelect }: { col: KanbanColumnDef; missions: Mission[]; count: number; onSelect: (m: Mission) => void }) {
+    const { t } = useTranslation();
     return (
         <div className="flex flex-col min-w-0 flex-1">
             {/* Column header */}
             <div className="flex items-center gap-2 px-1 mb-3">
                 <span className={`w-2 h-2 rounded-full ${col.dotClass}`} />
-                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{col.label}</span>
+                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{t(col.labelKey)}</span>
                 <span className="ml-auto font-mono text-[11px] text-slate-600">{count}</span>
             </div>
 
             {/* Cards area */}
             <div className="flex-1 rounded-xl border border-white/[0.04] bg-white/[0.01] p-2 space-y-2 overflow-y-auto custom-scrollbar min-h-[200px]">
                 {missions.length === 0 ? (
-                    <div className="flex items-center justify-center h-32 text-[11px] text-slate-600">{col.emptyText}</div>
+                    <div className="flex items-center justify-center h-32 text-[11px] text-slate-600">{t(col.emptyKey)}</div>
                 ) : (
                     missions.map(m => <MissionCard key={m.id} mission={m} onClick={onSelect} />)
                 )}
@@ -159,12 +161,14 @@ export function MissionControlDashboard() {
         return () => clearInterval(interval);
     }, [baseURL, fetchData]);
 
+    const { t } = useTranslation();
+
     if (isLoading) {
         return (
             <div className="flex items-center justify-center h-full">
                 <div className="text-center space-y-3">
                     <div className="w-10 h-10 rounded-full border-2 border-cyan-500/30 border-t-cyan-400 animate-spin mx-auto" />
-                    <p className="text-xs text-slate-500 font-mono">LOADING MISSIONS...</p>
+                    <p className="text-xs text-slate-500 font-mono">{t('missionControl.loading')}</p>
                 </div>
             </div>
         );
@@ -192,8 +196,12 @@ export function MissionControlDashboard() {
             <div className="flex items-center gap-3 px-6 py-3 border-b border-white/[0.04] flex-shrink-0 overflow-x-auto">
                 {stats && (
                     <>
-                        <StatPill icon={<Rocket className="w-3.5 h-3.5" />} label="Total" value={stats.total} />
-                        <StatPill icon={<Target className="w-3.5 h-3.5" />} label="Objectives" value={`${stats.completedGoals}/${stats.totalGoals}`} />
+                        <StatPill icon={<Rocket className="w-3.5 h-3.5" />} label={t('missionControl.total')} value={stats.total} />
+                        <StatPill
+                            icon={<Target className="w-3.5 h-3.5" />}
+                            label={t('missionControl.objectives')}
+                            value={`${stats.completedGoals}/${stats.totalGoals}`}
+                        />
                     </>
                 )}
                 <div className="ml-auto flex items-center gap-2 flex-shrink-0">

@@ -1,4 +1,5 @@
 import { Users, Target, Clock, ChevronRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 export interface MissionGoal {
     id: string;
@@ -78,28 +79,29 @@ export interface Mission {
 
 const statusConfig = {
     pending: {
-        label: 'PENDING',
+        labelKey: 'missionControl.status.pendingUpper',
         dotClass: 'bg-amber-400',
         badgeClass: 'border-amber-500/40 text-amber-400 bg-amber-500/10',
     },
     active: {
-        label: 'ACTIVE',
+        labelKey: 'missionControl.status.activeUpper',
         dotClass: 'bg-cyan-400 animate-pulse',
         badgeClass: 'border-cyan-500/40 text-cyan-400 bg-cyan-500/10',
     },
     completed: {
-        label: 'COMPLETED',
+        labelKey: 'missionControl.status.completedUpper',
         dotClass: 'bg-emerald-400',
         badgeClass: 'border-emerald-500/40 text-emerald-400 bg-emerald-500/10',
     },
     cancelled: {
-        label: 'CANCELLED',
+        labelKey: 'missionControl.status.cancelledUpper',
         dotClass: 'bg-red-400',
         badgeClass: 'border-red-500/40 text-red-400 bg-red-500/10',
     },
 };
 
 function GoalProgress({ goals }: { goals: MissionGoal[] }) {
+    const { t } = useTranslation();
     const completed = goals.filter(g => g.status === 'completed' || g.status === 'done').length;
     const total = goals.length;
     const pct = total > 0 ? (completed / total) * 100 : 0;
@@ -107,7 +109,7 @@ function GoalProgress({ goals }: { goals: MissionGoal[] }) {
     return (
         <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Objectives</span>
+                <span className="text-slate-400">{t('missionControl.objectives')}</span>
                 <span className="font-mono text-cyan-400">
                     {completed}/{total}
                 </span>
@@ -126,6 +128,7 @@ function GoalProgress({ goals }: { goals: MissionGoal[] }) {
 }
 
 export function MissionCard({ mission, onClick }: { mission: Mission; onClick: (mission: Mission) => void }) {
+    const { t } = useTranslation();
     const config = statusConfig[mission.status];
     const lastLog = mission.logs[mission.logs.length - 1];
 
@@ -140,7 +143,7 @@ export function MissionCard({ mission, onClick }: { mission: Mission; onClick: (
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-wider ${config.badgeClass}`}
                 >
                     <span className={`w-1.5 h-1.5 rounded-full ${config.dotClass}`} />
-                    {config.label}
+                    {t(config.labelKey)}
                 </span>
                 <span className="font-mono text-[11px] text-slate-500">{mission.id}</span>
             </div>
@@ -172,7 +175,7 @@ export function MissionCard({ mission, onClick }: { mission: Mission; onClick: (
             {lastLog && (
                 <div className="mt-3 pt-3 border-t border-white/[0.04]">
                     <p className="text-[11px] text-slate-500 truncate">
-                        <span className="text-slate-600 mr-1.5">latest:</span>
+                        <span className="text-slate-600 mr-1.5">{t('missionControl.latest')}</span>
                         {lastLog.text}
                     </p>
                 </div>

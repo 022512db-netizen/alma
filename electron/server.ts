@@ -5370,12 +5370,20 @@ export class APIServer {
 
         switch (provider.type) {
             case 'openai': {
+                // Check if model requires Responses API (gpt-5* models)
+                const openaiRequiresResponsesApi = modelId.toLowerCase().startsWith('gpt-5');
                 const openai = createOpenAI({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
                     fetch: networkFetch,
                 });
-                model = openai(modelId);
+                // Use Responses API for gpt-5* models, Chat Completions API for others
+                if (openaiRequiresResponsesApi) {
+                    console.log(`[openai] Using Responses API for model: ${modelId}`);
+                    model = openai.responses(modelId);
+                } else {
+                    model = openai(modelId);
+                }
                 break;
             }
             case 'anthropic': {
@@ -12397,6 +12405,17 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             };
                             console.log(`[ProviderOptions] Set OpenAI Responses API options for plugin: ${providerId}`);
                         }
+                    }
+
+                    // Additional options for OpenAI providers using Responses API (gpt-5* models)
+                    if (provider?.type === 'openai' && modelId.toLowerCase().startsWith('gpt-5')) {
+                        providerOptions.openai = {
+                            ...providerOptions.openai,
+                            store: false,
+                            include: ['reasoning.encrypted_content'],
+                            reasoningSummary: 'auto',
+                        };
+                        console.log(`[ProviderOptions] Set OpenAI Responses API options for openai gpt-5 model: ${modelId}`);
                     }
 
                     // Additional options for Copilot providers using Responses API

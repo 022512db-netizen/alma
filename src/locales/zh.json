@@ -1410,7 +1410,7 @@
             "selectAll": "全选",
             "deselectAll": "取消全选",
             "batchActions": "批量操作",
-            "moveToStatus": "移动到状态",
+            "moveToStatus": "更改状态",
             "toggleLabel": "切换标签",
             "deleteSelected": "删除所选",
             "batchDeleteTitle": "删除所选对话",
@@ -1431,7 +1431,9 @@
         "project": {
             "uncategorized": "未分类",
             "working": "工作中..."
-        }
+        },
+        "hideExternalChats": "隐藏外部对话",
+        "showExternalChats": "显示外部对话"
     },
     "windowControls": {
         "minimize": "最小化",
@@ -1830,7 +1832,7 @@
         "nextSteps": "后续步骤",
         "metrics": "指标",
         "noReport": "暂未生成执行报告",
-        "syncLogs": "同步日志与通信",
+        "syncLogs": "同步日志与通信记录",
         "noCommunications": "暂无通信记录",
         "activityTimeline": "活动时间线",
         "noActivity": "暂无活动记录",
@@ -1843,6 +1845,54 @@
         "prompt": "提示词：",
         "messages": "条消息",
         "goalLabel": "目标 #",
+        "missionOutcome": "任务成果",
+        "currentResults": "当前结果",
+        "loadingResults": "加载结果中...",
+        "agentRunning": "智能体运行中...",
+        "blockedFailed": "受阻 — 智能体未能完成",
+        "awaitingExecution": "等待执行",
+        "noOutcomeData": "暂无成果数据。智能体结果可能已被清除。",
+        "completedAt": "完成于",
+        "cancelledAt": "取消于",
+        "noDetails": "无详细信息",
+        "openInMissionControl": "在任务控制台中打开",
+        "retryGoal": "重试此目标",
+        "emptyContent": "（空）",
+        "title": "任务控制台",
+        "sourceTypes": {
+            "group-chat": "群聊",
+            "direct-message": "私信",
+            "api": "API",
+            "webhook": "Webhook",
+            "schedule": "定时任务",
+            "manual": "手动"
+        },
+        "logTypes": {
+            "progress": "进度",
+            "warning": "警告",
+            "error": "错误",
+            "decision": "决策",
+            "info": "信息"
+        },
+        "taskStatuses": {
+            "loading": "加载中",
+            "running": "运行中",
+            "created": "已创建",
+            "completed": "已完成",
+            "failed": "失败",
+            "queued": "排队中"
+        },
+        "duration": {
+            "ms": "{{value}}毫秒",
+            "seconds": "{{value}}秒",
+            "minutesSeconds": "{{minutes}}分{{seconds}}秒"
+        },
+        "roles": {
+            "assistant": "助手",
+            "user": "用户",
+            "system": "系统"
+        },
+        "minutesSuffix": "{{value}}分钟",
         "agents": {
             "scanning": "扫描智能体中...",
             "failedToLoad": "加载智能体数据失败",
@@ -1861,7 +1911,7 @@
             "type": "类型：",
             "taskPrompt": "任务提示词",
             "noMessagesRecorded": "暂无消息记录",
-            "mayBeStuck": "可能卡住了",
+            "mayBeStuck": "可能已卡住",
             "executions": "执行次数"
         }
     },
