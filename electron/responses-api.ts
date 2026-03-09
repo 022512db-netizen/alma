@@ -279,7 +279,6 @@ function generateUniqueId(prefix: string): string {
 
 const SEQUENCE_NUMBER_PLACEHOLDER = -1;
 
-
 /**
  * Recursively normalize a JSON Schema object to ensure OpenAI compatibility.
  * - Ensures `required` is `[]` (not undefined/null) for object schemas
@@ -687,7 +686,7 @@ async function* handleOneTurnStream(
             };
         }
 
-        if (!chunk.choices[0]) {
+        if (!chunk.choices?.[0]) {
             continue;
         }
 

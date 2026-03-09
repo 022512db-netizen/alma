@@ -673,7 +673,7 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
             outputTokens = chunk.usage.completion_tokens;
         }
 
-        const choice = chunk.choices[0];
+        const choice = chunk.choices?.[0];
         if (!choice) continue;
 
         const delta = choice.delta;

@@ -394,6 +394,184 @@ function ActivityTimeline({ logs }: { logs: MissionLog[] }) {
     );
 }
 
+// ─── Mission Outcome ────────────────────────────────────────
+
+function OutcomeSection({ mission }: { mission: Mission }) {
+    const [goalResults, setGoalResults] = useState<
+        Array<{
+            goalId: string;
+            goalText: string;
+            goalStatus: string;
+            agentResult?: { success: boolean; result: string; error?: string };
+            agentStatus?: string;
+        }>
+    >([]);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        let cancelled = false;
+        const fetchResults = async () => {
+            try {
+                let baseURL = '';
+                if (window.apiServer?.getInfo) {
+                    const info = await window.apiServer.getInfo();
+                    baseURL = info.baseURL || '';
+                }
+                if (!baseURL) baseURL = 'http://localhost:23001';
+
+                const results = await Promise.all(
+                    mission.goals.map(async goal => {
+                        // Find the agent assigned to this goal
+                        const agent = mission.agents.find(a => a.goalId !== undefined && String(a.goalId) === String(goal.id));
+                        let agentResult: { success: boolean; result: string; error?: string } | undefined;
+                        let agentStatus: string | undefined;
+
+                        if (agent) {
+                            try {
+                                const res = await fetch(`${baseURL}/api/agents/tasks/${agent.taskId}`);
+                                if (res.ok) {
+                                    const data = (await res.json()) as AgentTaskDetail;
+                                    agentResult = data.task?.result;
+                                    agentStatus = data.task?.status;
+                                }
+                            } catch {
+                                /* ignore */
+                            }
+                        }
+
+                        return {
+                            goalId: String(goal.id),
+                            goalText: goal.text,
+                            goalStatus: goal.status,
+                            agentResult,
+                            agentStatus,
+                        };
+                    })
+                );
+
+                if (!cancelled) {
+                    setGoalResults(results);
+                    setLoading(false);
+                }
+            } catch {
+                if (!cancelled) setLoading(false);
+            }
+        };
+        fetchResults();
+        // Refresh every 10s for running missions
+        const interval =
+            mission.status === 'active'
+                ? setInterval(fetchResults, 10_000)
+                : // Completed/cancelled: fetch once more after 2s then stop
+                  setTimeout(fetchResults, 2_000);
+        return () => {
+            cancelled = true;
+            if (mission.status === 'active') clearInterval(interval as ReturnType<typeof setInterval>);
+            else clearTimeout(interval as ReturnType<typeof setTimeout>);
+        };
+    }, [mission.goals, mission.agents, mission.status, mission.id]);
+
+    const isTerminal = mission.status === 'completed' || mission.status === 'cancelled';
+    const hasAnyResult = goalResults.some(g => g.agentResult);
+    const successCount = goalResults.filter(g => g.agentResult?.success).length;
+    const failCount = goalResults.filter(g => g.agentResult && !g.agentResult.success).length;
+
+    // Don't show if no results and mission is still pending
+    if (!isTerminal && !hasAnyResult && mission.status === 'pending') return null;
+
+    const outcomeIcon =
+        mission.status === 'completed' ? (
+            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+        ) : mission.status === 'cancelled' ? (
+            <XCircle className="w-5 h-5 text-red-400" />
+        ) : (
+            <Loader2 className="w-5 h-5 text-cyan-400 animate-spin" />
+        );
+
+    const outcomeBorder =
+        mission.status === 'completed'
+            ? 'border-emerald-500/20 bg-emerald-500/[0.03]'
+            : mission.status === 'cancelled'
+              ? 'border-red-500/20 bg-red-500/[0.03]'
+              : 'border-cyan-500/20 bg-cyan-500/[0.03]';
+
+    return (
+        <div className={`rounded-xl border ${outcomeBorder} backdrop-blur-xl overflow-hidden`}>
+            <div className="px-4 py-3 flex items-center gap-2 border-b border-white/[0.04]">
+                {outcomeIcon}
+                <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex-1">{isTerminal ? 'Mission Outcome' : 'Current Results'}</h3>
+                {hasAnyResult && (
+                    <div className="flex items-center gap-2 text-[10px] font-mono">
+                        {successCount > 0 && <span className="text-emerald-400">✓ {successCount}</span>}
+                        {failCount > 0 && <span className="text-red-400">✗ {failCount}</span>}
+                    </div>
+                )}
+            </div>
+            <div className="px-4 py-3 space-y-3">
+                {/* Mission summary */}
+                {mission.summary && (
+                    <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+                        <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-1.5">Summary</div>
+                        <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">{mission.summary}</p>
+                    </div>
+                )}
+
+                {/* Per-goal results */}
+                {loading ? (
+                    <div className="flex items-center gap-2 text-xs text-slate-500">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        Loading results...
+                    </div>
+                ) : (
+                    <div className="space-y-2">
+                        {goalResults.map(gr => (
+                            <div key={gr.goalId} className="rounded-lg border border-white/[0.04] bg-white/[0.02] p-3">
+                                <div className="flex items-start gap-2 mb-1.5">
+                                    <div className="mt-0.5 flex-shrink-0">{goalStatusIcon[gr.goalStatus] ?? goalStatusIcon.pending}</div>
+                                    <p className="text-xs text-slate-300 flex-1">{gr.goalText}</p>
+                                </div>
+                                {gr.agentResult ? (
+                                    <div
+                                        className={`ml-5.5 rounded border px-2.5 py-2 text-[11px] leading-relaxed whitespace-pre-wrap ${
+                                            gr.agentResult.success
+                                                ? 'border-emerald-500/20 bg-emerald-500/5 text-emerald-300/90'
+                                                : 'border-red-500/20 bg-red-500/5 text-red-300/90'
+                                        }`}
+                                    >
+                                        <span className="font-semibold">{gr.agentResult.success ? '✅ ' : '❌ '}</span>
+                                        {(gr.agentResult.result || gr.agentResult.error || 'No details').substring(0, 800)}
+                                    </div>
+                                ) : gr.agentStatus === 'running' ? (
+                                    <div className="ml-5.5 flex items-center gap-1.5 text-[10px] text-cyan-400">
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                        Agent running...
+                                    </div>
+                                ) : gr.goalStatus === 'blocked' ? (
+                                    <div className="ml-5.5 text-[10px] text-amber-400/80 italic">Blocked — agent failed to complete</div>
+                                ) : gr.goalStatus === 'pending' ? (
+                                    <div className="ml-5.5 text-[10px] text-slate-600 italic">Awaiting execution</div>
+                                ) : null}
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                {/* Review hint for completed missions */}
+                {isTerminal && !mission.summary && !hasAnyResult && (
+                    <div className="text-xs text-slate-500 italic">No outcome data available. Agent results may have been cleared.</div>
+                )}
+
+                {/* Completion time */}
+                {mission.completedAt && (
+                    <div className="text-[10px] text-slate-500 text-right font-mono">
+                        {mission.status === 'completed' ? 'Completed' : 'Cancelled'} at {formatTimestamp(mission.completedAt)}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 // ─── Agent Live Card ────────────────────────────────────────
 
 interface AgentTaskDetail {
@@ -653,6 +831,9 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
                     />
                 </div>
             </div>
+
+            {/* 0. Mission Outcome (top-level when terminal or has results) */}
+            <OutcomeSection mission={mission} />
 
             {/* 1. Mission Origin */}
             <SourceCard mission={mission} />
