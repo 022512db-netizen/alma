@@ -778,6 +778,10 @@ export function retryMissionGoal(missionId: string, goalId: string | number): { 
     // Clear retry counter so the executor will pick it up
     goalRetries.delete(`${missionId}:${goalId}`);
 
+    // Remove old agent entries for this goal so getNextPendingGoal won't
+    // count them toward the attempt limit and immediately re-block
+    mission.agents = mission.agents.filter(a => String(a.goalId) !== String(goalId));
+
     logMission(mission, `Goal #${goalId} manually retried by user`, 'goal-retry');
     mission.updatedAt = new Date().toISOString();
 
