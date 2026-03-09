@@ -1,6 +1,6 @@
 import { streamText, stepCountIs, readUIMessageStream, type LanguageModel, type UIMessage } from 'ai';
 import type { SubagentType, TaskRecord } from './taskManager';
-import { updateTaskResult, updateTaskStatus, appendTaskMessage } from './taskManager';
+import { updateTaskResult, updateTaskStatus, appendTaskMessage, updateLastTaskMessage, flushLastTaskMessage } from './taskManager';
 import { builtInTools } from './builtInTools';
 import { getCurrentModel } from './modelRegistry';
 import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
@@ -570,9 +570,9 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                 if (sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
                     // Text streaming chunk — accumulate and update text part
                     acpTextAccumulator += update.content.text;
-                    // Log text chunks (batched — only when sentence-like boundaries appear)
+                    // Update in-memory message (replaces last assistant entry instead of appending duplicates)
                     if (update.content.text.includes('\n') || update.content.text.includes('.')) {
-                        appendTaskMessage(task.id, 'assistant', acpTextAccumulator);
+                        updateLastTaskMessage(task.id, 'assistant', acpTextAccumulator);
                     }
                     // Find or create text part
                     const textPartIndex = currentTurnParts.findIndex(p => p.type === 'text');
@@ -583,9 +583,11 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                     }
                     emitStreamUpdate(getAllParts());
                 } else if (sessionUpdate === 'tool_call') {
-                    // New tool call — reset text accumulator (new turn segment)
+                    // New tool call — flush streaming text to disk and reset
                     if (acpTextAccumulator) {
-                        appendTaskMessage(task.id, 'assistant', acpTextAccumulator);
+                        // Ensure last in-memory message has final text, then persist
+                        updateLastTaskMessage(task.id, 'assistant', acpTextAccumulator);
+                        flushLastTaskMessage(task.id);
                         acpTextAccumulator = '';
                     }
                     const toolName = update._meta?.claudeCode?.toolName || update.title || 'unknown';

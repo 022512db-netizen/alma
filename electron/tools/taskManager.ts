@@ -162,6 +162,36 @@ export function appendTaskMessage(taskId: string, role: string, content: string)
     }
 }
 
+/** Update the last message in-memory if it has the same role, otherwise append.
+ *  Does NOT write to JSONL (streaming updates are transient; final value written on flush). */
+export function updateLastTaskMessage(taskId: string, role: string, content: string): void {
+    const existing = tasks.get(taskId);
+    if (!existing) return;
+    if (!existing.messages) existing.messages = [];
+
+    const last = existing.messages[existing.messages.length - 1];
+    if (last && last.role === role) {
+        last.content = content;
+        last.timestamp = new Date().toISOString();
+    } else {
+        existing.messages.push({ role, content, timestamp: new Date().toISOString() });
+    }
+    existing.updatedAt = new Date().toISOString();
+}
+
+/** Persist the last in-memory message to JSONL on disk (call when streaming text is finalized). */
+export function flushLastTaskMessage(taskId: string): void {
+    const existing = tasks.get(taskId);
+    if (!existing?.messages?.length) return;
+    const last = existing.messages[existing.messages.length - 1];
+    try {
+        if (!existsSync(TASK_LOGS_DIR)) mkdirSync(TASK_LOGS_DIR, { recursive: true });
+        appendFileSync(join(TASK_LOGS_DIR, `${taskId}.jsonl`), JSON.stringify(last) + '\n');
+    } catch (err) {
+        console.error(`[TaskManager] Failed to flush log for ${taskId}:`, err);
+    }
+}
+
 /** Read persisted log entries for a task from disk. */
 export function getTaskMessages(taskId: string): Array<{ role: string; content: string; timestamp: string }> {
     const logFile = join(TASK_LOGS_DIR, `${taskId}.jsonl`);
