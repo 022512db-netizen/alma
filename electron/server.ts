@@ -98,7 +98,7 @@ import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage,
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
 import { maybeCreateMission } from './services/autoMissionService';
-import { mcpClientManager, buildMCPToolId } from './mcp-client';
+import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
