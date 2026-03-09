@@ -818,6 +818,31 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
                         </div>
                         <h2 className="text-base text-slate-100 leading-relaxed">{mission.description}</h2>
                     </div>
+                    {mission.status === 'cancelled' && (
+                        <button
+                            onClick={async () => {
+                                try {
+                                    let baseURL = '';
+                                    if (window.apiServer?.getInfo) {
+                                        const info = await window.apiServer.getInfo();
+                                        baseURL = info.baseURL || '';
+                                    }
+                                    if (!baseURL) baseURL = 'http://localhost:23001';
+                                    const res = await fetch(`${baseURL}/api/missions/${mission.id}/reactivate`, { method: 'POST' });
+                                    if (res.ok) {
+                                        const missionRes = await fetch(`${baseURL}/api/missions/${mission.id}`);
+                                        if (missionRes.ok) setMission(await missionRes.json());
+                                    }
+                                } catch {
+                                    /* ignore */
+                                }
+                            }}
+                            className="flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs text-cyan-400 hover:bg-cyan-500/20 hover:text-cyan-300 transition-colors"
+                        >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Reactivate
+                        </button>
+                    )}
                 </div>
             </div>
 

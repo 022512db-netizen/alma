@@ -2911,6 +2911,7 @@ export class APIServer {
         this.app.get('/api/missions/:id', this.getMission.bind(this));
         this.app.get('/api/missions/:id/comms', this.getMissionComms.bind(this));
         this.app.post('/api/missions/:id/goals/:goalId/retry', this.retryMissionGoal.bind(this));
+        this.app.post('/api/missions/:id/reactivate', this.reactivateMission.bind(this));
 
         // Agent discovery routes
         this.app.get('/api/agents', this.getAgents.bind(this));
@@ -15696,6 +15697,21 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
         } catch (error) {
             console.error('Error retrying mission goal:', error);
             res.status(500).json({ error: 'Failed to retry goal' });
+        }
+    }
+
+    private async reactivateMission(req: express.Request, res: express.Response) {
+        try {
+            const { reactivateMission } = await import('./services/missionExecutorService');
+            const result = reactivateMission(req.params.id);
+            if (result.success) {
+                res.json({ success: true, reactivated: result.reactivated });
+            } else {
+                res.status(400).json({ error: result.error });
+            }
+        } catch (error) {
+            console.error('Error reactivating mission:', error);
+            res.status(500).json({ error: 'Failed to reactivate mission' });
         }
     }
 

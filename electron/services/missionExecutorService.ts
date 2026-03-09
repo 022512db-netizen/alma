@@ -772,6 +772,40 @@ export function retryMissionGoal(missionId: string, goalId: string | number): { 
     return { success: true };
 }
 
+export function reactivateMission(missionId: string): { success: boolean; error?: string; reactivated?: number } {
+    const missions = readMissions();
+    const mission = missions.find(m => m.id === missionId);
+    if (!mission) return { success: false, error: 'Mission not found' };
+
+    if (mission.status !== 'cancelled') {
+        return { success: false, error: `Mission status is '${mission.status}', only cancelled missions can be reactivated` };
+    }
+
+    // Reset all blocked goals to pending
+    let reactivated = 0;
+    for (const goal of mission.goals) {
+        if (goal.status === 'blocked') {
+            goal.status = 'pending';
+            goal.note = (goal.note || '') + ' [reactivated]';
+            goalRetries.delete(`${missionId}:${goal.id}`);
+            reactivated++;
+        }
+    }
+
+    mission.status = 'active';
+    mission.summary = null;
+    mission.updatedAt = new Date().toISOString();
+    mission.completedAt = null;
+
+    logMission(mission, `Mission reactivated — ${reactivated} blocked goal(s) reset to pending`, 'mission-reactivate');
+    console.log(`[MissionExecutor] 🔄 Mission ${missionId} reactivated — ${reactivated} goals reset`);
+
+    writeMissions(missions);
+    triggerMissionCheck();
+
+    return { success: true, reactivated };
+}
+
 export function stopMissionExecutor(): void {
     if (timer) {
         clearInterval(timer);
