@@ -25,6 +25,76 @@ export function setThreadNotifier(notifier: ThreadNotifier): void {
     threadNotifier = notifier;
 }
 
+// Chat takeover callback — injected by server.ts to let Alma's own AI handle failed goals
+type ChatTakeoverCallback = (opts: { missionId: string; goalId: number; prompt: string; missionDescription: string }) => Promise<{ threadId: string } | null>;
+let chatTakeoverCallback: ChatTakeoverCallback | null = null;
+
+export function setChatTakeoverCallback(cb: ChatTakeoverCallback): void {
+    chatTakeoverCallback = cb;
+}
+
+// Track active chat takeovers: threadId → { missionId, goalId }
+const chatTakeovers = new Map<string, { missionId: string; goalId: number }>();
+
+/**
+ * Called by server.ts when a generation completes on a takeover thread.
+ * Updates mission goal status based on the AI's response.
+ */
+export function onChatTakeoverComplete(threadId: string, success: boolean, summary?: string): void {
+    const takeover = chatTakeovers.get(threadId);
+    if (!takeover) return;
+    chatTakeovers.delete(threadId);
+
+    const missions = readMissions();
+    const mission = missions.find(m => m.id === takeover.missionId);
+    if (!mission) return;
+
+    const goal = mission.goals.find(g => g.id === takeover.goalId);
+    if (!goal) return;
+
+    if (success) {
+        goal.status = 'done';
+        goal.note = `Completed by Alma chat takeover: ${(summary || 'Done').substring(0, 150)}`;
+        logMission(mission, `Goal #${goal.id} completed via Alma chat takeover (thread ${threadId.substring(0, 8)})`, 'goal-done');
+        console.log(`[MissionExecutor] ✅ Goal #${goal.id} of ${mission.id} completed via chat takeover`);
+
+        const done = mission.goals.filter(g => g.status === 'done').length;
+        notifyThread(
+            mission.threadId,
+            `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goal.id} completed (Alma takeover): ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`,
+            mission.id
+        );
+    } else {
+        goal.status = 'blocked';
+        goal.note = `Failed even with Alma chat takeover: ${(summary || 'Unknown error').substring(0, 150)}`;
+        logMission(mission, `Goal #${goal.id} failed via Alma chat takeover — blocked`, 'goal-blocked');
+        console.log(`[MissionExecutor] 🔴 Goal #${goal.id} of ${mission.id} failed chat takeover — blocked`);
+
+        notifyThread(
+            mission.threadId,
+            `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goal.id} could not be completed even by Alma: ${goal.text}`,
+            mission.id
+        );
+    }
+
+    // Check if all goals are done → auto-complete mission
+    const allDone = mission.goals.every(g => g.status === 'done');
+    if (allDone && mission.goals.length > 0) {
+        mission.status = 'completed';
+        mission.completedAt = new Date().toISOString();
+        mission.summary = `All ${mission.goals.length} goals completed`;
+        logMission(mission, 'Mission auto-completed — all goals done', 'mission-complete');
+        notifyThread(
+            mission.threadId,
+            `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`,
+            mission.id
+        );
+    }
+
+    writeMissions(missions);
+    triggerMissionCheck();
+}
+
 /**
  * Inject a mission progress message into the originating chat thread.
  * Uses the injected notifier which handles both DB write and WebSocket broadcast.
@@ -74,6 +144,7 @@ interface Mission {
     goals: MissionGoal[];
     agents: MissionAgent[];
     logs: Array<{ text: string; at: string; type?: string; agent?: string }>;
+    threadId?: string;
     createdAt: string;
     updatedAt: string;
     completedAt: string | null;
@@ -262,6 +333,54 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                                     task.id
                                 );
                                 console.log(`[MissionExecutor] 🔄 Goal #${goalId} of ${mission.id} failed, retrying`);
+                            } else if (chatTakeoverCallback && !goal.note?.includes('[chat-takeover]')) {
+                                // Agent retries exhausted — attempt Alma chat takeover
+                                goal.status = 'in-progress';
+                                goal.note = `[chat-takeover] Alma taking over after ${retries + 1} agent failures`;
+                                logMission(mission, `Goal #${goalId} — agent retries exhausted, attempting Alma chat takeover`, 'chat-takeover', task.id);
+                                console.log(`[MissionExecutor] 🧠 Goal #${goalId} of ${mission.id} — Alma chat takeover`);
+                                notifyThread(
+                                    mission.threadId,
+                                    `🧠 **Alma Takeover** — ${mission.description}\n\nAgent failed ${retries + 1} times on Goal #${goalId}. Alma is now handling it directly.\n→ ${goal.text}`,
+                                    mission.id
+                                );
+                                // Fire and forget — completion handled by onChatTakeoverComplete
+                                const prompt = buildPromptForGoal(mission, goal);
+                                chatTakeoverCallback({
+                                    missionId: mission.id,
+                                    goalId: goal.id,
+                                    prompt,
+                                    missionDescription: mission.description,
+                                })
+                                    .then(result => {
+                                        if (result) {
+                                            chatTakeovers.set(result.threadId, { missionId: mission.id, goalId: goal.id });
+                                            console.log(`[MissionExecutor] 🧠 Chat takeover thread ${result.threadId.substring(0, 8)} for goal #${goal.id}`);
+                                        } else {
+                                            // Takeover failed to start — fall back to blocked
+                                            const ms = readMissions();
+                                            const m = ms.find(x => x.id === mission.id);
+                                            const g = m?.goals.find(x => x.id === goal.id);
+                                            if (g) {
+                                                g.status = 'blocked';
+                                                g.note = `Chat takeover failed to start after ${retries + 1} agent failures`;
+                                                logMission(m!, `Goal #${goalId} blocked — chat takeover failed to start`, 'goal-blocked');
+                                                writeMissions(ms);
+                                            }
+                                        }
+                                    })
+                                    .catch(err => {
+                                        console.error(`[MissionExecutor] Chat takeover error for goal #${goalId}:`, err);
+                                        const ms = readMissions();
+                                        const m = ms.find(x => x.id === mission.id);
+                                        const g = m?.goals.find(x => x.id === goal.id);
+                                        if (g) {
+                                            g.status = 'blocked';
+                                            g.note = `Chat takeover error: ${String(err).substring(0, 100)}`;
+                                            logMission(m!, `Goal #${goalId} blocked — chat takeover error`, 'goal-blocked');
+                                            writeMissions(ms);
+                                        }
+                                    });
                             } else {
                                 goal.status = 'blocked';
                                 goal.note = `Failed after ${retries + 1} attempts: ${(task.result.error || 'Unknown error').substring(0, 100)}`;
@@ -364,6 +483,9 @@ function detectStuckAgents(missions: Mission[]): boolean {
             // Find the corresponding goal
             const goal = mission.goals.find(g => String(g.id) === String(agent.goalId));
             if (!goal || (goal.status !== 'in-progress' && goal.status !== 'active')) continue;
+
+            // Skip goals handled by Alma chat takeover — they have no task in the task manager
+            if (goal.note?.includes('[chat-takeover]')) continue;
 
             const task = allTasks.find(t => t.id === agent.taskId);
 
@@ -610,6 +732,45 @@ export function startMissionExecutor(): void {
 
     // Safety net: periodic check for missed events
     timer = setInterval(() => runCycleSafe(), CHECK_INTERVAL_MS);
+}
+
+/**
+ * Manually retry a blocked/failed goal — resets it to pending and clears retry counter.
+ */
+export function retryMissionGoal(missionId: string, goalId: string | number): { success: boolean; error?: string } {
+    const missions = readMissions();
+    const mission = missions.find(m => m.id === missionId);
+    if (!mission) return { success: false, error: 'Mission not found' };
+
+    const goal = mission.goals.find(g => String(g.id) === String(goalId));
+    if (!goal) return { success: false, error: 'Goal not found' };
+
+    if (goal.status !== 'blocked') {
+        return { success: false, error: `Goal status is '${goal.status}', only blocked goals can be retried` };
+    }
+
+    // Reset goal to pending
+    goal.status = 'pending';
+    goal.note = (goal.note || '') + ' [manual retry]';
+
+    // Clear retry counter so the executor will pick it up
+    goalRetries.delete(`${missionId}:${goalId}`);
+
+    logMission(mission, `Goal #${goalId} manually retried by user`, 'goal-retry');
+    mission.updatedAt = new Date().toISOString();
+
+    // Ensure mission is active so the executor will process it
+    if (mission.status !== 'active') {
+        mission.status = 'active';
+        logMission(mission, 'Mission reactivated for manual retry');
+    }
+
+    writeMissions(missions);
+
+    // Trigger immediate mission check
+    triggerMissionCheck();
+
+    return { success: true };
 }
 
 export function stopMissionExecutor(): void {

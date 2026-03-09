@@ -20,6 +20,7 @@ import {
     Loader2,
     CheckCheck,
     SkipForward,
+    RotateCcw,
 } from 'lucide-react';
 import type { Mission, MissionLog, ExecutionRecord, CommsMessage } from './MissionCard';
 
@@ -524,6 +525,38 @@ function AgentLiveCard({
 
 export function MissionDetail({ mission: initialMission, onBack }: { mission: Mission; onBack: () => void }) {
     const [mission, setMission] = useState<Mission>(initialMission);
+    const [retryingGoals, setRetryingGoals] = useState<Set<string>>(new Set());
+
+    const handleRetryGoal = useCallback(
+        async (goalId: string) => {
+            setRetryingGoals(prev => new Set(prev).add(goalId));
+            try {
+                let baseURL = '';
+                if (window.apiServer?.getInfo) {
+                    const info = await window.apiServer.getInfo();
+                    baseURL = info.baseURL || '';
+                }
+                if (!baseURL) baseURL = 'http://localhost:23001';
+                const res = await fetch(`${baseURL}/api/missions/${mission.id}/goals/${goalId}/retry`, { method: 'POST' });
+                if (res.ok) {
+                    // Refresh mission data immediately
+                    const missionRes = await fetch(`${baseURL}/api/missions/${mission.id}`);
+                    if (missionRes.ok) {
+                        setMission(await missionRes.json());
+                    }
+                }
+            } catch {
+                /* ignore */
+            } finally {
+                setRetryingGoals(prev => {
+                    const next = new Set(prev);
+                    next.delete(goalId);
+                    return next;
+                });
+            }
+        },
+        [mission.id]
+    );
 
     // Auto-refresh mission data every 5 seconds
     useEffect(() => {
@@ -638,6 +671,17 @@ export function MissionDetail({ mission: initialMission, onBack }: { mission: Mi
                                 </p>
                                 {goal.note && <p className="text-[10px] text-slate-500 mt-0.5 italic">{goal.note}</p>}
                             </div>
+                            {goal.status === 'blocked' && (
+                                <button
+                                    onClick={() => handleRetryGoal(String(goal.id))}
+                                    disabled={retryingGoals.has(String(goal.id))}
+                                    className="flex-shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-amber-400 hover:bg-amber-500/20 hover:text-amber-300 transition-colors disabled:opacity-50"
+                                    title="Retry this goal"
+                                >
+                                    <RotateCcw className={`w-3 h-3 ${retryingGoals.has(String(goal.id)) ? 'animate-spin' : ''}`} />
+                                    Retry
+                                </button>
+                            )}
                             <span className="font-mono text-[10px] text-slate-600 flex-shrink-0">{goal.id}</span>
                         </div>
                     ))}

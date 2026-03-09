@@ -2910,6 +2910,7 @@ export class APIServer {
         this.app.get('/api/missions/stats', this.getMissionStats.bind(this));
         this.app.get('/api/missions/:id', this.getMission.bind(this));
         this.app.get('/api/missions/:id/comms', this.getMissionComms.bind(this));
+        this.app.post('/api/missions/:id/goals/:goalId/retry', this.retryMissionGoal.bind(this));
 
         // Agent discovery routes
         this.app.get('/api/agents', this.getAgents.bind(this));
@@ -15664,6 +15665,21 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
         }
     }
 
+    private async retryMissionGoal(req: express.Request, res: express.Response) {
+        try {
+            const { retryMissionGoal } = await import('./services/missionExecutorService');
+            const result = retryMissionGoal(req.params.id, req.params.goalId);
+            if (result.success) {
+                res.json({ success: true });
+            } else {
+                res.status(400).json({ error: result.error });
+            }
+        } catch (error) {
+            console.error('Error retrying mission goal:', error);
+            res.status(500).json({ error: 'Failed to retry goal' });
+        }
+    }
+
     // Agent discovery API
     private async getAgents(_req: express.Request, res: express.Response) {
         try {
@@ -19674,7 +19690,7 @@ ${result.logs}
     }
 
     private async initializeMissionExecutor(): Promise<void> {
-        const { startMissionExecutor, setThreadNotifier } = await import('./services/missionExecutorService');
+        const { startMissionExecutor, setThreadNotifier, setChatTakeoverCallback, onChatTakeoverComplete } = await import('./services/missionExecutorService');
 
         // Wire up real-time thread notification: mission events → WebSocket → chat UI
         setThreadNotifier((threadId: string, uiMessage: UIMessage) => {
@@ -19684,6 +19700,67 @@ ${result.logs}
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
             } catch (err) {
                 console.error('[MissionExecutor] Thread notification failed:', err);
+            }
+        });
+
+        // Wire up Alma chat takeover: when agents fail, Alma's own AI takes over via a chat thread
+        setChatTakeoverCallback(async ({ missionId, goalId, prompt, missionDescription }) => {
+            try {
+                // Resolve default model
+                const settingsRow = databaseService.getSettings();
+                const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                let model = settings?.chat?.defaultModel as string | undefined;
+                if (!model) {
+                    console.error('[ChatTakeover] No default model configured');
+                    return null;
+                }
+                if (!model.includes(':')) {
+                    const resolved = this.resolveUnprefixedModel(model);
+                    if (resolved) model = resolved;
+                }
+
+                // Create a dedicated thread for this takeover
+                const title = `🧠 Alma Takeover: ${missionDescription.substring(0, 60)} — Goal #${goalId}`;
+                const thread = databaseService.createThread(title, model);
+
+                this.broadcastThreadSync('thread_created', thread);
+                console.log(`[ChatTakeover] Created thread ${thread.id.substring(0, 8)} for mission ${missionId} goal #${goalId}`);
+
+                // Trigger AI generation with the goal prompt
+                const userMessage = {
+                    role: 'user' as const,
+                    parts: [{ type: 'text' as const, text: prompt }],
+                };
+
+                // generateChatResponse is async — we track completion via the generation_completed broadcast
+                this.generateChatResponse(thread.id, model!, userMessage)
+                    .then(() => {
+                        console.log(`[ChatTakeover] Generation completed for thread ${thread.id.substring(0, 8)}`);
+                        // Read the thread to get the AI's response
+                        const threadWithMessages = databaseService.getThreadWithMessages(thread.id);
+                        const assistantMessages =
+                            threadWithMessages?.messages?.filter((m: any) => m.role === 'assistant' || m.message?.role === 'assistant') ?? [];
+                        const lastAssistant = assistantMessages[assistantMessages.length - 1] as any;
+                        const msg = lastAssistant?.message ?? lastAssistant;
+                        const parts = msg?.parts ?? [];
+                        const summary =
+                            parts
+                                .filter((p: any) => p.type === 'text')
+                                .map((p: any) => p.text)
+                                .join('\n')
+                                .substring(0, 200) || 'Completed';
+
+                        onChatTakeoverComplete(thread.id, true, summary);
+                    })
+                    .catch(err => {
+                        console.error(`[ChatTakeover] Generation failed for thread ${thread.id.substring(0, 8)}:`, err);
+                        onChatTakeoverComplete(thread.id, false, String(err).substring(0, 200));
+                    });
+
+                return { threadId: thread.id };
+            } catch (err) {
+                console.error('[ChatTakeover] Failed to create takeover thread:', err);
+                return null;
             }
         });
 

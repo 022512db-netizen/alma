@@ -4,6 +4,7 @@ export interface MissionGoal {
     id: string;
     text: string;
     status: 'completed' | 'done' | 'active' | 'in-progress' | 'pending' | 'blocked';
+    note?: string;
 }
 
 export interface MissionAgent {
