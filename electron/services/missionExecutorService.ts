@@ -161,42 +161,65 @@ const MAX_RETRIES_PER_GOAL = 1;
 // State
 const goalRetries = new Map<string, number>(); // "missionId:goalId" → retry count
 
+async function resolveModelString(modelStr: string) {
+    let providerId: string;
+    let modelId: string;
+
+    if (modelStr.includes(':')) {
+        // Format: providerId:modelId (may have multiple colons for plugin providers)
+        const colonIdx = modelStr.indexOf(':');
+        providerId = modelStr.substring(0, colonIdx);
+        modelId = modelStr.substring(colonIdx + 1);
+    } else {
+        // Format: just modelId — need to find matching provider
+        modelId = modelStr;
+        const sqlite = databaseService.getSqlite();
+        if (!sqlite) return null;
+        const row = sqlite
+            .prepare(
+                `SELECT id FROM providers
+                 WHERE enabled = 1 AND api_key != '' AND api_key != 'dummy'
+                 AND (models LIKE ? OR available_models LIKE ?)
+                 LIMIT 1`
+            )
+            .get(`%${modelId}%`, `%${modelId}%`) as { id: string } | undefined;
+        if (!row) {
+            console.error(`[MissionExecutor] No provider found for model: ${modelId}`);
+            return null;
+        }
+        providerId = row.id;
+    }
+
+    console.log(`[MissionExecutor] Resolving model: provider=${providerId}, model=${modelId}`);
+    return await getAIModelByProviderId(providerId, modelId);
+}
+
 async function getDefaultModel() {
     try {
         const settingsRow = databaseService.getSettings();
         if (!settingsRow) return null;
         const settings = JSON.parse(settingsRow.settingsData);
         const defaultModelStr: string | undefined = settings?.chat?.defaultModel;
-        if (!defaultModelStr) return null;
 
-        let providerId: string;
-        let modelId: string;
-
-        if (defaultModelStr.includes(':')) {
-            // Format: providerId:modelId
-            [providerId, modelId] = defaultModelStr.split(':');
-        } else {
-            // Format: just modelId — need to find matching provider
-            modelId = defaultModelStr;
-            const sqlite = databaseService.getSqlite();
-            if (!sqlite) return null;
-            const row = sqlite
-                .prepare(
-                    `SELECT id FROM providers
-                     WHERE enabled = 1 AND api_key != '' AND api_key != 'dummy'
-                     AND (models LIKE ? OR available_models LIKE ?)
-                     LIMIT 1`
-                )
-                .get(`%${modelId}%`, `%${modelId}%`) as { id: string } | undefined;
-            if (!row) {
-                console.error(`[MissionExecutor] No provider found for model: ${modelId}`);
-                return null;
-            }
-            providerId = row.id;
+        // If defaultModel is explicitly set, use it
+        if (defaultModelStr) {
+            return await resolveModelString(defaultModelStr);
         }
 
-        console.log(`[MissionExecutor] Resolving model: provider=${providerId}, model=${modelId}`);
-        return await getAIModelByProviderId(providerId, modelId);
+        // Fallback: pick the most recently used model from modelUsageHistory
+        const usageHistory: Record<string, number> | undefined = settings?.chat?.modelUsageHistory;
+        if (usageHistory && Object.keys(usageHistory).length > 0) {
+            // Sort by timestamp descending (most recent first)
+            const sorted = Object.entries(usageHistory).sort((a, b) => b[1] - a[1]);
+            for (const [modelKey] of sorted) {
+                console.log(`[MissionExecutor] Trying most recently used model: ${modelKey}`);
+                const model = await resolveModelString(modelKey);
+                if (model) return model;
+            }
+        }
+
+        console.error('[MissionExecutor] No default model and no usable model in usage history');
+        return null;
     } catch (err) {
         console.error('[MissionExecutor] Failed to get default model:', err);
         return null;
