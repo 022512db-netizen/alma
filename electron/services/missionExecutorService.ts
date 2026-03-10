@@ -61,8 +61,7 @@ export function onChatTakeoverComplete(threadId: string, success: boolean, summa
         const done = mission.goals.filter(g => g.status === 'done').length;
         notifyThread(
             mission.threadId,
-            `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goal.id} completed (Alma takeover): ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`,
-            mission.id
+            `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goal.id} completed (Alma takeover): ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`
         );
     } else {
         goal.status = 'blocked';
@@ -72,8 +71,7 @@ export function onChatTakeoverComplete(threadId: string, success: boolean, summa
 
         notifyThread(
             mission.threadId,
-            `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goal.id} could not be completed even by Alma: ${goal.text}`,
-            mission.id
+            `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goal.id} could not be completed even by Alma: ${goal.text}`
         );
     }
 
@@ -86,8 +84,7 @@ export function onChatTakeoverComplete(threadId: string, success: boolean, summa
         logMission(mission, 'Mission auto-completed — all goals done', 'mission-complete');
         notifyThread(
             mission.threadId,
-            `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`,
-            mission.id
+            `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`
         );
     }
 
@@ -98,19 +95,21 @@ export function onChatTakeoverComplete(threadId: string, success: boolean, summa
 /**
  * Inject a mission progress message into the originating chat thread.
  * Uses the injected notifier which handles both DB write and WebSocket broadcast.
+ *
+ * NOTE: Progress messages are plain text — no <!-- mission:ID --> marker.
+ * The interactive MissionProgressCard is only rendered for the initial creation
+ * message (injected by server.ts). This prevents duplicate cards per mission.
  */
-function notifyThread(threadId: string | undefined, text: string, missionId?: string): void {
+function notifyThread(threadId: string | undefined, text: string): void {
     if (!threadId || !threadNotifier) return;
     try {
-        // Include mission marker so the chat UI renders an interactive card
-        const markedText = missionId ? `<!-- mission:${missionId} -->\n${text}` : text;
         const uiMessage: UIMessage = {
             id: `mission-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             role: 'assistant',
             parts: [
                 {
                     type: 'text',
-                    text: markedText,
+                    text,
                 },
             ],
             createdAt: new Date(),
@@ -338,8 +337,7 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                             const done = mission.goals.filter(g => g.status === 'done').length;
                             notifyThread(
                                 mission.threadId,
-                                `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goalId} completed: ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`,
-                                mission.id
+                                `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goalId} completed: ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`
                             );
                         } else {
                             const retryKey = `${mission.id}:${goalId}`;
@@ -364,8 +362,7 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                                 console.log(`[MissionExecutor] 🧠 Goal #${goalId} of ${mission.id} — Alma chat takeover`);
                                 notifyThread(
                                     mission.threadId,
-                                    `🧠 **Alma Takeover** — ${mission.description}\n\nAgent failed ${retries + 1} times on Goal #${goalId}. Alma is now handling it directly.\n→ ${goal.text}`,
-                                    mission.id
+                                    `🧠 **Alma Takeover** — ${mission.description}\n\nAgent failed ${retries + 1} times on Goal #${goalId}. Alma is now handling it directly.\n→ ${goal.text}`
                                 );
                                 // Fire and forget — completion handled by onChatTakeoverComplete
                                 const prompt = buildPromptForGoal(mission, goal);
@@ -411,8 +408,7 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                                 console.log(`[MissionExecutor] 🔴 Goal #${goalId} of ${mission.id} blocked`);
                                 notifyThread(
                                     mission.threadId,
-                                    `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goalId} blocked after ${retries + 1} attempts: ${goal.text}\nError: ${(task.result.error || 'Unknown').substring(0, 200)}`,
-                                    mission.id
+                                    `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goalId} blocked after ${retries + 1} attempts: ${goal.text}\nError: ${(task.result.error || 'Unknown').substring(0, 200)}`
                                 );
                             }
                         }
@@ -432,8 +428,7 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
             console.log(`[MissionExecutor] 🎉 Mission ${mission.id} auto-completed`);
             notifyThread(
                 mission.threadId,
-                `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed successfully.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`,
-                mission.id
+                `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed successfully.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`
             );
             changed = true;
         }
