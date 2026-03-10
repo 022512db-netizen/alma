@@ -695,7 +695,9 @@
             "autoSuggestions": {
                 "enable": "启用快捷回复建议",
                 "enableDesc": "在 AI 回复后显示建议的快捷回复，帮助继续对话"
-            }
+            },
+            "enableMissionControl": "启用任务控制",
+            "enableMissionControlDesc": "自动为多步骤任务创建任务并通过后台代理跟踪进度"
         },
         "ui": {
             "title": "用户界面",

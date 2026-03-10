@@ -48,6 +48,7 @@ const defaultSettings: AppSettings = {
         autoSuggestions: {
             enabled: true,
         },
+        enableMissionControl: false,
     },
     ui: {
         fontFamily: undefined,

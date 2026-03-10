@@ -154,6 +154,15 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <span className="text-sm font-medium">{t('settings.chat.autoSuggestions.enable')}</span>
                     </label>
                     <p className="text-xs text-gray-500 ml-7">{t('settings.chat.autoSuggestions.enableDesc')}</p>
+
+                    <label className="flex items-center gap-3">
+                        <Checkbox
+                            checked={settings.chat.enableMissionControl ?? false}
+                            onCheckedChange={checked => handleChatUpdate('enableMissionControl', !!checked)}
+                        />
+                        <span className="text-sm font-medium">{t('settings.chat.enableMissionControl')}</span>
+                    </label>
+                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.enableMissionControlDesc')}</p>
                 </div>
             </Card>
 

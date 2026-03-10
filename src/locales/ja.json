@@ -690,7 +690,9 @@
             "autoSuggestions": {
                 "enable": "クイック返信候補を有効にする",
                 "enableDesc": "AI応答後に会話を続けるための候補を表示"
-            }
+            },
+            "enableMissionControl": "ミッションコントロールを有効にする",
+            "enableMissionControlDesc": "マルチステップタスクのミッションを自動作成し、バックグラウンドエージェントで進捗を追跡"
         },
         "ui": {
             "title": "ユーザーインターフェース",

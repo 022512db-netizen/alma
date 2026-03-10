@@ -45,6 +45,8 @@ export interface AppSettings {
         autoSuggestions: {
             enabled: boolean; // Enable automatic quick reply suggestions
         };
+        // Mission Control: auto-create missions for multi-step tasks
+        enableMissionControl: boolean;
     };
 
     // UI settings

@@ -695,7 +695,9 @@
             "autoSuggestions": {
                 "enable": "Enable Quick Reply Suggestions",
                 "enableDesc": "Show suggested quick replies after AI responses to help continue the conversation"
-            }
+            },
+            "enableMissionControl": "Enable Mission Control",
+            "enableMissionControlDesc": "Automatically create missions for multi-step tasks and track progress with background agents"
         },
         "ui": {
             "title": "User Interface",

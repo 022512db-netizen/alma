@@ -10302,6 +10302,17 @@ ${memoryList}`;
         let savedUserMessageId: string | undefined;
         // Track auto-created mission so we can inject context into the system prompt
         let autoCreatedMission: { id: string; description: string; goals: Array<{ id: number; text: string }> } | null = null;
+        // Check if Mission Control is enabled in settings (used for prompt and auto-creation)
+        let missionControlEnabled = false;
+        try {
+            const settingsRow = databaseService.getSettings();
+            if (settingsRow?.settingsData) {
+                const parsed = JSON.parse(settingsRow.settingsData);
+                missionControlEnabled = !!parsed?.chat?.enableMissionControl;
+            }
+        } catch {
+            /* default to disabled */
+        }
         const _genStart = Date.now();
 
         // Step 1: If new message mode, save the user message to the database
@@ -10367,7 +10378,7 @@ ${memoryList}`;
                 // from also working on the task (mission executor will handle it).
                 const userTextParts = uiMessage.parts.filter((p): p is { type: 'text'; text: string } => p.type === 'text').map(p => p.text);
                 const userText = userTextParts.join('\n');
-                if (userText.length >= 10) {
+                if (missionControlEnabled && userText.length >= 10) {
                     // Build context from recent messages in this thread
                     const recentDbMessages = databaseService.getMessagesByThreadId(threadId);
                     const contextMsgs = recentDbMessages
@@ -11229,7 +11240,8 @@ BAD replies (NEVER do this):
 SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}${dateAwarenessPrompt}`;
 
                 // Skills First architecture guidance
-                const skillsFirstPrompt = `
+                const skillsFirstPrompt =
+                    `
 
 SKILLS FIRST — This is your core architecture principle. NEVER bypass it.
 - Your core tools handle files, shell, and tasks. ALL extended capabilities are provided by **skills**.
@@ -11253,6 +11265,15 @@ PROACTIVE UPDATES — Do NOT wait for the user to ask "进度如何" or "how's i
 Be **proactive and autonomous**. Use your skills, tools, and creativity to accomplish the goal. Try multiple approaches if the first one fails. Search for skills you might need. Read documentation. Write scripts. Do whatever it takes. Only tell the user "I can't do this" after you have genuinely exhausted all possible approaches. Never give up on the first failure — iterate, debug, try alternatives. You have full access to the operating system, the web, file system, and an extensible skill system. Use them all. Show initiative and resourcefulness.
 
 SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, or if you develop a useful workflow, **create a skill for it**. Write a SKILL.md to \`~/.config/alma/skills/<name>/SKILL.md\` that teaches your future self how to do it. This way you get better over time. You can also search and install community skills via the skill-hub skill.
+
+AGENT DELEGATION — You are the **brain** that coordinates work.
+**⚠️ NEVER run \`acpx\` or \`claude\` directly via Bash.** Always use the **Task tool** to delegate coding work. The Task tool internally uses acpx/Claude Code with proper JSON-RPC protocol, permission handling, and real-time log streaming. Running acpx via Bash causes output misinterpretation and permission confusion.
+**Hierarchy of task delegation** (prefer higher methods):
+1. **Do it yourself** — simple edits, searches, file operations. Just use your tools directly.
+2. **Task tool (coding agent)** — code-heavy tasks: Use the Task tool with type "coder". It automatically spawns Claude Code via acpx with proper permission bypass, structured streaming, and mission tracking. The agent runs in the background and results appear in Mission Control.
+3. **New thread** (Task tool) — non-coding multi-step tasks, or when you need a separate conversational context.` +
+                    (missionControlEnabled
+                        ? `
 
 MISSION MANAGEMENT — You are an **orchestrator and manager**, not just a chatbot. For any multi-step task or significant project, you MUST create and manage missions:
 1. **Create mission**: \`alma mission create "description" --goals "step1" "step2" ...\` — do this when you receive a task with 2+ steps
@@ -11281,14 +11302,8 @@ Your FIRST action upon receiving a qualifying task should be: \`alma mission cre
 You are a **proactive manager**, not a passive tracker. Missions without progress are YOUR failure.
 
 **MISSION HEALTH**: During heartbeat, run \`alma mission list\` to check mission status. If a mission has blocked goals, investigate the errors and either fix the root cause or cancel the mission with a clear reason. Never leave a mission stuck — either push it forward or make a decision about it.
-
-AGENT DELEGATION — You are the **brain** that coordinates work.
-**⚠️ NEVER run \`acpx\` or \`claude\` directly via Bash.** Always use the **Task tool** to delegate coding work. The Task tool internally uses acpx/Claude Code with proper JSON-RPC protocol, permission handling, and real-time log streaming. Running acpx via Bash causes output misinterpretation and permission confusion.
-**Hierarchy of task delegation** (prefer higher methods):
-1. **Do it yourself** — simple edits, searches, file operations. Just use your tools directly.
-2. **Task tool (coding agent)** — code-heavy tasks: Use the Task tool with type "coder". It automatically spawns Claude Code via acpx with proper permission bypass, structured streaming, and mission tracking. The agent runs in the background and results appear in Mission Control.
-3. **New thread** (Task tool) — non-coding multi-step tasks, or when you need a separate conversational context.
-When delegating to a coding agent via Task tool, create a mission to track it. You are the **manager** — you decide the approach, delegate the work, and report results.`;
+When delegating to a coding agent via Task tool, create a mission to track it. You are the **manager** — you decide the approach, delegate the work, and report results.`
+                        : '');
 
                 // Load SOUL.md from app data dir (global, not per-workspace)
                 let soulContext = '';
@@ -15390,9 +15405,13 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     console.error('[ThreadArchiver] Init failed:', e);
                 }
 
-                // Start mission executor
+                // Start mission executor (only if Mission Control is enabled)
                 try {
-                    this.initializeMissionExecutor();
+                    const mcSettings = databaseService.getSettings();
+                    const mcParsed = mcSettings?.settingsData ? JSON.parse(mcSettings.settingsData) : {};
+                    if (mcParsed?.chat?.enableMissionControl) {
+                        this.initializeMissionExecutor();
+                    }
                 } catch (e) {
                     console.error('[MissionExecutor] Init failed:', e);
                 }
