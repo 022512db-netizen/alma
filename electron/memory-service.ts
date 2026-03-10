@@ -525,8 +525,19 @@ export class MemoryService {
         // Ensure vector table dimensions match the embedding
         this.ensureVectorTableDimensions(embedding.length);
 
-        // Insert into memories table
-        const result = this.db.insert(memories).values(newMemory).returning().get();
+        // Insert into memories table (retry with null threadId on FK failure)
+        let result: Memory;
+        try {
+            result = this.db.insert(memories).values(newMemory).returning().get();
+        } catch (e) {
+            if (e instanceof Error && e.message.includes('FOREIGN KEY constraint failed') && newMemory.threadId) {
+                console.warn(`[Memory] FK constraint failed for threadId=${newMemory.threadId}, retrying with null threadId`);
+                newMemory.threadId = null;
+                result = this.db.insert(memories).values(newMemory).returning().get();
+            } else {
+                throw e;
+            }
+        }
 
         // Insert embedding into vector table
         const embeddingJson = JSON.stringify(embedding);

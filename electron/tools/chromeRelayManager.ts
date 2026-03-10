@@ -261,25 +261,55 @@ class ChromeRelayManager {
 
     async type(tabId: number, selector: string, text: string, pressEnter = false): Promise<{ success: boolean; error?: string }> {
         try {
-            const result = await this.sendCDP(tabId, 'Runtime.evaluate', {
+            // Step 1: Focus the element and detect if it's contenteditable
+            const focusResult = await this.sendCDP(tabId, 'Runtime.evaluate', {
                 expression: `(function() {
                     const el = document.querySelector(${JSON.stringify(selector)});
                     if (!el) return { success: false, error: 'Element not found: ' + ${JSON.stringify(selector)} };
                     el.focus();
-                    el.value = ${JSON.stringify(text)};
-                    el.dispatchEvent(new Event('input', { bubbles: true }));
-                    el.dispatchEvent(new Event('change', { bubbles: true }));
-                    return { success: true };
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const isContentEditable = el.isContentEditable || el.getAttribute('contenteditable') === 'true' || el.getAttribute('role') === 'textbox';
+                    const isInput = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
+                    return { success: true, isContentEditable, isInput };
                 })()`,
                 returnByValue: true,
             });
 
-            const evalResult = result?.result?.value ?? {
-                success: false,
-                error: 'No result from evaluate',
-            };
+            const focusEval = focusResult?.result?.value ?? { success: false, error: 'No result from focus' };
+            if (!focusEval.success) return focusEval;
 
-            if (pressEnter && evalResult.success) {
+            if (focusEval.isContentEditable) {
+                // For contenteditable elements (React apps like Twitter/X):
+                // Use CDP Input.insertText which triggers proper input events
+                // that React's synthetic event system can pick up
+                await this.sendCDP(tabId, 'Input.insertText', { text });
+            } else {
+                // For regular input/textarea elements: set value + dispatch events
+                const result = await this.sendCDP(tabId, 'Runtime.evaluate', {
+                    expression: `(function() {
+                        const el = document.querySelector(${JSON.stringify(selector)});
+                        if (!el) return { success: false, error: 'Element not found' };
+                        // Use native setter to bypass React's controlled component override
+                        const nativeSetter = Object.getOwnPropertyDescriptor(
+                            el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
+                            'value'
+                        )?.set;
+                        if (nativeSetter) {
+                            nativeSetter.call(el, ${JSON.stringify(text)});
+                        } else {
+                            el.value = ${JSON.stringify(text)};
+                        }
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                        el.dispatchEvent(new Event('change', { bubbles: true }));
+                        return { success: true };
+                    })()`,
+                    returnByValue: true,
+                });
+                const inputResult = result?.result?.value ?? { success: false, error: 'No result' };
+                if (!inputResult.success) return inputResult;
+            }
+
+            if (pressEnter) {
                 // Send Enter key via CDP Input.dispatchKeyEvent
                 await this.sendCDP(tabId, 'Input.dispatchKeyEvent', {
                     type: 'keyDown',
@@ -297,7 +327,7 @@ class ChromeRelayManager {
                 });
             }
 
-            return evalResult;
+            return { success: true };
         } catch (e) {
             return { success: false, error: e instanceof Error ? e.message : String(e) };
         }
