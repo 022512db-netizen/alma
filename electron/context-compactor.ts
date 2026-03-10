@@ -137,6 +137,40 @@ function getSafeKeepStartIndex(messages: ModelMessage[], keepRecentMessages: num
     return start;
 }
 
+function sanitizeModelMessagesForCompactionOutput(messages: ModelMessage[]): ModelMessage[] {
+    return messages.map(message => {
+        if (!Array.isArray(message.content)) {
+            return message;
+        }
+
+        const sanitizedContent = message.content.map(part => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const partAny = part as any;
+
+            if (part?.type === 'tool-result') {
+                const rawResult = partAny.result ?? partAny.output;
+                if (rawResult !== undefined && rawResult !== null && typeof rawResult !== 'string') {
+                    const serializedResult = JSON.stringify(rawResult);
+                    if ('result' in partAny) {
+                        return { ...partAny, result: serializedResult };
+                    }
+                    if ('output' in partAny) {
+                        return { ...partAny, output: serializedResult };
+                    }
+                    return { ...partAny, result: serializedResult };
+                }
+            }
+
+            return part;
+        });
+
+        return {
+            ...message,
+            content: sanitizedContent,
+        };
+    });
+}
+
 /**
  * Result of a compaction operation
  */
@@ -520,7 +554,7 @@ export async function compactModelMessages(
 
         const summaryMessage = createSummaryModelMessage(result.text);
         const continuationMessage = createContinuationModelMessage(latestObjective);
-        const compactedMessages = [summaryMessage, continuationMessage, ...messagesToKeep];
+        const compactedMessages = [summaryMessage, continuationMessage, ...sanitizeModelMessagesForCompactionOutput(messagesToKeep)];
 
         onProgress?.('completed', `Compacted ${messagesToCompact.length} messages`);
 

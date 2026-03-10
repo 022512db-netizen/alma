@@ -69,6 +69,38 @@ describe('compactModelMessages', () => {
         expect(compacted[3].role).toBe('tool');
     });
 
+    it('sanitizes structured tool results in kept messages after compaction', async () => {
+        const messages: ModelMessage[] = [
+            asModelMessage({ role: 'user', content: 'Please continue the task.' }),
+            asModelMessage({ role: 'assistant', content: 'Sure, checking recent results.' }),
+            asModelMessage({ role: 'user', content: 'Keep the latest tool output intact.' }),
+            asModelMessage({
+                role: 'assistant',
+                content: [{ type: 'tool-call', toolName: 'Read', toolCallId: 'call-3', input: { file_path: 'foo.json' } }],
+            }),
+            asModelMessage({
+                role: 'tool',
+                content: [{ type: 'tool-result', toolCallId: 'call-3', result: { nested: { ok: true }, items: [1, 2, 3] } }],
+            }),
+        ];
+
+        const result = await compactModelMessages(messages, '', {
+            targetTokenLimit: 10_000,
+            keepRecentMessages: 1,
+            model: {} as never,
+        });
+
+        expect(result).not.toBeNull();
+        const compacted = result!.messages;
+        expect(compacted[2].role).toBe('assistant');
+        expect(compacted[3].role).toBe('tool');
+        expect(Array.isArray(compacted[3].content)).toBe(true);
+        const toolResultPart = (compacted[3].content as Array<{ type: string; result?: unknown }>)[0];
+        expect(toolResultPart.type).toBe('tool-result');
+        expect(typeof toolResultPart.result).toBe('string');
+        expect(toolResultPart.result).toContain('nested');
+    });
+
     it('returns null without calling summarization when there are too few messages', async () => {
         const messages: ModelMessage[] = [
             asModelMessage({ role: 'user', content: 'hello' }),
