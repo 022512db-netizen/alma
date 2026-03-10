@@ -4,50 +4,68 @@ description: Fetch and read web pages, APIs, and online content. Use when users 
 allowed-tools:
   - Bash
   - WebFetch
+  - ChromeRelayNavigate
+  - ChromeRelayRead
+  - ChromeRelayReadDom
+  - ChromeRelayListTabs
+  - ChromeRelayClick
+  - ChromeRelayScreenshot
+  - ChromeRelayScroll
+  - ChromeRelayEval
 ---
 
 # Web Fetch Skill
 
 Fetch web content using the best available method, in priority order:
 
-## 1. WebFetch Tool (Primary — always try this first)
+## 1. Chrome Relay (Primary — always try this first)
 
-Use the **built-in WebFetch tool** for all web page fetching. It renders pages in a real Electron BrowserWindow with full JavaScript execution, handles SPAs, dynamic content, anti-bot protections, and returns clean markdown. This is NOT a simple HTTP request.
+Use **Chrome Relay** tools for all web fetching. Chrome Relay controls the user's real Chrome browser with existing sessions, cookies, and logins — critical for sites that require authentication (Twitter/X, GitHub, email, etc.).
+
+```
+# List open tabs
+ChromeRelayListTabs()
+
+# Navigate to a URL (opens in existing or new tab)
+ChromeRelayNavigate(url="https://x.com/notifications", tabId=<id>)
+
+# Read page content as clean text
+ChromeRelayRead(tabId=<id>)
+
+# Read page DOM structure
+ChromeRelayReadDom(tabId=<id>)
+
+# Take a screenshot
+ChromeRelayScreenshot(tabId=<id>)
+
+# Click elements
+ChromeRelayClick(tabId=<id>, selector="button.load-more")
+
+# Scroll the page
+ChromeRelayScroll(tabId=<id>, direction="down")
+```
+
+**Always start with Chrome Relay.** It handles:
+- Authenticated pages (Twitter/X, GitHub, Google, etc.)
+- JavaScript-rendered SPAs
+- Anti-bot protections (using real Chrome fingerprint)
+- Pages behind login walls
+
+## 2. WebFetch Tool (Fallback for simple/public pages)
+
+If Chrome Relay is not connected or the page is simple public content, fall back to **WebFetch**:
 
 ```
 WebFetch(url="https://example.com/article", prompt="Extract the main content")
 ```
 
-- Handles JavaScript-rendered pages (React, Vue, etc.)
-- Shares session cookies (can access logged-in content)
-- Auto-extracts article content via Readability
-- Returns clean markdown, ready to use
-
-**Always start with WebFetch.** Only move to the next option if WebFetch fails or is insufficient.
-
-## 2. Browser Skill (Fallback for interactive pages)
-
-If WebFetch fails (e.g., page requires login interaction, CAPTCHA, or multi-step navigation), use the `alma browser` skill:
-
-```bash
-# Open URL in a real Chrome browser tab
-alma browser open "https://example.com"
-
-# Read the page content as markdown
-alma browser read <tabId>
-
-# For pages that need interaction first
-alma browser click <tabId> "button.load-more"
-alma browser read <tabId>
-```
-
-Use the browser skill when you need:
-- To interact with the page (click, scroll, fill forms) before reading
-- Access to the user's authenticated Chrome sessions
-- To handle CAPTCHAs or complex anti-bot pages
+- Renders pages in Electron BrowserWindow with JavaScript
+- Good for public articles, docs, APIs
+- No authentication/login capability
 
 ## Tips
 
-- **WebFetch first, always.** It handles 90%+ of web fetching needs.
-- For interactive or authenticated pages, use the Browser Skill as fallback.
-- The Browser Skill uses Chrome Relay to control the user's real Chrome browser with existing sessions, cookies, and logins.
+- **Chrome Relay first, always.** It has the user's real login sessions.
+- WebFetch only for public pages when Chrome Relay is unavailable.
+- For Twitter/X: ALWAYS use Chrome Relay — WebFetch cannot access authenticated Twitter content.
+- Check `ChromeRelayListTabs()` first to see if Chrome is connected and find existing tabs.
