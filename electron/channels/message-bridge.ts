@@ -915,14 +915,21 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
 
                 // Safety: ensure all context parts are strings (prevent [object Object] in user messages)
                 const safeStr = (v: unknown) => (typeof v === 'string' ? v : '');
-                let fullText = `${safeStr(platformHint)}${safeStr(groupChatContext)}${safeStr(groupRulesContext)}${safeStr(crossGroupContext)}${safeStr(senderProfileContext)}\n\n${safeStr(text)}${linkContext}`;
+
+                // Separate ephemeral context (changes every message, should NOT be stored in DB)
+                // from persistent user text (the actual message content that should be stored).
+                // This prevents context snowballing where each stored message carries its own copy
+                // of RECENT CHAT HISTORY, PEOPLE PROFILES, etc., causing Request Entity Too Large errors.
+                const ephemeralContext = `${safeStr(platformHint)}${safeStr(groupChatContext)}${safeStr(groupRulesContext)}${safeStr(crossGroupContext)}${safeStr(senderProfileContext)}`;
+
+                let userText = `${safeStr(text)}${linkContext}`;
                 // If user sent images, include file paths so AI can reference them for editing
                 if (imagePaths && imagePaths.length > 0) {
                     const pathsInfo = imagePaths.map(p => `\`${p}\``).join(', ');
-                    fullText += `\n\n[Attached image files saved at: ${pathsInfo}. You can use these paths for image editing/processing.]`;
+                    userText += `\n\n[Attached image files saved at: ${pathsInfo}. You can use these paths for image editing/processing.]`;
                 }
-                // Build message parts: text + optional images
-                const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
+                // Build message parts: only the actual user text (no ephemeral context)
+                const parts: Array<Record<string, unknown>> = [{ type: 'text', text: userText }];
                 if (imagePaths && imagePaths.length > 0) {
                     const fs = await import('fs');
                     for (const imgPath of imagePaths) {
@@ -954,6 +961,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                                     role: 'user',
                                     parts,
                                 },
+                                // Ephemeral context is injected only into the current AI request,
+                                // NOT stored in the database, preventing context snowballing.
+                                ephemeralContext: ephemeralContext || undefined,
                                 source: isGroupChat ? 'telegram-group' : 'telegram',
                             },
                         })

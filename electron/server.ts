@@ -8859,6 +8859,7 @@ export class APIServer {
                                 noTools,
                                 ephemeralModel,
                                 userMessageMetadata,
+                                ephemeralContext,
                             } = payload.data;
 
                             // Resolve model: prefer payload, fallback to thread model, then default
@@ -8893,6 +8894,7 @@ export class APIServer {
                                 noTools,
                                 ephemeralModel,
                                 userMessageMetadata,
+                                ephemeralContext,
                             });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
@@ -10297,6 +10299,10 @@ ${memoryList}`;
             noTools?: boolean;
             ephemeralModel?: boolean;
             userMessageMetadata?: Record<string, unknown>;
+            // Ephemeral context from channel bridges (platformHint, groupChatContext, etc.)
+            // Injected only into the current AI request, NOT stored in DB, to prevent
+            // context snowballing that causes Request Entity Too Large errors.
+            ephemeralContext?: string;
         }
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
@@ -10498,6 +10504,95 @@ ${memoryList}`;
 
             // Regular message - include as-is
             messages.push(dbMsg.message);
+        }
+
+        // Strip legacy embedded context from older messages (for threads created before ephemeral context fix).
+        // Only strip from non-last user messages to avoid breaking the current request.
+        // This handles the "snowball" effect from previously stored messages.
+        if (opts?.source && ['telegram', 'telegram-group', 'discord', 'feishu'].includes(opts.source)) {
+            let lastUserIdx = -1;
+            for (let i = messages.length - 1; i >= 0; i--) {
+                if (messages[i].role === 'user') {
+                    lastUserIdx = i;
+                    break;
+                }
+            }
+            for (let i = 0; i < messages.length; i++) {
+                if (messages[i].role !== 'user' || i === lastUserIdx) continue;
+                const parts = messages[i].parts;
+                if (!parts) continue;
+                const textPartIndex = parts.findIndex((p: { type: string }) => p.type === 'text');
+                if (textPartIndex < 0) continue;
+                const textPart = parts[textPartIndex] as { type: 'text'; text: string };
+                let cleaned = textPart.text;
+                // Strip [System: ...] platform hint block — it's a huge instruction block at the start.
+                // Since the block contains nested [] characters, we can't use a simple regex.
+                // Instead, for group messages, find [From: which marks the actual user text.
+                if (cleaned.startsWith('[System:')) {
+                    const fromIdx = cleaned.search(/\n\n\[From:\s/);
+                    if (fromIdx >= 0) {
+                        cleaned = cleaned.substring(fromIdx + 2); // skip the \n\n
+                    } else {
+                        // For private messages, try to find the actual content after double newlines
+                        // following the context blocks
+                        const lastDoubleNewline = cleaned.lastIndexOf('\n\n');
+                        if (lastDoubleNewline > 0) {
+                            const afterContext = cleaned.substring(lastDoubleNewline + 2);
+                            // Only use this if the remaining text looks like actual content (not a context block)
+                            if (
+                                afterContext.length > 0 &&
+                                !afterContext.startsWith('[System:') &&
+                                !afterContext.startsWith('⚠️') &&
+                                !afterContext.startsWith('PEOPLE') &&
+                                !afterContext.startsWith('📋')
+                            ) {
+                                cleaned = afterContext;
+                            }
+                        }
+                    }
+                }
+                // Strip RECENT GROUP CHAT HISTORY block
+                cleaned = cleaned.replace(/⚠️ RECENT GROUP CHAT HISTORY[\s\S]*?---END HISTORY---\s*/g, '');
+                // Strip RECENT CHAT HISTORY block (alternative format)
+                cleaned = cleaned.replace(/RECENT CHAT HISTORY[\s\S]*?---END HISTORY---\s*/g, '');
+                // Strip GROUP-SPECIFIC RULES block
+                cleaned = cleaned.replace(/📋 GROUP-SPECIFIC RULES[\s\S]*?---END RULES---\s*/g, '');
+                // Strip RECENT GROUP INTERACTIONS block
+                cleaned = cleaned.replace(/⚠️ RECENT GROUP INTERACTIONS[\s\S]*?---END CROSS-GROUP CONTEXT---\s*/g, '');
+                // Strip SENDER PROFILE block
+                cleaned = cleaned.replace(/\[SENDER PROFILE —[\s\S]*?\[\/SENDER PROFILE\]\s*/g, '');
+                // Strip PEOPLE PROFILES block
+                cleaned = cleaned.replace(/PEOPLE PROFILES —[\s\S]*?to look up profiles on demand\.\s*/g, '');
+                if (cleaned !== textPart.text) {
+                    const updatedParts = [...parts];
+                    updatedParts[textPartIndex] = { type: 'text', text: cleaned.trim() };
+                    messages[i] = { ...messages[i], parts: updatedParts };
+                }
+            }
+        }
+
+        // Inject ephemeral context (platformHint, groupChatContext, etc.) into the last user message.
+        // This context is NOT stored in DB — it's only included in the current AI request.
+        // This prevents the "snowball" effect where each stored message carries its own copy
+        // of RECENT CHAT HISTORY / PEOPLE PROFILES, causing Request Entity Too Large errors.
+        if (opts?.ephemeralContext) {
+            // Find the last user message and prepend ephemeral context to its first text part
+            for (let i = messages.length - 1; i >= 0; i--) {
+                if (messages[i].role === 'user' && messages[i].parts) {
+                    const textPartIndex = messages[i].parts.findIndex((p: { type: string }) => p.type === 'text');
+                    if (textPartIndex >= 0) {
+                        const textPart = messages[i].parts[textPartIndex] as { type: 'text'; text: string };
+                        // Clone to avoid mutating the DB-cached object
+                        const updatedParts = [...messages[i].parts];
+                        updatedParts[textPartIndex] = {
+                            type: 'text',
+                            text: `${opts.ephemeralContext}\n\n${textPart.text}`,
+                        };
+                        messages[i] = { ...messages[i], parts: updatedParts };
+                    }
+                    break;
+                }
+            }
         }
 
         // Track if we've attempted compaction for token limit errors

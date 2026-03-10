@@ -551,8 +551,10 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     // ignore
                 }
 
-                const fullText = `${platformHint}${groupChatContext}${senderProfileContext}${peopleContext}\n\n${text}`;
-                const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
+                // Separate ephemeral context from persistent user text to prevent context snowballing
+                const ephemeralContext = `${platformHint}${groupChatContext}${senderProfileContext}${peopleContext}`;
+                const userText = text;
+                const parts: Array<Record<string, unknown>> = [{ type: 'text', text: userText }];
 
                 // 添加图片
                 if (imagePaths && imagePaths.length > 0) {
@@ -581,6 +583,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                                 threadId,
                                 model,
                                 userMessage: { role: 'user', parts },
+                                ephemeralContext: ephemeralContext || undefined,
                                 source: 'feishu',
                             },
                         })

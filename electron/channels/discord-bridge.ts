@@ -781,8 +781,10 @@ When someone talks to you, check their profile if you need context about them.${
                     }
                 }
 
-                const fullText = `${platformHint}${groupChatContext}${senderProfileContext}${peopleContext}${profilingPrompt}${linkContext}\n\n${text}`;
-                const parts: Array<Record<string, unknown>> = [{ type: 'text', text: fullText }];
+                // Separate ephemeral context from persistent user text to prevent context snowballing
+                const ephemeralContext = `${platformHint}${groupChatContext}${senderProfileContext}${peopleContext}${profilingPrompt}${linkContext}`;
+                const userText = text;
+                const parts: Array<Record<string, unknown>> = [{ type: 'text', text: userText }];
 
                 // Add images
                 debugLog(`[DiscordBridge] handleMessage imagePaths: ${imagePaths?.length ?? 0}`);
@@ -812,6 +814,7 @@ When someone talks to you, check their profile if you need context about them.${
                                 threadId,
                                 model,
                                 userMessage: { role: 'user', parts },
+                                ephemeralContext: ephemeralContext || undefined,
                                 source: 'discord',
                             },
                         })
