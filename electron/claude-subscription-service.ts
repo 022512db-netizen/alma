@@ -45,16 +45,10 @@ export interface ClaudeUserInfo {
     name?: string;
 }
 
-export interface ClaudeRateLimitInfo {
-    limit: number;
-    remaining: number;
-    reset: string; // ISO timestamp
-}
-
 export interface ClaudeUsageQuota {
     daily?: {
         used: number; // percentage 0-100
-        reset: string; // ISO timestamp or human-readable
+        reset: string; // ISO timestamp
         limit: number;
         remaining: number;
     };
@@ -64,8 +58,6 @@ export interface ClaudeUsageQuota {
         limit: number;
         remaining: number;
     };
-    email?: string;
-    raw?: Record<string, string>; // raw headers for debugging
 }
 
 export interface ClaudeModel {
@@ -437,169 +429,121 @@ class ClaudeSubscriptionService {
     }
 
     /**
-     * Get user profile (email) from Anthropic
+     * Build standard OAuth headers for Anthropic API requests.
      */
-    async getUserProfile(): Promise<{ email?: string; name?: string }> {
+    private async buildOAuthHeaders(): Promise<Record<string, string>> {
         const accessToken = await this.getAccessToken();
-        const headers = {
+        return {
             authorization: `Bearer ${accessToken}`,
-            'anthropic-version': '2023-06-01',
-            'anthropic-beta': CONFIG.ANTHROPIC_BETA_HEADERS,
+            'content-type': 'application/json',
+            'anthropic-beta': 'oauth-2025-04-20',
             'user-agent': CONFIG.USER_AGENT,
         };
+    }
 
-        // Try multiple endpoints to get user profile
-        const endpoints = ['https://api.anthropic.com/api/auth/user_info', 'https://console.anthropic.com/api/auth/user_info'];
+    /**
+     * Get user profile (email) from Anthropic OAuth profile endpoint.
+     * Endpoint: GET https://api.anthropic.com/api/oauth/profile
+     * Requires user:profile scope.
+     */
+    async getUserProfile(): Promise<{ email?: string; name?: string }> {
+        try {
+            const headers = await this.buildOAuthHeaders();
+            const resp = await networkFetch('https://api.anthropic.com/api/oauth/profile', { headers });
 
-        for (const endpoint of endpoints) {
-            try {
-                const response = await networkFetch(endpoint, { headers });
-                if (response.ok) {
-                    const data = (await response.json()) as Record<string, unknown>;
-                    const email = (data.email as string) || (data.email_address as string);
-                    const name = (data.name as string) || (data.display_name as string) || (data.full_name as string);
-                    if (email || name) {
-                        console.log('[ClaudeSubscription] Got user profile from', endpoint);
-                        return { email, name };
-                    }
-                }
-            } catch (err) {
-                console.log('[ClaudeSubscription] Failed to get profile from', endpoint, err);
+            if (!resp.ok) {
+                const errText = await resp.text().catch(() => '');
+                console.error('[ClaudeSubscription] Profile endpoint failed:', resp.status, errText);
+                return {};
             }
-        }
 
-        console.log('[ClaudeSubscription] Could not get user profile from any endpoint');
+            const data = (await resp.json()) as {
+                account?: {
+                    uuid?: string;
+                    display_name?: string;
+                    email?: string;
+                    email_address?: string;
+                    has_claude_pro?: boolean;
+                    has_claude_max?: boolean;
+                };
+                organization?: {
+                    uuid?: string;
+                    name?: string;
+                    rate_limit_tier?: string;
+                };
+            };
+
+            const account = data.account;
+            if (account) {
+                const email = account.email || account.email_address;
+                const name = account.display_name;
+                console.log('[ClaudeSubscription] Got profile:', { email: !!email, name: !!name });
+                return { email, name };
+            }
+        } catch (err) {
+            console.error('[ClaudeSubscription] Failed to get user profile:', err);
+        }
         return {};
     }
 
     /**
-     * Get usage quota by making a lightweight API call and parsing rate limit headers
+     * Get usage quota from Anthropic OAuth usage endpoint.
+     * Endpoint: GET https://api.anthropic.com/api/oauth/usage
+     * Returns five_hour and seven_day utilization percentages.
      */
     async getUsageQuota(): Promise<ClaudeUsageQuota> {
-        const accessToken = await this.getAccessToken();
-
-        // Try count_tokens endpoint first (lightweight, doesn't consume quota)
-        const headers: Record<string, string> = {
-            authorization: `Bearer ${accessToken}`,
-            'anthropic-version': '2023-06-01',
-            'anthropic-beta': CONFIG.ANTHROPIC_BETA_HEADERS,
-            'content-type': 'application/json',
-            'user-agent': CONFIG.USER_AGENT,
-        };
-
-        let response: Response | null = null;
-
-        // Try POST /v1/messages/count_tokens (lightweight, no quota consumption)
         try {
-            response = await networkFetch('https://api.anthropic.com/v1/messages/count_tokens', {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({
-                    model: 'claude-sonnet-4-20250514',
-                    messages: [{ role: 'user', content: 'hi' }],
-                }),
-            });
-        } catch (err) {
-            console.log('[ClaudeSubscription] count_tokens failed:', err);
-        }
+            const headers = await this.buildOAuthHeaders();
+            const resp = await networkFetch('https://api.anthropic.com/api/oauth/usage', { headers });
 
-        // Fallback: try GET /v1/models
-        if (!response || !response.ok) {
-            try {
-                response = await networkFetch('https://api.anthropic.com/v1/models', {
-                    headers: {
-                        authorization: `Bearer ${accessToken}`,
-                        'anthropic-version': '2023-06-01',
-                        'anthropic-beta': CONFIG.ANTHROPIC_BETA_HEADERS,
-                        'user-agent': CONFIG.USER_AGENT,
-                    },
-                });
-            } catch (err) {
-                console.log('[ClaudeSubscription] models endpoint failed:', err);
+            if (!resp.ok) {
+                const errText = await resp.text().catch(() => '');
+                console.error('[ClaudeSubscription] Usage endpoint failed:', resp.status, errText);
+                return {};
             }
-        }
 
-        if (!response) {
+            const data = (await resp.json()) as {
+                five_hour?: { utilization: number; resets_at: string | null };
+                seven_day?: { utilization: number; resets_at: string | null };
+                seven_day_oauth_apps?: { utilization: number; resets_at: string | null } | null;
+                seven_day_opus?: { utilization: number; resets_at: string | null } | null;
+                seven_day_sonnet?: { utilization: number; resets_at: string | null } | null;
+                extra_usage?: {
+                    is_enabled: boolean;
+                    monthly_limit: number;
+                    used_credits: number;
+                    utilization: number;
+                    currency: string;
+                } | null;
+            };
+
+            console.log('[ClaudeSubscription] Usage data:', JSON.stringify(data));
+
+            const result: ClaudeUsageQuota = {};
+
+            if (data.five_hour) {
+                result.daily = {
+                    used: Math.round(data.five_hour.utilization),
+                    reset: data.five_hour.resets_at || '',
+                    limit: 100,
+                    remaining: Math.round(100 - data.five_hour.utilization),
+                };
+            }
+
+            if (data.seven_day) {
+                result.weekly = {
+                    used: Math.round(data.seven_day.utilization),
+                    reset: data.seven_day.resets_at || '',
+                    limit: 100,
+                    remaining: Math.round(100 - data.seven_day.utilization),
+                };
+            }
+
+            return result;
+        } catch (err) {
+            console.error('[ClaudeSubscription] Failed to get usage quota:', err);
             return {};
         }
-
-        // Collect all rate limit headers
-        const raw: Record<string, string> = {};
-        response.headers.forEach((value, key) => {
-            if (key.toLowerCase().includes('ratelimit') || key.toLowerCase().includes('rate-limit') || key.toLowerCase().includes('retry')) {
-                raw[key.toLowerCase()] = value;
-            }
-        });
-
-        console.log('[ClaudeSubscription] Rate limit headers:', raw);
-
-        const result: ClaudeUsageQuota = { raw };
-
-        // Parse daily/current rate limits (tokens-based)
-        const tokensLimit = parseInt(raw['anthropic-ratelimit-tokens-limit'] || raw['x-ratelimit-limit-tokens'] || '0');
-        const tokensRemaining = parseInt(raw['anthropic-ratelimit-tokens-remaining'] || raw['x-ratelimit-remaining-tokens'] || '0');
-        const tokensReset = raw['anthropic-ratelimit-tokens-reset'] || raw['x-ratelimit-reset-tokens'] || '';
-
-        if (tokensLimit > 0) {
-            const used = Math.round(((tokensLimit - tokensRemaining) / tokensLimit) * 100);
-            result.daily = {
-                used,
-                reset: tokensReset,
-                limit: tokensLimit,
-                remaining: tokensRemaining,
-            };
-        }
-
-        // Try input tokens as an alternative for daily
-        if (!result.daily) {
-            const inputLimit = parseInt(raw['anthropic-ratelimit-input-tokens-limit'] || '0');
-            const inputRemaining = parseInt(raw['anthropic-ratelimit-input-tokens-remaining'] || '0');
-            const inputReset = raw['anthropic-ratelimit-input-tokens-reset'] || '';
-
-            if (inputLimit > 0) {
-                const used = Math.round(((inputLimit - inputRemaining) / inputLimit) * 100);
-                result.daily = {
-                    used,
-                    reset: inputReset,
-                    limit: inputLimit,
-                    remaining: inputRemaining,
-                };
-            }
-        }
-
-        // Try requests-based rate limits for weekly/secondary
-        const reqLimit = parseInt(raw['anthropic-ratelimit-requests-limit'] || raw['x-ratelimit-limit-requests'] || '0');
-        const reqRemaining = parseInt(raw['anthropic-ratelimit-requests-remaining'] || raw['x-ratelimit-remaining-requests'] || '0');
-        const reqReset = raw['anthropic-ratelimit-requests-reset'] || raw['x-ratelimit-reset-requests'] || '';
-
-        if (reqLimit > 0) {
-            const used = Math.round(((reqLimit - reqRemaining) / reqLimit) * 100);
-            result.weekly = {
-                used,
-                reset: reqReset,
-                limit: reqLimit,
-                remaining: reqRemaining,
-            };
-        }
-
-        // Check for output tokens as weekly alternative
-        if (!result.weekly) {
-            const outputLimit = parseInt(raw['anthropic-ratelimit-output-tokens-limit'] || '0');
-            const outputRemaining = parseInt(raw['anthropic-ratelimit-output-tokens-remaining'] || '0');
-            const outputReset = raw['anthropic-ratelimit-output-tokens-reset'] || '';
-
-            if (outputLimit > 0) {
-                const used = Math.round(((outputLimit - outputRemaining) / outputLimit) * 100);
-                result.weekly = {
-                    used,
-                    reset: outputReset,
-                    limit: outputLimit,
-                    remaining: outputRemaining,
-                };
-            }
-        }
-
-        return result;
     }
 
     /**

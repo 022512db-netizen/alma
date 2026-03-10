@@ -290,7 +290,7 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                             {quota.daily && (
                                 <div className="space-y-1.5">
                                     <div className="flex items-center justify-between">
-                                        <span className="text-xs text-muted-foreground">current</span>
+                                        <span className="text-xs text-muted-foreground">5-hour</span>
                                         <div className="flex items-center gap-2">
                                             <span className="text-xs font-medium">{quota.daily.used}%</span>
                                             {quota.daily.reset && (
@@ -304,7 +304,7 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                             {quota.weekly && (
                                 <div className="space-y-1.5">
                                     <div className="flex items-center justify-between">
-                                        <span className="text-xs text-muted-foreground">weekly</span>
+                                        <span className="text-xs text-muted-foreground">7-day</span>
                                         <div className="flex items-center gap-2">
                                             <span className="text-xs font-medium">{quota.weekly.used}%</span>
                                             {quota.weekly.reset && (

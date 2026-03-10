@@ -84,8 +84,6 @@ interface ClaudeSubscriptionQuota {
         limit: number;
         remaining: number;
     };
-    email?: string;
-    raw?: Record<string, string>;
 }
 
 interface WhisperStatus {

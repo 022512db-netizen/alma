@@ -314,8 +314,6 @@ export interface ClaudeSubscriptionQuota {
         limit: number;
         remaining: number;
     };
-    email?: string;
-    raw?: Record<string, string>;
 }
 
 // Expose Claude Subscribe (Pro/Max) OAuth API
