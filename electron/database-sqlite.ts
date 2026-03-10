@@ -4416,7 +4416,9 @@ export class DatabaseService {
         id: string;
         title: string;
         model?: string | null;
+        promptAppId?: string | null;
         workspaceId?: string | null;
+        artifactWorkspaceId?: string | null;
         enableArtifacts?: boolean;
         metadata?: any;
         createdAt?: string;
@@ -4443,7 +4445,16 @@ export class DatabaseService {
         return this.db.insert(chatThreads).values(newThread).returning().get();
     }
 
-    importMessage(data: { id: string; threadId: string; message: any; metadata?: any; createdAt?: string }): ChatMessage {
+    importMessage(data: {
+        id: string;
+        threadId: string;
+        message: any;
+        parentId?: string | null;
+        slotId?: string | null;
+        depth?: number;
+        metadata?: any;
+        createdAt?: string;
+    }): ChatMessage {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -4456,13 +4467,28 @@ export class DatabaseService {
             createdAt: data.createdAt || now,
             updatedAt: data.createdAt || now,
             timestamp: data.createdAt || now,
-            parentId: null,
-            slotId: null,
-            depth: 0,
+            parentId: data.parentId ?? null,
+            slotId: data.slotId ?? null,
+            depth: data.depth ?? 0,
             metadata: data.metadata && typeof data.metadata === 'object' ? data.metadata : {},
         };
 
-        return this.db.insert(chatMessages).values(newMessage).returning().get();
+        return this.db
+            .insert(chatMessages)
+            .values(newMessage)
+            .onConflictDoUpdate({
+                target: chatMessages.id,
+                set: {
+                    message: newMessage.message,
+                    parentId: newMessage.parentId,
+                    slotId: newMessage.slotId,
+                    depth: newMessage.depth,
+                    metadata: newMessage.metadata,
+                    updatedAt: now,
+                },
+            })
+            .returning()
+            .get();
     }
 
     importPromptApp(data: {

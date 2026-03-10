@@ -105,7 +105,10 @@ export function MissionControlDashboard() {
     const fetchData = useCallback(async (url: string) => {
         try {
             const [missionsRes, statsRes] = await Promise.all([fetch(`${url}/api/missions`), fetch(`${url}/api/missions/stats`)]);
-            if (missionsRes.ok) setMissions(await missionsRes.json());
+            if (missionsRes.ok) {
+                const data = await missionsRes.json();
+                setMissions(Array.isArray(data) ? data : []);
+            }
             if (statsRes.ok) setStats(await statsRes.json());
             setLastRefresh(new Date());
         } catch (err) {
@@ -186,7 +189,7 @@ export function MissionControlDashboard() {
 
     // Group missions by status
     const grouped: Record<Mission['status'], Mission[]> = { pending: [], active: [], completed: [], cancelled: [] };
-    for (const m of missions) {
+    for (const m of missions ?? []) {
         if (grouped[m.status]) grouped[m.status].push(m);
     }
 

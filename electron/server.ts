@@ -20459,7 +20459,16 @@ ${result.logs}
                     const messages = databaseService.getMessagesByThreadId(thread.id) || [];
                     return {
                         ...thread,
-                        messages: messages.map(m => stripLargeData(m.message)),
+                        messages: messages.map(m => ({
+                            ...stripLargeData(m.message),
+                            _dbId: m.id,
+                            _parentId: m.parentId,
+                            _slotId: m.slotId,
+                            _depth: m.depth,
+                            _metadata: m.metadata,
+                            _createdAt: m.createdAt,
+                            _updatedAt: m.updatedAt,
+                        })),
                     };
                 });
 
@@ -20684,47 +20693,32 @@ ${result.logs}
                 }
             }
 
-            // Import threads with messages
-            if (data.threads && Array.isArray(data.threads)) {
-                for (const thread of data.threads) {
+            // Import workspaces (before threads, since threads have FK to workspaces)
+            if (data.workspaces && Array.isArray(data.workspaces)) {
+                for (const workspace of data.workspaces) {
                     try {
-                        const existing = databaseService.getThreadById(thread.id);
+                        const existing = databaseService.getWorkspaceById(workspace.id);
                         if (!existing) {
-                            // Create thread using import method to preserve ID
-                            databaseService.importThread({
-                                id: thread.id,
-                                title: thread.title,
-                                model: thread.model,
-                                workspaceId: thread.workspaceId,
-                                enableArtifacts: thread.enableArtifacts,
-                                metadata: thread.metadata,
-                                createdAt: thread.createdAt,
-                                updatedAt: thread.updatedAt,
+                            databaseService.importWorkspace({
+                                id: workspace.id,
+                                name: workspace.name,
+                                path: workspace.path,
+                                isHiddenTemporary: workspace.isTemporary || !workspace.showInList,
+                                createdAt: workspace.createdAt,
+                                updatedAt: workspace.updatedAt,
                             });
-
-                            // Import messages
-                            if (thread.messages && Array.isArray(thread.messages)) {
-                                for (const message of thread.messages) {
-                                    databaseService.importMessage({
-                                        id: message.id,
-                                        threadId: thread.id,
-                                        message,
-                                        createdAt: message.createdAt || new Date().toISOString(),
-                                    });
-                                }
-                            }
-                            results.threads.imported++;
+                            results.workspaces.imported++;
                         } else {
-                            results.threads.skipped++;
+                            results.workspaces.skipped++;
                         }
                     } catch (e) {
-                        console.warn('Failed to import thread:', thread.id, e);
-                        results.threads.skipped++;
+                        console.warn('Failed to import workspace:', workspace.id, e);
+                        results.workspaces.skipped++;
                     }
                 }
             }
 
-            // Import prompt apps
+            // Import prompt apps (before threads, since threads have FK to promptApps)
             if (data.promptApps && Array.isArray(data.promptApps)) {
                 for (const app of data.promptApps) {
                     try {
@@ -20780,27 +20774,53 @@ ${result.logs}
                 }
             }
 
-            // Import workspaces
-            if (data.workspaces && Array.isArray(data.workspaces)) {
-                for (const workspace of data.workspaces) {
+            // Import threads with messages (after workspaces & promptApps to satisfy FK constraints)
+            if (data.threads && Array.isArray(data.threads)) {
+                for (const thread of data.threads) {
                     try {
-                        const existing = databaseService.getWorkspaceById(workspace.id);
+                        const existing = databaseService.getThreadById(thread.id);
                         if (!existing) {
-                            databaseService.importWorkspace({
-                                id: workspace.id,
-                                name: workspace.name,
-                                path: workspace.path,
-                                isHiddenTemporary: workspace.isTemporary || !workspace.showInList,
-                                createdAt: workspace.createdAt,
-                                updatedAt: workspace.updatedAt,
+                            // Create thread using import method to preserve ID
+                            databaseService.importThread({
+                                id: thread.id,
+                                title: thread.title,
+                                model: thread.model,
+                                promptAppId: thread.promptAppId,
+                                workspaceId: thread.workspaceId,
+                                artifactWorkspaceId: thread.artifactWorkspaceId,
+                                enableArtifacts: thread.enableArtifacts,
+                                metadata: thread.metadata,
+                                createdAt: thread.createdAt,
+                                updatedAt: thread.updatedAt,
                             });
-                            results.workspaces.imported++;
+                        }
+
+                        // Import messages for new threads OR existing threads with 0 messages
+                        // (handles re-import after a partial first attempt)
+                        const existingMessages = databaseService.getMessagesByThreadId(thread.id);
+                        if ((!existing || existingMessages.length === 0) && thread.messages && Array.isArray(thread.messages)) {
+                            for (const message of thread.messages) {
+                                databaseService.importMessage({
+                                    id: message._dbId || message.id,
+                                    threadId: thread.id,
+                                    message,
+                                    parentId: message._parentId || null,
+                                    slotId: message._slotId || null,
+                                    depth: message._depth ?? 0,
+                                    metadata: message._metadata || {},
+                                    createdAt: message._createdAt || message.createdAt || new Date().toISOString(),
+                                });
+                            }
+                        }
+
+                        if (!existing) {
+                            results.threads.imported++;
                         } else {
-                            results.workspaces.skipped++;
+                            results.threads.skipped++;
                         }
                     } catch (e) {
-                        console.warn('Failed to import workspace:', workspace.id, e);
-                        results.workspaces.skipped++;
+                        console.warn('Failed to import thread:', thread.id, e);
+                        results.threads.skipped++;
                     }
                 }
             }
