@@ -63,9 +63,6 @@ export class DiscordBot {
     private pendingDetection: Map<string, { senderName: string; text: string; msg: Message }[]> = new Map();
     private static readonly DETECTION_DEBOUNCE_MS = 1500;
 
-    private replyToMentions: boolean;
-    private ignoreNonMentionMessages: boolean;
-
     private onMessage: (
         channelId: string,
         userId: string,
