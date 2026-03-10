@@ -254,8 +254,8 @@ function isRetryableError(error: unknown): boolean {
     const msg = error.message || '';
     // Rate limit
     if (msg.includes('429') || msg.toLowerCase().includes('rate limit')) return true;
-    // Server errors
-    if (msg.includes('500') || msg.includes('502') || msg.includes('503') || msg.includes('504')) return true;
+    // Server errors (including SSE stream error events from OpenAI Responses API)
+    if (msg.includes('500') || msg.includes('502') || msg.includes('503') || msg.includes('504') || msg.includes('server_error')) return true;
     // Network errors
     if (msg.includes('ECONNRESET') || msg.includes('ETIMEDOUT') || msg.includes('fetch failed') || msg.includes('network')) return true;
     // Stream timeout (our own)
@@ -1732,6 +1732,7 @@ export class APIServer {
             'request too large',
             'prompt is too long',
             'exceeds the model',
+            'exceeds the context window',
             'reduce the length',
             'reduce your prompt',
             'too many tokens',
@@ -14058,6 +14059,15 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             const tokenLimitError = new Error('TOKEN_LIMIT_ERROR');
                             (tokenLimitError as any).originalError = capturedStreamError;
                             throw tokenLimitError;
+                        }
+
+                        // If this is a retryable error (server_error, network issues, etc.),
+                        // throw it so the outer retry loop can handle with exponential backoff
+                        const retryCandidate =
+                            capturedStreamError instanceof Error ? capturedStreamError : new Error(this.formatGenerationError(capturedStreamError));
+                        if (isRetryableError(retryCandidate)) {
+                            console.log('[Retry] Captured stream error is retryable, throwing for retry with backoff');
+                            throw retryCandidate;
                         }
 
                         const errorText = this.formatGenerationError(capturedStreamError);
