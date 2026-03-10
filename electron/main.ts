@@ -2011,6 +2011,14 @@ ipcMain.handle('claude-subscription-get-models', async () => {
     return claudeSubscriptionService.getAvailableModels();
 });
 
+ipcMain.handle('claude-subscription-get-user-profile', async () => {
+    return claudeSubscriptionService.getUserProfile();
+});
+
+ipcMain.handle('claude-subscription-get-quota', async () => {
+    return claudeSubscriptionService.getUsageQuota();
+});
+
 // MCP OAuth IPC handlers
 ipcMain.handle('mcp-oauth-get-status', async (_, serverId: string) => {
     return mcpOAuthManager.getOAuthStatus(serverId);

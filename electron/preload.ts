@@ -301,6 +301,23 @@ export interface ClaudeSubscriptionModel {
     maxOutputTokens?: number;
 }
 
+export interface ClaudeSubscriptionQuota {
+    daily?: {
+        used: number;
+        reset: string;
+        limit: number;
+        remaining: number;
+    };
+    weekly?: {
+        used: number;
+        reset: string;
+        limit: number;
+        remaining: number;
+    };
+    email?: string;
+    raw?: Record<string, string>;
+}
+
 // Expose Claude Subscribe (Pro/Max) OAuth API
 contextBridge.exposeInMainWorld('claudeSubscription', {
     getAuthUrl: () => ipcRenderer.invoke('claude-subscription-get-auth-url') as Promise<ClaudeSubscriptionAuthUrl>,
@@ -315,6 +332,8 @@ contextBridge.exposeInMainWorld('claudeSubscription', {
     isTokenValid: () => ipcRenderer.invoke('claude-subscription-is-token-valid') as Promise<boolean>,
     logout: () => ipcRenderer.invoke('claude-subscription-logout') as Promise<void>,
     getModels: () => ipcRenderer.invoke('claude-subscription-get-models') as Promise<ClaudeSubscriptionModel[]>,
+    getUserProfile: () => ipcRenderer.invoke('claude-subscription-get-user-profile') as Promise<{ email?: string; name?: string }>,
+    getQuota: () => ipcRenderer.invoke('claude-subscription-get-quota') as Promise<ClaudeSubscriptionQuota>,
 });
 
 // MCP OAuth types

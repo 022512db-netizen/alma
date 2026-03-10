@@ -71,6 +71,23 @@ interface ClaudeSubscriptionModel {
     maxOutputTokens?: number;
 }
 
+interface ClaudeSubscriptionQuota {
+    daily?: {
+        used: number;
+        reset: string;
+        limit: number;
+        remaining: number;
+    };
+    weekly?: {
+        used: number;
+        reset: string;
+        limit: number;
+        remaining: number;
+    };
+    email?: string;
+    raw?: Record<string, string>;
+}
+
 interface WhisperStatus {
     initialized: boolean;
     currentModel: string | null;
@@ -166,6 +183,8 @@ interface Window {
         isTokenValid: () => Promise<boolean>;
         logout: () => Promise<void>;
         getModels: () => Promise<ClaudeSubscriptionModel[]>;
+        getUserProfile: () => Promise<{ email?: string; name?: string }>;
+        getQuota: () => Promise<ClaudeSubscriptionQuota>;
     };
     whisper?: {
         getStatus: () => Promise<WhisperStatus>;

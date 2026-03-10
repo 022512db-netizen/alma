@@ -2,7 +2,8 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Check, Loader2, LogOut, Sparkles, X } from 'lucide-react';
+import { Progress } from '@/components/ui/progress';
+import { Check, Loader2, LogOut, RefreshCw, Sparkles, X } from 'lucide-react';
 
 interface ClaudeSubscriptionSettingsProps {
     providerId: string;
@@ -12,6 +13,54 @@ interface ClaudeSubscriptionSettingsProps {
 }
 
 type AuthStep = 'idle' | 'waiting_for_code' | 'submitting' | 'success' | 'error';
+
+interface QuotaInfo {
+    daily?: {
+        used: number;
+        reset: string;
+        limit: number;
+        remaining: number;
+    };
+    weekly?: {
+        used: number;
+        reset: string;
+        limit: number;
+        remaining: number;
+    };
+}
+
+function formatResetTime(isoString: string): string {
+    if (!isoString) return '';
+    try {
+        const date = new Date(isoString);
+        if (isNaN(date.getTime())) return isoString;
+
+        const now = new Date();
+        const isToday = date.toDateString() === now.toDateString();
+        const tomorrow = new Date(now);
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const isTomorrow = date.toDateString() === tomorrow.toDateString();
+
+        const timeStr = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+        if (isToday) {
+            return timeStr;
+        } else if (isTomorrow) {
+            return `tomorrow, ${timeStr}`;
+        } else {
+            const dateStr = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+            return `${dateStr}, ${timeStr}`;
+        }
+    } catch {
+        return isoString;
+    }
+}
+
+function getProgressColor(used: number): string {
+    if (used >= 90) return 'bg-red-500';
+    if (used >= 70) return 'bg-yellow-500';
+    return 'bg-emerald-500';
+}
 
 export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: initialIsAuthed, onAuthSuccess, onLogout }: ClaudeSubscriptionSettingsProps) {
     // providerId is passed for future use
@@ -24,6 +73,37 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
     const [authCode, setAuthCode] = useState('');
     const [codeVerifier, setCodeVerifier] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+
+    // Profile & quota state
+    const [userEmail, setUserEmail] = useState<string | null>(null);
+    const [quota, setQuota] = useState<QuotaInfo | null>(null);
+    const [isLoadingQuota, setIsLoadingQuota] = useState(false);
+
+    // Fetch user profile and quota
+    const fetchProfileAndQuota = useCallback(async () => {
+        setIsLoadingQuota(true);
+        try {
+            const [profileResult, quotaResult] = await Promise.all([
+                window.claudeSubscription?.getUserProfile().catch(() => null),
+                window.claudeSubscription?.getQuota().catch(() => null),
+            ]);
+
+            if (profileResult?.email) {
+                setUserEmail(profileResult.email);
+            }
+
+            if (quotaResult) {
+                setQuota({
+                    daily: quotaResult.daily,
+                    weekly: quotaResult.weekly,
+                });
+            }
+        } catch (err) {
+            console.error('Failed to fetch profile/quota:', err);
+        } finally {
+            setIsLoadingQuota(false);
+        }
+    }, []);
 
     // Check initial authentication status
     useEffect(() => {
@@ -63,7 +143,14 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
             }
         };
         checkAuth();
-    }, []);
+    }, [initialIsAuthed, onAuthSuccess]);
+
+    // Fetch profile/quota when authenticated
+    useEffect(() => {
+        if (isAuthed && authStep === 'success') {
+            fetchProfileAndQuota();
+        }
+    }, [isAuthed, authStep, fetchProfileAndQuota]);
 
     // Start OAuth flow - opens browser and shows code input
     const handleStartAuth = useCallback(async () => {
@@ -129,6 +216,8 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
             await window.claudeSubscription?.logout();
             setIsAuthed(false);
             setAuthStep('idle');
+            setUserEmail(null);
+            setQuota(null);
             onLogout();
         } catch (err) {
             console.error('Failed to logout:', err);
@@ -142,6 +231,11 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
         setAuthCode('');
         setCodeVerifier(null);
     }, []);
+
+    // Refresh quota
+    const handleRefreshQuota = useCallback(async () => {
+        await fetchProfileAndQuota();
+    }, [fetchProfileAndQuota]);
 
     if (isCheckingAuth) {
         return (
@@ -168,7 +262,7 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                                     Authenticated
                                 </Badge>
                             </div>
-                            <p className="text-sm text-muted-foreground mt-1">Connected to Claude Pro/Max</p>
+                            <p className="text-sm text-muted-foreground mt-1">{userEmail || 'Connected to Claude Pro/Max'}</p>
                         </div>
                     </div>
                     <Button variant="outline" size="sm" onClick={handleLogout} className="ml-auto">
@@ -176,7 +270,56 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                         Logout
                     </Button>
                 </div>
-                <p className="text-xs text-muted-foreground">Your Claude Pro/Max subscription is connected. You can now use Claude models in your chats.</p>
+
+                {/* Usage Quota Section */}
+                <div className="rounded-lg border p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                        <span className="text-sm font-medium">Usage Quota</span>
+                        <Button variant="ghost" size="sm" onClick={handleRefreshQuota} disabled={isLoadingQuota} className="h-7 w-7 p-0">
+                            <RefreshCw className={`h-3.5 w-3.5 ${isLoadingQuota ? 'animate-spin' : ''}`} />
+                        </Button>
+                    </div>
+
+                    {isLoadingQuota && !quota ? (
+                        <div className="flex items-center gap-2 py-2">
+                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                            <span className="text-xs text-muted-foreground">Loading quota...</span>
+                        </div>
+                    ) : quota?.daily || quota?.weekly ? (
+                        <div className="space-y-3">
+                            {quota.daily && (
+                                <div className="space-y-1.5">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-xs text-muted-foreground">current</span>
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs font-medium">{quota.daily.used}%</span>
+                                            {quota.daily.reset && (
+                                                <span className="text-xs text-muted-foreground">resets {formatResetTime(quota.daily.reset)}</span>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <Progress value={quota.daily.used} className="h-2" indicatorClassName={getProgressColor(quota.daily.used)} />
+                                </div>
+                            )}
+                            {quota.weekly && (
+                                <div className="space-y-1.5">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-xs text-muted-foreground">weekly</span>
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs font-medium">{quota.weekly.used}%</span>
+                                            {quota.weekly.reset && (
+                                                <span className="text-xs text-muted-foreground">resets {formatResetTime(quota.weekly.reset)}</span>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <Progress value={quota.weekly.used} className="h-2" indicatorClassName={getProgressColor(quota.weekly.used)} />
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        <p className="text-xs text-muted-foreground py-1">Quota information is not available yet. It will appear after your first API call.</p>
+                    )}
+                </div>
             </div>
         );
     }
