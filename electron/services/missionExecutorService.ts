@@ -17,8 +17,9 @@ import { getAIModelByProviderId } from '../ai-model';
 import { databaseService } from '../database-sqlite';
 import type { UIMessage } from 'ai';
 
-// Thread notification callback — injected by server.ts with WebSocket broadcast support
+// Thread notification callback — kept for setThreadNotifier export (used by server.ts)
 type ThreadNotifier = (threadId: string, message: UIMessage) => void;
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 let threadNotifier: ThreadNotifier | null = null;
 
 export function setThreadNotifier(notifier: ThreadNotifier): void {
@@ -57,22 +58,13 @@ export function onChatTakeoverComplete(threadId: string, success: boolean, summa
         goal.note = `Completed by Alma chat takeover: ${(summary || 'Done').substring(0, 150)}`;
         logMission(mission, `Goal #${goal.id} completed via Alma chat takeover (thread ${threadId.substring(0, 8)})`, 'goal-done');
         console.log(`[MissionExecutor] ✅ Goal #${goal.id} of ${mission.id} completed via chat takeover`);
-
-        const done = mission.goals.filter(g => g.status === 'done').length;
-        notifyThread(
-            mission.threadId,
-            `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goal.id} completed (Alma takeover): ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`
-        );
+        // No notifyThread — the MissionProgressCard polls and shows goal status in real-time
     } else {
         goal.status = 'blocked';
         goal.note = `Failed even with Alma chat takeover: ${(summary || 'Unknown error').substring(0, 150)}`;
         logMission(mission, `Goal #${goal.id} failed via Alma chat takeover — blocked`, 'goal-blocked');
         console.log(`[MissionExecutor] 🔴 Goal #${goal.id} of ${mission.id} failed chat takeover — blocked`);
-
-        notifyThread(
-            mission.threadId,
-            `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goal.id} could not be completed even by Alma: ${goal.text}`
-        );
+        // No notifyThread — the MissionProgressCard shows blocked goals with retry button
     }
 
     // Check if all goals are done → auto-complete mission
@@ -82,44 +74,16 @@ export function onChatTakeoverComplete(threadId: string, success: boolean, summa
         mission.completedAt = new Date().toISOString();
         mission.summary = `All ${mission.goals.length} goals completed`;
         logMission(mission, 'Mission auto-completed — all goals done', 'mission-complete');
-        notifyThread(
-            mission.threadId,
-            `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`
-        );
+        // No notifyThread — the MissionProgressCard will show COMPLETED status
     }
 
     writeMissions(missions);
     triggerMissionCheck();
 }
 
-/**
- * Inject a mission progress message into the originating chat thread.
- * Uses the injected notifier which handles both DB write and WebSocket broadcast.
- *
- * NOTE: Progress messages are plain text — no <!-- mission:ID --> marker.
- * The interactive MissionProgressCard is only rendered for the initial creation
- * message (injected by server.ts). This prevents duplicate cards per mission.
- */
-function notifyThread(threadId: string | undefined, text: string): void {
-    if (!threadId || !threadNotifier) return;
-    try {
-        const uiMessage: UIMessage = {
-            id: `mission-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            role: 'assistant',
-            parts: [
-                {
-                    type: 'text',
-                    text,
-                },
-            ],
-            createdAt: new Date(),
-        };
-        threadNotifier(threadId, uiMessage);
-        console.log(`[MissionExecutor] 💬 Notified thread ${threadId.substring(0, 8)}: ${text.substring(0, 60)}...`);
-    } catch (err) {
-        console.error('[MissionExecutor] Failed to notify thread:', err);
-    }
-}
+// notifyThread removed — all progress is shown via MissionProgressCard polling.
+// The card updates in real-time by polling GET /api/missions/:id every 4s (active) / 8s (pending).
+// setThreadNotifier is kept for potential future use.
 
 // Types
 interface MissionGoal {
@@ -334,11 +298,7 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                             goal.note = (task.result.result || 'Completed by agent').substring(0, 200);
                             logMission(mission, `Goal #${goalId} completed by agent ${task.id.substring(0, 8)}`, 'goal-done', task.id);
                             console.log(`[MissionExecutor] ✅ Goal #${goalId} of ${mission.id} completed`);
-                            const done = mission.goals.filter(g => g.status === 'done').length;
-                            notifyThread(
-                                mission.threadId,
-                                `📋 **Mission Progress** — ${mission.description}\n\n✅ Goal #${goalId} completed: ${goal.text}\n📊 Progress: ${done}/${mission.goals.length} goals done`
-                            );
+                            // No notifyThread — MissionProgressCard polls and updates in real-time
                         } else {
                             const retryKey = `${mission.id}:${goalId}`;
                             const retries = goalRetries.get(retryKey) || 0;
@@ -360,10 +320,7 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                                 goal.note = `[chat-takeover] Alma taking over after ${retries + 1} agent failures`;
                                 logMission(mission, `Goal #${goalId} — agent retries exhausted, attempting Alma chat takeover`, 'chat-takeover', task.id);
                                 console.log(`[MissionExecutor] 🧠 Goal #${goalId} of ${mission.id} — Alma chat takeover`);
-                                notifyThread(
-                                    mission.threadId,
-                                    `🧠 **Alma Takeover** — ${mission.description}\n\nAgent failed ${retries + 1} times on Goal #${goalId}. Alma is now handling it directly.\n→ ${goal.text}`
-                                );
+                                // No notifyThread — MissionProgressCard shows in-progress state
                                 // Fire and forget — completion handled by onChatTakeoverComplete
                                 const prompt = buildPromptForGoal(mission, goal);
                                 chatTakeoverCallback({
@@ -406,10 +363,7 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
                                 goal.note = `Failed after ${retries + 1} attempts: ${(task.result.error || 'Unknown error').substring(0, 100)}`;
                                 logMission(mission, `Goal #${goalId} blocked after ${retries + 1} failures`, 'goal-blocked', task.id);
                                 console.log(`[MissionExecutor] 🔴 Goal #${goalId} of ${mission.id} blocked`);
-                                notifyThread(
-                                    mission.threadId,
-                                    `⚠️ **Mission Update** — ${mission.description}\n\n🔴 Goal #${goalId} blocked after ${retries + 1} attempts: ${goal.text}\nError: ${(task.result.error || 'Unknown').substring(0, 200)}`
-                                );
+                                // No notifyThread — MissionProgressCard shows blocked goals with retry button
                             }
                         }
                         changed = true;
@@ -426,10 +380,7 @@ function checkAndUpdateCompletedAgents(missions: Mission[]): boolean {
             mission.summary = `All ${mission.goals.length} goals completed automatically`;
             logMission(mission, 'Mission auto-completed — all goals done', 'mission-complete');
             console.log(`[MissionExecutor] 🎉 Mission ${mission.id} auto-completed`);
-            notifyThread(
-                mission.threadId,
-                `🎉 **Mission Complete!** — ${mission.description}\n\nAll ${mission.goals.length} goals completed successfully.\n${mission.goals.map(g => `✅ ${g.text}`).join('\n')}`
-            );
+            // No notifyThread — MissionProgressCard shows COMPLETED status with all goals checked
             changed = true;
         }
 
