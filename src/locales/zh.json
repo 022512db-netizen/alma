@@ -1857,6 +1857,13 @@
         "noDetails": "无详细信息",
         "openInMissionControl": "在任务控制台中打开",
         "retryGoal": "重试此目标",
+        "cancelMission": "取消任务",
+        "missionCreated": "任务已创建",
+        "elapsed": "已用时",
+        "goalsCompleted": "{{done}}/{{total}} 个目标",
+        "agentActive": "智能体运行中",
+        "retrying": "正在重试...",
+        "cancelling": "正在取消...",
         "emptyContent": "（空）",
         "title": "任务控制台",
         "sourceTypes": {

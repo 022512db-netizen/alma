@@ -2912,6 +2912,7 @@ export class APIServer {
         this.app.get('/api/missions/:id/comms', this.getMissionComms.bind(this));
         this.app.post('/api/missions/:id/goals/:goalId/retry', this.retryMissionGoal.bind(this));
         this.app.post('/api/missions/:id/reactivate', this.reactivateMission.bind(this));
+        this.app.post('/api/missions/:id/cancel', this.cancelMission.bind(this));
 
         // Agent discovery routes
         this.app.get('/api/agents', this.getAgents.bind(this));
@@ -10408,6 +10409,24 @@ ${memoryList}`;
                         .then(result => {
                             if (result.created && result.mission) {
                                 console.log(`[AutoMission] Created mission ${result.mission.id} for thread ${threadId}: "${result.mission.description}"`);
+                                // Inject mission card into the chat thread so it appears immediately
+                                try {
+                                    const m = result.mission;
+                                    const goalsStr = m.goals.map((g: { text: string }) => `- ${g.text}`).join('\n');
+                                    const markedText = `<!-- mission:${m.id} -->\n📋 **Mission Created** — ${m.description}\n\n${goalsStr}\n📊 ${m.goals.length} goals`;
+                                    const missionMsg: UIMessage = {
+                                        id: `mission-created-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                                        role: 'assistant',
+                                        parts: [{ type: 'text', text: markedText }],
+                                        createdAt: new Date(),
+                                    };
+                                    const [savedMsg] = databaseService.addMessage(threadId, missionMsg, { appendToActivePath: true });
+                                    const forBroadcast = this.extractAndPersistImages(savedMsg);
+                                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
+                                    console.log(`[AutoMission] Injected mission card for ${m.id} into thread ${threadId}`);
+                                } catch (injectErr) {
+                                    console.error('[AutoMission] Failed to inject mission card:', injectErr);
+                                }
                             } else {
                                 console.log(`[AutoMission] Skipped for thread ${threadId}: ${result.reason}`);
                             }
@@ -15647,6 +15666,12 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
         }
     }
 
+    private writeMissionsFile(missions: any[]): void {
+        const dir = this.getMissionsDir();
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'missions.json'), JSON.stringify(missions, null, 2), 'utf-8');
+    }
+
     private getMissions(_req: express.Request, res: express.Response) {
         try {
             const missions = this.readMissionsFile();
@@ -15741,6 +15766,27 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
         } catch (error) {
             console.error('Error reactivating mission:', error);
             res.status(500).json({ error: 'Failed to reactivate mission' });
+        }
+    }
+
+    private async cancelMission(req: express.Request, res: express.Response) {
+        try {
+            const missions = this.readMissionsFile();
+            const mission = missions.find((m: any) => m.id === req.params.id);
+            if (!mission) {
+                return res.status(404).json({ error: 'Mission not found' });
+            }
+            if (mission.status === 'completed' || mission.status === 'cancelled') {
+                return res.status(400).json({ error: `Mission already ${mission.status}` });
+            }
+            mission.status = 'cancelled';
+            mission.updatedAt = new Date().toISOString();
+            mission.summary = mission.summary || 'Cancelled by user';
+            this.writeMissionsFile(missions);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error cancelling mission:', error);
+            res.status(500).json({ error: 'Failed to cancel mission' });
         }
     }
 
