@@ -193,6 +193,8 @@ const ToolPartInline = memo(function ToolPartInline({
 export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage, durationLabel }: TaskToolBlockProps) {
     const isStreaming = subagentMessage?.isStreaming ?? false;
     const [isOpen, setIsOpen] = useState(false);
+    // Track whether the user explicitly collapsed — once collapsed, don't auto-expand
+    const userCollapsedRef = useRef(false);
     const prefersReducedMotion = useReducedMotion();
     const heightWrapperRef = useRef<HTMLDivElement>(null);
     const measuredContentRef = useRef<HTMLDivElement>(null);
@@ -200,12 +202,29 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
     const animationFrameRef = useRef<number | null>(null);
     const cleanupTimerRef = useRef<number | null>(null);
 
-    // Auto-expand when streaming starts or when there are parts
+    // Auto-expand when streaming starts or when there are parts,
+    // but only if the user hasn't explicitly collapsed the card
     useEffect(() => {
+        if (userCollapsedRef.current) return;
         if (isStreaming || (subagentMessage?.message?.parts && subagentMessage.message.parts.length > 0)) {
             setIsOpen(true);
         }
     }, [isStreaming, subagentMessage?.message?.parts]);
+
+    // Reset the user-collapsed flag when streaming ends, so a new
+    // streaming session on the same task can auto-expand again
+    useEffect(() => {
+        if (!isStreaming) {
+            userCollapsedRef.current = false;
+        }
+    }, [isStreaming]);
+
+    const handleOpenChange = useCallback((open: boolean) => {
+        if (!open) {
+            userCollapsedRef.current = true;
+        }
+        setIsOpen(open);
+    }, []);
 
     const description = useMemo(() => getTaskDescription(part.input), [part.input]);
     const result = useMemo(() => getTaskResult(part.output), [part.output]);
@@ -338,7 +357,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
 
     return (
         <div className="my-3 w-full max-w-xl rounded-md border">
-            <Collapsible open={isOpen} onOpenChange={setIsOpen}>
+            <Collapsible open={isOpen} onOpenChange={handleOpenChange}>
                 <CollapsibleTrigger className="flex w-full items-start justify-between gap-4 p-3">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
                         <div className="flex items-center gap-2 min-w-0">

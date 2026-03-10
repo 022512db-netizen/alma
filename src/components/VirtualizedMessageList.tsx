@@ -276,8 +276,10 @@ export const VirtualizedMessageList = memo(
                 const currentLength = messages.length;
                 prevMessagesLengthRef.current = currentLength;
 
-                // If messages were added and we were at bottom, scroll to bottom
-                if (currentLength > prevLength && isAtBottomRef.current) {
+                // If messages were added and we were at bottom, scroll to bottom.
+                // Also respect autoScrollSuspended — if the user scrolled up during
+                // streaming, don't yank them back down when new messages arrive.
+                if (currentLength > prevLength && isAtBottomRef.current && !autoScrollSuspendedRef.current) {
                     requestAnimationFrame(() => {
                         virtuaRef.current?.scrollToIndex(currentLength - 1, { align: 'end', smooth: false });
                     });
