@@ -553,6 +553,12 @@ export class CronService {
      * Execute a job.
      */
     private async executeJob(job: CronJobRecord): Promise<void> {
+        // Skip if this job already has an active generation in progress
+        if (this.activeIsolatedGenerations.has(job.id)) {
+            console.log(`[CronService] Skipping job "${job.name}" — previous execution still running`);
+            return;
+        }
+
         console.log(`[CronService] Executing job "${job.name}" (${job.executionMode})`);
 
         try {

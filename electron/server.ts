@@ -13430,7 +13430,15 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     // Wrap message stream with inactivity timeout to detect hung streams
                     // Use longer timeout for image generation models (nano-banana etc.) since they have large gaps between chunks
                     const isImageGenModel = modelId?.includes('nano-banana') || modelId?.includes('imagen');
-                    const streamTimeout = isImageGenModel ? STREAM_INACTIVITY_TIMEOUT_MS * 3 : STREAM_INACTIVITY_TIMEOUT_MS; // 180s for image gen, 60s for text
+                    const threadForTimeout = databaseService.getThreadById(threadId);
+                    const isCronJob = threadForTimeout ? isCronThread(threadForTimeout) : false;
+                    // Cron jobs use tools heavily (web search, bash, etc.) — give 5 min timeout
+                    // Image gen models have large gaps between chunks — 3x timeout
+                    const streamTimeout = isCronJob
+                        ? STREAM_INACTIVITY_TIMEOUT_MS * 5
+                        : isImageGenModel
+                          ? STREAM_INACTIVITY_TIMEOUT_MS * 3
+                          : STREAM_INACTIVITY_TIMEOUT_MS; // 300s cron, 180s image gen, 60s text
                     const timeoutWrappedStream = withInactivityTimeout(messageStream, streamTimeout, abortController, `thread:${threadId}`, {
                         externalResetRef: inactivityTimerResetRef,
                         // Pause inactivity timer while tools are executing.
