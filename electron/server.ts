@@ -10300,6 +10300,8 @@ ${memoryList}`;
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
         let savedUserMessageId: string | undefined;
+        // Track auto-created mission so we can inject context into the system prompt
+        let autoCreatedMission: { id: string; description: string; goals: Array<{ id: number; text: string }> } | null = null;
         const _genStart = Date.now();
 
         // Step 1: If new message mode, save the user message to the database
@@ -10361,8 +10363,8 @@ ${memoryList}`;
                     }
                 }
 
-                // Auto-mission creation: fire-and-forget analysis of user message
-                // Extract text from message parts for analysis
+                // Auto-mission creation: await analysis so we can prevent the chat AI
+                // from also working on the task (mission executor will handle it).
                 const userTextParts = uiMessage.parts.filter((p): p is { type: 'text'; text: string } => p.type === 'text').map(p => p.text);
                 const userText = userTextParts.join('\n');
                 if (userText.length >= 10) {
@@ -10405,35 +10407,39 @@ ${memoryList}`;
                         /* ignore — source is optional */
                     }
 
-                    maybeCreateMission(userText, threadId, contextMsgs, missionSource)
-                        .then(result => {
-                            if (result.created && result.mission) {
-                                console.log(`[AutoMission] Created mission ${result.mission.id} for thread ${threadId}: "${result.mission.description}"`);
-                                // Inject mission card into the chat thread so it appears immediately
-                                try {
-                                    const m = result.mission;
-                                    const goalsStr = m.goals.map((g: { text: string }) => `- ${g.text}`).join('\n');
-                                    const markedText = `<!-- mission:${m.id} -->\n📋 **Mission Created** — ${m.description}\n\n${goalsStr}\n📊 ${m.goals.length} goals`;
-                                    const missionMsg: UIMessage = {
-                                        id: `mission-created-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-                                        role: 'assistant',
-                                        parts: [{ type: 'text', text: markedText }],
-                                        createdAt: new Date(),
-                                    };
-                                    const [savedMsg] = databaseService.addMessage(threadId, missionMsg, { appendToActivePath: true });
-                                    const forBroadcast = this.extractAndPersistImages(savedMsg);
-                                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
-                                    console.log(`[AutoMission] Injected mission card for ${m.id} into thread ${threadId}`);
-                                } catch (injectErr) {
-                                    console.error('[AutoMission] Failed to inject mission card:', injectErr);
-                                }
-                            } else {
-                                console.log(`[AutoMission] Skipped for thread ${threadId}: ${result.reason}`);
+                    try {
+                        const missionResult = await maybeCreateMission(userText, threadId, contextMsgs, missionSource);
+                        if (missionResult.created && missionResult.mission) {
+                            const m = missionResult.mission;
+                            console.log(`[AutoMission] Created mission ${m.id} for thread ${threadId}: "${m.description}"`);
+                            // Store for system prompt injection later
+                            autoCreatedMission = m;
+
+                            // Inject mission card into the chat thread
+                            try {
+                                const goalsStr = m.goals.map((g: { text: string }) => `- ${g.text}`).join('\n');
+                                const markedText = `<!-- mission:${m.id} -->\n📋 **Mission Created** — ${m.description}\n\n${goalsStr}\n📊 ${m.goals.length} goals`;
+                                const missionMsg: UIMessage = {
+                                    id: `mission-created-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                                    role: 'assistant',
+                                    parts: [{ type: 'text', text: markedText }],
+                                    createdAt: new Date(),
+                                };
+                                const [savedMsg] = databaseService.addMessage(threadId, missionMsg, { appendToActivePath: true });
+                                const forBroadcast = this.extractAndPersistImages(savedMsg);
+                                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
+                                console.log(`[AutoMission] Injected mission card for ${m.id} into thread ${threadId}`);
+                            } catch (injectErr) {
+                                console.error('[AutoMission] Failed to inject mission card:', injectErr);
                             }
-                        })
-                        .catch(err => {
-                            console.error('[AutoMission] Background creation failed:', err);
-                        });
+                        } else {
+                            console.log(`[AutoMission] Skipped for thread ${threadId}: ${missionResult.reason}`);
+                            autoCreatedMission = null;
+                        }
+                    } catch (err) {
+                        console.error('[AutoMission] Mission creation failed:', err);
+                        autoCreatedMission = null;
+                    }
                 }
             }
         }
@@ -11870,6 +11876,27 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 }
 
                 // TodoWrite guidance is now part of the todo skill
+
+                // Inject mission context: tell the AI NOT to work on the task if a mission was created.
+                // The mission executor will spawn background agents to handle each goal.
+                if (autoCreatedMission) {
+                    const missionGoals = autoCreatedMission.goals.map((g: { id: number; text: string }) => `  ${g.id}. ${g.text}`).join('\n');
+                    const missionContext = `
+
+MISSION AUTO-CREATED (CRITICAL — READ CAREFULLY):
+A mission has been automatically created for this task. The Mission Executor will spawn background agents to work on each goal.
+
+Mission ID: ${autoCreatedMission.id}
+Description: ${autoCreatedMission.description}
+Goals:
+${missionGoals}
+
+⚠️ You MUST NOT start working on these goals yourself. Do NOT write code, create files, run commands, or use tools to execute the task.
+Instead, briefly acknowledge that a mission has been created and the goals will be handled by background agents.
+You may answer follow-up questions about the mission or provide clarifications, but do NOT execute the work.`;
+                    systemPrompt = `${systemPrompt}${missionContext}`;
+                    console.log(`[AutoMission] Injected mission context for ${autoCreatedMission.id} into system prompt`);
+                }
 
                 // Inject Telegram-specific capabilities when message comes from Telegram
                 const isTelegramSource = opts?.source === 'telegram' || opts?.source === 'telegram-group';
