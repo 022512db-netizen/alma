@@ -1764,6 +1764,8 @@ export class APIServer {
             'request_too_large',
             'max_context_length',
             'input_too_long',
+            'string too long',
+            'maximum length',
         ];
 
         return tokenLimitPatterns.some(pattern => errorString.includes(pattern));
