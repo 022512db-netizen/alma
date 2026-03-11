@@ -344,6 +344,22 @@ const debugCheckDuplicateToolCallIds = (context: string, messages: UIMessage | U
  * tool calls with the same id), which causes Anthropic API to reject the request with
  * "tool_use ids must be unique" error.
  */
+// Max tool output size to avoid API limits (OpenAI Responses API limits output to 10,485,760 chars)
+const MAX_TOOL_OUTPUT_SIZE = 10_000_000;
+
+const truncateToolOutput = (output: any): any => {
+    if (typeof output === 'string' && output.length > MAX_TOOL_OUTPUT_SIZE) {
+        return output.slice(0, MAX_TOOL_OUTPUT_SIZE) + '\n\n... [output truncated due to size limit]';
+    }
+    if (typeof output === 'object' && output !== null) {
+        const str = JSON.stringify(output);
+        if (str.length > MAX_TOOL_OUTPUT_SIZE) {
+            return str.slice(0, MAX_TOOL_OUTPUT_SIZE) + '\n\n... [output truncated due to size limit]';
+        }
+    }
+    return output;
+};
+
 const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
     // Track used toolCallIds across all messages to detect duplicates
     const usedToolCallIds = new Set<string>();
@@ -370,6 +386,14 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
                     const toolPart = part as any;
                     const state = toolPart.state;
                     let modifiedPart = toolPart;
+
+                    // Truncate tool output if too large
+                    if (modifiedPart.output !== undefined) {
+                        modifiedPart = { ...modifiedPart, output: truncateToolOutput(modifiedPart.output) };
+                    }
+                    if (modifiedPart.result !== undefined) {
+                        modifiedPart = { ...modifiedPart, result: truncateToolOutput(modifiedPart.result) };
+                    }
 
                     // Ensure unique toolCallId
                     if (toolPart.toolCallId) {

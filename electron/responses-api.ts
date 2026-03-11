@@ -534,9 +534,15 @@ async function* innerRunStream(body: CreateResponseParams, responseObject: Respo
                         }
                         case 'function_call_output': {
                             const outputItem = item as { call_id: string; output: string };
+                            // Truncate output to stay under OpenAI Responses API limit (10,485,760 chars)
+                            const MAX_OUTPUT_SIZE = 10_000_000;
+                            let output = outputItem.output;
+                            if (typeof output === 'string' && output.length > MAX_OUTPUT_SIZE) {
+                                output = output.slice(0, MAX_OUTPUT_SIZE) + '\n\n... [output truncated due to size limit]';
+                            }
                             return {
                                 role: 'tool',
-                                content: outputItem.output,
+                                content: output,
                                 // Truncate to 64 chars (OpenAI API limit)
                                 tool_call_id: outputItem.call_id.slice(0, 64),
                             };
