@@ -115,6 +115,14 @@ scripts/xhs favorites <user_id> --json
 scripts/xhs my-notes --json
 scripts/xhs post --title "标题" --body "正文" --images /path/to/a.jpg /path/to/b.jpg
 scripts/xhs delete <note_id> -y
+```
+
+**Newlines in post body**: Bash single-quoted strings do NOT interpret `\n`.
+Use `printf` to produce real newlines:
+
+```bash
+BODY=$(printf '第一段落\n\n第二段落\n\n第三段落')
+scripts/xhs post --title "标题" --body "$BODY" --images /path/to/img.jpg
 scripts/xhs unread --json
 scripts/xhs notifications --type mentions --json
 scripts/xhs notifications --type likes --json
