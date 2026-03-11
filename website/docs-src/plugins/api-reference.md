@@ -130,6 +130,7 @@ interface ToolsAPI {
 interface ToolDefinition<TParams extends z.ZodType> {
     description: string;
     parameters: TParams;
+    outputSafetyMode?: 'exact' | 'compact' | 'passthrough';
     execute: (params: z.infer<TParams>, context: ToolContext) => Promise<unknown>;
 }
 
@@ -303,6 +304,71 @@ const newThread = await chat.createThread({
     model: 'claude-3-opus',
 });
 ```
+
+### Tool Result Safety
+
+Alma can compact large tool outputs before they are fed back into the model. Plugin tools can opt into a specific behavior with `outputSafetyMode`.
+
+```typescript
+type ToolResultSafetyMode = 'exact' | 'compact' | 'passthrough';
+```
+
+| Mode | Use For | Behavior |
+|------|---------|----------|
+| `exact` | Structured results, canonical source text, IDs Alma or the model must use exactly | Output is returned unchanged |
+| `compact` | Large observational output such as logs, search results, scraped content, diagnostics | Alma may truncate large text fields to reduce token usage |
+| `passthrough` | Binary-heavy payloads such as screenshots or base64 blobs | Alma skips compaction entirely |
+
+Guidance:
+
+- Use `exact` when later tool calls depend on byte-for-byte stability.
+- Use `compact` only for lossy-safe output where summaries or truncation are acceptable.
+- Use `passthrough` for image or binary payloads that should not be modified.
+- If omitted, Alma defaults unknown plugin tools to a safe exact mode.
+
+```typescript
+const disposable = tools.register('readRepoFile', {
+    description: 'Read repository file contents exactly',
+    outputSafetyMode: 'exact',
+    parameters: z.object({
+        path: z.string(),
+    }),
+    execute: async ({ path }) => {
+        return {
+            path,
+            content: await fs.readFile(path, 'utf8'),
+        };
+    },
+});
+```
+
+```typescript
+const disposable = tools.register('tailLogs', {
+    description: 'Return recent service logs',
+    outputSafetyMode: 'compact',
+    parameters: z.object({
+        service: z.string(),
+    }),
+    execute: async ({ service }) => {
+        return {
+            service,
+            stdout: await getRecentLogs(service),
+        };
+    },
+});
+```
+
+As a fallback, Alma also understands a description directive:
+
+```typescript
+tools.register('readRepoFile', {
+    description: 'Read repository file contents exactly [alma-output-safety: exact]',
+    parameters: z.object({ path: z.string() }),
+    execute: async ({ path }) => ({ path, content: await fs.readFile(path, "utf8") }),
+});
+```
+
+Prefer the explicit `outputSafetyMode` field for new plugins.
 
 ---
 

@@ -61,6 +61,38 @@ MCP servers can provide various capabilities:
 - **API Integration**: Connect to external services
 - **Code Execution**: Run code in sandboxes
 
+## Tool Output Safety
+
+Alma can compact large MCP tool outputs to save tokens. MCP servers can mark tool results as exact or compact depending on how safely they can be truncated.
+
+Supported modes:
+
+- `exact`: keep output unchanged
+- `compact`: allow Alma to shrink large text fields
+- `passthrough`: skip compaction entirely
+
+Preferred method:
+
+```json
+{
+  "name": "read_repo_file",
+  "_meta": {
+    "alma/outputSafetyMode": "exact"
+  }
+}
+```
+
+Fallback method:
+
+```json
+{
+  "name": "read_repo_file",
+  "description": "Read repository file contents exactly [alma-output-safety: exact]"
+}
+```
+
+Use `exact` for canonical source text, IDs, and structured outputs that later steps depend on exactly. Use `compact` for logs, web content, search results, and other lossy-safe text.
+
 ## Tips
 
 - Only install servers from trusted sources

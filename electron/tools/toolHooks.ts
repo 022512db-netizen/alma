@@ -9,6 +9,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
 import { isToolPermissionDeniedError } from './toolErrors';
+import { cleanToolResult } from './toolResultCleaner';
 
 export interface ToolExecutionContext {
     threadId: string;
@@ -112,8 +113,8 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                     didExecuteOutput
                 );
 
-                // Return potentially modified result
-                return didExecuteOutput.result ?? result;
+                // RTK-style post-processing: shrink tool output before it re-enters model context.
+                return cleanToolResult(toolName, didExecuteOutput.result ?? result);
             } catch (error) {
                 const duration = performance.now() - startTime;
 

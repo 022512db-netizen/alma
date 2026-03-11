@@ -59,6 +59,39 @@ MCP 工具与内置工具一样使用：
 2. 工具以 `serverName__toolName` 格式显示
 3. AI 可以自动选择使用
 
+### 为 Alma 声明工具输出安全模式
+
+Alma 会在某些情况下压缩 MCP 工具的大输出，以节省 token。如果某个 MCP 工具的结果必须保持精确不变，可以显式声明。
+
+支持的模式：
+
+- `exact`：保持结果原样
+- `compact`：允许 Alma 压缩大文本字段
+- `passthrough`：完全跳过压缩
+
+推荐方式：在 MCP 工具的 `_meta["alma/outputSafetyMode"]` 中声明：
+
+```json
+{
+  "name": "read_repo_file",
+  "description": "精确读取仓库文件内容",
+  "_meta": {
+    "alma/outputSafetyMode": "exact"
+  }
+}
+```
+
+兜底方式：在 description 中添加指令：
+
+```json
+{
+  "name": "read_repo_file",
+  "description": "精确读取仓库文件内容 [alma-output-safety: exact]"
+}
+```
+
+对于源代码原文、ID、后续步骤要程序化消费的结构化结果，使用 `exact`。对于日志、搜索结果、网页正文这类允许有损截断的文本，才使用 `compact`。
+
 ## 流行的 MCP 服务器
 
 | 服务器 | 功能 |

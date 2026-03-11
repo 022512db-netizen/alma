@@ -1,0 +1,427 @@
+type TruncationStrategy = 'head' | 'tail' | 'head-tail';
+export type ToolResultSafetyMode = 'exact' | 'compact' | 'passthrough';
+export const TOOL_RESULT_SAFETY_META_KEY = 'alma/outputSafetyMode';
+
+interface ToolResultCleaningProfile {
+    maxSerializedChars: number;
+    defaultStringChars: number;
+    minStringChars: number;
+    stringLimits?: Record<string, number>;
+    lineLimits?: Record<string, number>;
+    strategies?: Record<string, TruncationStrategy>;
+}
+
+const ANSI_REGEX =
+    // eslint-disable-next-line no-control-regex
+    /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+
+const BINARY_STRING_KEYS = new Set(['image_base64', 'audio_base64', 'file_base64', 'blob', 'binary']);
+
+const PASSTHROUGH_TOOLS = new Set(['Screenshot', 'BrowserScreenshot', 'ChromeRelayScreenshot']);
+const DESCRIPTION_DIRECTIVE_REGEX = /\[alma-output-safety:\s*(exact|compact|passthrough)\s*\]/i;
+const toolSafetyModeOverrides = new Map<string, ToolResultSafetyMode>();
+
+// Tools whose outputs are either canonical source text or are consumed programmatically
+// by Alma itself (dynamic activation, memory bookkeeping, task/subagent linking, etc.).
+const EXACT_TOOLS = new Set([
+    'AttemptCompletion',
+    'CreateThread',
+    'DeleteThread',
+    'EnterPlanMode',
+    'ExitPlanMode',
+    'Read',
+    'ReadSettings',
+    'ReadThread',
+    'Recall',
+    'Skill',
+    'SlashCommand',
+    'Task',
+    'TaskOutput',
+    'TodoWrite',
+    'ToolSearch',
+    'UpdateSettings',
+]);
+
+// Tools audited as lossy-safe: large observational output where truncation preserves utility.
+const COMPACT_TOOLS = new Set([
+    'Bash',
+    'BashOutput',
+    'BrowserEval',
+    'BrowserRead',
+    'BrowserReadDom',
+    'ChromeRelayEval',
+    'ChromeRelayRead',
+    'ChromeRelayReadDom',
+    'Glob',
+    'Grep',
+    'WebFetch',
+    'WebSearch',
+]);
+
+export function parseToolResultSafetyMode(value: unknown): ToolResultSafetyMode | undefined {
+    if (value === 'exact' || value === 'compact' || value === 'passthrough') {
+        return value;
+    }
+    return undefined;
+}
+
+export function extractToolResultSafetyDirective(text?: string): { text?: string; mode?: ToolResultSafetyMode } {
+    if (!text) {
+        return { text, mode: undefined };
+    }
+
+    const match = text.match(DESCRIPTION_DIRECTIVE_REGEX);
+    const mode = parseToolResultSafetyMode(match?.[1]);
+    if (!mode) {
+        return { text, mode: undefined };
+    }
+
+    const cleanedText = text
+        .replace(DESCRIPTION_DIRECTIVE_REGEX, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+    return {
+        text: cleanedText || undefined,
+        mode,
+    };
+}
+
+export function setToolResultSafetyModeOverride(toolName: string, mode?: ToolResultSafetyMode): void {
+    if (!mode) {
+        toolSafetyModeOverrides.delete(toolName);
+        return;
+    }
+    toolSafetyModeOverrides.set(toolName, mode);
+}
+
+export function clearToolResultSafetyModeOverrides(): void {
+    toolSafetyModeOverrides.clear();
+}
+
+const defaultProfile: ToolResultCleaningProfile = {
+    maxSerializedChars: 6_000,
+    defaultStringChars: 900,
+    minStringChars: 220,
+    stringLimits: {
+        stdout: 1_500,
+        stderr: 1_500,
+        content: 1_800,
+        markdown: 1_500,
+        elements: 1_600,
+        preview: 500,
+        summary: 280,
+        snippet: 280,
+        result: 1_000,
+        output: 1_200,
+        error: 700,
+        rawOutput: 1_200,
+        text: 600,
+        formattedContext: 1_000,
+    },
+    lineLimits: {
+        stdout: 100,
+        stderr: 100,
+        content: 140,
+        markdown: 120,
+        elements: 120,
+        preview: 60,
+        result: 80,
+        output: 80,
+        rawOutput: 80,
+        formattedContext: 80,
+    },
+    strategies: {
+        stdout: 'tail',
+        stderr: 'tail',
+        content: 'head-tail',
+        markdown: 'head',
+        elements: 'head',
+        preview: 'head-tail',
+        result: 'head-tail',
+        output: 'head-tail',
+        rawOutput: 'tail',
+        formattedContext: 'head',
+    },
+};
+
+const bashProfile: ToolResultCleaningProfile = {
+    ...defaultProfile,
+    maxSerializedChars: 3_800,
+    stringLimits: {
+        ...defaultProfile.stringLimits,
+        stdout: 1_500,
+        stderr: 1_500,
+    },
+    lineLimits: {
+        ...defaultProfile.lineLimits,
+        stdout: 120,
+        stderr: 120,
+    },
+};
+
+const pageReadProfile: ToolResultCleaningProfile = {
+    ...defaultProfile,
+    maxSerializedChars: 2_800,
+    stringLimits: {
+        ...defaultProfile.stringLimits,
+        markdown: 1_700,
+        summary: 240,
+    },
+    lineLimits: {
+        ...defaultProfile.lineLimits,
+        markdown: 120,
+    },
+};
+
+const domProfile: ToolResultCleaningProfile = {
+    ...defaultProfile,
+    maxSerializedChars: 2_400,
+    stringLimits: {
+        ...defaultProfile.stringLimits,
+        elements: 2_000,
+    },
+    lineLimits: {
+        ...defaultProfile.lineLimits,
+        elements: 140,
+    },
+};
+
+const webSearchProfile: ToolResultCleaningProfile = {
+    ...defaultProfile,
+    maxSerializedChars: 3_400,
+    stringLimits: {
+        ...defaultProfile.stringLimits,
+        snippet: 220,
+        summary: 220,
+        markdown: 500,
+    },
+    lineLimits: {
+        ...defaultProfile.lineLimits,
+        markdown: 60,
+    },
+};
+
+const grepProfile: ToolResultCleaningProfile = {
+    ...defaultProfile,
+    maxSerializedChars: 5_000,
+    stringLimits: {
+        ...defaultProfile.stringLimits,
+        preview: 220,
+        rawOutput: 1_400,
+    },
+};
+
+const globProfile: ToolResultCleaningProfile = {
+    ...defaultProfile,
+    maxSerializedChars: 9_000,
+    defaultStringChars: 180,
+    minStringChars: 80,
+};
+
+const mcpProfile: ToolResultCleaningProfile = {
+    ...defaultProfile,
+    maxSerializedChars: 2_600,
+    defaultStringChars: 1_000,
+};
+
+function serialize(value: unknown): string {
+    if (typeof value === 'string') return value;
+
+    try {
+        return JSON.stringify(value);
+    } catch {
+        return String(value);
+    }
+}
+
+function scaleLimit(limit: number, scale: number, minLimit: number): number {
+    return Math.max(minLimit, Math.floor(limit * scale));
+}
+
+function stripAnsi(value: string): string {
+    return value.replace(ANSI_REGEX, '');
+}
+
+function normalizeText(value: string): string {
+    return stripAnsi(value).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+function buildCompactionMarker(toolName: string, leafKey: string | undefined, removedChars: number): string {
+    let hint = '';
+
+    if (toolName === 'Read' && leafKey === 'content') {
+        hint = '; use offset/limit for the next slice';
+    } else if ((toolName === 'Bash' || toolName === 'BashOutput') && (leafKey === 'stdout' || leafKey === 'stderr')) {
+        hint = '; rerun narrower commands or use BashOutput filter';
+    } else if (toolName === 'WebSearch' && leafKey === 'markdown') {
+        hint = '; reduce max_results or disable include_markdown';
+    }
+
+    return `\n...[alma compacted ${removedChars} chars${hint}]...\n`;
+}
+
+function compactByLines(value: string, maxLines: number, strategy: TruncationStrategy, marker: string): string {
+    const lines = value.split('\n');
+    if (lines.length <= maxLines) return value;
+
+    if (strategy === 'tail') {
+        const keepTail = Math.max(1, maxLines - 1);
+        return [marker.trim(), ...lines.slice(-keepTail)].join('\n');
+    }
+
+    if (strategy === 'head') {
+        return [...lines.slice(0, maxLines), marker.trim()].join('\n');
+    }
+
+    const headCount = Math.max(1, Math.ceil(maxLines * 0.65));
+    const tailCount = Math.max(1, maxLines - headCount);
+    return [...lines.slice(0, headCount), marker.trim(), ...lines.slice(-tailCount)].join('\n');
+}
+
+function compactByChars(value: string, maxChars: number, strategy: TruncationStrategy, marker: string): string {
+    if (value.length <= maxChars) return value;
+
+    const markerLength = marker.length;
+    if (maxChars <= markerLength + 20) {
+        return `${value.slice(0, Math.max(0, maxChars - markerLength))}${marker}`.slice(0, maxChars);
+    }
+
+    if (strategy === 'tail') {
+        const tailChars = Math.max(1, maxChars - markerLength);
+        return `${marker}${value.slice(-tailChars)}`;
+    }
+
+    if (strategy === 'head') {
+        const headChars = Math.max(1, maxChars - markerLength);
+        return `${value.slice(0, headChars)}${marker}`;
+    }
+
+    const availableChars = maxChars - markerLength;
+    const headChars = Math.max(1, Math.floor(availableChars * 0.65));
+    const tailChars = Math.max(1, availableChars - headChars);
+    return `${value.slice(0, headChars)}${marker}${value.slice(-tailChars)}`;
+}
+
+function compactString(toolName: string, leafKey: string | undefined, value: string, profile: ToolResultCleaningProfile, scale: number): string {
+    if (value.length === 0) return value;
+
+    const normalized = normalizeText(value);
+    const leafLimit = profile.stringLimits?.[leafKey || ''] ?? profile.defaultStringChars;
+    const maxChars = scaleLimit(leafLimit, scale, profile.minStringChars);
+    const maxLines = profile.lineLimits?.[leafKey || ''];
+    const strategy = profile.strategies?.[leafKey || ''] ?? 'head-tail';
+
+    if ((!maxLines || normalized.split('\n').length <= maxLines) && normalized.length <= maxChars) {
+        return normalized;
+    }
+
+    const removedChars = Math.max(0, normalized.length - maxChars);
+    const marker = buildCompactionMarker(toolName, leafKey, removedChars);
+
+    let compacted = normalized;
+    if (typeof maxLines === 'number' && maxLines > 0) {
+        compacted = compactByLines(compacted, scaleLimit(maxLines, scale, Math.min(12, maxLines)), strategy, marker);
+    }
+    if (compacted.length > maxChars) {
+        compacted = compactByChars(compacted, maxChars, strategy, marker);
+    }
+
+    return compacted;
+}
+
+function cleanValue(
+    toolName: string,
+    value: unknown,
+    profile: ToolResultCleaningProfile,
+    scale: number,
+    path: string[] = [],
+    seen: WeakSet<object> = new WeakSet()
+): unknown {
+    if (typeof value === 'string') {
+        const leafKey = path[path.length - 1];
+        if (leafKey && BINARY_STRING_KEYS.has(leafKey)) {
+            return value;
+        }
+        return compactString(toolName, leafKey, value, profile, scale);
+    }
+
+    if (Array.isArray(value)) {
+        return value.map((item, index) => cleanValue(toolName, item, profile, scale, [...path, String(index)], seen));
+    }
+
+    if (!value || typeof value !== 'object') {
+        return value;
+    }
+
+    if (seen.has(value)) {
+        return '[Circular]';
+    }
+    seen.add(value);
+
+    const entries = Object.entries(value as Record<string, unknown>).map(([key, nestedValue]) => [
+        key,
+        cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen),
+    ]);
+
+    return Object.fromEntries(entries);
+}
+
+export function getToolResultSafetyMode(toolName: string): ToolResultSafetyMode {
+    const override = toolSafetyModeOverrides.get(toolName);
+    if (override) {
+        return override;
+    }
+
+    if (PASSTHROUGH_TOOLS.has(toolName) || toolName.endsWith('Screenshot')) {
+        return 'passthrough';
+    }
+
+    if (EXACT_TOOLS.has(toolName)) {
+        return 'exact';
+    }
+
+    if (COMPACT_TOOLS.has(toolName)) {
+        return 'compact';
+    }
+
+    if (toolName.includes('__')) {
+        return 'compact';
+    }
+
+    // Default to exact for built-in/plugin tools we have not explicitly audited.
+    return 'exact';
+}
+
+function getProfileForTool(toolName: string): ToolResultCleaningProfile | null {
+    if (getToolResultSafetyMode(toolName) !== 'compact') {
+        return null;
+    }
+
+    if (toolName === 'Bash' || toolName === 'BashOutput') return bashProfile;
+    if (toolName === 'WebFetch' || toolName === 'BrowserRead' || toolName === 'ChromeRelayRead') return pageReadProfile;
+    if (toolName === 'BrowserReadDom' || toolName === 'ChromeRelayReadDom') return domProfile;
+    if (toolName === 'WebSearch') return webSearchProfile;
+    if (toolName === 'Grep') return grepProfile;
+    if (toolName === 'Glob') return globProfile;
+    if (toolName.includes('__')) return mcpProfile;
+
+    return defaultProfile;
+}
+
+export function cleanToolResult(toolName: string, result: unknown): unknown {
+    const profile = getProfileForTool(toolName);
+    if (!profile || result === null || result === undefined) {
+        return result;
+    }
+
+    let scale = 1;
+    let cleaned = cleanValue(toolName, result, profile, scale);
+
+    while (serialize(cleaned).length > profile.maxSerializedChars && scale > 0.35) {
+        scale = Number((scale * 0.8).toFixed(2));
+        cleaned = cleanValue(toolName, result, profile, scale);
+    }
+
+    return cleaned;
+}

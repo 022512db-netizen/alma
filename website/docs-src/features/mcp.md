@@ -72,6 +72,39 @@ serverName__toolName
 
 For example, `github__create_issue` from the GitHub MCP server.
 
+### Declaring Output Safety For Alma
+
+Alma can compact large MCP tool outputs before they go back into model context. If your MCP server exposes a tool whose output must remain exact, you can declare that explicitly.
+
+Supported values:
+
+- `exact`: keep the tool result unchanged
+- `compact`: allow Alma to shrink large text fields
+- `passthrough`: skip compaction entirely, useful for binary-heavy payloads
+
+Preferred approach: set `_meta["alma/outputSafetyMode"]` on the MCP tool:
+
+```json
+{
+  "name": "read_repo_file",
+  "description": "Read repository file contents exactly",
+  "_meta": {
+    "alma/outputSafetyMode": "exact"
+  }
+}
+```
+
+Fallback approach: add a directive in the tool description:
+
+```json
+{
+  "name": "read_repo_file",
+  "description": "Read repository file contents exactly [alma-output-safety: exact]"
+}
+```
+
+Use `exact` for canonical source text, IDs, or structured data consumed programmatically. Use `compact` only for lossy-safe outputs such as logs, search results, and scraped page text.
+
 ### Enabling MCP Tools
 1. Click the **Tools** icon in the message input
 2. Select **All** or **Manual**

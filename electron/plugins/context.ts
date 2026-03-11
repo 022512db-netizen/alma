@@ -4,6 +4,7 @@ import * as http from 'http';
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { z } from 'zod';
 import type { Disposable, PluginInfo, PluginPermission } from './types';
+import type { ToolResultSafetyMode } from '../tools/toolResultCleaner';
 import { pluginHooks, type HookName, type HookHandler } from './hooks';
 import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
 import { statusBarManager } from './statusBarManager';
@@ -38,6 +39,7 @@ export interface RegisteredPluginTool {
     pluginId: string;
     description: string;
     parameters: z.ZodType;
+    outputSafetyMode?: ToolResultSafetyMode;
     execute: (params: unknown, context: ToolContext) => Promise<unknown>;
 }
 
@@ -344,6 +346,7 @@ export { PluginThemeColors, PluginThemeInfo };
 export interface ToolDefinition<TParams extends z.ZodType = z.ZodType> {
     description: string;
     parameters: TParams;
+    outputSafetyMode?: ToolResultSafetyMode;
     execute: (params: z.infer<TParams>, context: ToolContext) => Promise<unknown>;
 }
 
@@ -981,6 +984,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     pluginId: plugin.id,
                     description: definition.description,
                     parameters: definition.parameters,
+                    outputSafetyMode: definition.outputSafetyMode,
                     execute: definition.execute as (params: unknown, context: ToolContext) => Promise<unknown>,
                 });
 

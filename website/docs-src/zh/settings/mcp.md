@@ -61,6 +61,38 @@ MCP 服务器可以提供各种能力：
 - **API 集成**：连接外部服务
 - **代码执行**：在沙箱中运行代码
 
+## 工具输出安全模式
+
+Alma 可以压缩 MCP 工具的大输出以节省 token。MCP 服务器可以显式声明某个工具的输出应该保持精确，还是允许压缩。
+
+支持的模式：
+
+- `exact`：保持输出不变
+- `compact`：允许 Alma 压缩大文本字段
+- `passthrough`：完全跳过压缩
+
+推荐方式：
+
+```json
+{
+  "name": "read_repo_file",
+  "_meta": {
+    "alma/outputSafetyMode": "exact"
+  }
+}
+```
+
+兜底方式：
+
+```json
+{
+  "name": "read_repo_file",
+  "description": "精确读取仓库文件内容 [alma-output-safety: exact]"
+}
+```
+
+对于源代码原文、ID、以及后续步骤必须精确依赖的结构化结果，请使用 `exact`。对于日志、网页内容、搜索结果等允许有损截断的文本，再使用 `compact`。
+
 ## 提示
 
 - 仅从可信来源安装服务器

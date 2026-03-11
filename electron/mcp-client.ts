@@ -14,11 +14,19 @@ import type { Tool as MCPToolType } from '@modelcontextprotocol/sdk/types.js';
 import { ResourceListChangedNotificationSchema, ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCPStdioConfigData, type MCPRemoteConfigData } from './database-schema';
 import { mcpOAuthManager } from './mcp-oauth-service';
+import {
+    extractToolResultSafetyDirective,
+    parseToolResultSafetyMode,
+    setToolResultSafetyModeOverride,
+    TOOL_RESULT_SAFETY_META_KEY,
+    type ToolResultSafetyMode,
+} from './tools/toolResultCleaner';
 
 // MCP Protocol Types (for compatibility)
 interface MCPTool {
     name: string;
     description?: string;
+    _meta?: Record<string, unknown>;
     inputSchema: {
         type: 'object';
         properties?: Record<string, any>;
@@ -118,6 +126,22 @@ export function sanitizeMCPToolName(name: string): string {
  */
 export function buildMCPToolId(server: string, tool: string): string {
     return `${toDnsFormat(server)}__${sanitizeMCPToolName(tool)}`;
+}
+
+function resolveMCPToolMetadata(
+    mcpTool: MCPTool,
+    serverName: string
+): {
+    description: string;
+    outputSafetyMode?: ToolResultSafetyMode;
+} {
+    const explicitMode = parseToolResultSafetyMode(mcpTool._meta?.[TOOL_RESULT_SAFETY_META_KEY]);
+    const { text, mode: descriptionMode } = extractToolResultSafetyDirective(mcpTool.description);
+
+    return {
+        description: text || mcpTool.description || `Tool from MCP server: ${serverName}`,
+        outputSafetyMode: explicitMode ?? descriptionMode,
+    };
 }
 
 class MCPClientManager extends EventEmitter {
@@ -287,6 +311,7 @@ class MCPClientManager extends EventEmitter {
             instance.tools = tools.map((t: MCPToolType) => ({
                 name: t.name,
                 description: t.description,
+                _meta: t._meta as Record<string, unknown> | undefined,
                 inputSchema: t.inputSchema as MCPTool['inputSchema'],
             }));
 
@@ -562,6 +587,8 @@ class MCPClientManager extends EventEmitter {
 
             for (const mcpTool of instance.tools) {
                 const toolId = buildMCPToolId(serverName, mcpTool.name);
+                const metadata = resolveMCPToolMetadata(mcpTool, serverName);
+                setToolResultSafetyModeOverride(toolId, metadata.outputSafetyMode);
 
                 // Convert MCP inputSchema to Zod schema
                 const zodProperties: Record<string, z.ZodTypeAny> = {};
@@ -580,7 +607,7 @@ class MCPClientManager extends EventEmitter {
                 const inputSchema = z.object(zodProperties);
 
                 toolSet[toolId] = tool({
-                    description: mcpTool.description || `Tool from MCP server: ${serverName}`,
+                    description: metadata.description,
                     inputSchema: zodSchema(inputSchema),
                     execute: async args => {
                         try {
@@ -696,7 +723,14 @@ class MCPClientManager extends EventEmitter {
         const allTools: { serverName: string; tool: MCPTool }[] = [];
         for (const [serverName, instance] of this.servers) {
             for (const tool of instance.tools) {
-                allTools.push({ serverName, tool });
+                const metadata = resolveMCPToolMetadata(tool, serverName);
+                allTools.push({
+                    serverName,
+                    tool: {
+                        ...tool,
+                        description: metadata.description,
+                    },
+                });
             }
         }
         return allTools;

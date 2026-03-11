@@ -8,6 +8,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { tool, zodSchema, jsonSchema } from 'ai';
 import { getAllPluginTools, getPluginTool, type RegisteredPluginTool } from '../plugins/context';
+import { extractToolResultSafetyDirective, parseToolResultSafetyMode, setToolResultSafetyModeOverride } from './toolResultCleaner';
 
 /**
  * Check if a value is a Zod schema (v3 or v4)
@@ -37,9 +38,9 @@ function convertParametersToSchema(parameters: any): any {
 /**
  * Convert a registered plugin tool to AI SDK tool format
  */
-function convertPluginToolToAISDK(pluginTool: RegisteredPluginTool): any {
+function convertPluginToolToAISDK(pluginTool: RegisteredPluginTool, description: string): any {
     return tool({
-        description: pluginTool.description,
+        description,
         inputSchema: convertParametersToSchema(pluginTool.parameters),
         execute: async (params: unknown) => {
             // Create a minimal tool context
@@ -52,6 +53,16 @@ function convertPluginToolToAISDK(pluginTool: RegisteredPluginTool): any {
             return pluginTool.execute(params, context);
         },
     });
+}
+
+function resolvePluginToolMetadata(pluginTool: RegisteredPluginTool): { description: string; outputSafetyMode?: ReturnType<typeof parseToolResultSafetyMode> } {
+    const explicitMode = parseToolResultSafetyMode(pluginTool.outputSafetyMode);
+    const { text, mode: descriptionMode } = extractToolResultSafetyDirective(pluginTool.description);
+
+    return {
+        description: text || pluginTool.description,
+        outputSafetyMode: explicitMode ?? descriptionMode,
+    };
 }
 
 /**
@@ -101,7 +112,9 @@ export function getPluginToolsForAISDK(): Record<string, any> {
     for (const pluginTool of pluginTools) {
         // Use API-safe name (replace '.' with '__')
         const apiName = pluginToolIdToApiName(pluginTool.id);
-        result[apiName] = convertPluginToolToAISDK(pluginTool);
+        const metadata = resolvePluginToolMetadata(pluginTool);
+        setToolResultSafetyModeOverride(apiName, metadata.outputSafetyMode);
+        result[apiName] = convertPluginToolToAISDK(pluginTool, metadata.description);
     }
 
     return result;
@@ -122,7 +135,10 @@ export function getPluginToolForAISDK(toolId: string): any | undefined {
     if (!pluginTool) {
         return undefined;
     }
-    return convertPluginToolToAISDK(pluginTool);
+    const metadata = resolvePluginToolMetadata(pluginTool);
+    const apiName = pluginToolIdToApiName(pluginTool.id);
+    setToolResultSafetyModeOverride(apiName, metadata.outputSafetyMode);
+    return convertPluginToolToAISDK(pluginTool, metadata.description);
 }
 
 /**
@@ -155,6 +171,6 @@ export function getPluginToolsInfo(): Array<{
         id: tool.id,
         name: tool.id.split('.').pop() || tool.id, // Extract tool name from full ID
         pluginId: tool.pluginId,
-        description: tool.description,
+        description: resolvePluginToolMetadata(tool).description,
     }));
 }

@@ -64,8 +64,8 @@ importers:
         specifier: ^2.45.0
         version: 2.45.0(@babel/core@7.28.3)(@types/mdast@4.0.4)(@types/react-dom@18.3.7(@types/react@18.3.23))(@types/react@18.3.23)(antd@5.29.1(date-fns@4.1.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(framer-motion@12.23.26(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@mcpc-tech/acp-ai-provider':
-        specifier: ^0.2.4
-        version: 0.2.4
+        specifier: ^0.2.8
+        version: 0.2.8
       '@modelcontextprotocol/sdk':
         specifier: ^1.24.3
         version: 1.24.3(zod@4.3.5)
@@ -524,9 +524,6 @@ packages:
     resolution: {integrity: sha512-b6r3PS3Nly+Wyw9U+0nOr47bV8tfS476EgyEMhoKvJCZLbgqoDFN7DJwkxL88RR0aiOqOYV1ZnESHqb+RmdH8w==}
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
-
-  '@agentclientprotocol/sdk@0.4.9':
-    resolution: {integrity: sha512-ExwH828LaTGoTTjxuw49l+fwOLA+Yx0+qkWn1TcHMOsY5mVI9CUfkj7ZDhv2klgZ7mJeT+lxX/Dn/KINv1AkNQ==}
 
   '@ai-sdk-tool/parser@2.1.7':
     resolution: {integrity: sha512-jd1oTJxVWniw/KiUWloQb1t7QHkgJWM3X78BWNkZiOvALs19W28C98zqhgsV0AcRtJnEbUpMjMvycgmNGjbpCw==}
@@ -1918,8 +1915,8 @@ packages:
   '@marijn/find-cluster-break@1.0.2':
     resolution: {integrity: sha512-l0h88YhZFyKdXIFNfSWpyjStDjGHwZ/U7iobcK1cQQD8sejsONdQtTVU+1wVN1PBw40PiiHB1vA5S7VTfQiP9g==}
 
-  '@mcpc-tech/acp-ai-provider@0.2.4':
-    resolution: {integrity: sha512-fv7xUseKpm646u3R+kmL5c9dLnJlUMXGey2lG1JWQlPkLO1el9NPbBqhRqCvuez5hyueW6awjHfkF4qfznIblg==}
+  '@mcpc-tech/acp-ai-provider@0.2.8':
+    resolution: {integrity: sha512-dO/sAT75JtNCbeIV1u9Wng5CHEdM5mDxmaeiT/JMB4UOkxajj8DNZVaP+Xi+rcBclqfhs58qKoqEI2GU4RzDaw==}
 
   '@mdx-js/mdx@3.1.1':
     resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
@@ -9047,13 +9044,13 @@ snapshots:
 
   '@acemir/cssom@0.9.24': {}
 
+  '@agentclientprotocol/sdk@0.14.1(zod@3.25.76)':
+    dependencies:
+      zod: 3.25.76
+
   '@agentclientprotocol/sdk@0.14.1(zod@4.3.5)':
     dependencies:
       zod: 4.3.5
-
-  '@agentclientprotocol/sdk@0.4.9':
-    dependencies:
-      zod: 3.25.76
 
   '@ai-sdk-tool/parser@2.1.7(zod@4.3.5)':
     dependencies:
@@ -10551,9 +10548,9 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.2': {}
 
-  '@mcpc-tech/acp-ai-provider@0.2.4':
+  '@mcpc-tech/acp-ai-provider@0.2.8':
     dependencies:
-      '@agentclientprotocol/sdk': 0.4.9
+      '@agentclientprotocol/sdk': 0.14.1(zod@3.25.76)
       '@ai-sdk/provider': 3.0.8
       '@modelcontextprotocol/sdk': 1.24.3(zod@3.25.76)
       ai: 6.0.105(zod@3.25.76)
