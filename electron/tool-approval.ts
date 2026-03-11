@@ -146,7 +146,7 @@ function shouldSkipApprovalForChannelSource(input: ToolApprovalRequestInput): bo
     if (!source) {
         return false;
     }
-    return source.startsWith('telegram') || source === 'discord' || source === 'feishu' || source === 'cron';
+    return source.startsWith('telegram') || source === 'discord' || source === 'feishu' || source === 'cron' || source === 'heartbeat';
 }
 
 function shouldSkipApprovalForThread(threadId?: string): boolean {
