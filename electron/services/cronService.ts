@@ -87,7 +87,8 @@ export class CronService {
     private wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     // Track active isolated generations: jobId -> threadId
-    private activeIsolatedGenerations = new Map<string, { threadId: string; jobId: string }>();
+    private activeIsolatedGenerations = new Map<string, { threadId: string; jobId: string; startedAt: number }>();
+    private stuckGenerationCleanupTimer?: ReturnType<typeof setInterval>;
 
     // In-memory stores backed by JSON files
     private jobs: CronJobRecord[] = [];
@@ -254,6 +255,10 @@ export class CronService {
         this.loadFromFile();
         this.connectWebSocket();
         this.loadAndScheduleAll();
+
+        // Safety net: periodically clean up stuck generations that block future cron runs
+        this.stuckGenerationCleanupTimer = setInterval(() => this.cleanupStuckGenerations(), 60_000);
+
         console.log('[CronService] Started');
     }
 
@@ -280,7 +285,44 @@ export class CronService {
             this.ws = null;
         }
 
+        if (this.stuckGenerationCleanupTimer) {
+            clearInterval(this.stuckGenerationCleanupTimer);
+            this.stuckGenerationCleanupTimer = undefined;
+        }
+
         console.log('[CronService] Stopped');
+    }
+
+    /**
+     * Safety net: clean up stuck generations that have been running too long.
+     * This prevents a single failed generation from blocking all future cron runs for that job.
+     */
+    private cleanupStuckGenerations(): void {
+        const MAX_GENERATION_MS = 10 * 60 * 1000; // 10 minutes max
+        const now = Date.now();
+
+        for (const [jobId, info] of this.activeIsolatedGenerations) {
+            if (now - info.startedAt > MAX_GENERATION_MS) {
+                console.warn(
+                    `[CronService] Force-cleaning stuck generation for job "${jobId}" (thread: ${info.threadId}, age: ${Math.round((now - info.startedAt) / 1000)}s)`
+                );
+
+                // Force-reset isGenerating flag on the thread
+                try {
+                    const thread = databaseService.getThreadById(info.threadId);
+                    if (thread?.isGenerating) {
+                        databaseService.updateThread(info.threadId, { isGenerating: false });
+                        console.warn(`[CronService] Force-reset isGenerating=false on thread ${info.threadId}`);
+                    }
+                } catch (err) {
+                    console.error(`[CronService] Failed to reset isGenerating for ${info.threadId}:`, err);
+                }
+
+                // Record the timeout as a run result
+                this.recordRun(jobId, null, `Generation timed out after ${MAX_GENERATION_MS / 1000}s — force-cleaned`);
+                this.activeIsolatedGenerations.delete(jobId);
+            }
+        }
     }
 
     /**
@@ -321,8 +363,15 @@ export class CronService {
                     // Check if thread is still generating (multi-step with tool calls)
                     const thread = databaseService.getThreadById(info.threadId);
                     if (thread?.isGenerating) {
-                        console.log(`[CronService] Thread ${info.threadId} still generating, waiting for final completion`);
-                        return; // Don't process yet, wait for final generation_completed
+                        // Race condition safety: if the generation has been running > 8 min,
+                        // treat this as the final completion even if isGenerating hasn't been reset yet
+                        const age = Date.now() - info.startedAt;
+                        if (age < 8 * 60 * 1000) {
+                            console.log(`[CronService] Thread ${info.threadId} still generating (${Math.round(age / 1000)}s), waiting for final completion`);
+                            return; // Don't process yet, wait for final generation_completed
+                        }
+                        console.warn(`[CronService] Thread ${info.threadId} has been generating for ${Math.round(age / 1000)}s — treating as final completion`);
+                        databaseService.updateThread(info.threadId, { isGenerating: false });
                     }
                     this.handleIsolatedJobResponse(info.jobId, info.threadId);
                     this.activeIsolatedGenerations.delete(info.jobId);
@@ -353,7 +402,7 @@ export class CronService {
             if (!job) return;
 
             // Wait for generation to fully complete (multi-step with tool calls)
-            // Poll isGenerating flag until it's false, with a max wait of 60s
+            // Poll isGenerating flag until it's false, with a max wait
             const maxWaitMs = 120_000; // 2 min max wait for tool-using generations
             const pollIntervalMs = 2000;
             const startTime = Date.now();
@@ -363,6 +412,14 @@ export class CronService {
                 if (!thread?.isGenerating) break;
                 console.log(`[CronService] Waiting for generation to complete on ${threadId}...`);
             }
+
+            // SAFETY NET: If still generating after timeout, force-reset to prevent blocking future runs
+            const threadAfterWait = databaseService.getThreadById(threadId);
+            if (threadAfterWait?.isGenerating) {
+                console.warn(`[CronService] Thread ${threadId} still generating after ${maxWaitMs}ms timeout — force-resetting isGenerating to false`);
+                databaseService.updateThread(threadId, { isGenerating: false });
+            }
+
             // Extra buffer for DB flush
             await new Promise(resolve => setTimeout(resolve, 1000));
 
@@ -608,7 +665,7 @@ export class CronService {
         }
 
         // Track for response handling (reuse isolated tracking)
-        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id });
+        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now() });
 
         // Trigger LLM generation via WebSocket (same as isolated mode, but in existing thread)
         this.ws.send(
@@ -654,7 +711,7 @@ export class CronService {
         databaseService.updateThread(threadId, { metadata: { isCron: true } });
 
         // Track for response handling
-        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id });
+        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now() });
 
         const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
         const messageText = job.payload.deliverTo
