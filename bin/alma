@@ -928,9 +928,12 @@ Environment:
                 process.exit(1);
             }
 
-            // Auto-detect NSFW intent → route to local API (bypass cloud model safety)
-            const nsfwPatterns = /nsfw|nude|naked|全裸|裸体|脱|裸|sexy|性感|内衣|lingerie|underwear|bikini|比基尼|大尺度|情趣|exposed|topless|bottomless|erotic|色情|福利|诱惑|seductive/i;
-            if (hasNsfwFlag || nsfwPatterns.test(prompt)) {
+            // Route to local NSFW model ONLY when --nsfw flag is explicitly passed.
+            // Previously auto-detected NSFW from prompt keywords, but too many false positives
+            // (e.g., "exposed shoulder", "sexy" in normal selfie context) caused normal selfies
+            // to bypass nano-banana and use the low-quality local model.
+            const hardNsfwPatterns = /nsfw|nude|naked|全裸|裸体|topless|bottomless|erotic|色情/i;
+            if (hasNsfwFlag || hardNsfwPatterns.test(prompt)) {
                 console.error('[Selfie] NSFW detected → routing to local API');
                 // Build English prompt for local model
                 const nsfwPromptMap = {

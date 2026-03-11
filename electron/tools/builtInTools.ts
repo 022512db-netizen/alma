@@ -39,6 +39,7 @@ import {
     chromeRelayScrollTool,
     chromeRelayBackTool,
     chromeRelayForwardTool,
+    chromeRelayUploadTool,
 } from './chromeRelay';
 // Screenshot is now a skill (uses Bash + screencapture), not a built-in tool
 import { WORKSPACE_ROOT } from './utils';
@@ -92,6 +93,7 @@ const rawBuiltInTools = {
     ChromeRelayScroll: chromeRelayScrollTool,
     ChromeRelayBack: chromeRelayBackTool,
     ChromeRelayForward: chromeRelayForwardTool,
+    ChromeRelayUpload: chromeRelayUploadTool,
     // System
     AttemptCompletion: attemptCompletionTool,
     SlashCommand: slashCommandTool,

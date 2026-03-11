@@ -393,57 +393,198 @@ class ChromeRelayManager {
         return { url, title, markdown: sliced, truncated };
     }
 
-    async readDom(tabId: number): Promise<{ url: string; title: string; elements: string }> {
-        const result = await this.sendCDP(tabId, 'Runtime.evaluate', {
-            expression: `(function() {
-                const results = [];
-                const selectors = 'a, button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], [onclick], [tabindex]';
-                const els = document.querySelectorAll(selectors);
-                els.forEach((el, i) => {
-                    if (i >= 200) return;
-                    const rect = el.getBoundingClientRect();
-                    if (rect.width === 0 || rect.height === 0) return;
-                    const style = window.getComputedStyle(el);
-                    if (style.display === 'none' || style.visibility === 'hidden') return;
-                    const tag = el.tagName.toLowerCase();
-                    const entry = { tag };
-                    if (el.id) entry.id = el.id;
-                    if (el.name) entry.name = el.name;
-                    if (el.type) entry.type = el.type;
-                    const text = (el.textContent || '').trim().substring(0, 100);
-                    if (text) entry.text = text;
-                    if (el.href) entry.href = el.href;
-                    if (el.placeholder) entry.placeholder = el.placeholder;
-                    const ariaLabel = el.getAttribute('aria-label');
-                    if (ariaLabel) entry.ariaLabel = ariaLabel;
-                    if (el.value !== undefined && el.value !== '') entry.value = el.value;
-                    // Build selector hint
-                    if (el.id) entry.selector = '#' + el.id;
-                    else if (el.name) entry.selector = tag + '[name="' + el.name + '"]';
-                    else if (ariaLabel) entry.selector = tag + '[aria-label="' + ariaLabel + '"]';
-                    else entry.selector = tag + ':nth-of-type(' + (Array.from(el.parentNode.children).filter(c => c.tagName === el.tagName).indexOf(el) + 1) + ')';
-                    results.push(entry);
+    async readDom(tabId: number, filter: 'all' | 'interactive' = 'interactive'): Promise<{ url: string; title: string; elements: string }> {
+        // Use CDP Accessibility.getFullAXTree for a compact, token-efficient DOM representation
+        // Inspired by actionbook/pinchtab approach
+        const SKIP_ROLES = new Set(['none', 'generic', 'InlineTextBox', 'ignored']);
+        const INTERACTIVE_ROLES = new Set([
+            'button',
+            'link',
+            'textbox',
+            'searchbox',
+            'combobox',
+            'listbox',
+            'option',
+            'checkbox',
+            'radio',
+            'switch',
+            'slider',
+            'spinbutton',
+            'menuitem',
+            'menuitemcheckbox',
+            'menuitemradio',
+            'tab',
+            'treeitem',
+        ]);
+        const STRUCTURAL_ROLES = new Set([
+            'generic',
+            'group',
+            'list',
+            'table',
+            'row',
+            'rowgroup',
+            'grid',
+            'treegrid',
+            'menu',
+            'menubar',
+            'toolbar',
+            'tablist',
+            'tree',
+            'directory',
+            'document',
+            'application',
+            'presentation',
+            'none',
+        ]);
+
+        try {
+            const axTree = await this.sendCDP(tabId, 'Accessibility.getFullAXTree', {});
+            const nodes = axTree?.nodes || [];
+
+            // Build parent→depth map
+            const parentMap = new Map<string, string>();
+            for (const node of nodes) {
+                const nid = node.nodeId;
+                if (node.childIds) {
+                    for (const cid of node.childIds) {
+                        parentMap.set(cid, nid);
+                    }
+                }
+            }
+            const depthCache = new Map<string, number>();
+            const getDepth = (nodeId: string): number => {
+                if (depthCache.has(nodeId)) return depthCache.get(nodeId)!;
+                const parent = parentMap.get(nodeId);
+                const d = parent ? getDepth(parent) + 1 : 0;
+                depthCache.set(nodeId, d);
+                return d;
+            };
+
+            // Extract and format nodes
+            type A11yEntry = {
+                ref: string;
+                role: string;
+                name: string;
+                value?: string;
+                depth: number;
+                focused?: boolean;
+                disabled?: boolean;
+                backendNodeId: number;
+            };
+            const entries: A11yEntry[] = [];
+            let refCounter = 0;
+
+            for (const node of nodes) {
+                if (node.ignored?.value) continue;
+                const role = node.role?.value || '';
+                const name = node.name?.value || '';
+                if (SKIP_ROLES.has(role)) continue;
+                if (role === 'StaticText' && !name) continue;
+                if (filter === 'interactive' && !INTERACTIVE_ROLES.has(role)) continue;
+
+                const depth = getDepth(node.nodeId || '');
+                if (depth > 15) continue; // Safety depth limit
+
+                const backendNodeId = node.backendDOMNodeId || 0;
+                const value = node.value?.value;
+                let focused = false;
+                let disabled = false;
+                if (node.properties) {
+                    for (const prop of node.properties) {
+                        if (prop.name === 'focused') focused = !!prop.value?.value;
+                        if (prop.name === 'disabled') disabled = !!prop.value?.value;
+                    }
+                }
+
+                entries.push({
+                    ref: `e${refCounter++}`,
+                    role,
+                    name,
+                    value: value || undefined,
+                    depth,
+                    focused: focused || undefined,
+                    disabled: disabled || undefined,
+                    backendNodeId,
                 });
-                return JSON.stringify(results, null, 2);
-            })()`,
-            returnByValue: true,
-        });
+            }
 
-        const elements = result?.result?.value ?? '[]';
+            // Compact tree: remove empty structural nodes without meaningful descendants
+            const hasDescendant = new Array(entries.length).fill(false);
+            for (let i = entries.length - 1; i >= 0; i--) {
+                const d = entries[i].depth;
+                for (let j = i + 1; j < entries.length; j++) {
+                    if (entries[j].depth <= d) break;
+                    if (INTERACTIVE_ROLES.has(entries[j].role) || entries[j].name || hasDescendant[j]) {
+                        hasDescendant[i] = true;
+                        break;
+                    }
+                }
+            }
+            const compacted = entries.filter((e, i) => {
+                if (!STRUCTURAL_ROLES.has(e.role)) return true;
+                if (INTERACTIVE_ROLES.has(e.role)) return true;
+                if (e.name) return true;
+                return hasDescendant[i];
+            });
 
-        const titleResult = await this.sendCDP(tabId, 'Runtime.evaluate', {
-            expression: 'document.title',
-            returnByValue: true,
-        });
-        const urlResult = await this.sendCDP(tabId, 'Runtime.evaluate', {
-            expression: 'window.location.href',
-            returnByValue: true,
-        });
+            // Format as compact one-line-per-node (60-70% fewer tokens than JSON)
+            // Max 4000 chars output
+            const MAX_CHARS = 4000;
+            let output = '';
 
-        const title = titleResult?.result?.value ?? '';
-        const url = urlResult?.result?.value ?? '';
+            for (const e of compacted) {
+                let line = `${'  '.repeat(Math.min(e.depth, 6))}${e.ref} ${e.role}`;
+                if (e.name) line += ` "${e.name.substring(0, 80)}"`;
+                if (e.value) line += ` val="${e.value.substring(0, 40)}"`;
+                const flags: string[] = [];
+                if (e.focused) flags.push('focused');
+                if (e.disabled) flags.push('disabled');
+                if (flags.length) line += ` [${flags.join(',')}]`;
+                line += '\n';
+                if (output.length + line.length > MAX_CHARS) {
+                    output += '... (truncated)\n';
 
-        return { url, title, elements };
+                    break;
+                }
+                output += line;
+            }
+
+            // Get title and URL
+            const titleResult = await this.sendCDP(tabId, 'Runtime.evaluate', { expression: 'document.title', returnByValue: true });
+            const urlResult = await this.sendCDP(tabId, 'Runtime.evaluate', { expression: 'window.location.href', returnByValue: true });
+
+            const title = titleResult?.result?.value ?? '';
+            const url = urlResult?.result?.value ?? '';
+
+            return { url, title, elements: output || '(no interactive elements found)' };
+        } catch (err) {
+            // Fallback: use simple JS extraction if AX tree fails
+            console.warn('[ChromeRelay] AX tree failed, falling back to JS extraction:', err);
+            const result = await this.sendCDP(tabId, 'Runtime.evaluate', {
+                expression: `(function() {
+                    const results = [];
+                    const els = document.querySelectorAll('a, button, input, textarea, select, [role="button"], [role="link"], [onclick], [tabindex]');
+                    els.forEach((el, i) => {
+                        if (i >= 100) return;
+                        const rect = el.getBoundingClientRect();
+                        if (rect.width === 0 || rect.height === 0) return;
+                        const text = (el.textContent || '').trim().substring(0, 60);
+                        const tag = el.tagName.toLowerCase();
+                        let sel = el.id ? '#' + el.id : (el.getAttribute('aria-label') ? tag + '[aria-label="' + el.getAttribute('aria-label') + '"]' : tag);
+                        results.push(sel + (text ? ' "' + text + '"' : ''));
+                    });
+                    return results.join('\\n');
+                })()`,
+                returnByValue: true,
+            });
+            const titleResult = await this.sendCDP(tabId, 'Runtime.evaluate', { expression: 'document.title', returnByValue: true });
+            const urlResult = await this.sendCDP(tabId, 'Runtime.evaluate', { expression: 'window.location.href', returnByValue: true });
+            return {
+                url: urlResult?.result?.value ?? '',
+                title: titleResult?.result?.value ?? '',
+                elements: result?.result?.value ?? '(empty)',
+            };
+        }
     }
 
     async evaluate(tabId: number, code: string): Promise<{ result: string; error?: string }> {
@@ -473,6 +614,67 @@ class ChromeRelayManager {
             returnByValue: true,
         });
         return { success: true };
+    }
+
+    async uploadFile(tabId: number, selector: string, filePath: string): Promise<{ success: boolean; error?: string }> {
+        try {
+            // Find the file input element using DOM.querySelector
+            const docResult = await this.sendCDP(tabId, 'DOM.getDocument', { depth: 0 });
+            const rootNodeId = docResult?.root?.nodeId;
+            if (!rootNodeId) {
+                return { success: false, error: 'Could not get document root' };
+            }
+
+            const queryResult = await this.sendCDP(tabId, 'DOM.querySelector', {
+                nodeId: rootNodeId,
+                selector,
+            });
+            const nodeId = queryResult?.nodeId;
+            if (!nodeId || nodeId === 0) {
+                // Try creating a file input if selector not found (for drag-drop style uploads)
+                const createResult = await this.sendCDP(tabId, 'Runtime.evaluate', {
+                    expression: `(() => {
+                        let input = document.querySelector('${selector.replace(/'/g, "\\'")}');
+                        if (!input) {
+                            // Look for any file input on the page
+                            input = document.querySelector('input[type="file"]');
+                        }
+                        if (input) {
+                            input.style.display = 'block';
+                            input.style.opacity = '1';
+                            return true;
+                        }
+                        return false;
+                    })()`,
+                    returnByValue: true,
+                });
+                if (!createResult?.result?.value) {
+                    return { success: false, error: `Element not found: ${selector}` };
+                }
+                // Re-query after making visible
+                const retryResult = await this.sendCDP(tabId, 'DOM.querySelector', {
+                    nodeId: rootNodeId,
+                    selector: selector === 'input[type="file"]' ? selector : 'input[type="file"]',
+                });
+                if (!retryResult?.nodeId || retryResult.nodeId === 0) {
+                    return { success: false, error: 'File input not found even after retry' };
+                }
+                await this.sendCDP(tabId, 'DOM.setFileInputFiles', {
+                    nodeId: retryResult.nodeId,
+                    files: [filePath],
+                });
+                return { success: true };
+            }
+
+            // Set the file on the input element
+            await this.sendCDP(tabId, 'DOM.setFileInputFiles', {
+                nodeId,
+                files: [filePath],
+            });
+            return { success: true };
+        } catch (err) {
+            return { success: false, error: err instanceof Error ? err.message : String(err) };
+        }
     }
 
     async goBack(tabId: number): Promise<{ success: boolean }> {

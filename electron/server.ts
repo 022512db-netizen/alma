@@ -1987,6 +1987,15 @@ export class APIServer {
                 res.status(500).json({ error: error.message || 'Failed to scroll' });
             }
         });
+        this.app.post('/api/chrome-relay/upload', async (req, res) => {
+            try {
+                const { tabId, selector, filePath } = req.body;
+                const result = await chromeRelayManager.uploadFile(tabId, selector || 'input[type="file"]', filePath);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to upload file' });
+            }
+        });
         this.app.post('/api/chrome-relay/back', async (req, res) => {
             try {
                 const { tabId } = req.body;
@@ -2003,6 +2012,34 @@ export class APIServer {
                 res.json(result);
             } catch (error: any) {
                 res.status(500).json({ error: error.message || 'Failed to go forward' });
+            }
+        });
+
+        this.app.post('/api/chrome-relay/detach', async (req, res) => {
+            try {
+                const { tabId } = req.body;
+                const result = await chromeRelayManager.sendRequest('debugger.detach', { tabId });
+                res.json(result);
+            } catch (error: any) {
+                res.json({ error: error.message || 'Failed to detach' });
+            }
+        });
+
+        this.app.post('/api/chrome-relay/detach-all', async (req, res) => {
+            try {
+                const tabs = await chromeRelayManager.listTabs();
+                const results: any[] = [];
+                for (const tab of tabs) {
+                    try {
+                        await chromeRelayManager.sendRequest('debugger.detach', { tabId: tab.id });
+                        results.push({ tabId: tab.id, detached: true });
+                    } catch {
+                        results.push({ tabId: tab.id, detached: false });
+                    }
+                }
+                res.json({ results });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to detach all' });
             }
         });
 
@@ -10898,7 +10935,7 @@ ${memoryList}`;
                 }
 
                 // === PARALLEL ANALYSIS: Start tool, memory, and skill analysis concurrently ===
-                const useAutoToolSelection = opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION;
+                let useAutoToolSelection = opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION;
 
                 // Prepare MCP tools for analysis (needed for tool analysis)
                 const enabledMCPServerIds = opts?.enabledMCPServerIds || [];
@@ -10927,8 +10964,17 @@ ${memoryList}`;
                         // Use default if parsing fails
                     }
                 }
-                const useAutoSkillSelection =
+                let useAutoSkillSelection =
                     threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
+
+                // Disable auto tool/skill analysis for cron threads to prevent token explosion
+                if (threadForAnalysis && isCronThread(threadForAnalysis)) {
+                    if (useAutoToolSelection || useAutoSkillSelection) {
+                        console.log('[CronThread] Skipping auto tool/skill analysis for cron thread');
+                        useAutoToolSelection = false;
+                        useAutoSkillSelection = false;
+                    }
+                }
 
                 console.log(`[PERF] generateChatResponse: pre-analysis setup took ${Date.now() - _genStart}ms`);
 
@@ -12118,6 +12164,11 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 let messagesWithMemory = messages;
                 // Avoid logging the full system prompt (can be huge and may contain sensitive context)
                 console.log('[Prompt] System prompt length:', systemPrompt.length);
+                if (selectedTools) {
+                    const toolJson = JSON.stringify(selectedTools);
+                    console.log(`[Prompt] Tools count: ${Object.keys(selectedTools).length}, total JSON size: ${toolJson.length} chars`);
+                }
+                console.log(`[Prompt] Messages count: ${messages.length}, total size: ${JSON.stringify(messages).length} chars`);
 
                 // === AUTO COMPACT: Setup (hoist variables for prepareStep access) ===
                 const settingsResult = databaseService.getSettings();

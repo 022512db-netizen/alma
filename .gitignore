@@ -46,3 +46,4 @@ vendor/
 .vitepress/cache
 website/docs/
 .alma-snapshots
+.worktrees/

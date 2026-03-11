@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import { channelMappingService } from './channels/channel-mapping';
+import { databaseService } from './database-sqlite';
 
 export type ToolApprovalSource = 'bash' | 'acp';
 export type ToolApprovalDecisionReason = 'approved' | 'rejected' | 'timeout' | 'no-window';
@@ -147,6 +148,20 @@ function shouldSkipApprovalForChannelSource(input: ToolApprovalRequestInput): bo
         return false;
     }
     return source.startsWith('telegram') || source === 'discord' || source === 'feishu' || source === 'cron' || source === 'heartbeat';
+}
+
+function shouldSkipApprovalForCronThread(threadId?: string): boolean {
+    if (!threadId) {
+        return false;
+    }
+    try {
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) return false;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return !!(thread.metadata as any)?.isCron || thread.title?.startsWith('⏰ Cron:');
+    } catch {
+        return false;
+    }
 }
 
 function shouldSkipApprovalForThread(threadId?: string): boolean {
@@ -342,6 +357,15 @@ export async function requestToolApproval(input: ToolApprovalRequestInput): Prom
     }
 
     if (shouldSkipApprovalForThread(input.threadId)) {
+        return {
+            requestId: createRequestId(),
+            approved: true,
+            reason: 'approved',
+            action: 'allow_once',
+        };
+    }
+
+    if (shouldSkipApprovalForCronThread(input.threadId)) {
         return {
             requestId: createRequestId(),
             approved: true,

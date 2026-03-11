@@ -171,7 +171,7 @@ const chromeRelayReadDomInput = z.object({
 const chromeRelayReadDomOutput = z.object({
     url: z.string(),
     title: z.string(),
-    elements: z.string().describe('JSON array of interactive elements'),
+    elements: z.string().describe('Compact accessibility tree of interactive elements (one per line, format: ref role "name" [flags])'),
 });
 
 export const chromeRelayReadDomTool = tool<z.infer<typeof chromeRelayReadDomInput>, z.infer<typeof chromeRelayReadDomOutput>>({
@@ -225,6 +225,29 @@ export const chromeRelayScrollTool = tool<z.infer<typeof chromeRelayScrollInput>
     execute: async ({ tabId, direction, amount }) => {
         await chromeRelayManager.scroll(tabId, direction, amount);
         return { success: true };
+    },
+});
+
+// ---- ChromeRelayUpload ----
+
+const chromeRelayUploadInput = z.object({
+    tabId: z.number().describe('Tab ID'),
+    selector: z.string().optional().default('input[type="file"]').describe('CSS selector for the file input element'),
+    filePath: z.string().describe('Absolute path to the file to upload'),
+});
+
+const chromeRelayUploadOutput = z.object({
+    success: z.boolean(),
+    error: z.string().optional(),
+});
+
+export const chromeRelayUploadTool = tool<z.infer<typeof chromeRelayUploadInput>, z.infer<typeof chromeRelayUploadOutput>>({
+    description:
+        'Upload a file to a file input element in a Chrome browser tab. Use this to attach images to tweets, Slack messages, etc. The file input is usually hidden — this tool finds it and sets the file directly via CDP.',
+    inputSchema: zodSchema(chromeRelayUploadInput),
+    outputSchema: zodSchema(chromeRelayUploadOutput),
+    execute: async ({ tabId, selector, filePath }) => {
+        return chromeRelayManager.uploadFile(tabId, selector, filePath);
     },
 });
 

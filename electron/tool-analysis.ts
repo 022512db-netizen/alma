@@ -62,6 +62,7 @@ const TOOL_DESCRIPTIONS = {
     ChromeRelayScroll: 'Scroll a Chrome browser tab up or down',
     ChromeRelayBack: 'Go back in a Chrome browser tab history',
     ChromeRelayForward: 'Go forward in a Chrome browser tab history',
+    ChromeRelayUpload: 'Upload a file to a file input element in a Chrome tab (for attaching images to tweets, etc.)',
 
     // Tool Discovery
     ToolSearch:
@@ -167,7 +168,7 @@ Guidelines:
 12. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput
 13. For interactive web tasks (filling forms, logging in, clicking buttons, navigating multi-page flows), prefer ChromeRelay tools if Chrome Relay is connected (see status below), otherwise use Browser tools. Do NOT use Browser/ChromeRelay tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
 
-IMPORTANT - Chrome Relay Status: ${chromeRelayConnected ? "CONNECTED - Chrome Relay is currently connected to the user's real Chrome browser. For ALL browser interaction tasks (navigating, clicking, typing, reading pages, screenshots), you MUST prefer ChromeRelay tools (ChromeRelayListTabs, ChromeRelayNavigate, ChromeRelayClick, ChromeRelayType, ChromeRelayScreenshot, ChromeRelayRead, ChromeRelayReadDom, ChromeRelayEval, ChromeRelayScroll, ChromeRelayBack, ChromeRelayForward) over the built-in Browser tools. ChromeRelay tools give access to the user's existing sessions, cookies, and logins. Only use built-in Browser tools if the user explicitly asks for a clean browser without their sessions." : 'NOT CONNECTED - Chrome Relay is not connected. Use built-in Browser tools (BrowserOpen, BrowserClick, etc.) for interactive web tasks.'}
+IMPORTANT - Chrome Relay Status: ${chromeRelayConnected ? "CONNECTED - Chrome Relay is currently connected to the user's real Chrome browser. For ALL browser interaction tasks (navigating, clicking, typing, reading pages, screenshots), you MUST prefer ChromeRelay tools (ChromeRelayListTabs, ChromeRelayNavigate, ChromeRelayClick, ChromeRelayType, ChromeRelayScreenshot, ChromeRelayRead, ChromeRelayReadDom, ChromeRelayEval, ChromeRelayScroll, ChromeRelayBack, ChromeRelayForward, ChromeRelayUpload) over the built-in Browser tools. ChromeRelay tools give access to the user's existing sessions, cookies, and logins. Only use built-in Browser tools if the user explicitly asks for a clean browser without their sessions." : 'NOT CONNECTED - Chrome Relay is not connected. Use built-in Browser tools (BrowserOpen, BrowserClick, etc.) for interactive web tasks.'}
 
 Example responses:
 - User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}

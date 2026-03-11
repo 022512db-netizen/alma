@@ -336,12 +336,7 @@ export class CronService {
                     const errorMsg = msg.data?.error || msg.data?.message || 'Unknown generation error';
                     console.error(`[CronService] Generation error for job "${info.jobId}": ${errorMsg}`);
                     this.recordRun(info.jobId, null, errorMsg);
-                    // Clean up temp thread
-                    try {
-                        databaseService.deleteThread(info.threadId);
-                    } catch {
-                        // ignore
-                    }
+                    // Keep error threads too for debugging/diary review
                     this.activeIsolatedGenerations.delete(info.jobId);
                     break;
                 }
@@ -447,12 +442,9 @@ export class CronService {
                 }
             }
 
-            // Delete temp thread for isolated jobs
-            try {
-                databaseService.deleteThread(threadId);
-            } catch {
-                // ignore
-            }
+            // Keep cron threads for daily diary review (marked with isCron metadata, hidden from sidebar)
+            // Old cron threads can be cleaned up during daily diary/memory maintenance
+            console.log(`[CronService] Keeping cron thread ${threadId} for diary review`);
         } catch (err) {
             console.error(`[CronService] Failed to handle isolated job response for ${jobId}:`, err);
         }
@@ -707,7 +699,10 @@ export class CronService {
             const job = this.jobs.find(j => j.id === jobId);
             if (job) {
                 job.lastRunAt = now;
-                job.lastRunResult = error || result || 'ok';
+                const rawResult = error || result || 'ok';
+                // Cap lastRunResult to prevent context explosion when it's persisted to jobs.json
+                const MAX_RESULT_LENGTH = 4000;
+                job.lastRunResult = rawResult.length > MAX_RESULT_LENGTH ? rawResult.substring(0, MAX_RESULT_LENGTH) + '... (truncated)' : rawResult;
                 job.runCount += 1;
                 job.updatedAt = now;
             }
