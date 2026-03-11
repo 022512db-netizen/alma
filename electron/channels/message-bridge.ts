@@ -1949,6 +1949,61 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             }
         }
 
+        // Auto-recovery: if the error is "string too long" (tool output exceeds API limit),
+        // the thread is permanently broken. Auto-create a new thread and remap the channel.
+        const isStringTooLong = /string too long|maximum length \d+/i.test(rawError);
+        if (isStringTooLong) {
+            debugLog(`[MessageBridge] String-too-long error on thread ${data.threadId}, auto-creating fresh thread`);
+            try {
+                // Find channel mapping for this thread
+                const mappings = databaseService.getChannelMappingsByThreadId(data.threadId);
+                const activeMapping = mappings.find((m: { isActive: boolean }) => m.isActive) || mappings[0];
+
+                const oldThread = databaseService.getThreadById(data.threadId);
+                const newThread = databaseService.createThread(oldThread?.title || 'Chat (recovered)', oldThread?.model || undefined);
+
+                // Remap channel to new thread if we have a mapping
+                if (activeMapping) {
+                    databaseService.setActiveChannelMapping(
+                        activeMapping.platform,
+                        activeMapping.externalChatId,
+                        activeMapping.externalUserId || '',
+                        newThread.id
+                    );
+                    debugLog(`[MessageBridge] Remapped ${activeMapping.platform}:${activeMapping.externalChatId} → new thread ${newThread.id}`);
+                }
+
+                // Retry the generation in the new thread
+                if (gen.userMessageText && this.ws?.readyState === WebSocket.OPEN) {
+                    const userMessage = {
+                        id: `msg-${Date.now()}`,
+                        role: 'user' as const,
+                        parts: [{ type: 'text' as const, text: gen.userMessageText }],
+                    };
+                    databaseService.addMessage(newThread.id, userMessage);
+                    this.activeGenerations.set(newThread.id, {
+                        ...gen,
+                        accumulatedText: '',
+                        toolStatus: [],
+                        completed: false,
+                        startTime: Date.now(),
+                    });
+                    this.activeGenerations.delete(data.threadId);
+                    this.ws.send(
+                        JSON.stringify({
+                            type: 'generate_response',
+                            threadId: newThread.id,
+                            model: oldThread?.model || undefined,
+                        })
+                    );
+                    debugLog(`[MessageBridge] Auto-retrying generation in new thread ${newThread.id}`);
+                    return;
+                }
+            } catch (err) {
+                debugLog('[MessageBridge] Failed to auto-recover from string-too-long:', err);
+            }
+        }
+
         // Extract a short, user-friendly error message with enough detail to be useful
         const firstLine = rawError.split('\n')[0].substring(0, 300);
         // Clean up common verbose prefixes but keep the actual error info
