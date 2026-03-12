@@ -969,7 +969,19 @@ async function* processACPFullStream(
                 }
 
                 case 'tool-result': {
-                    const tool = findToolById(part.toolCallId);
+                    let tool = findToolById(part.toolCallId);
+                    // If the found tool already has a terminal state, search for an
+                    // incomplete duplicate. ACP providers may return multiple tool_use
+                    // blocks with the same id, so the direct lookup can land on a tool
+                    // that was already resolved by an earlier tool-result event.
+                    if (tool && (tool.state === 'output-available' || tool.state === 'output-error')) {
+                        for (const [, t] of toolCalls) {
+                            if (t.originalPartId === part.toolCallId && t.state !== 'output-available' && t.state !== 'output-error') {
+                                tool = t;
+                                break;
+                            }
+                        }
+                    }
                     if (tool) {
                         // AI SDK uses 'output' for tool results
                         const toolOutput = (part as any).output ?? (part as any).result;
@@ -985,7 +997,16 @@ async function* processACPFullStream(
                 }
 
                 case 'tool-error': {
-                    const tool = findToolById(part.toolCallId);
+                    let tool = findToolById(part.toolCallId);
+                    // Same duplicate-id fallback as tool-result above
+                    if (tool && (tool.state === 'output-available' || tool.state === 'output-error')) {
+                        for (const [, t] of toolCalls) {
+                            if (t.originalPartId === part.toolCallId && t.state !== 'output-available' && t.state !== 'output-error') {
+                                tool = t;
+                                break;
+                            }
+                        }
+                    }
                     if (tool) {
                         const errorText = typeof part.error === 'string' ? part.error : String(part.error);
                         tool.error = errorText;
@@ -1037,6 +1058,33 @@ async function* processACPFullStream(
         // Final flush
         flushCurrentText();
         flushCurrentReasoning();
+
+        // Fix any tool parts stuck in input-streaming or input-available state.
+        // For ACP provider-executed tools (e.g. codex-acp on Windows), the ACP SDK
+        // may not emit tool-result events in the fullStream — results come via
+        // tool_call_update session notifications instead (handled by
+        // handleACPToolExecutionResult). However the streaming loop overwrites
+        // those DB updates with the stream's local state on every iteration,
+        // leaving tools stuck as "Running" after the stream ends.
+        // Since ACP tools are provider-executed, if the stream ended normally
+        // the model already received the tool result and continued, so mark
+        // them as output-available.
+        for (const [, tool] of toolCalls) {
+            if (tool.state === 'input-streaming' || tool.state === 'input-available') {
+                console.log(`[processACPFullStream] Fixing stuck tool ${tool.toolCallId} from ${tool.state} to output-available`);
+                tool.state = 'output-available';
+                if (tool.output === undefined) {
+                    tool.output = '';
+                }
+                if (parts[tool.partIndex]) {
+                    (parts[tool.partIndex] as any).state = 'output-available';
+                    if ((parts[tool.partIndex] as any).output === undefined) {
+                        (parts[tool.partIndex] as any).output = '';
+                    }
+                }
+            }
+        }
+
         yield buildUIMessage();
     } catch (error) {
         options?.onError?.(error);
@@ -13980,6 +14028,34 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                         if (reasoningUpdated) {
                             const updatedContent = { ...preUpdateMessage.message, parts: updatedParts };
                             // Update content without broadcast - the metadata update below will broadcast
+                            databaseService.updateMessageContent(messageStorageId, updatedContent as UIMessage);
+                        }
+                    }
+
+                    // Safety net: fix tool parts stuck in input-streaming/input-available after
+                    // stream completed normally. This handles cases where processACPFullStream's
+                    // own cleanup was insufficient or handleACPToolExecutionResult's DB update
+                    // was overwritten by the streaming loop.
+                    const postStreamMessage = databaseService.getMessageById(messageStorageId);
+                    if (postStreamMessage?.message.parts) {
+                        let toolsFixed = false;
+                        const toolFixedParts = postStreamMessage.message.parts.map(part => {
+                            if (
+                                (part.type?.startsWith('tool-') || part.type === 'dynamic-tool') &&
+                                ((part as any).state === 'input-streaming' || (part as any).state === 'input-available')
+                            ) {
+                                toolsFixed = true;
+                                console.log(`[PostGen] Fixing stuck tool state: ${(part as any).toolCallId} from ${(part as any).state} to output-available`);
+                                return {
+                                    ...part,
+                                    state: 'output-available' as const,
+                                    output: (part as any).output ?? '',
+                                };
+                            }
+                            return part;
+                        });
+                        if (toolsFixed) {
+                            const updatedContent = { ...postStreamMessage.message, parts: toolFixedParts };
                             databaseService.updateMessageContent(messageStorageId, updatedContent as UIMessage);
                         }
                     }
