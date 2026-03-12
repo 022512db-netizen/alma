@@ -35,6 +35,7 @@ const defaultSettings: AppSettings = {
         modelUsageHistory: {},
         defaultToolSelection: 'auto',
         defaultSkillSelection: 'auto',
+        coderAgentProviderId: '__auto__',
         soundEffects: {
             enabled: false,
             volume: 1.0,
@@ -89,6 +90,9 @@ const defaultSettings: AppSettings = {
         maxBackups: 7,
         enableSync: false,
     },
+    tools: {
+        hashlineEdit: false,
+    },
     security: {
         encryptApiKeys: true,
         requirePassword: false,
@@ -128,6 +132,11 @@ const defaultSettings: AppSettings = {
         enabled: false,
         model: 'base',
         language: 'auto',
+    },
+    tts: {
+        provider: 'elevenlabs',
+        apiKey: '',
+        voiceId: '',
     },
     telegram: {
         enabled: false,

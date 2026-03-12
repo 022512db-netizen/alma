@@ -133,6 +133,7 @@ export interface ACPSessionConfig {
     args: string[];
     cwd: string;
     mcpServers: MCPServer[];
+    requestThreadId?: string; // Thread that should receive approvals / tool updates
     authMethodId?: string; // Authentication method ID (e.g., 'chatgpt', 'codex-api-key', 'openai-api-key')
     apiProviderEnv?: {
         // Environment variables for external API provider
@@ -327,7 +328,7 @@ class ACPSessionManager {
                                     output,
                                     isError,
                                     status,
-                                    threadId: session.threadId,
+                                    threadId: session.config.requestThreadId || session.threadId,
                                     providerId,
                                 });
                             }
@@ -375,6 +376,7 @@ class ACPSessionManager {
                         const rawInputText = formatRawInputForDisplay(params.toolCall.rawInput);
                         const hooksContext = toolHooksContext.getContext();
                         const isSubagentExecution = hooksContext?.sessionId?.startsWith('subagent:') === true;
+                        const requestThreadId = session.config.requestThreadId || session.threadId;
 
                         if (this.toolExecutionResultCallback) {
                             this.toolExecutionResultCallback({
@@ -383,7 +385,7 @@ class ACPSessionManager {
                                 output: null,
                                 isError: false,
                                 status: 'permission-requested',
-                                threadId: session.threadId,
+                                threadId: requestThreadId,
                                 providerId,
                             });
                         }
@@ -405,7 +407,7 @@ class ACPSessionManager {
                             confirmLabel: 'Allow',
                             cancelLabel: 'Deny',
                             type: 'warning',
-                            threadId,
+                            threadId: requestThreadId,
                             metadata: {
                                 providerId,
                                 toolCallId: params.toolCall.toolCallId,
@@ -430,7 +432,7 @@ class ACPSessionManager {
                                     output: null,
                                     isError: false,
                                     status: 'approval-responded',
-                                    threadId: session.threadId,
+                                    threadId: requestThreadId,
                                     providerId,
                                     approvalDecision,
                                 });
@@ -452,7 +454,7 @@ class ACPSessionManager {
                                     output: approval.denyReason || approval.reason,
                                     isError: true,
                                     status: 'permission-denied',
-                                    threadId: session.threadId,
+                                    threadId: requestThreadId,
                                     providerId,
                                     approvalDecision,
                                 });
@@ -479,7 +481,7 @@ class ACPSessionManager {
                                 output: approval.approved ? 'missing-allow-option' : approval.reason,
                                 isError: true,
                                 status: 'permission-denied',
-                                threadId: session.threadId,
+                                threadId: requestThreadId,
                                 providerId,
                                 approvalDecision,
                             });

@@ -12,7 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { createTask, listTasks, updateTaskResult, onTaskCompletion } from '../tools/taskManager';
-import { executeAgentInBackground } from '../tools/agentExecutor';
+import { executeAgentInBackground, getConfiguredCodingAgentName } from '../tools/agentExecutor';
 import { getAIModelByProviderId } from '../ai-model';
 import { databaseService } from '../database-sqlite';
 import type { UIMessage } from 'ai';
@@ -400,9 +400,7 @@ async function spawnAgentForGoal(mission: Mission, goal: MissionGoal): Promise<b
     const task = createTask(`[${mission.id}] Goal #${goal.id}: ${goal.text.substring(0, 80)}`, prompt, 'coder');
 
     // Determine which coding agent will be used
-    const acpxPath = await import('../tools/agentExecutor').then(m => m.getAcpxPath?.() ?? null).catch(() => null);
-    const claudePath = await import('../tools/agentExecutor').then(m => m.getClaudeCodePath?.() ?? null).catch(() => null);
-    const agentName = acpxPath ? 'Claude Code (acpx)' : claudePath ? 'Claude Code' : 'built-in';
+    const agentName = getConfiguredCodingAgentName();
 
     // Associate agent with mission
     mission.agents.push({

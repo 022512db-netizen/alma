@@ -663,7 +663,7 @@ export class HeartbeatService {
                             reviewParts.push(`   → ${m.id}: "${m.description}" — ${pendingGoals.length} pending goals, 0 agents`);
                         }
                         reviewParts.push('\n🚨 YOU MUST ACT NOW: For each stalled mission, either:');
-                        reviewParts.push('   1. Spawn a coding agent: Use Task tool or `acpx claude exec "..."` to work on the next pending goal');
+                        reviewParts.push('   1. Spawn a coding agent: Use the Task tool with `subagent_type="coder"` to work on the next pending goal');
                         reviewParts.push('   2. Do it yourself if the task is simple enough');
                         reviewParts.push('   3. Cancel the mission if it\'s no longer relevant: `alma mission cancel <id> --reason "..."`');
                         reviewParts.push('   DO NOT just acknowledge this — take concrete action to advance the mission.');

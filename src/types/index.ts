@@ -29,6 +29,7 @@ export interface AppSettings {
         modelUsageHistory: Record<string, number>; // modelId -> last used timestamp
         defaultToolSelection: 'auto' | 'all' | 'none'; // Default tool selection for new conversations
         defaultSkillSelection: 'auto' | 'all' | 'none'; // Default skill selection for new conversations
+        coderAgentProviderId?: string; // '__auto__' | '__claude_code__' | '__builtin__' | ACP provider ID
         soundEffects: {
             enabled: boolean;
             volume: number;

@@ -597,6 +597,21 @@
             "ttft": "初回トークン時間",
             "tps": "トークン/秒"
         },
+        "codingAgent": {
+            "title": "Coding Agent",
+            "description": "Task ツールの `coder` サブエージェントがコード作業に使う実行バックエンドを選択します。",
+            "selectLabel": "デフォルト Coding Agent",
+            "auto": "自動",
+            "autoDesc": "Claude Code を優先し、使えない場合は内蔵エージェントにフォールバックします。",
+            "claudeCode": "Claude Code",
+            "claudeCodeDesc": "ローカルにインストールされた Claude Code CLI を直接使います。",
+            "builtin": "内蔵エージェント",
+            "builtinDesc": "Alma の内蔵サブエージェントを使い、現在のチャットモデルを流用します。",
+            "acpProviderGroup": "ACP Providers",
+            "acpProviderDesc": "Codex CLI や Gemini CLI など、設定済みの ACP provider を使います。",
+            "manageProviders": "Providers を管理",
+            "noAcpProviders": "ACP provider はまだ設定されていません。"
+        },
         "channels": {
             "title": "チャンネル"
         },

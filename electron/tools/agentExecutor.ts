@@ -8,6 +8,10 @@ import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext } from './toolHooks';
 import { skillsManager } from '../skills/skillsManager';
+import { databaseService, type MCPServer, type Provider } from '../database-sqlite';
+import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
+import { resolveWindowsAcpCommand } from '../acp-utils';
+import { copilotService } from '../copilot-service';
 import { spawn, execSync } from 'child_process';
 import * as path from 'path';
 import * as os from 'os';
@@ -17,6 +21,267 @@ import { getWorkspaceRoot } from './utils';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+export const CODER_AGENT_SELECTION_AUTO = '__auto__';
+export const CODER_AGENT_SELECTION_CLAUDE_CODE = '__claude_code__';
+export const CODER_AGENT_SELECTION_BUILTIN = '__builtin__';
+
+type StoredSettingsShape = {
+    chat?: {
+        coderAgentProviderId?: string;
+    };
+};
+
+type CoderExecutionStrategy =
+    | {
+          kind: 'builtin';
+          displayName: string;
+          warning?: string;
+      }
+    | {
+          kind: 'claude-code';
+          displayName: string;
+          warning?: string;
+      }
+    | {
+          kind: 'acp';
+          displayName: string;
+          provider: Provider;
+          modelId: string;
+          warning?: string;
+      };
+
+function getStoredSettings(): StoredSettingsShape | null {
+    const settingsRow = databaseService.getSettings();
+    if (!settingsRow?.settingsData) {
+        return null;
+    }
+
+    try {
+        return JSON.parse(settingsRow.settingsData) as StoredSettingsShape;
+    } catch (error) {
+        console.warn('[Agent] Failed to parse app settings for coder agent selection:', error);
+        return null;
+    }
+}
+
+function getConfiguredCoderAgentSelection(): string {
+    return getStoredSettings()?.chat?.coderAgentProviderId || CODER_AGENT_SELECTION_AUTO;
+}
+
+function extractPreferredModelId(task: TaskRecord): string | undefined {
+    const rawModel = task.model?.trim();
+    if (!rawModel) {
+        return undefined;
+    }
+
+    const parts = rawModel.split(':');
+    return parts[parts.length - 1] || rawModel;
+}
+
+function getPreferredACPModelId(provider: Provider, task: TaskRecord): string {
+    return extractPreferredModelId(task) || provider.models?.[0] || provider.availableModels?.[0]?.id || 'default';
+}
+
+function getLocalApiServerPort(): number | null {
+    const specPath = path.join(os.homedir(), '.config', 'alma', 'api-spec.md');
+    if (!fs.existsSync(specPath)) {
+        return null;
+    }
+
+    try {
+        const spec = fs.readFileSync(specPath, 'utf-8');
+        const match = spec.match(/http:\/\/localhost:(\d+)/);
+        if (!match) {
+            return null;
+        }
+
+        const port = Number(match[1]);
+        return Number.isFinite(port) ? port : null;
+    } catch (error) {
+        console.warn('[Agent] Failed to read API spec for local server port:', error);
+        return null;
+    }
+}
+
+function normalizeACPModelId(modelId: string): string {
+    if (modelId.includes('(') || /^[A-Z]/.test(modelId)) {
+        return modelId.split(/[\s(]/)[0].toLowerCase();
+    }
+    return modelId;
+}
+
+function requireLocalApiServerPort(providerName: string): number {
+    const port = getLocalApiServerPort();
+    if (!port) {
+        throw new Error(`Local API server port not available for ${providerName}.`);
+    }
+    return port;
+}
+
+async function buildACPConfigForProvider(provider: Provider, modelId: string, requestThreadId?: string): Promise<ACPSessionConfig> {
+    if (!provider.acpCommand) {
+        throw new Error(`ACP provider "${provider.name}" has no command configured.`);
+    }
+
+    const mcpServers = provider.acpMcpServerIds?.length
+        ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((server): server is MCPServer => server != null)
+        : [];
+
+    let apiProviderEnv: ACPSessionConfig['apiProviderEnv'] | undefined;
+    let linkedProviderId: string | undefined;
+    let targetModelId: string | undefined;
+
+    if (provider.acpApiProviderId) {
+        const linkedProvider = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
+        if (!linkedProvider || !linkedProvider.apiKey) {
+            throw new Error(`Linked API provider for "${provider.name}" is missing or not authenticated.`);
+        }
+
+        if (provider.acpCommand === 'claude-code-acp') {
+            let baseURL: string;
+            switch (linkedProvider.type) {
+                case 'anthropic':
+                    baseURL = linkedProvider.baseURL || 'https://api.anthropic.com';
+                    break;
+                case 'openrouter':
+                    baseURL = 'https://openrouter.ai/api';
+                    break;
+                case 'moonshot': {
+                    const isChina = linkedProvider.baseURL?.includes('moonshot.cn');
+                    baseURL = isChina ? 'https://api.moonshot.cn/anthropic' : 'https://api.moonshot.ai/anthropic';
+                    break;
+                }
+                case 'aihubmix':
+                case 'openai':
+                case 'deepseek':
+                case 'azure':
+                case 'zai-coding-plan':
+                case 'custom': {
+                    const port = requireLocalApiServerPort(provider.name);
+                    baseURL = `http://localhost:${port}/anthropic-proxy/${linkedProvider.id}`;
+                    break;
+                }
+                default:
+                    baseURL = linkedProvider.baseURL || 'https://api.anthropic.com';
+            }
+
+            const isOpenAICompatible = ['openai', 'deepseek', 'azure', 'custom', 'aihubmix', 'zai-coding-plan'].includes(linkedProvider.type);
+            const needsModelMapping = linkedProvider.type !== 'anthropic';
+            const modelMapping = provider.acpModelMapping;
+
+            if (isOpenAICompatible) {
+                linkedProviderId = linkedProvider.id;
+                targetModelId = modelMapping?.defaultModel || linkedProvider.models?.[0] || modelId;
+            }
+
+            apiProviderEnv = {
+                ANTHROPIC_BASE_URL: baseURL,
+                ANTHROPIC_AUTH_TOKEN: linkedProvider.apiKey,
+                ...(needsModelMapping && {
+                    ANTHROPIC_MODEL: modelMapping?.defaultModel || modelId,
+                    ANTHROPIC_DEFAULT_OPUS_MODEL: modelMapping?.opusModel || modelMapping?.defaultModel || modelId,
+                    ANTHROPIC_DEFAULT_SONNET_MODEL: modelMapping?.sonnetModel || modelMapping?.defaultModel || modelId,
+                    ANTHROPIC_DEFAULT_HAIKU_MODEL: modelMapping?.haikuModel || modelMapping?.defaultModel || modelId,
+                    CLAUDE_CODE_SUBAGENT_MODEL: modelMapping?.subagentModel || modelMapping?.defaultModel || modelId,
+                }),
+            };
+        } else if (provider.acpCommand === 'codex-acp') {
+            const port = requireLocalApiServerPort(provider.name);
+            apiProviderEnv = {
+                OPENAI_BASE_URL: `http://localhost:${port}/proxy/${linkedProvider.id}`,
+                OPENAI_API_KEY:
+                    linkedProvider.type === 'copilot'
+                        ? linkedProvider.copilotAccountId
+                            ? (await copilotService.getTokenForAccount(linkedProvider.copilotAccountId)).token
+                            : (await copilotService.getToken()).token
+                        : linkedProvider.apiKey,
+            };
+            linkedProviderId = linkedProvider.id;
+            targetModelId = modelId;
+        }
+    }
+
+    const authMethodId = apiProviderEnv ? (provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined) : provider.acpAuthMethodId || undefined;
+
+    return {
+        command: resolveWindowsAcpCommand(provider.acpCommand),
+        args: provider.acpArgs || [],
+        cwd: getWorkspaceRoot(),
+        mcpServers,
+        requestThreadId,
+        authMethodId,
+        apiProviderEnv,
+        linkedProviderId,
+        targetModelId,
+    };
+}
+
+async function resolveCoderExecutionStrategy(task: TaskRecord): Promise<CoderExecutionStrategy> {
+    const configuredSelection = getConfiguredCoderAgentSelection();
+
+    if (configuredSelection === CODER_AGENT_SELECTION_BUILTIN) {
+        return { kind: 'builtin', displayName: 'Built-in agent' };
+    }
+
+    if (configuredSelection === CODER_AGENT_SELECTION_CLAUDE_CODE) {
+        if (getClaudeCodePath()) {
+            return { kind: 'claude-code', displayName: 'Claude Code' };
+        }
+
+        return {
+            kind: 'builtin',
+            displayName: 'Built-in agent',
+            warning: 'Configured Claude Code is unavailable. Falling back to the built-in agent.',
+        };
+    }
+
+    if (configuredSelection !== CODER_AGENT_SELECTION_AUTO) {
+        const provider = databaseService.getProviderByIdFromDatabaseOnly(configuredSelection);
+        if (provider?.type === 'acp') {
+            return {
+                kind: 'acp',
+                displayName: provider.name,
+                provider,
+                modelId: getPreferredACPModelId(provider, task),
+            };
+        }
+
+        return {
+            kind: 'builtin',
+            displayName: 'Built-in agent',
+            warning: 'Configured coding agent provider was not found. Falling back to the built-in agent.',
+        };
+    }
+
+    if (getClaudeCodePath()) {
+        return { kind: 'claude-code', displayName: 'Claude Code' };
+    }
+
+    return { kind: 'builtin', displayName: 'Built-in agent' };
+}
+
+export function getConfiguredCodingAgentName(): string {
+    const configuredSelection = getConfiguredCoderAgentSelection();
+
+    if (configuredSelection === CODER_AGENT_SELECTION_BUILTIN) {
+        return 'Built-in agent';
+    }
+
+    if (configuredSelection === CODER_AGENT_SELECTION_CLAUDE_CODE) {
+        return 'Claude Code';
+    }
+
+    if (configuredSelection !== CODER_AGENT_SELECTION_AUTO) {
+        const provider = databaseService.getProviderByIdFromDatabaseOnly(configuredSelection);
+        if (provider?.type === 'acp') {
+            return provider.name;
+        }
+        return 'Built-in agent';
+    }
+
+    return getClaudeCodePath() ? 'Claude Code' : 'Built-in agent';
+}
 
 // Tool sets for different subagent types
 const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
@@ -460,7 +725,6 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         const buildUIMessage = (parts: UIPart[]): UIMessage => ({
             id: context?.subagentMessageId || task.id,
             role: 'assistant' as const,
-            content: '',
             parts,
         });
 
@@ -808,6 +1072,182 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
     });
 }
 
+async function executeWithACPProvider(
+    task: TaskRecord,
+    provider: Provider,
+    modelId: string,
+    options?: SubagentExecutionOptions
+): Promise<{ success: boolean; result: string; error?: string }> {
+    const { threadId: requestThreadId, parentMessageId, parentToolCallId, onStreamProgress, abortSignal } = options || {};
+
+    updateTaskStatus(task.id, 'running');
+    appendTaskMessage(task.id, 'system', `🚀 Starting ${provider.name}${modelId ? ` (${modelId})` : ''}`);
+
+    let context: SubagentStreamContext | null = null;
+    if (requestThreadId && parentMessageId && onStreamProgress) {
+        context = createSubagentContext(task.id, requestThreadId, parentMessageId, parentToolCallId);
+    }
+
+    let lastMessage: UIMessage | null = null;
+    const sessionThreadId = `subagent:${task.id}`;
+
+    try {
+        const acpConfig = await buildACPConfigForProvider(provider, modelId, requestThreadId);
+        const acpProvider = await acpSessionManager.getOrCreateSession(sessionThreadId, provider.id, acpConfig);
+
+        try {
+            await acpProvider.initSession();
+            acpSessionManager.setupSessionUpdateHandler(sessionThreadId, provider.id);
+        } catch (error) {
+            console.warn(`[Agent] Failed to initialize ACP session for ${provider.name}:`, error);
+        }
+
+        const normalizedModelId = normalizeACPModelId(modelId);
+        const acpModel = normalizedModelId === 'default' ? acpProvider.languageModel() : acpProvider.languageModel(normalizedModelId);
+        const result = streamText({
+            model: acpModel,
+            messages: [
+                {
+                    role: 'user',
+                    content: task.prompt,
+                },
+            ],
+            tools: acpProvider.tools,
+            stopWhen: stepCountIs(1),
+            abortSignal,
+        });
+
+        if (context && onStreamProgress) {
+            const deltaTracker = new SubagentDeltaTracker();
+            let firstMessage = true;
+
+            const messageStream = readUIMessageStream({
+                stream: result.toUIMessageStream(),
+                terminateOnError: true,
+                onError: error => {
+                    console.error('[Subagent ACP] Stream error:', error);
+                },
+            });
+
+            for await (const uiMessage of messageStream) {
+                lastMessage = uiMessage;
+
+                if (firstMessage) {
+                    onStreamProgress('subagent_message_added', {
+                        context,
+                        message: uiMessage,
+                    });
+                    deltaTracker.initializeWithParts(uiMessage.parts || []);
+                    firstMessage = false;
+                    continue;
+                }
+
+                const deltas = deltaTracker.computeDeltas(context.threadId, context.subagentMessageId, uiMessage.parts || []);
+
+                if (deltas.length > 0) {
+                    onStreamProgress('subagent_message_delta', {
+                        context,
+                        deltas,
+                    });
+                }
+            }
+        }
+
+        const finalResult = await result;
+        const finalText = (await finalResult.text) || 'Task completed successfully.';
+        const finalMessage =
+            lastMessage && lastMessage.parts
+                ? {
+                      ...lastMessage,
+                      parts: lastMessage.parts.map(part => {
+                          const toolPart = part as { type?: string; state?: string; output?: unknown };
+                          if (toolPart.type?.startsWith('tool-') && (toolPart.state === 'input-available' || toolPart.state === 'input-streaming')) {
+                              return { ...part, state: 'output-available', output: toolPart.output ?? '' } as UIPart;
+                          }
+                          return part;
+                      }),
+                  }
+                : lastMessage;
+
+        if (context && onStreamProgress) {
+            if (!lastMessage && finalText) {
+                const fallbackMessage: UIMessage = {
+                    id: context.subagentMessageId,
+                    role: 'assistant',
+                    parts: [{ type: 'text', text: finalText }],
+                };
+
+                onStreamProgress('subagent_message_added', {
+                    context,
+                    message: fallbackMessage,
+                });
+
+                onStreamProgress('subagent_message_completed', {
+                    context,
+                    deltas: [],
+                    finalMessage: fallbackMessage,
+                });
+            } else {
+                onStreamProgress('subagent_message_completed', {
+                    context,
+                    deltas: [],
+                    finalMessage: finalMessage ?? undefined,
+                });
+            }
+        }
+
+        updateTaskResult(task.id, {
+            success: true,
+            result: finalText,
+            completedAt: new Date().toISOString(),
+        });
+
+        return {
+            success: true,
+            result: finalText,
+        };
+    } catch (error) {
+        const isAbortError = error instanceof Error && (error.name === 'AbortError' || error.message.includes('aborted'));
+        const errorMessage = isAbortError ? 'Generation stopped' : error instanceof Error ? error.message : 'Unknown error occurred';
+
+        if (context && onStreamProgress && lastMessage) {
+            const fixedParts = (lastMessage.parts || []).map(part => {
+                const toolPart = part as { type?: string; state?: string };
+                if (toolPart.type?.startsWith('tool-') && (toolPart.state === 'input-available' || toolPart.state === 'input-streaming')) {
+                    return { ...part, state: 'output-error', errorText: errorMessage } as UIPart;
+                }
+                return part;
+            });
+            const fixedMessage: UIMessage = { ...lastMessage, parts: fixedParts };
+
+            onStreamProgress('subagent_message_completed', {
+                context,
+                deltas: [],
+                finalMessage: fixedMessage,
+            });
+        }
+
+        updateTaskResult(task.id, {
+            success: false,
+            result: '',
+            error: errorMessage,
+            completedAt: new Date().toISOString(),
+        });
+
+        return {
+            success: false,
+            result: '',
+            error: errorMessage,
+        };
+    } finally {
+        try {
+            await acpSessionManager.cleanupSessionForProvider(sessionThreadId, provider.id);
+        } catch (error) {
+            console.warn(`[Agent] Failed to clean up ACP session for ${provider.name}:`, error);
+        }
+    }
+}
+
 /**
  * Execute an agent task with streaming support
  */
@@ -822,15 +1262,42 @@ export async function executeAgent(
 }> {
     const { maxSteps = 10, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
 
-    // For coder tasks, try Claude Code CLI first (acpx available: ${!!getAcpxPath()})
-    if (task.subagentType === 'coder' && getClaudeCodePath()) {
-        const acpxAvailable = !!getAcpxPath();
-        console.log(`[Agent] Using Claude Code CLI for coder task: ${task.id} (acpx: ${acpxAvailable})`);
-        try {
-            return await executeWithClaudeCode(task, options);
-        } catch (err) {
-            console.warn(`[Agent] Claude Code CLI failed, falling back to built-in agent:`, err);
-            // Fall through to built-in agent execution
+    if (task.subagentType === 'coder') {
+        const strategy = await resolveCoderExecutionStrategy(task);
+        if (strategy.warning) {
+            appendTaskMessage(task.id, 'system', `⚠️ ${strategy.warning}`);
+        }
+
+        if (strategy.kind === 'acp') {
+            console.log(`[Agent] Using ACP provider for coder task: ${task.id} -> ${strategy.provider.name} (${strategy.modelId})`);
+
+            const savedContext = toolHooksContext.getContext();
+            toolHooksContext.setContext({
+                threadId: threadId ?? savedContext?.threadId ?? '',
+                messageId: parentMessageId ?? savedContext?.messageId ?? '',
+                sessionId: `subagent:${task.id}`,
+                source: savedContext?.source,
+            });
+
+            try {
+                return await executeWithACPProvider(task, strategy.provider, strategy.modelId, options);
+            } finally {
+                if (savedContext) {
+                    toolHooksContext.setContext(savedContext);
+                } else {
+                    toolHooksContext.clearContext();
+                }
+            }
+        }
+
+        if (strategy.kind === 'claude-code') {
+            const acpxAvailable = !!getAcpxPath();
+            console.log(`[Agent] Using Claude Code CLI for coder task: ${task.id} (acpx: ${acpxAvailable})`);
+            try {
+                return await executeWithClaudeCode(task, options);
+            } catch (err) {
+                console.warn(`[Agent] Claude Code CLI failed, falling back to built-in agent:`, err);
+            }
         }
     }
 
@@ -993,6 +1460,8 @@ export async function executeAgent(
         // Restore the saved tool hooks context
         if (savedContext) {
             toolHooksContext.setContext(savedContext);
+        } else {
+            toolHooksContext.clearContext();
         }
     }
 }

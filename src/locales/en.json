@@ -602,6 +602,21 @@
             "ttft": "TTFT",
             "tps": "TPS"
         },
+        "codingAgent": {
+            "title": "Coding Agent",
+            "description": "Choose which backend `coder` subagents use for Task tool code work.",
+            "selectLabel": "Default Coding Agent",
+            "auto": "Auto",
+            "autoDesc": "Prefer Claude Code when available, otherwise fall back to the built-in agent.",
+            "claudeCode": "Claude Code",
+            "claudeCodeDesc": "Use the locally installed Claude Code CLI directly.",
+            "builtin": "Built-in Agent",
+            "builtinDesc": "Use Alma's built-in subagent with the current chat model.",
+            "acpProviderGroup": "ACP Providers",
+            "acpProviderDesc": "Use a configured ACP provider such as Codex CLI or Gemini CLI.",
+            "manageProviders": "Manage Providers",
+            "noAcpProviders": "No ACP providers configured yet."
+        },
         "channels": {
             "title": "Channels"
         },

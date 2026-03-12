@@ -324,6 +324,7 @@ interface AppSettings {
     modelUsageHistory: Record<string, number>;  // modelId -> timestamp
     defaultToolSelection: 'auto' | 'all' | 'none';
     defaultSkillSelection: 'auto' | 'all' | 'none';
+    coderAgentProviderId?: string;  // '__auto__' | '__claude_code__' | '__builtin__' | ACP provider ID
     soundEffects: {
       enabled: boolean;
       volume: number;  // 0-1

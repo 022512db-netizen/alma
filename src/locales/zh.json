@@ -602,6 +602,21 @@
             "ttft": "首字时间",
             "tps": "生成速度"
         },
+        "codingAgent": {
+            "title": "Coding Agent",
+            "description": "选择 `coder` 类型 subagent 执行代码任务时使用的后端。",
+            "selectLabel": "默认 Coding Agent",
+            "auto": "自动",
+            "autoDesc": "优先使用 Claude Code，不可用时回退到内置 agent。",
+            "claudeCode": "Claude Code",
+            "claudeCodeDesc": "直接使用本地安装的 Claude Code CLI。",
+            "builtin": "内置 Agent",
+            "builtinDesc": "使用 Alma 内置 subagent，并沿用当前聊天模型。",
+            "acpProviderGroup": "ACP Providers",
+            "acpProviderDesc": "使用已配置的 ACP provider，例如 Codex CLI 或 Gemini CLI。",
+            "manageProviders": "管理 Providers",
+            "noAcpProviders": "还没有配置 ACP provider。"
+        },
         "channels": {
             "title": "渠道"
         },

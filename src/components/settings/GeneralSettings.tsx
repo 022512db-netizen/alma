@@ -1,9 +1,10 @@
 import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { AppSettings } from '@/types';
-import { useI18n } from '@/hooks';
+import { useI18n, useProviders } from '@/hooks';
 import { ToolModelSelector } from './ToolModelSelector';
 import { ExternalLink } from 'lucide-react';
 
@@ -15,6 +16,8 @@ interface GeneralSettingsProps {
 
 export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: GeneralSettingsProps) {
     const { t, changeLanguage, getCurrentLanguage, getSupportedLanguages } = useI18n();
+    const { providers } = useProviders();
+    const acpProviders = providers.filter(provider => provider.type === 'acp');
 
     const handleGeneralUpdate = async (field: keyof AppSettings['general'], value: string | boolean | number) => {
         // Handle auto-start setting via Electron API
@@ -57,6 +60,21 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
         });
     };
 
+    const handleCodingAgentChange = (value: string) => {
+        onUpdate({
+            chat: {
+                ...settings.chat,
+                coderAgentProviderId: value,
+            },
+        });
+    };
+
+    const availableCodingAgentValues = new Set(['__auto__', '__claude_code__', '__builtin__', ...acpProviders.map(provider => provider.id)]);
+    const selectedCodingAgentValue =
+        settings.chat?.coderAgentProviderId && availableCodingAgentValues.has(settings.chat.coderAgentProviderId)
+            ? settings.chat.coderAgentProviderId
+            : '__auto__';
+
     return (
         <div className="space-y-6">
             {/* Tool Model Settings */}
@@ -82,6 +100,51 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                     showProviderGuide={true}
                     onNavigateToProviders={onNavigateToProviders}
                 />
+            </Card>
+
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-2">{t('settings.codingAgent.title')}</h3>
+                <p className="text-xs text-gray-500 mb-4">{t('settings.codingAgent.description')}</p>
+                <div className="space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.codingAgent.selectLabel')}</label>
+                        <Select value={selectedCodingAgentValue} onValueChange={handleCodingAgentChange}>
+                            <SelectTrigger className="w-full">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="__auto__">{t('settings.codingAgent.auto')}</SelectItem>
+                                <SelectItem value="__claude_code__">{t('settings.codingAgent.claudeCode')}</SelectItem>
+                                <SelectItem value="__builtin__">{t('settings.codingAgent.builtin')}</SelectItem>
+                                {acpProviders.map(provider => (
+                                    <SelectItem key={provider.id} value={provider.id}>
+                                        {provider.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <div className="space-y-1 text-xs text-gray-500">
+                        <p>{t('settings.codingAgent.autoDesc')}</p>
+                        <p>{t('settings.codingAgent.claudeCodeDesc')}</p>
+                        <p>{t('settings.codingAgent.builtinDesc')}</p>
+                        <p>{t('settings.codingAgent.acpProviderDesc')}</p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 rounded-md border border-border/50 px-3 py-2">
+                        <p className="text-xs text-gray-500">
+                            {acpProviders.length > 0
+                                ? `${t('settings.codingAgent.acpProviderGroup')}: ${acpProviders.length}`
+                                : t('settings.codingAgent.noAcpProviders')}
+                        </p>
+                        {onNavigateToProviders && (
+                            <Button variant="outline" size="sm" onClick={onNavigateToProviders}>
+                                {t('settings.codingAgent.manageProviders')}
+                            </Button>
+                        )}
+                    </div>
+                </div>
             </Card>
 
             {/* Language Settings */}
