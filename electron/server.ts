@@ -346,6 +346,8 @@ const debugCheckDuplicateToolCallIds = (context: string, messages: UIMessage | U
  */
 // Max tool output size to avoid API limits (OpenAI Responses API limits output to 10,485,760 chars)
 const MAX_TOOL_OUTPUT_SIZE = 10_000_000;
+// Max tool output size for DB storage — prevents OOM when loading threads with huge tool results
+const MAX_STORED_TOOL_OUTPUT_SIZE = 50_000;
 
 const truncateToolOutput = (output: any): any => {
     if (typeof output === 'string' && output.length > MAX_TOOL_OUTPUT_SIZE) {
@@ -358,6 +360,60 @@ const truncateToolOutput = (output: any): any => {
         }
     }
     return output;
+};
+
+/**
+ * Truncate tool outputs in a UIMessage before storing to DB.
+ * Prevents OOM when loading threads with massive tool results (e.g. rg scanning entire workspace → 32MB output).
+ */
+const truncateMessageForStorage = (message: UIMessage): UIMessage => {
+    if (message.role !== 'assistant' || !message.parts) return message;
+
+    let modified = false;
+    const parts = message.parts.map((part: any) => {
+        const ptype = part.type || '';
+        if (!ptype.startsWith('tool-')) return part;
+
+        // Check 'output' field
+        if (part.output !== undefined) {
+            const truncated = truncateFieldForStorage(part.output);
+            if (truncated !== part.output) {
+                modified = true;
+                return { ...part, output: truncated };
+            }
+        }
+        return part;
+    });
+
+    return modified ? { ...message, parts } : message;
+};
+
+const truncateFieldForStorage = (value: any): any => {
+    if (typeof value === 'string' && value.length > MAX_STORED_TOOL_OUTPUT_SIZE) {
+        return value.slice(0, MAX_STORED_TOOL_OUTPUT_SIZE) + `\n\n[TRUNCATED for storage: ${value.length} → ${MAX_STORED_TOOL_OUTPUT_SIZE} chars]`;
+    }
+    if (typeof value === 'object' && value !== null) {
+        // Handle Bash tool output: { stdout, stderr, ... }
+        let objModified = false;
+        const result = { ...value };
+        for (const key of ['stdout', 'stderr', 'content', 'result', 'data', 'text']) {
+            if (typeof result[key] === 'string' && result[key].length > MAX_STORED_TOOL_OUTPUT_SIZE) {
+                result[key] =
+                    result[key].slice(0, MAX_STORED_TOOL_OUTPUT_SIZE) +
+                    `\n\n[TRUNCATED for storage: ${result[key].length} → ${MAX_STORED_TOOL_OUTPUT_SIZE} chars]`;
+                objModified = true;
+            }
+        }
+        if (!objModified) {
+            // Check total serialized size
+            const str = JSON.stringify(value);
+            if (str.length > MAX_STORED_TOOL_OUTPUT_SIZE * 2) {
+                return str.slice(0, MAX_STORED_TOOL_OUTPUT_SIZE) + `\n\n[TRUNCATED for storage: ${str.length} chars]`;
+            }
+        }
+        return objModified ? result : value;
+    }
+    return value;
 };
 
 const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
@@ -13319,11 +13375,13 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                                     // Database ID format is {threadId}--{uiMessage.id}
                                     const dbMessageId = `${threadId}--${accKey}`;
                                     try {
-                                        databaseService.updateMessageContent(dbMessageId, acc.message);
+                                        databaseService.updateMessageContent(dbMessageId, truncateMessageForStorage(acc.message));
                                     } catch (error) {
                                         // Message might not exist yet, try to create it
                                         try {
-                                            databaseService.addMessage(threadId, acc.message, { parentToolCallId: acc.parentToolCallId });
+                                            databaseService.addMessage(threadId, truncateMessageForStorage(acc.message), {
+                                                parentToolCallId: acc.parentToolCallId,
+                                            });
                                         } catch {
                                             // Ignore if message already exists
                                         }
@@ -13339,13 +13397,13 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                                 // Use finalMessage from payload (it contains the complete message)
                                 if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
                                     try {
-                                        databaseService.updateMessageContent(dbMessageId, completedPayload.finalMessage);
+                                        databaseService.updateMessageContent(dbMessageId, truncateMessageForStorage(completedPayload.finalMessage));
                                         console.log('[Server] Saved final subagent message:', dbMessageId);
                                     } catch (error) {
                                         console.error('[Server] Failed to save final subagent message:', error);
                                         // Try to create the message if update failed
                                         try {
-                                            databaseService.addMessage(threadId, completedPayload.finalMessage, {
+                                            databaseService.addMessage(threadId, truncateMessageForStorage(completedPayload.finalMessage), {
                                                 parentToolCallId: completedPayload.context.parentToolCallId,
                                             });
                                         } catch {
@@ -13642,7 +13700,8 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             debugCheckDuplicateToolCallIds('STREAM_UPDATE_BEFORE_STORE', uiMessage);
 
                             // STREAMING UPDATE: Write to DB first, then send delta
-                            databaseService.addMessage(threadId, uiMessage, insertOptions);
+                            // Truncate tool outputs to prevent OOM when loading thread later
+                            databaseService.addMessage(threadId, truncateMessageForStorage(uiMessage), insertOptions);
 
                             // Update reasoning duration if needed
                             const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
@@ -13679,7 +13738,8 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             debugCheckDuplicateToolCallIds('FIRST_MESSAGE_BEFORE_STORE', uiMessage);
 
                             // FIRST MESSAGE: Need to insert to DB first to get proper structure
-                            const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
+                            // Truncate tool outputs to prevent OOM when loading thread later
+                            const [message, exists] = databaseService.addMessage(threadId, truncateMessageForStorage(uiMessage), insertOptions);
                             let m = message;
                             const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
                             if (!isReasoning && prevIsReasoning) {
