@@ -1,3 +1,5 @@
+import { rtkCompress } from './rtkCompressor';
+
 type TruncationStrategy = 'head' | 'tail' | 'head-tail';
 export type ToolResultSafetyMode = 'exact' | 'compact' | 'passthrough';
 export const TOOL_RESULT_SAFETY_META_KEY = 'alma/outputSafetyMode';
@@ -409,7 +411,17 @@ function getProfileForTool(toolName: string): ToolResultCleaningProfile | null {
     return defaultProfile;
 }
 
-export function cleanToolResult(toolName: string, result: unknown): unknown {
+export function cleanToolResult(toolName: string, result: unknown, toolInput?: Record<string, unknown>): unknown {
+    // RTK semantic pre-compression for Bash outputs
+    if ((toolName === 'Bash' || toolName === 'BashOutput') && result && typeof result === 'object') {
+        const command = (toolInput as Record<string, unknown> | undefined)?.command as string | undefined;
+        const r = result as Record<string, unknown>;
+        if (command && typeof r.stdout === 'string') {
+            const compressed = rtkCompress(command, r.stdout, typeof r.stderr === 'string' ? r.stderr : '');
+            result = { ...r, stdout: compressed.stdout, stderr: compressed.stderr };
+        }
+    }
+
     const profile = getProfileForTool(toolName);
     if (!profile || result === null || result === undefined) {
         return result;

@@ -114,7 +114,7 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 );
 
                 // RTK-style post-processing: shrink tool output before it re-enters model context.
-                return cleanToolResult(toolName, didExecuteOutput.result ?? result);
+                return cleanToolResult(toolName, didExecuteOutput.result ?? result, effectiveInput as Record<string, unknown> | undefined);
             } catch (error) {
                 const duration = performance.now() - startTime;
 
