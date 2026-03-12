@@ -1479,6 +1479,20 @@ export function Chat({
                     totalTokens: usageData.totalTokens,
                     contextWindow: usageData.contextWindow,
                 });
+            } else if (message.type === 'generation_completed') {
+                // Safety net: if thread_generating with isGenerating=false was missed,
+                // use generation_completed as a fallback to reset loading state
+                const completedData = message.data as { threadId: string };
+                if (completedData.threadId !== threadId) return;
+                // Small delay to let the primary thread_generating event arrive first
+                setTimeout(() => {
+                    const cachedState = getThreadState(threadId);
+                    if (cachedState?.isLoading) {
+                        console.warn('[Chat] generation_completed safety net: resetting loading state');
+                        handleIsLoadingChange(false);
+                        saveThreadState(threadId, { isLoading: false });
+                    }
+                }, 500);
             } else if (message.type === 'todo_update') {
                 // Handle todo list update
                 const todoData = message.data as {
@@ -1493,7 +1507,7 @@ export function Chat({
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId, handleIsLoadingChange, saveThreadState, t, updateTodos, globalMutate, selectedModel]);
+    }, [threadId, handleIsLoadingChange, saveThreadState, getThreadState, t, updateTodos, globalMutate, selectedModel]);
 
     // Clear retryingMessageId when the message is no longer in the thread (replaced by new response)
     useEffect(() => {

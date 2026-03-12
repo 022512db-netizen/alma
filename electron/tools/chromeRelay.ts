@@ -1,5 +1,9 @@
 import { tool, zodSchema, jsonSchema } from 'ai';
 import { z } from 'zod';
+import { execSync } from 'child_process';
+import { writeFileSync, readFileSync, unlinkSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { chromeRelayManager } from './chromeRelayManager';
 
 // ---- ChromeRelayListTabs ----
@@ -103,6 +107,14 @@ export const chromeRelayTypeTool = tool<z.infer<typeof chromeRelayTypeInput>, z.
 
 // ---- ChromeRelayScreenshot ----
 
+/**
+ * Maximum width for the image sent to the model context.
+ * Raw Chrome screenshots can be very large (e.g. 2560px+ on Retina) and produce
+ * base64 strings of 500KB-2MB+ that blow up the context window.
+ * 1024px wide is enough for the model to read text and see UI elements (~50-150KB).
+ */
+const CHROME_SCREENSHOT_MAX_MODEL_WIDTH = 1024;
+
 const chromeRelayScreenshotInput = z.object({
     tabId: z.number().optional().describe('Tab ID. If omitted, captures the active tab.'),
 });
@@ -110,6 +122,7 @@ const chromeRelayScreenshotInput = z.object({
 const chromeRelayScreenshotOutput = z.object({
     success: z.boolean(),
     image_base64: z.string().optional(),
+    full_image_path: z.string().optional(),
     width: z.number().optional(),
     height: z.number().optional(),
     url: z.string().optional(),
@@ -119,18 +132,70 @@ const chromeRelayScreenshotOutput = z.object({
 
 export const chromeRelayScreenshotTool = tool<z.infer<typeof chromeRelayScreenshotInput>, z.infer<typeof chromeRelayScreenshotOutput>>({
     description:
-        'Take a visual screenshot of a Chrome browser tab. Returns a base64-encoded image. Use this only when visual layout or images matter. For reading text content, use ChromeRelayRead instead.',
+        'Take a visual screenshot of a Chrome browser tab. Returns a resized preview for model context and saves full resolution to disk. Use this only when visual layout or images matter. For reading text content, use ChromeRelayRead instead.',
     inputSchema: zodSchema(chromeRelayScreenshotInput),
-    outputSchema: zodSchema(chromeRelayScreenshotOutput),
     execute: async ({ tabId }) => {
-        return chromeRelayManager.screenshot(tabId);
+        const raw = await chromeRelayManager.screenshot(tabId);
+        if (!raw.success || !raw.image_base64) {
+            return { success: false, error: raw.error || 'Screenshot failed' };
+        }
+
+        const ts = Date.now();
+        const fullFile = join(tmpdir(), `alma-chrome-screenshot-full-${ts}.jpg`);
+        const thumbFile = join(tmpdir(), `alma-chrome-screenshot-thumb-${ts}.jpg`);
+
+        try {
+            // Decode base64 to file
+            const buf = Buffer.from(raw.image_base64, 'base64');
+            writeFileSync(fullFile, buf);
+
+            // Get dimensions and resize using sips (macOS) or fallback
+            let thumbBase64: string;
+            const width = raw.width ?? 0;
+            const height = raw.height ?? 0;
+
+            if (width > CHROME_SCREENSHOT_MAX_MODEL_WIDTH && process.platform === 'darwin') {
+                try {
+                    execSync(
+                        `/usr/bin/sips --resampleWidth ${CHROME_SCREENSHOT_MAX_MODEL_WIDTH} --setProperty formatOptions 60 ${fullFile} --out ${thumbFile} 2>/dev/null`,
+                        { timeout: 10000 }
+                    );
+                    thumbBase64 = readFileSync(thumbFile).toString('base64');
+                    try {
+                        unlinkSync(thumbFile);
+                    } catch {
+                        /* ignore */
+                    }
+                } catch {
+                    // Fallback: use original base64
+                    thumbBase64 = raw.image_base64;
+                }
+            } else {
+                thumbBase64 = raw.image_base64;
+            }
+
+            return {
+                success: true,
+                image_base64: thumbBase64,
+                full_image_path: fullFile,
+                width,
+                height,
+                url: raw.url,
+                title: raw.title,
+            };
+        } catch (err) {
+            return {
+                success: false,
+                error: err instanceof Error ? err.message : 'Failed to process screenshot',
+            };
+        }
     },
     experimental_toToolResultContent: result => {
         if (result.success && result.image_base64) {
             return [
                 {
                     type: 'text' as const,
-                    text: `Chrome tab screenshot (${result.width}x${result.height}) - ${result.title} (${result.url})`,
+                    text: `Chrome tab screenshot (${result.width}x${result.height}, resized to ${CHROME_SCREENSHOT_MAX_MODEL_WIDTH}px wide for context) - ${result.title} (${result.url}). Full resolution saved at: ${result.full_image_path}`,
                 },
                 { type: 'image' as const, data: result.image_base64, mimeType: 'image/jpeg' as const },
             ];

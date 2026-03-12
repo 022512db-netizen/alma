@@ -14666,7 +14666,26 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
             }
         };
 
-        await executeWithRetry();
+        try {
+            await executeWithRetry();
+        } finally {
+            // Safety net: ensure isGenerating is always reset even if an unexpected error escapes
+            // the inner retry/catch handlers. Without this, the thread stays stuck in "generating"
+            // state forever if an unhandled error occurs.
+            const thread = databaseService.getThread(threadId);
+            if (thread?.isGenerating) {
+                console.warn(`[Safety] Thread ${threadId} still marked as generating after executeWithRetry — forcing cleanup`);
+                this.activeGenerations.delete(threadId);
+                this.generationTimerResetRefs.delete(threadId);
+                this.acpPermissionDeniedThreads.delete(threadId);
+                this.deniedAcpToolCallIds.delete(threadId);
+                clearCurrentModelContext(threadId);
+                clearSubagentContextForThread(threadId);
+                clearBashStreamingContextForThread(threadId);
+                databaseService.updateThread(threadId, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            }
+        }
     }
 
     /**
