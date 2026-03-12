@@ -558,11 +558,15 @@ export class CronService {
             switch (job.scheduleType) {
                 case 'at': {
                     let delay: number;
+                    // Normalize: schedule can be string or object { at: "..." }
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    const atStr =
+                        typeof job.schedule === 'string' ? job.schedule : ((job.schedule as Record<string, unknown>)?.at as string) || String(job.schedule);
                     // Support relative time strings like "20m", "2h", "1d"
-                    if (/^\d+(s|m|h|d)$/.test(job.schedule)) {
-                        delay = parseInterval(job.schedule);
+                    if (/^\d+(s|m|h|d)$/.test(atStr)) {
+                        delay = parseInterval(atStr);
                     } else {
-                        const targetTime = new Date(job.schedule).getTime();
+                        const targetTime = new Date(atStr).getTime();
                         if (isNaN(targetTime)) {
                             console.error(`[CronService] Invalid schedule for at job "${job.name}": ${job.schedule}`);
                             return;
@@ -591,16 +595,25 @@ export class CronService {
                     break;
                 }
                 case 'every': {
-                    const intervalMs = parseInterval(job.schedule);
+                    // Normalize: schedule can be string "5m" or object { every: "5m" }
+                    const everyStr = typeof job.schedule === 'string' ? job.schedule : ((job.schedule as Record<string, unknown>)?.every as string);
+                    if (!everyStr || typeof everyStr !== 'string') {
+                        console.error(`[CronService] Invalid schedule for every job "${job.name}":`, job.schedule);
+                        return;
+                    }
+                    const intervalMs = parseInterval(everyStr);
                     const timer = setInterval(() => this.executeJob(job), intervalMs);
                     this.activeJobs.set(job.id, timer);
                     console.log(`[CronService] Scheduled interval "${job.name}" every ${job.schedule}`);
                     break;
                 }
                 case 'cron': {
-                    const cronJob = new Cron(job.schedule, () => this.executeJob(job));
+                    // Normalize: schedule can be string or object { cron: "..." }
+                    const cronStr =
+                        typeof job.schedule === 'string' ? job.schedule : ((job.schedule as Record<string, unknown>)?.cron as string) || String(job.schedule);
+                    const cronJob = new Cron(cronStr, () => this.executeJob(job));
                     this.activeJobs.set(job.id, cronJob);
-                    console.log(`[CronService] Scheduled cron "${job.name}" with pattern ${job.schedule}`);
+                    console.log(`[CronService] Scheduled cron "${job.name}" with pattern ${cronStr}`);
                     break;
                 }
             }
@@ -630,9 +643,29 @@ export class CronService {
      */
     private async executeJob(job: CronJobRecord): Promise<void> {
         // Skip if this job already has an active generation in progress
-        if (this.activeIsolatedGenerations.has(job.id)) {
-            console.log(`[CronService] Skipping job "${job.name}" — previous execution still running`);
-            return;
+        const activeGen = this.activeIsolatedGenerations.get(job.id);
+        if (activeGen) {
+            const ageMs = Date.now() - activeGen.startedAt;
+            const MAX_JOB_AGE_MS = 5 * 60 * 1000; // 5 minutes hard cap per job execution
+            if (ageMs < MAX_JOB_AGE_MS) {
+                // Still within time limit — genuinely running
+                return;
+            }
+            // Exceeded hard cap — force-clean the stuck generation and proceed
+            console.warn(
+                `[CronService] Force-cleaning stuck job "${job.name}" (thread: ${activeGen.threadId}, age: ${Math.round(ageMs / 1000)}s) — will start fresh`
+            );
+            try {
+                // Send stop signal to abort the running generation
+                if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                    this.ws.send(JSON.stringify({ type: 'stop_generation', data: { threadId: activeGen.threadId } }));
+                }
+                databaseService.updateThread(activeGen.threadId, { isGenerating: false });
+            } catch (err) {
+                console.error(`[CronService] Error cleaning stuck generation:`, err);
+            }
+            this.recordRun(job.id, null, `Previous execution timed out after ${Math.round(ageMs / 1000)}s — force-cleaned`);
+            this.activeIsolatedGenerations.delete(job.id);
         }
 
         console.log(`[CronService] Executing job "${job.name}" (${job.executionMode})`);
