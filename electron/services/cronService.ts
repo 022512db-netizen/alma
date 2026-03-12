@@ -301,6 +301,7 @@ export class CronService {
         const MAX_GENERATION_MS = 10 * 60 * 1000; // 10 minutes max
         const now = Date.now();
 
+        // Layer 1: Clean up entries in the in-memory map
         for (const [jobId, info] of this.activeIsolatedGenerations) {
             if (now - info.startedAt > MAX_GENERATION_MS) {
                 console.warn(
@@ -322,6 +323,32 @@ export class CronService {
                 this.recordRun(jobId, null, `Generation timed out after ${MAX_GENERATION_MS / 1000}s — force-cleaned`);
                 this.activeIsolatedGenerations.delete(jobId);
             }
+        }
+
+        // Layer 2: Scan DB for cron threads stuck in isGenerating=true but NOT in our map
+        // This catches cases where the process restarted and lost the in-memory map
+        try {
+            const allThreads = databaseService.getAllThreads();
+            for (const thread of allThreads) {
+                if (!thread.isGenerating) continue;
+                if (!thread.title?.startsWith('⏰ Cron:')) continue;
+
+                // Skip if we're actively tracking this thread
+                let isTracked = false;
+                for (const [, info] of this.activeIsolatedGenerations) {
+                    if (info.threadId === thread.id) {
+                        isTracked = true;
+                        break;
+                    }
+                }
+                if (isTracked) continue;
+
+                // This is an orphaned stuck cron thread — reset it
+                console.warn(`[CronService] Found orphaned stuck cron thread: ${thread.id} ("${thread.title}") — resetting isGenerating`);
+                databaseService.updateThread(thread.id, { isGenerating: false });
+            }
+        } catch (err) {
+            console.error('[CronService] Failed to scan for orphaned stuck threads:', err);
         }
     }
 
