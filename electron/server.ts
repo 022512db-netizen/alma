@@ -12156,9 +12156,23 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             }
                         }
                         console.log('[Skills] Auto-injected all built-in tools because skills are selected');
-                        // Re-resolve tool selection with the updated effectiveToolKeys
-                        selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
-                        console.log('[Skills] Re-resolved selectedTools after injecting built-in tools:', Object.keys(selectedTools || {}));
+                        // Update initialActiveTools to include newly added built-in tools.
+                        // IMPORTANT: Do NOT replace selectedTools here. When selectedTools was
+                        // loaded via resolveAllAvailableTools(), it contains ALL tools (built-in +
+                        // MCP + plugin) which is required for ToolSearch dynamic activation in
+                        // prepareStep. Replacing it with resolveToolSelection(effectiveToolKeys)
+                        // would drop MCP/plugin tools not explicitly in effectiveToolKeys, causing
+                        // ToolSearch to discover tools that can never be activated.
+                        if (initialActiveTools) {
+                            const activeToolsSet = new Set(effectiveToolKeys);
+                            activeToolsSet.add('ToolSearch');
+                            initialActiveTools = Array.from(activeToolsSet);
+                            console.log('[Skills] Updated initialActiveTools to include built-in tools:', initialActiveTools.length, 'tools');
+                        } else {
+                            // No activeTools filtering in place — all tools in selectedTools are
+                            // already available, so no action needed.
+                            console.log('[Skills] No activeTools filtering — all tools already available');
+                        }
                     }
                 }
 
