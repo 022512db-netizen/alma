@@ -563,7 +563,12 @@
             "addFirst": "Add your first prompt to get started"
         },
         "general": {
-            "title": "General"
+            "title": "General",
+            "permissionRequest": {
+                "title": "Permission Request",
+                "autoApprove": "Auto-approve all tool requests",
+                "autoApproveDesc": "When enabled, all tool permission requests will be automatically approved without prompting. Use with caution."
+            }
         },
         "toolModel": {
             "title": "Tool Model",

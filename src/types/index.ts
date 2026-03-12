@@ -114,6 +114,7 @@ export interface AppSettings {
         sessionTimeout: number; // minutes
         enableLogging: boolean;
         logLevel: 'error' | 'warn' | 'info' | 'debug';
+        autoApproveToolRequests: boolean; // Auto-approve all tool permission requests
         // Sandbox settings for Bash tool
     };
 

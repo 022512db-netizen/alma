@@ -335,8 +335,28 @@ function processQueue(): void {
     });
 }
 
+function shouldSkipApprovalGlobally(): boolean {
+    try {
+        const settingsRow = databaseService.getSettings();
+        if (!settingsRow) return false;
+        const settings = JSON.parse(settingsRow.settingsData);
+        return settings?.security?.autoApproveToolRequests === true;
+    } catch {
+        return false;
+    }
+}
+
 export async function requestToolApproval(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
     ensureToolApprovalHandler();
+
+    if (shouldSkipApprovalGlobally()) {
+        return {
+            requestId: createRequestId(),
+            approved: true,
+            reason: 'approved',
+            action: 'allow_once',
+        };
+    }
 
     if (shouldSkipApprovalForSubagent(input)) {
         return {

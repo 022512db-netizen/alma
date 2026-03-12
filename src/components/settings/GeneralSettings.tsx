@@ -1,6 +1,7 @@
 import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
 import { ToolModelSelector } from './ToolModelSelector';
@@ -43,6 +44,15 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             toolModel: {
                 ...settings.toolModel,
                 model,
+            },
+        });
+    };
+
+    const handleSecurityUpdate = (field: keyof AppSettings['security'], value: boolean) => {
+        onUpdate({
+            security: {
+                ...settings.security,
+                [field]: value,
             },
         });
     };
@@ -141,6 +151,23 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                         <span className="text-sm font-medium">{t('settings.quickChat.hideOnBlur')}</span>
                     </label>
                     <p className="text-xs text-gray-500 ml-7">{t('settings.quickChat.hideOnBlurDesc')}</p>
+                </div>
+            </Card>
+
+            {/* Permission Request */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.general.permissionRequest.title')}</h3>
+                <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                        <div className="flex-1 mr-4">
+                            <span className="text-sm font-medium">{t('settings.general.permissionRequest.autoApprove')}</span>
+                            <p className="text-xs text-gray-500 mt-1">{t('settings.general.permissionRequest.autoApproveDesc')}</p>
+                        </div>
+                        <Switch
+                            checked={settings.security?.autoApproveToolRequests ?? false}
+                            onCheckedChange={checked => handleSecurityUpdate('autoApproveToolRequests', checked)}
+                        />
+                    </div>
                 </div>
             </Card>
         </div>

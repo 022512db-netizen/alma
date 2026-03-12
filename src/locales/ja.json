@@ -558,7 +558,12 @@
             "addFirst": "最初のプロンプトを追加して始めましょう"
         },
         "general": {
-            "title": "一般"
+            "title": "一般",
+            "permissionRequest": {
+                "title": "権限リクエスト",
+                "autoApprove": "すべてのツールリクエストを自動承認",
+                "autoApproveDesc": "有効にすると、すべてのツール権限リクエストが確認なしで自動的に承認されます。慎重にご使用ください。"
+            }
         },
         "toolModel": {
             "title": "ツールモデル",

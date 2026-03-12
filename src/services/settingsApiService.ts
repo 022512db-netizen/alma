@@ -95,6 +95,7 @@ const defaultSettings: AppSettings = {
         sessionTimeout: 60,
         enableLogging: true,
         logLevel: 'info',
+        autoApproveToolRequests: true,
     },
     advanced: {
         enableExperimentalFeatures: false,

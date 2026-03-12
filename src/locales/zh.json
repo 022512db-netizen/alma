@@ -563,7 +563,12 @@
             "addFirst": "添加您的第一个提示以开始使用"
         },
         "general": {
-            "title": "通用"
+            "title": "通用",
+            "permissionRequest": {
+                "title": "权限请求",
+                "autoApprove": "自动批准所有工具请求",
+                "autoApproveDesc": "开启后，所有工具权限请求将被自动批准，无需手动确认。请谨慎使用。"
+            }
         },
         "toolModel": {
             "title": "工具模型",
