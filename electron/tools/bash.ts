@@ -9,6 +9,7 @@ import { toolHooksContext } from './toolHooks';
 import { requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import * as githubService from '../githubService';
+import { maybeApplyRtk } from './rtkBridge';
 
 /**
  * Detect GitHub PR URLs in bash command output and auto-persist PR info to workspace.
@@ -255,7 +256,8 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                     /* ignore mapping lookup errors */
                 }
             }
-            const result = await runForegroundCommand(command, timeout, onStream, { env: envExtra });
+            const effectiveCommand = maybeApplyRtk(command);
+            const result = await runForegroundCommand(effectiveCommand, timeout, onStream, { env: envExtra });
 
             // Flush any remaining buffered output
             if (throttleTimeout) {

@@ -1,4 +1,5 @@
 import { rtkCompress } from './rtkCompressor';
+import { isRtkPrefixed } from './rtkBridge';
 
 type TruncationStrategy = 'head' | 'tail' | 'head-tail';
 export type ToolResultSafetyMode = 'exact' | 'compact' | 'passthrough';
@@ -412,11 +413,12 @@ function getProfileForTool(toolName: string): ToolResultCleaningProfile | null {
 }
 
 export function cleanToolResult(toolName: string, result: unknown, toolInput?: Record<string, unknown>): unknown {
-    // RTK semantic pre-compression for Bash outputs
+    // RTK semantic pre-compression for Bash outputs.
+    // Skip if the command was already handled by the native RTK binary (prefixed in bash.ts).
     if ((toolName === 'Bash' || toolName === 'BashOutput') && result && typeof result === 'object') {
         const command = (toolInput as Record<string, unknown> | undefined)?.command as string | undefined;
         const r = result as Record<string, unknown>;
-        if (command && typeof r.stdout === 'string') {
+        if (command && typeof r.stdout === 'string' && !isRtkPrefixed(command)) {
             const compressed = rtkCompress(command, r.stdout, typeof r.stderr === 'string' ? r.stderr : '');
             result = { ...r, stdout: compressed.stdout, stderr: compressed.stderr };
         }

@@ -46,6 +46,10 @@ mac:
       to: uv
       filter:
         - "**/*"
+    - from: vendor/rtk/darwin-${arch}
+      to: rtk
+      filter:
+        - "**/*"
   icon: public/AppIcons/alma.icns
   identity: EFC178AB995E84BF989204E183F764BD8FCB9BB6
   notarize: true
@@ -71,6 +75,10 @@ win:
       to: uv
       filter:
         - "**/*"
+    - from: vendor/rtk/win32-${arch}
+      to: rtk
+      filter:
+        - "**/*"
   icon: public/AppIcons/alma.ico
   target:
     - target: nsis
@@ -90,6 +98,10 @@ linux:
         - "**/*"
     - from: vendor/uv/linux-${arch}
       to: uv
+      filter:
+        - "**/*"
+    - from: vendor/rtk/linux-${arch}
+      to: rtk
       filter:
         - "**/*"
   icon: public/AppIcons/alma.png
