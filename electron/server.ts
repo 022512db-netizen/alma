@@ -14930,9 +14930,20 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
             const threadId = req.query.threadId as string | undefined;
             const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+            const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : undefined;
 
-            const memories = memoryService.getAllMemories({ threadId, limit });
-            res.json(memories);
+            // If pagination params present, return paginated response
+            if (limit !== undefined || offset !== undefined) {
+                const pageLimit = limit || 20;
+                const pageOffset = offset || 0;
+                const items = memoryService.getAllMemories({ threadId, limit: pageLimit, offset: pageOffset });
+                const total = memoryService.getMemoryCount({ threadId });
+                res.json({ items, total, limit: pageLimit, offset: pageOffset });
+            } else {
+                // Legacy: return flat array for backward compatibility
+                const allMemories = memoryService.getAllMemories({ threadId });
+                res.json(allMemories);
+            }
         } catch (error: any) {
             console.error('Error getting memories:', error);
             res.status(500).json({

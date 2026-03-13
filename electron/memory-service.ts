@@ -645,7 +645,7 @@ export class MemoryService {
     }
 
     // Get all memories with optional filters
-    getAllMemories(options?: { threadId?: string; limit?: number }): Memory[] {
+    getAllMemories(options?: { threadId?: string; limit?: number; offset?: number }): Memory[] {
         if (!this.db) {
             throw new Error('MemoryService not initialized');
         }
@@ -656,10 +656,34 @@ export class MemoryService {
             query = query.where(eq(memories.threadId, options.threadId)) as any;
         }
 
-        return query
-            .orderBy(desc(memories.updatedAt))
-            .limit(options?.limit || 100)
-            .all();
+        let ordered = query.orderBy(desc(memories.updatedAt));
+
+        if (options?.offset) {
+            ordered = ordered.offset(options.offset) as any;
+        }
+
+        return ordered.limit(options?.limit || 100).all();
+    }
+
+    getMemoryCount(options?: { threadId?: string }): number {
+        if (!this.db) {
+            throw new Error('MemoryService not initialized');
+        }
+
+        if (options?.threadId) {
+            const result = this.db
+                .select({ count: sql<number>`count(*)` })
+                .from(memories)
+                .where(eq(memories.threadId, options.threadId))
+                .get();
+            return result?.count ?? 0;
+        }
+
+        const result = this.db
+            .select({ count: sql<number>`count(*)` })
+            .from(memories)
+            .get();
+        return result?.count ?? 0;
     }
 
     // Get memory by ID
