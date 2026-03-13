@@ -115,6 +115,7 @@ export class TelegramBot {
             imagePaths: string[];
             isGroup: boolean;
             mediaDir: string;
+            topicId?: number;
             timer: ReturnType<typeof setTimeout>;
         }
     > = new Map();
@@ -126,7 +127,8 @@ export class TelegramBot {
         username?: string,
         messageId?: number,
         voiceFileId?: string,
-        imagePaths?: string[]
+        imagePaths?: string[],
+        topicId?: number
     ) => void;
     private onCommand: (chatId: number, userId: number, command: string, args: string) => void;
 
@@ -141,7 +143,8 @@ export class TelegramBot {
                 username?: string,
                 messageId?: number,
                 voiceFileId?: string,
-                imagePaths?: string[]
+                imagePaths?: string[],
+                topicId?: number
             ) => void;
             onCommand: (chatId: number, userId: number, command: string, args: string) => void;
         }
@@ -309,7 +312,19 @@ export class TelegramBot {
         if (!group) return;
         this.mediaGroupBuffer.delete(groupId);
 
-        const { chatId, userId, username, messageId, caption: rawCaption, fwdPrefix, replyContext, replyPhotoPath, imagePaths, isGroup } = group;
+        const {
+            chatId,
+            userId,
+            username,
+            messageId,
+            caption: rawCaption,
+            fwdPrefix,
+            replyContext,
+            replyPhotoPath,
+            imagePaths,
+            isGroup,
+            topicId: groupTopicId,
+        } = group;
         const allImagePaths: string[] = [];
         if (replyPhotoPath) allImagePaths.push(replyPhotoPath);
         allImagePaths.push(...imagePaths);
@@ -333,7 +348,7 @@ export class TelegramBot {
         }
 
         console.log(`[TelegramBot] Flushing media_group ${groupId}: ${allImagePaths.length} images`);
-        this.onMessage(chatId, userId, caption, username, messageId, undefined, allImagePaths);
+        this.onMessage(chatId, userId, caption, username, messageId, undefined, allImagePaths, groupTopicId);
     }
 
     private async handleUpdate(update: TelegramUpdate): Promise<void> {
@@ -396,7 +411,10 @@ export class TelegramBot {
                     userId,
                     `[System: You were just invited to this group "${msg.chat.title}" (chatId: ${chatId}) by ${inviterName}. FIRST, run \`alma group context ${chatId}\` to get group info (description, pinned messages, admins, member list, and any recent chat logs). Use this to understand what the group is about. Then greet the group naturally — show you understand the vibe. If there's an ongoing conversation, comment on it or ask to catch up. Be casual, like a friend walking into a room.]`,
                     msg.from.username,
-                    msg.message_id
+                    msg.message_id,
+                    undefined,
+                    undefined,
+                    topicId
                 );
                 return;
             }
@@ -609,10 +627,11 @@ export class TelegramBot {
                     msg.from.username,
                     msg.message_id,
                     voiceFileId,
-                    allImagePaths
+                    allImagePaths,
+                    topicId
                 );
             } else {
-                this.onMessage(chatId, userId, replyContext || '', msg.from.username, msg.message_id, voiceFileId);
+                this.onMessage(chatId, userId, replyContext || '', msg.from.username, msg.message_id, voiceFileId, undefined, topicId);
             }
             return;
         }
@@ -665,6 +684,7 @@ export class TelegramBot {
                         imagePaths: [downloadedPath],
                         isGroup,
                         mediaDir,
+                        topicId,
                         timer,
                     });
                 }
@@ -692,7 +712,7 @@ export class TelegramBot {
                     msg.from.username
                 ).catch(() => {});
             }
-            this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, allImagePaths);
+            this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, allImagePaths, topicId);
             return;
         }
 
@@ -724,7 +744,7 @@ export class TelegramBot {
                             msg.from.username
                         ).catch(() => {});
                     }
-                    this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id);
+                    this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
                     return;
                 }
             } catch (err) {
@@ -732,7 +752,7 @@ export class TelegramBot {
             }
             const caption = msg.caption?.trim();
             if (caption) {
-                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id);
+                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
             }
             return;
         }
@@ -767,13 +787,13 @@ export class TelegramBot {
                     if (isImage) {
                         let text = caption || 'User sent an image file';
                         if (fwdPrefix) text = `${fwdPrefix} ${text}`;
-                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, [localPath]);
+                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, [localPath], topicId);
                     } else {
                         let text = caption
                             ? `${caption}\n\n[User sent a file: ${fileName}, saved to: ${localPath}]`
                             : `[User sent a file: ${fileName}, saved to: ${localPath}]`;
                         if (fwdPrefix) text = `${fwdPrefix} ${text}`;
-                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id);
+                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, undefined, topicId);
                     }
                     return;
                 }
@@ -782,7 +802,7 @@ export class TelegramBot {
             }
             const caption = msg.caption?.trim();
             if (caption) {
-                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id);
+                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
             }
             return;
         }
@@ -823,9 +843,9 @@ export class TelegramBot {
             if (sticker.set_name) this.autoIndexStickerSet(sticker.set_name).catch(() => {});
             const isStaticImage = !!stickerPath && !sticker.is_animated && !sticker.is_video;
             if (isStaticImage) {
-                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id, undefined, [stickerPath]);
+                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id, undefined, [stickerPath], topicId);
             } else {
-                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id);
+                this.onMessage(chatId, userId, stickerInfo, msg.from.username, msg.message_id, undefined, undefined, topicId);
             }
             return;
         }
@@ -883,7 +903,7 @@ export class TelegramBot {
                     msg.from.username
                 ).catch(() => {});
             }
-            this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, allImagePaths.length > 0 ? allImagePaths : undefined);
+            this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, allImagePaths.length > 0 ? allImagePaths : undefined, topicId);
         }
     }
 
@@ -922,10 +942,12 @@ export class TelegramBot {
 
         // If MarkdownV2 fails, retry as plain text (use the same prepared text)
         if (parseMode && !result.ok) {
-            const retry: TelegramSendResult = await this.apiCall('sendMessage', {
+            const retryBody: Record<string, unknown> = {
                 chat_id: chatId,
                 text: preparedText,
-            });
+            };
+            if (topicId) retryBody.message_thread_id = topicId;
+            const retry: TelegramSendResult = await this.apiCall('sendMessage', retryBody);
             return retry.ok && retry.result ? retry.result.message_id : null;
         }
         return null;
@@ -962,9 +984,9 @@ export class TelegramBot {
         return result.ok;
     }
 
-    async sendChatAction(chatId: number, action: string = 'typing'): Promise<void> {
+    async sendChatAction(chatId: number, action: string = 'typing', messageThreadId?: number): Promise<void> {
         const body: Record<string, unknown> = { chat_id: chatId, action };
-        const tid = this.activeTopicId.get(chatId);
+        const tid = messageThreadId || this.activeTopicId.get(chatId);
         if (tid) body.message_thread_id = tid;
         await this.apiCall('sendChatAction', body).catch(() => {});
     }
@@ -985,7 +1007,7 @@ export class TelegramBot {
     /**
      * Start a repeating typing indicator. Returns a stop function.
      */
-    startTypingLoop(chatId: number, intervalMs: number = 3000): () => void {
+    startTypingLoop(chatId: number, intervalMs: number = 3000, messageThreadId?: number): () => void {
         let stopped = false;
         const startTime = Date.now();
         const MAX_TYPING_MS = 10 * 60 * 1000; // 10 min safety cap
@@ -995,7 +1017,7 @@ export class TelegramBot {
                 clearInterval(timer);
                 return;
             }
-            this.sendChatAction(chatId, 'typing');
+            this.sendChatAction(chatId, 'typing', messageThreadId);
         };
         send();
         const timer = setInterval(send, intervalMs);
@@ -1293,13 +1315,13 @@ export class TelegramBot {
     /**
      * Send a voice message (OGG/Opus).
      */
-    async sendVoice(chatId: number, audioBuffer: Buffer, caption?: string): Promise<number | null> {
-        await this.sendChatAction(chatId, 'upload_voice');
+    async sendVoice(chatId: number, audioBuffer: Buffer, caption?: string, messageThreadId?: number): Promise<number | null> {
+        await this.sendChatAction(chatId, 'upload_voice', messageThreadId);
         const formData = new FormData();
         formData.append('chat_id', String(chatId));
         formData.append('voice', new Blob([audioBuffer], { type: 'audio/ogg' }), 'voice.ogg');
         if (caption) formData.append('caption', caption);
-        const tid = this.activeTopicId.get(chatId);
+        const tid = messageThreadId || this.activeTopicId.get(chatId);
         if (tid) formData.append('message_thread_id', String(tid));
 
         const resp = await networkFetch(this.apiUrl('sendVoice'), {
@@ -1313,8 +1335,8 @@ export class TelegramBot {
     /**
      * Send audio action indicator.
      */
-    async sendPhoto(chatId: number, photoPath: string, caption?: string): Promise<number | null> {
-        await this.sendChatAction(chatId, 'upload_photo');
+    async sendPhoto(chatId: number, photoPath: string, caption?: string, messageThreadId?: number): Promise<number | null> {
+        await this.sendChatAction(chatId, 'upload_photo', messageThreadId);
         const fileBuffer = fs.readFileSync(photoPath);
         const ext = path.extname(photoPath).toLowerCase();
         const mimeType = ext === '.png' ? 'image/png' : 'image/jpeg';
@@ -1322,7 +1344,7 @@ export class TelegramBot {
         formData.append('chat_id', String(chatId));
         formData.append('photo', new Blob([fileBuffer], { type: mimeType }), `photo${ext}`);
         if (caption) formData.append('caption', caption);
-        const tid = this.activeTopicId.get(chatId);
+        const tid = messageThreadId || this.activeTopicId.get(chatId);
         if (tid) formData.append('message_thread_id', String(tid));
 
         const resp = await networkFetch(this.apiUrl('sendPhoto'), {
@@ -1333,15 +1355,15 @@ export class TelegramBot {
         return result.ok && result.result ? result.result.message_id : null;
     }
 
-    async sendDocument(chatId: number, filePath: string, caption?: string): Promise<number | null> {
-        await this.sendChatAction(chatId, 'upload_document');
+    async sendDocument(chatId: number, filePath: string, caption?: string, messageThreadId?: number): Promise<number | null> {
+        await this.sendChatAction(chatId, 'upload_document', messageThreadId);
         const fileBuffer = fs.readFileSync(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();
         formData.append('chat_id', String(chatId));
         formData.append('document', new Blob([fileBuffer]), fileName);
         if (caption) formData.append('caption', caption);
-        const tid = this.activeTopicId.get(chatId);
+        const tid = messageThreadId || this.activeTopicId.get(chatId);
         if (tid) formData.append('message_thread_id', String(tid));
 
         const resp = await networkFetch(this.apiUrl('sendDocument'), {
@@ -1352,8 +1374,8 @@ export class TelegramBot {
         return result.ok && result.result ? result.result.message_id : null;
     }
 
-    async sendVideo(chatId: number, filePath: string, caption?: string): Promise<number | null> {
-        await this.sendChatAction(chatId, 'upload_video');
+    async sendVideo(chatId: number, filePath: string, caption?: string, messageThreadId?: number): Promise<number | null> {
+        await this.sendChatAction(chatId, 'upload_video', messageThreadId);
         const fileBuffer = fs.readFileSync(filePath);
         const fileName = path.basename(filePath);
         const formData = new FormData();
@@ -1361,7 +1383,7 @@ export class TelegramBot {
         formData.append('video', new Blob([fileBuffer]), fileName);
         if (caption) formData.append('caption', caption);
         formData.append('supports_streaming', 'true');
-        const tid = this.activeTopicId.get(chatId);
+        const tid = messageThreadId || this.activeTopicId.get(chatId);
         if (tid) formData.append('message_thread_id', String(tid));
 
         const resp = await networkFetch(this.apiUrl('sendVideo'), {
@@ -1391,8 +1413,11 @@ export class TelegramBot {
         return result.ok && result.result ? result.result.message_id : null;
     }
 
-    async sendRecordVoiceAction(chatId: number): Promise<void> {
-        await this.apiCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+    async sendRecordVoiceAction(chatId: number, messageThreadId?: number): Promise<void> {
+        const body: Record<string, unknown> = { chat_id: chatId, action: 'record_voice' };
+        const tid = messageThreadId || this.activeTopicId.get(chatId);
+        if (tid) body.message_thread_id = tid;
+        await this.apiCall('sendChatAction', body).catch(() => {});
     }
 
     /**
@@ -1745,6 +1770,7 @@ export class TelegramBot {
             const username = msg.from!.username;
             const messageId = msg.message_id;
             const voiceFileId = msg.voice?.file_id || msg.audio?.file_id;
+            const detectedTopicId = msg.message_thread_id;
 
             // Build consistent sender prefix for group messages
             const senderTag = username ? ` (@${username})` : '';
@@ -1756,7 +1782,7 @@ export class TelegramBot {
 
             if (voiceFileId) {
                 const imgs = replyPhotoPath ? [replyPhotoPath] : undefined;
-                this.onMessage(chatId, userId, replyContext || '', username, messageId, voiceFileId, imgs);
+                this.onMessage(chatId, userId, replyContext || '', username, messageId, voiceFileId, imgs, detectedTopicId);
             } else if (msg.photo && msg.photo.length > 0) {
                 // Handle photo messages from group chat detection queue
                 const largestPhoto = msg.photo[msg.photo.length - 1];
@@ -1773,15 +1799,15 @@ export class TelegramBot {
                         if (replyContext) caption = `${replyContext} ${caption}`;
                         caption = `${senderPrefix} ${caption}`;
                         const imgs = replyPhotoPath ? [replyPhotoPath, localPath] : [localPath];
-                        this.onMessage(chatId, userId, caption, username, messageId, undefined, imgs);
+                        this.onMessage(chatId, userId, caption, username, messageId, undefined, imgs, detectedTopicId);
                     } else {
                         const prefixedText = `${senderPrefix} ${text || '[sent a photo but download failed]'}`;
-                        this.onMessage(chatId, userId, prefixedText, username, messageId);
+                        this.onMessage(chatId, userId, prefixedText, username, messageId, undefined, undefined, detectedTopicId);
                     }
                 } catch (err) {
                     console.error('[TelegramBot] Failed to download group photo:', err);
                     const prefixedText = `${senderPrefix} ${text || '[sent a photo but download failed]'}`;
-                    this.onMessage(chatId, userId, prefixedText, username, messageId);
+                    this.onMessage(chatId, userId, prefixedText, username, messageId, undefined, undefined, detectedTopicId);
                 }
             } else if (msg.video || msg.video_note) {
                 // Handle video messages from group chat detection queue
@@ -1796,12 +1822,12 @@ export class TelegramBot {
                         fs.writeFileSync(localPath, buffer);
                         let vidText = msg.caption?.trim() || 'User sent a video';
                         vidText = `${senderPrefix} ${vidText}\n\n[Video saved at: ${localPath}]`;
-                        this.onMessage(chatId, userId, vidText, username, messageId);
+                        this.onMessage(chatId, userId, vidText, username, messageId, undefined, undefined, detectedTopicId);
                     }
                 } catch (err) {
                     console.error('[TelegramBot] Failed to download group video:', err);
                     const prefixedText = `${senderPrefix} ${text || '[sent a video but download failed]'}`;
-                    this.onMessage(chatId, userId, prefixedText, username, messageId);
+                    this.onMessage(chatId, userId, prefixedText, username, messageId, undefined, undefined, detectedTopicId);
                 }
             } else if (msg.document) {
                 // Handle document messages from group chat detection queue
@@ -1823,7 +1849,8 @@ export class TelegramBot {
                             username,
                             messageId,
                             undefined,
-                            localPath.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/i) ? [localPath] : undefined
+                            localPath.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/i) ? [localPath] : undefined,
+                            detectedTopicId
                         );
                     }
                 } catch (err) {
@@ -1838,7 +1865,7 @@ export class TelegramBot {
                 // This handles the case where a user sends photos then follows up with text
                 const recentImages = this.collectRecentGroupImages(chatId, 60_000);
                 const allImgs = [...(replyPhotoPath ? [replyPhotoPath] : []), ...recentImages];
-                this.onMessage(chatId, userId, prefixedText, username, messageId, undefined, allImgs.length > 0 ? allImgs : undefined);
+                this.onMessage(chatId, userId, prefixedText, username, messageId, undefined, allImgs.length > 0 ? allImgs : undefined, detectedTopicId);
             }
         } else {
             // Track as skipped

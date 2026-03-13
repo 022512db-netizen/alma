@@ -38,6 +38,7 @@ interface ActiveGeneration {
     chatId: number;
     threadId: string;
     userMessageId?: number;
+    topicId?: number; // Forum topic thread ID — stored per-generation to avoid cross-topic replies
     accumulatedText: string;
     toolStatus: string[];
     completed: boolean;
@@ -176,8 +177,8 @@ export class MessageBridge {
 
         this.bot = new TelegramBot(this.settings.botToken, {
             allowedUserIds: this.settings.allowedUserIds,
-            onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths) =>
-                this.handleMessage(chatId, userId, text, username, messageId, voiceFileId, imagePaths),
+            onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId) =>
+                this.handleMessage(chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
         });
 
@@ -233,36 +234,36 @@ export class MessageBridge {
         return this.bot.sendMessage(chatId, text);
     }
 
-    async sendGroupPhoto(chatId: number, photoPath: string, caption?: string): Promise<number | null> {
+    async sendGroupPhoto(chatId: number, photoPath: string, caption?: string, messageThreadId?: number): Promise<number | null> {
         if (!this.bot) return null;
-        const msgId = await this.bot.sendPhoto(chatId, photoPath, caption);
+        const msgId = await this.bot.sendPhoto(chatId, photoPath, caption, messageThreadId);
         const msgTag = msgId ? ` [msg:${msgId}]` : '';
         this.bot.addToGroupHistory(chatId, 'Alma', `${msgTag} ${caption || '[photo]'}`, true);
         this.logSentMessageId(chatId, msgId, 'photo');
         return msgId;
     }
 
-    async sendGroupDocument(chatId: number, filePath: string, caption?: string): Promise<number | null> {
+    async sendGroupDocument(chatId: number, filePath: string, caption?: string, messageThreadId?: number): Promise<number | null> {
         if (!this.bot) return null;
-        const msgId = await this.bot.sendDocument(chatId, filePath, caption);
+        const msgId = await this.bot.sendDocument(chatId, filePath, caption, messageThreadId);
         const msgTag = msgId ? ` [msg:${msgId}]` : '';
         this.bot.addToGroupHistory(chatId, 'Alma', `${msgTag} ${caption || '[document]'}`, true);
         this.logSentMessageId(chatId, msgId, 'document');
         return msgId;
     }
 
-    async sendGroupVoice(chatId: number, audioBuffer: Buffer, caption?: string): Promise<number | null> {
+    async sendGroupVoice(chatId: number, audioBuffer: Buffer, caption?: string, messageThreadId?: number): Promise<number | null> {
         if (!this.bot) return null;
-        const msgId = await this.bot.sendVoice(chatId, audioBuffer, caption);
+        const msgId = await this.bot.sendVoice(chatId, audioBuffer, caption, messageThreadId);
         const msgTag = msgId ? ` [msg:${msgId}]` : '';
         this.bot.addToGroupHistory(chatId, 'Alma', `${msgTag} ${caption || '[voice]'}`, true);
         this.logSentMessageId(chatId, msgId, 'voice');
         return msgId;
     }
 
-    async sendGroupVideo(chatId: number, filePath: string, caption?: string): Promise<number | null> {
+    async sendGroupVideo(chatId: number, filePath: string, caption?: string, messageThreadId?: number): Promise<number | null> {
         if (!this.bot) return null;
-        const msgId = await this.bot.sendVideo(chatId, filePath, caption);
+        const msgId = await this.bot.sendVideo(chatId, filePath, caption, messageThreadId);
         const msgTag = msgId ? ` [msg:${msgId}]` : '';
         this.bot.addToGroupHistory(chatId, 'Alma', `${msgTag} ${caption || '[video]'}`, true);
         this.logSentMessageId(chatId, msgId, 'video');
@@ -347,7 +348,8 @@ export class MessageBridge {
         username?: string,
         userMessageId?: number,
         voiceFileId?: string,
-        imagePaths?: string[]
+        imagePaths?: string[],
+        topicId?: number
     ): Promise<void> {
         debugLog('[MessageBridge] handleMessage called', { chatId, userId, text, username, userMessageId, voiceFileId });
         // Record message for fatigue tracking
@@ -362,10 +364,10 @@ export class MessageBridge {
             let isVoiceInput = false;
             if (voiceFileId && !text) {
                 isVoiceInput = true;
-                await this.bot?.sendChatAction(chatId, 'typing');
+                await this.bot?.sendChatAction(chatId, 'typing', topicId);
                 const transcribed = await this.transcribeVoice(voiceFileId);
                 if (!transcribed) {
-                    await this.bot?.sendMessage(chatId, '❌ 语音识别失败，请重试');
+                    await this.bot?.sendMessage(chatId, '❌ 语音识别失败，请重试', undefined, undefined, topicId);
                     return;
                 }
                 text = transcribed;
@@ -483,10 +485,10 @@ export class MessageBridge {
                 const bridge = this; // eslint-disable-line @typescript-eslint/no-this-alias
                 setPendingSendVoiceCallback(async (voiceText: string) => {
                     try {
-                        await bot?.sendRecordVoiceAction(chatId);
+                        await bot?.sendRecordVoiceAction(chatId, topicId);
                         const audioBuffer = await bridge.textToSpeech(voiceText);
                         if (audioBuffer) {
-                            await bot?.sendVoice(chatId, audioBuffer);
+                            await bot?.sendVoice(chatId, audioBuffer, undefined, topicId);
                             // Mark that voice was already sent by tool — skip auto TTS in handleGenerationCompleted
                             const gen = bridge.activeGenerations.get(threadId);
                             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -507,7 +509,7 @@ export class MessageBridge {
             }
 
             // Start continuous typing indicator (no "Thinking..." message needed)
-            const stopTyping = this.bot?.startTypingLoop(chatId) ?? (() => {});
+            const stopTyping = this.bot?.startTypingLoop(chatId, undefined, topicId) ?? (() => {});
 
             // Clear dedup guard for this thread so generation_completed won't be skipped
             this.recentlySentThreads.delete(threadId);
@@ -519,6 +521,7 @@ export class MessageBridge {
                 chatId,
                 threadId,
                 userMessageId,
+                topicId,
                 userMessageText: text,
                 accumulatedText: '',
                 toolStatus: [],
@@ -568,7 +571,7 @@ export class MessageBridge {
                             const cleanedText = recovered;
                             if (cleanedText) {
                                 const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
-                                await this.bot?.sendMessage(chatId, truncated).catch(() => {});
+                                await this.bot?.sendMessage(chatId, truncated, undefined, undefined, topicId).catch(() => {});
                                 return;
                             }
                         }
@@ -578,7 +581,7 @@ export class MessageBridge {
                 }
                 // Before giving up, check for generated images (e.g., nano-banana file parts)
                 try {
-                    const sentImages = await this.sendGeneratedImages(chatId, threadId);
+                    const sentImages = await this.sendGeneratedImages(chatId, threadId, undefined, topicId);
                     if (sentImages) {
                         debugLog('[MessageBridge] Timeout recovery: sent generated images from DB');
                         return;
@@ -588,7 +591,7 @@ export class MessageBridge {
                 }
                 // If recovery failed or no text/images, send timeout message (only in private chats)
                 if (chatId > 0) {
-                    await this.bot?.sendMessage(chatId, '⏰ 响应超时，请重试。').catch(() => {});
+                    await this.bot?.sendMessage(chatId, '⏰ 响应超时，请重试。', undefined, undefined, topicId).catch(() => {});
                 }
             }, 30_000); // Check every 30s
 
@@ -610,7 +613,7 @@ export class MessageBridge {
 
             if (!model) {
                 stopTyping();
-                await this.bot?.sendMessage(chatId, '❌ 未配置模型，请在 Alma 设置中选择默认模型');
+                await this.bot?.sendMessage(chatId, '❌ 未配置模型，请在 Alma 设置中选择默认模型', undefined, undefined, topicId);
                 this.activeGenerations.delete(threadId);
                 return;
             }
@@ -971,17 +974,17 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 } catch (err) {
                     debugLog('[MessageBridge] WS send error:', err);
                     stopTyping();
-                    if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 发送消息失败，请重试').catch(() => {});
+                    if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 发送消息失败，请重试', undefined, undefined, topicId).catch(() => {});
                     this.activeGenerations.delete(threadId);
                 }
             } else {
                 stopTyping();
-                if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 内部连接错误，请重试');
+                if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 内部连接错误，请重试', undefined, undefined, topicId);
                 this.activeGenerations.delete(threadId);
             }
         } catch (err) {
             debugLog('[MessageBridge] handleMessage error:', err instanceof Error ? err.stack || err.message : err);
-            if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 出错了，请重试').catch(() => {});
+            if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 出错了，请重试', undefined, undefined, topicId).catch(() => {});
         }
     }
 
@@ -1160,7 +1163,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     // Send accumulated text so far as early feedback (e.g. "好的，让我看看")
                     const earlyText = gen.accumulatedText.trim();
                     if (earlyText) {
-                        this.bot?.sendMessage(gen.chatId, earlyText).catch(() => {});
+                        this.bot?.sendMessage(gen.chatId, earlyText, undefined, undefined, gen.topicId).catch(() => {});
                         gen.earlySentText = earlyText;
                         // Keep accumulatedText in sync to avoid leading-char drops when later stripping earlySentText.
                         // Early send happens without waiting for sendMessage() resolution.
@@ -1363,7 +1366,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             // If delivery timed out or failed, try to send a simple text fallback
             if (gen.accumulatedText?.trim()) {
                 const fallbackText = gen.accumulatedText.length > 4000 ? gen.accumulatedText.substring(0, 4000) + '\n\n... (truncated)' : gen.accumulatedText;
-                await this.bot?.sendMessage(gen.chatId, fallbackText).catch(() => {});
+                await this.bot?.sendMessage(gen.chatId, fallbackText, undefined, undefined, gen.topicId).catch(() => {});
             }
         } finally {
             this.activeGenerations.delete(data.threadId);
@@ -1523,7 +1526,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             if (rawSegments.length >= 2 && rawSegments.length <= 3) {
                 for (let i = 0; i < rawSegments.length; i++) {
                     const msgReplyTo = i === 0 ? replyTo : undefined;
-                    const segMsgId = await this.bot?.sendMessage(gen.chatId, rawSegments[i], undefined, msgReplyTo);
+                    const segMsgId = await this.bot?.sendMessage(gen.chatId, rawSegments[i], undefined, msgReplyTo, gen.topicId);
                     if (segMsgId) this.logSentMessageId(gen.chatId, segMsgId, 'text');
                     if (i < rawSegments.length - 1) {
                         await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 1500));
@@ -1534,7 +1537,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         }
 
         // Default: send as single message
-        const msgId = await this.bot?.sendMessage(gen.chatId, text, undefined, replyTo);
+        const msgId = await this.bot?.sendMessage(gen.chatId, text, undefined, replyTo, gen.topicId);
         if (msgId) this.logSentMessageId(gen.chatId, msgId, 'text');
     }
 
@@ -1545,10 +1548,10 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         const sentFilePaths = new Set<string>();
 
         // Always check DB for generated image parts (e.g., nano-banana returns file parts alongside text)
-        await this.sendGeneratedImages(gen.chatId, threadId, sentFilePaths);
+        await this.sendGeneratedImages(gen.chatId, threadId, sentFilePaths, gen.topicId);
 
         // Also check tool results for image file paths (e.g., `alma image generate` outputs paths in tool results)
-        await this.sendFilesFromToolResults(gen.chatId, threadId, sentFilePaths);
+        await this.sendFilesFromToolResults(gen.chatId, threadId, sentFilePaths, gen.topicId);
 
         if (gen.accumulatedText) {
             // Check if AI already sent messages to this chat via tool calls (alma group send / alma dm)
@@ -1659,11 +1662,11 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
                 if (isSpeakable) {
                     try {
-                        await this.bot?.sendRecordVoiceAction(gen.chatId);
+                        await this.bot?.sendRecordVoiceAction(gen.chatId, gen.topicId);
                         const audioBuffer = await this.textToSpeech(cleanedText);
                         debugLog('[MessageBridge] TTS result:', audioBuffer ? `${audioBuffer.length} bytes` : 'null');
                         if (audioBuffer) {
-                            const voiceMsgId = await this.sendGroupVoice(gen.chatId, audioBuffer);
+                            const voiceMsgId = await this.sendGroupVoice(gen.chatId, audioBuffer, undefined, gen.topicId);
                             debugLog('[MessageBridge] Voice sent successfully, msgId:', voiceMsgId);
                         }
                     } catch (err) {
@@ -1698,7 +1701,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
      * Check DB for generated image file parts in the latest assistant message and send the first one as a Telegram photo.
      * Sets gen._sentGeneratedImages = true if an image was sent.
      */
-    private async sendGeneratedImages(chatId: number, threadId: string, sentImagePaths?: Set<string>): Promise<boolean> {
+    private async sendGeneratedImages(chatId: number, threadId: string, sentImagePaths?: Set<string>, messageThreadId?: number): Promise<boolean> {
         try {
             const latestMsgs = databaseService.getMessagesByThreadId(threadId);
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1727,7 +1730,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             const tmpPath = path.join(os.tmpdir(), `alma-gen-${Date.now()}.${ext}`);
             fs.writeFileSync(tmpPath, Buffer.from(match[1], 'base64'));
             debugLog(`[MessageBridge] Sending generated image: ${tmpPath} (${firstImagePart.mediaType})`);
-            await this.sendGroupPhoto(chatId, tmpPath);
+            await this.sendGroupPhoto(chatId, tmpPath, undefined, messageThreadId);
             sentImagePaths?.add(tmpPath);
             setTimeout(() => {
                 try {
@@ -1752,7 +1755,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
      * This catches cases where `alma image generate` outputs a path in tool result but the AI
      * doesn't include it in its text reply.
      */
-    private async sendFilesFromToolResults(chatId: number, threadId: string, sentFilePaths?: Set<string>): Promise<void> {
+    private async sendFilesFromToolResults(chatId: number, threadId: string, sentFilePaths?: Set<string>, messageThreadId?: number): Promise<void> {
         try {
             const fs = await import('fs');
             const pathMod = await import('path');
@@ -1801,10 +1804,10 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                     try {
                         if (IMAGE_EXTS.has(ext)) {
                             debugLog(`[MessageBridge] Sending image from tool result: ${filePath}`);
-                            await this.sendGroupPhoto(chatId, filePath);
+                            await this.sendGroupPhoto(chatId, filePath, undefined, messageThreadId);
                         } else if (VIDEO_EXTS.has(ext)) {
                             debugLog(`[MessageBridge] Sending video from tool result: ${filePath}`);
-                            await this.sendGroupVideo(chatId, filePath);
+                            await this.sendGroupVideo(chatId, filePath, undefined, messageThreadId);
                         } else if (AUDIO_EXTS.has(ext)) {
                             // Send audio as voice bubble (OGG/Opus) instead of file attachment
                             debugLog(`[MessageBridge] Sending audio as voice from tool result: ${filePath}`);
@@ -1813,16 +1816,16 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                                 const tmpOgg = `/tmp/alma-voice-${Date.now()}.ogg`;
                                 execFileSync('ffmpeg', ['-i', filePath, '-c:a', 'libopus', '-b:a', '64k', '-y', tmpOgg], { timeout: 30000 });
                                 const oggBuf = fs.readFileSync(tmpOgg);
-                                await this.bot?.sendVoice(chatId, oggBuf);
+                                await this.bot?.sendVoice(chatId, oggBuf, undefined, messageThreadId);
                                 fs.unlinkSync(tmpOgg);
                             } catch {
                                 // Fallback: try sending raw file as voice
                                 const buf = fs.readFileSync(filePath);
-                                await this.bot?.sendVoice(chatId, buf);
+                                await this.bot?.sendVoice(chatId, buf, undefined, messageThreadId);
                             }
                         } else {
                             debugLog(`[MessageBridge] Sending document from tool result: ${filePath}`);
-                            await this.sendGroupDocument(chatId, filePath);
+                            await this.sendGroupDocument(chatId, filePath, undefined, messageThreadId);
                         }
                         sentPaths.add(filePath);
                         sentFilePaths?.add(filePath);
@@ -1932,6 +1935,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                             chatId: gen.chatId,
                             threadId: data.threadId,
                             userMessageId: gen.userMessageId,
+                            topicId: gen.topicId,
                             accumulatedText: '',
                             toolStatus: [],
                             completed: false,
@@ -2079,16 +2083,16 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                         const cleanedText = recovered;
                         if (cleanedText) {
                             const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
-                            await this.bot?.sendMessage(gen.chatId, truncated).catch(() => {});
+                            await this.bot?.sendMessage(gen.chatId, truncated, undefined, undefined, gen.topicId).catch(() => {});
                         }
                     } else {
                         // Check for generated images
-                        await this.sendGeneratedImages(gen.chatId, threadId);
+                        await this.sendGeneratedImages(gen.chatId, threadId, undefined, gen.topicId);
                     }
                 }
             } catch (err) {
                 debugLog('[MessageBridge] Tool-wait recovery error:', err);
-                await this.bot?.sendMessage(gen.chatId, '⚠️ 工具执行后恢复失败，请重试。').catch(() => {});
+                await this.bot?.sendMessage(gen.chatId, '⚠️ 工具执行后恢复失败，请重试。', undefined, undefined, gen.topicId).catch(() => {});
             }
             // Mark as recently sent BEFORE cleanup to prevent duplicate sends from generation_completed fallback
             this.recentlySentThreads.add(threadId);
@@ -2109,7 +2113,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             if (gen.generationTimer) clearInterval(gen.generationTimer);
             // Send partial text if available, otherwise send error
             const text = gen.accumulatedText?.trim() ? `${gen.accumulatedText.trim()}\n\n⚠️ ${reason}` : `⚠️ ${reason}`;
-            this.bot?.sendMessage(gen.chatId, text).catch(() => {});
+            this.bot?.sendMessage(gen.chatId, text, undefined, undefined, gen.topicId).catch(() => {});
             this.activeGenerations.delete(threadId);
         }
     }
