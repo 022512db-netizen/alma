@@ -646,7 +646,7 @@ export class CronService {
         const activeGen = this.activeIsolatedGenerations.get(job.id);
         if (activeGen) {
             const ageMs = Date.now() - activeGen.startedAt;
-            const MAX_JOB_AGE_MS = 5 * 60 * 1000; // 5 minutes hard cap per job execution
+            const MAX_JOB_AGE_MS = 8 * 60 * 1000; // 8 minutes hard cap per job execution
             if (ageMs < MAX_JOB_AGE_MS) {
                 // Still within time limit — genuinely running
                 return;
