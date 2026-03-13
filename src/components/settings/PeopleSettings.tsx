@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -142,52 +143,6 @@ export function PeopleSettings(_props: { settings?: unknown; onUpdate?: unknown 
 
     const filtered = people.filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
-    const PlatformBadges = ({ fm }: { fm: PersonProfile['frontmatter'] }) => (
-        <div className="flex gap-1.5 flex-wrap">
-            {fm.telegram_id && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                    <Send size={10} /> TG
-                </span>
-            )}
-            {(fm.discord_id || fm.discord_username) && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                    <MessageCircle size={10} /> Discord
-                </span>
-            )}
-            {fm.feishu_id && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-green-500/10 text-green-600 dark:text-green-400 border border-green-500/20">
-                    <MessageCircle size={10} /> Feishu
-                </span>
-            )}
-            {fm.username && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-gray-500/10 text-gray-600 dark:text-gray-400 border border-gray-500/20">
-                    @{fm.username}
-                </span>
-            )}
-        </div>
-    );
-
-    const AvatarThumbnail = ({ person }: { person: PersonProfile }) => (
-        <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center overflow-hidden shrink-0">
-            {person.hasAvatar && baseURL ? (
-                <img
-                    src={`${baseURL}/api/people/${encodeURIComponent(person.name)}/avatar?t=${Date.now()}`}
-                    alt={person.name}
-                    className="w-full h-full object-cover"
-                    onError={e => {
-                        (e.target as HTMLImageElement).style.display = 'none';
-                    }}
-                />
-            ) : (
-                <span className="text-sm font-medium text-muted-foreground">{person.name.charAt(0).toUpperCase()}</span>
-            )}
-        </div>
-    );
-
-    // Note: avatar GET endpoint doesn't exist in our routes — we serve it as static.
-    // Actually let me add a simple static serve. For now avatars use the upload endpoint.
-    // We'll just show initials if no dedicated GET route. Let me fix this.
-
     return (
         <div className="space-y-6">
             {/* Header */}
@@ -239,109 +194,20 @@ export function PeopleSettings(_props: { settings?: unknown; onUpdate?: unknown 
                         <p className="text-muted-foreground">{searchQuery ? 'No people match your search' : 'No people profiles yet'}</p>
                     </div>
                 ) : (
-                    <div className="space-y-2">
-                        {filtered.map(person => {
-                            const isExpanded = expandedPerson === person.name;
-                            const isEditing = editingPerson?.name === person.name && !isNew;
-                            return (
-                                <div key={person.name} className="border rounded-lg overflow-hidden">
-                                    {/* Row header */}
-                                    <button
-                                        className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-muted/50 transition-colors"
-                                        onClick={() => {
-                                            setExpandedPerson(isExpanded ? null : person.name);
-                                            if (isEditing) {
-                                                setEditingPerson(null);
-                                            }
-                                        }}
-                                    >
-                                        {isExpanded ? (
-                                            <ChevronDown size={16} className="text-muted-foreground shrink-0" />
-                                        ) : (
-                                            <ChevronRight size={16} className="text-muted-foreground shrink-0" />
-                                        )}
-                                        <AvatarThumbnail person={person} />
-                                        <div className="flex-1 min-w-0">
-                                            <div className="font-medium text-sm">{person.name}</div>
-                                            <PlatformBadges fm={person.frontmatter} />
-                                        </div>
-                                    </button>
-
-                                    {/* Expanded content */}
-                                    {isExpanded && (
-                                        <div className="px-4 pb-4 border-t">
-                                            {isEditing ? (
-                                                <div className="pt-4">
-                                                    <PersonForm
-                                                        person={editingPerson!}
-                                                        onChange={setEditingPerson}
-                                                        isNew={false}
-                                                        onSave={savePerson}
-                                                        onCancel={() => setEditingPerson(null)}
-                                                        onAvatarUpload={file => handleAvatarUpload(person.name, file)}
-                                                        onAvatarDelete={() => handleDeleteAvatar(person.name)}
-                                                        hasAvatar={person.hasAvatar}
-                                                    />
-                                                </div>
-                                            ) : (
-                                                <div className="pt-4 space-y-3">
-                                                    {/* Info display */}
-                                                    <div className="grid grid-cols-2 gap-2 text-sm">
-                                                        {person.frontmatter.telegram_id && (
-                                                            <div>
-                                                                <span className="text-muted-foreground">Telegram ID:</span>{' '}
-                                                                <span className="font-mono">{person.frontmatter.telegram_id}</span>
-                                                            </div>
-                                                        )}
-                                                        {person.frontmatter.discord_id && (
-                                                            <div>
-                                                                <span className="text-muted-foreground">Discord ID:</span>{' '}
-                                                                <span className="font-mono">{person.frontmatter.discord_id}</span>
-                                                            </div>
-                                                        )}
-                                                        {person.frontmatter.discord_username && (
-                                                            <div>
-                                                                <span className="text-muted-foreground">Discord Username:</span>{' '}
-                                                                <span className="font-mono">{person.frontmatter.discord_username}</span>
-                                                            </div>
-                                                        )}
-                                                        {person.frontmatter.feishu_id && (
-                                                            <div>
-                                                                <span className="text-muted-foreground">Feishu ID:</span>{' '}
-                                                                <span className="font-mono">{person.frontmatter.feishu_id}</span>
-                                                            </div>
-                                                        )}
-                                                        {person.frontmatter.username && (
-                                                            <div>
-                                                                <span className="text-muted-foreground">Username:</span>{' '}
-                                                                <span className="font-mono">{person.frontmatter.username}</span>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    {person.content && (
-                                                        <div className="text-sm whitespace-pre-wrap bg-muted/30 rounded-md p-3">{person.content}</div>
-                                                    )}
-                                                    <div className="flex gap-2 pt-2">
-                                                        <Button size="sm" variant="outline" onClick={() => startEdit(person)}>
-                                                            Edit
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="outline"
-                                                            className="text-destructive hover:text-destructive"
-                                                            onClick={() => setDeleteTarget(person.name)}
-                                                        >
-                                                            <Trash2 size={14} className="mr-1" /> Delete
-                                                        </Button>
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
+                    <VirtualizedPeopleList
+                        filtered={filtered}
+                        expandedPerson={expandedPerson}
+                        setExpandedPerson={setExpandedPerson}
+                        editingPerson={editingPerson}
+                        setEditingPerson={setEditingPerson}
+                        isNew={isNew}
+                        savePerson={savePerson}
+                        startEdit={startEdit}
+                        setDeleteTarget={setDeleteTarget}
+                        handleAvatarUpload={handleAvatarUpload}
+                        handleDeleteAvatar={handleDeleteAvatar}
+                        baseURL={baseURL}
+                    />
                 )}
             </Card>
 
@@ -365,6 +231,223 @@ export function PeopleSettings(_props: { settings?: unknown; onUpdate?: unknown 
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+        </div>
+    );
+}
+
+// --- Virtualized list sub-component ---
+
+function VirtualizedPeopleList({
+    filtered,
+    expandedPerson,
+    setExpandedPerson,
+    editingPerson,
+    setEditingPerson,
+    isNew,
+    savePerson,
+    startEdit,
+    setDeleteTarget,
+    handleAvatarUpload,
+    handleDeleteAvatar,
+    baseURL,
+}: {
+    filtered: PersonProfile[];
+    expandedPerson: string | null;
+    setExpandedPerson: (name: string | null) => void;
+    editingPerson: PersonProfile | null;
+    setEditingPerson: (p: PersonProfile | null) => void;
+    isNew: boolean;
+    savePerson: () => void;
+    startEdit: (p: PersonProfile) => void;
+    setDeleteTarget: (name: string | null) => void;
+    handleAvatarUpload: (name: string, file: File) => void;
+    handleDeleteAvatar: (name: string) => void;
+    baseURL: string | null;
+}) {
+    const parentRef = useRef<HTMLDivElement>(null);
+
+    const virtualizer = useVirtualizer({
+        count: filtered.length,
+        getScrollElement: () => parentRef.current,
+        estimateSize: index => {
+            const person = filtered[index];
+            // Expanded rows are taller
+            if (expandedPerson === person?.name) return 400;
+            return 56; // collapsed row height
+        },
+        overscan: 10,
+    });
+
+    // Re-measure when expanded person changes
+    useEffect(() => {
+        virtualizer.measure();
+    }, [expandedPerson, editingPerson, virtualizer]);
+
+    const PlatformBadgesInline = ({ fm }: { fm: PersonProfile['frontmatter'] }) => (
+        <div className="flex gap-1.5 flex-wrap">
+            {fm.telegram_id && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                    <Send size={10} /> TG
+                </span>
+            )}
+            {(fm.discord_id || fm.discord_username) && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                    <MessageCircle size={10} /> Discord
+                </span>
+            )}
+            {fm.feishu_id && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-green-500/10 text-green-600 dark:text-green-400 border border-green-500/20">
+                    <MessageCircle size={10} /> Feishu
+                </span>
+            )}
+            {fm.username && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-gray-500/10 text-gray-600 dark:text-gray-400 border border-gray-500/20">
+                    @{fm.username}
+                </span>
+            )}
+        </div>
+    );
+
+    const AvatarThumb = ({ person }: { person: PersonProfile }) => (
+        <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center overflow-hidden shrink-0">
+            {person.hasAvatar && baseURL ? (
+                <img
+                    src={`${baseURL}/api/people/${encodeURIComponent(person.name)}/avatar?t=${Date.now()}`}
+                    alt={person.name}
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                    onError={e => {
+                        (e.target as HTMLImageElement).style.display = 'none';
+                    }}
+                />
+            ) : (
+                <span className="text-sm font-medium text-muted-foreground">{person.name.charAt(0).toUpperCase()}</span>
+            )}
+        </div>
+    );
+
+    return (
+        <div ref={parentRef} className="max-h-[600px] overflow-auto">
+            <div
+                style={{
+                    height: `${virtualizer.getTotalSize()}px`,
+                    width: '100%',
+                    position: 'relative',
+                }}
+            >
+                {virtualizer.getVirtualItems().map(virtualRow => {
+                    const person = filtered[virtualRow.index];
+                    if (!person) return null;
+                    const isExpanded = expandedPerson === person.name;
+                    const isEditing = editingPerson?.name === person.name && !isNew;
+
+                    return (
+                        <div
+                            key={person.name}
+                            data-index={virtualRow.index}
+                            ref={virtualizer.measureElement}
+                            style={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                width: '100%',
+                                transform: `translateY(${virtualRow.start}px)`,
+                            }}
+                        >
+                            <div className="border rounded-lg overflow-hidden mb-2">
+                                <button
+                                    className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-muted/50 transition-colors"
+                                    onClick={() => {
+                                        setExpandedPerson(isExpanded ? null : person.name);
+                                        if (isEditing) setEditingPerson(null);
+                                    }}
+                                >
+                                    {isExpanded ? (
+                                        <ChevronDown size={16} className="text-muted-foreground shrink-0" />
+                                    ) : (
+                                        <ChevronRight size={16} className="text-muted-foreground shrink-0" />
+                                    )}
+                                    <AvatarThumb person={person} />
+                                    <div className="flex-1 min-w-0">
+                                        <div className="font-medium text-sm">{person.name}</div>
+                                        <PlatformBadgesInline fm={person.frontmatter} />
+                                    </div>
+                                </button>
+
+                                {isExpanded && (
+                                    <div className="px-4 pb-4 border-t">
+                                        {isEditing ? (
+                                            <div className="pt-4">
+                                                <PersonForm
+                                                    person={editingPerson!}
+                                                    onChange={setEditingPerson}
+                                                    isNew={false}
+                                                    onSave={savePerson}
+                                                    onCancel={() => setEditingPerson(null)}
+                                                    onAvatarUpload={file => handleAvatarUpload(person.name, file)}
+                                                    onAvatarDelete={() => handleDeleteAvatar(person.name)}
+                                                    hasAvatar={person.hasAvatar}
+                                                />
+                                            </div>
+                                        ) : (
+                                            <div className="pt-4 space-y-3">
+                                                <div className="grid grid-cols-2 gap-2 text-sm">
+                                                    {person.frontmatter.telegram_id && (
+                                                        <div>
+                                                            <span className="text-muted-foreground">Telegram ID:</span>{' '}
+                                                            <span className="font-mono">{person.frontmatter.telegram_id}</span>
+                                                        </div>
+                                                    )}
+                                                    {person.frontmatter.discord_id && (
+                                                        <div>
+                                                            <span className="text-muted-foreground">Discord ID:</span>{' '}
+                                                            <span className="font-mono">{person.frontmatter.discord_id}</span>
+                                                        </div>
+                                                    )}
+                                                    {person.frontmatter.discord_username && (
+                                                        <div>
+                                                            <span className="text-muted-foreground">Discord Username:</span>{' '}
+                                                            <span className="font-mono">{person.frontmatter.discord_username}</span>
+                                                        </div>
+                                                    )}
+                                                    {person.frontmatter.feishu_id && (
+                                                        <div>
+                                                            <span className="text-muted-foreground">Feishu ID:</span>{' '}
+                                                            <span className="font-mono">{person.frontmatter.feishu_id}</span>
+                                                        </div>
+                                                    )}
+                                                    {person.frontmatter.username && (
+                                                        <div>
+                                                            <span className="text-muted-foreground">Username:</span>{' '}
+                                                            <span className="font-mono">{person.frontmatter.username}</span>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                {person.content && (
+                                                    <div className="text-sm whitespace-pre-wrap bg-muted/30 rounded-md p-3">{person.content}</div>
+                                                )}
+                                                <div className="flex gap-2 pt-2">
+                                                    <Button size="sm" variant="outline" onClick={() => startEdit(person)}>
+                                                        Edit
+                                                    </Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="text-destructive hover:text-destructive"
+                                                        onClick={() => setDeleteTarget(person.name)}
+                                                    >
+                                                        <Trash2 size={14} className="mr-1" /> Delete
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
         </div>
     );
 }
