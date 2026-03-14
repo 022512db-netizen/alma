@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
 import { Loader2 } from 'lucide-react';
 import { assembleShellDocument, assembleDocument, LOADING_PHRASES } from './assemble-document';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 
 export interface WidgetRendererProps {
     /** Short title for the visualization */
@@ -48,37 +49,38 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [height, setHeight] = useState(0);
     const [loaded, setLoaded] = useState(false);
-    // Track whether we've initialized the shell (streaming mode)
     const shellInitRef = useRef(false);
-    // Track last HTML sent to avoid redundant postMessages
     const lastSentHtmlRef = useRef('');
-    // Debounce timer for streaming updates
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    // Track whether scripts have been run (only once, after streaming ends)
     const scriptsRunRef = useRef(false);
-    // Track if we used streaming mode (shell document) for this render
     const usedStreamingRef = useRef(false);
 
     const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
 
-    // ── Handle messages from iframe ──
-    const handleMessage = useCallback((e: MessageEvent) => {
-        if (!iframeRef.current) return;
-        // Only handle messages from our iframe
-        // Note: with sandbox="allow-scripts" (no allow-same-origin),
-        // e.source comparison may not work. We rely on message type checking.
-        const d = e.data;
-        if (!d || typeof d !== 'object') return;
+    // sendPrompt bridge: widget → chat message submission
+    const { sendMessage } = useArtifactWorkspaceContext();
 
-        if (d.type === 'widget-resize' && typeof d.height === 'number') {
-            setHeight(Math.max(50, Math.min(d.height + 8, 4000)));
-        }
-        if (d.type === 'open-link' && typeof d.url === 'string') {
-            window.systemFile?.openExternal(d.url).catch(err => {
-                console.error('Failed to open external URL:', err);
-            });
-        }
-    }, []);
+    // ── Handle messages from iframe ──
+    const handleMessage = useCallback(
+        (e: MessageEvent) => {
+            if (!iframeRef.current) return;
+            const d = e.data;
+            if (!d || typeof d !== 'object') return;
+
+            if (d.type === 'widget-resize' && typeof d.height === 'number') {
+                setHeight(Math.max(50, Math.min(d.height + 8, 4000)));
+            }
+            if (d.type === 'open-link' && typeof d.url === 'string') {
+                window.systemFile?.openExternal(d.url).catch(err => {
+                    console.error('Failed to open external URL:', err);
+                });
+            }
+            if (d.type === 'send-prompt' && typeof d.text === 'string' && d.text.trim()) {
+                sendMessage?.(d.text.trim());
+            }
+        },
+        [sendMessage]
+    );
 
     useEffect(() => {
         window.addEventListener('message', handleMessage);

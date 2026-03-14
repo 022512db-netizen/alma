@@ -574,8 +574,6 @@ type ImageContextMenuState = {
     filename?: string;
 };
 
-const USER_MESSAGE_ENTRY_WINDOW_MS = 4000;
-
 /**
  * Convert absolute file paths in tool names to relative paths.
  * Tool names from ACP providers often include full paths like "Edit /Users/.../artifacts/{id}/src/file.jsx"
@@ -1247,6 +1245,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
 }: ChatMessageContentProps) {
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
+
     const { t } = useI18n();
     const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
     const { openArtifact, addArtifacts, clearArtifacts } = useArtifactPanelContext();
@@ -2017,7 +2016,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         const createdAtMs = new Date(timestampSource).getTime();
         if (Number.isNaN(createdAtMs)) return false;
         const diff = Date.now() - createdAtMs;
-        return diff <= USER_MESSAGE_ENTRY_WINDOW_MS || diff < 0;
+        return diff <= 4000 || diff < 0;
     }, [isUser, message.createdAt, message.timestamp]);
 
     const plainText = (message.message.parts || [])

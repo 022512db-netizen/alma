@@ -6435,9 +6435,9 @@ export class APIServer {
             toolEntries.push(['ToolSearch', builtInTools.ToolSearch]);
         }
 
-        // Auto-inject Generative UI tools (widgetRenderer, pieChart, barChart)
+        // Auto-inject Generative UI tools (widgetReadme, widgetRenderer, pieChart, barChart)
         // These are always available — the AI decides when to use them based on context
-        for (const guiTool of ['widgetRenderer', 'pieChart', 'barChart'] as const) {
+        for (const guiTool of ['widgetReadme', 'widgetRenderer', 'pieChart', 'barChart'] as const) {
             if (!toolKeys.includes(guiTool)) {
                 toolEntries.push([guiTool, builtInTools[guiTool]]);
             }

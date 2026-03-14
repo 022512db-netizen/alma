@@ -479,8 +479,17 @@ export const VirtualizedMessageList = memo(
                         }
                     }
 
+                    // Use depth-based key for user messages so the optimistic
+                    // message (key=optimistic-xxx) and real message (key=real-id)
+                    // share the same key — React updates props instead of
+                    // remounting, so the CSS entry animation plays exactly once.
+                    const stableKey =
+                        message.message.role === 'user' && message.metadata?.depth != null
+                            ? `user-d${message.metadata.depth}`
+                            : message.metadata?.slotId || message.id;
+
                     return (
-                        <div key={message.metadata?.slotId || message.id} data-message-id={message.id} className="pb-4">
+                        <div key={stableKey} data-message-id={message.id} className="pb-4">
                             <ChatMessageCard
                                 threadId={threadId}
                                 threadModel={threadModel}

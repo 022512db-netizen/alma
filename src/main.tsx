@@ -13,11 +13,7 @@ setupDefaultGenerativeUIComponents();
 // Initialize observability (Sentry + PostHog)
 initObservability();
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-    <React.StrictMode>
-        <App />
-    </React.StrictMode>
-);
+ReactDOM.createRoot(document.getElementById('root')!).render(<App />);
 
 // Use contextBridge
 window.ipcRenderer?.on('main-process-message', (_event, message) => {

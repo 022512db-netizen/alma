@@ -258,6 +258,14 @@ function reportHeight() {
   window.parent.postMessage({ type: 'widget-resize', height: h }, '*');
 }
 var _ro = new ResizeObserver(reportHeight);
+// Bridge: sendPrompt — sends a message to chat as if the user typed it
+window.sendPrompt = function(text) {
+  window.parent.postMessage({ type: 'send-prompt', text: text }, '*');
+};
+// Bridge: openLink — opens a URL in the default browser
+window.openLink = function(url) {
+  window.parent.postMessage({ type: 'open-link', url: url }, '*');
+};
 window.addEventListener('message', function(e) {
   var d = e.data;
   if (!d || typeof d !== 'object') return;
@@ -322,6 +330,12 @@ ro.observe(document.getElementById('content') || document.body);
 window.addEventListener('load', reportHeight);
 var _ri = setInterval(reportHeight, 300);
 setTimeout(function() { clearInterval(_ri); }, 15000);
+window.sendPrompt = function(text) {
+  window.parent.postMessage({ type: 'send-prompt', text: text }, '*');
+};
+window.openLink = function(url) {
+  window.parent.postMessage({ type: 'open-link', url: url }, '*');
+};
 document.addEventListener('click', function(e) {
   var a = e.target.closest && e.target.closest('a[href]');
   if (a && a.href && a.href.startsWith('http')) {
