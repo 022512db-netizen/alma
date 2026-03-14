@@ -166,7 +166,7 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                     <AnimatePresence mode="popLayout">
                         {/* Personal Skills */}
                         {groupedSkills.personal.length > 0 && (
-                            <div className="mb-2">
+                            <div key="group-personal" className="mb-2">
                                 <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
                                     <User size={12} />
                                     <span>{t('chat.skills.personal')}</span>
@@ -177,7 +177,7 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
 
                         {/* Claude Code Skills */}
                         {groupedSkills.claudeCode.length > 0 && (
-                            <div className="mb-2">
+                            <div key="group-claudeCode" className="mb-2">
                                 <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
                                     <Terminal size={12} />
                                     <span>{t('chat.skills.claudeCode')}</span>
@@ -188,7 +188,7 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
 
                         {/* Codex CLI Skills */}
                         {groupedSkills.codex.length > 0 && (
-                            <div className="mb-2">
+                            <div key="group-codex" className="mb-2">
                                 <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
                                     <Terminal size={12} />
                                     <span>{t('chat.skills.codex', 'Codex CLI')}</span>
@@ -199,7 +199,7 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
 
                         {/* Marketplace Skills */}
                         {groupedSkills.marketplace.length > 0 && (
-                            <div className="mb-2">
+                            <div key="group-marketplace" className="mb-2">
                                 <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
                                     <Store size={12} />
                                     <span>{t('chat.skills.marketplace')}</span>
@@ -210,7 +210,7 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
 
                         {/* Project Skills */}
                         {groupedSkills.project.length > 0 && (
-                            <div>
+                            <div key="group-project">
                                 <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
                                     <FolderGit2 size={12} />
                                     <span>{t('chat.skills.project')}</span>
@@ -219,7 +219,11 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                             </div>
                         )}
 
-                        {enabledSkills.length === 0 && <div className="py-4 text-center text-sm text-muted-foreground">{t('chat.skills.noSkills')}</div>}
+                        {enabledSkills.length === 0 && (
+                            <div key="empty-state" className="py-4 text-center text-sm text-muted-foreground">
+                                {t('chat.skills.noSkills')}
+                            </div>
+                        )}
                     </AnimatePresence>
                 </div>
             </HoverCardContent>

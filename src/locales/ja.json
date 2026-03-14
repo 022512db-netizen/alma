@@ -297,6 +297,18 @@
                 "ToolSearch": {
                     "label": "ツール検索",
                     "description": "名前や説明でツールを検索・発見します。"
+                },
+                "widgetRenderer": {
+                    "label": "ウィジェット",
+                    "description": "チャット内にインタラクティブなHTML/SVGビジュアライゼーションを表示します。"
+                },
+                "pieChart": {
+                    "label": "円グラフ",
+                    "description": "データをインタラクティブな円グラフで表示します。"
+                },
+                "barChart": {
+                    "label": "棒グラフ",
+                    "description": "データをインタラクティブな棒グラフで表示します。"
                 }
             }
         },

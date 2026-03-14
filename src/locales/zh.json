@@ -297,6 +297,18 @@
                 "ToolSearch": {
                     "label": "工具搜索",
                     "description": "按名称或描述搜索和发现可用工具。"
+                },
+                "widgetRenderer": {
+                    "label": "交互组件",
+                    "description": "在聊天中渲染可交互的 HTML/SVG 可视化。"
+                },
+                "pieChart": {
+                    "label": "饼图",
+                    "description": "以交互式饼图展示数据。"
+                },
+                "barChart": {
+                    "label": "柱状图",
+                    "description": "以交互式柱状图展示数据。"
                 }
             }
         },

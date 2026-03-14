@@ -68,6 +68,8 @@ import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { UserMessageQuote } from '@/components/UserMessageQuote';
 import { parseQuoteFromText } from '@/atoms/quote';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
+import { isGenerativeUITool } from '@/components/generative-ui';
+import { GenerativeUIBlock } from '@/components/generative-ui/generative-ui-block';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -741,6 +743,15 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
                     return (
                         <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                             <AttemptCompletionBlock part={toolPart} />
+                        </div>
+                    );
+                }
+
+                // Check if this is a registered Generative UI component
+                if (isGenerativeUITool(rawToolName)) {
+                    return (
+                        <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                            <GenerativeUIBlock part={toolPart} toolName={rawToolName} />
                         </div>
                     );
                 }
@@ -1799,6 +1810,15 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                     return (
                                         <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                                             <AttemptCompletionBlock part={part} />
+                                        </div>
+                                    );
+                                }
+
+                                // Check if this is a registered Generative UI component
+                                if (isGenerativeUITool(rawToolName)) {
+                                    return (
+                                        <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                                            <GenerativeUIBlock part={part} toolName={rawToolName} />
                                         </div>
                                     );
                                 }

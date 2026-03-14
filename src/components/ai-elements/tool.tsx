@@ -570,7 +570,7 @@ const BashOutputDisplay = ({
                 )}
             </div>
             <div className="rounded-md border border-muted bg-muted/40 text-sm">
-                <div className={cn('overflow-auto', isExpanded ? 'max-h-[60vh]' : 'max-h-[200px]')}>
+                <div className={isExpanded ? 'overflow-auto max-h-[60vh]' : 'overflow-hidden'}>
                     {displayedOutput && <CodeBlock code={displayedOutput} language={isJson ? 'json' : 'plaintext'} className="border-none bg-transparent" />}
                 </div>
                 {hasMoreLines && (
@@ -757,7 +757,7 @@ const StreamingOutputDisplay = ({ className, streamingOutput, ...props }: Stream
                 </span>
             </div>
             <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm">
-                <div className={cn('overflow-auto', isExpanded ? 'max-h-[60vh]' : 'max-h-[200px]')}>
+                <div className={isExpanded ? 'overflow-auto max-h-[60vh]' : 'overflow-hidden'}>
                     <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground">{displayedOutput}</pre>
                 </div>
                 {hasMoreLines && (

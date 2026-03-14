@@ -294,6 +294,12 @@ export const VirtualizedMessageList = memo(
 
                 let animationFrameId: number;
 
+                // Track the scroll offset the user "owns" while auto-scroll is
+                // suspended.  Any deviation from this value that isn't caused by a
+                // user gesture (e.g. Virtua's internal $fixScrollJump) will be
+                // reverted to keep the viewport stable.
+                let suspendedScrollOffset: number | null = null;
+
                 const checkAndScroll = () => {
                     const vlist = virtuaRef.current;
                     if (!vlist) {
@@ -302,19 +308,33 @@ export const VirtualizedMessageList = memo(
                     }
 
                     // If the user intentionally scrolled away, never fight their scroll.
-                    // Keep the loop running so auto-scroll can resume after they return
-                    // to bottom (handled via scroll events / scrollToBottom()).
-                    // Do NOT auto-resume based on distance — the previous AT_BOTTOM_THRESHOLD
-                    // check would prematurely unsuspend when the user scrolled up only a small
-                    // amount, or when rapid content growth (e.g. Bash tool streaming output)
-                    // caused VList's internal scroll adjustments to momentarily place the
-                    // viewport near the bottom.  Resumption now happens exclusively via
-                    // explicit user gestures: scrolling down to the bottom (handleScroll)
-                    // or clicking the scroll-to-bottom button (scrollToBottom()).
                     if (autoScrollSuspendedRef.current) {
+                        // Capture the user's scroll position when first suspended
+                        if (suspendedScrollOffset === null) {
+                            suspendedScrollOffset = vlist.scrollOffset;
+                        }
+
+                        // If the user is actively scrolling, update the anchored offset
+                        // so their gesture is respected.
+                        if (userScrollingRef.current) {
+                            suspendedScrollOffset = vlist.scrollOffset;
+                        } else {
+                            // No active user gesture — any scroll offset change was
+                            // programmatic (e.g. Virtua's $fixScrollJump when an item
+                            // above the viewport resizes during streaming).  Revert it
+                            // to keep the user's viewport stable.
+                            const drift = vlist.scrollOffset - suspendedScrollOffset;
+                            if (Math.abs(drift) > 1) {
+                                vlist.scrollTo(suspendedScrollOffset);
+                            }
+                        }
+
                         animationFrameId = requestAnimationFrame(checkAndScroll);
                         return;
                     }
+
+                    // No longer suspended — clear the anchor.
+                    suspendedScrollOffset = null;
 
                     // If the user is actively scrolling (wheel/touch), don't fight it.
                     // Wait for the gesture to end — handleScroll will set
@@ -404,7 +424,14 @@ export const VirtualizedMessageList = memo(
 
                     if (scrolledUp) {
                         autoScrollSuspendedRef.current = true;
-                    } else if (autoScrollSuspendedRef.current && scrolledDown && nearBottom) {
+                    } else if (autoScrollSuspendedRef.current && scrolledDown && nearBottom && !isLoading) {
+                        // Only auto-resume when NOT streaming.  During streaming, trackpad
+                        // momentum / elastic bounce can produce brief downward scroll events
+                        // while userScrollingRef is still true (within the 200ms timeout),
+                        // which would falsely resume auto-scroll and yank the user back to
+                        // the bottom — causing the "jitter" reported during code-block
+                        // generation.  While streaming, resumption happens exclusively via
+                        // the scroll-to-bottom button (scrollToBottom()).
                         autoScrollSuspendedRef.current = false;
                     }
 
@@ -427,7 +454,7 @@ export const VirtualizedMessageList = memo(
                         }
                     }
                 },
-                [onScroll, onVisibleMessageChange, messages]
+                [onScroll, onVisibleMessageChange, messages, isLoading]
             );
 
             // Render a single message item

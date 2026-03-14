@@ -513,14 +513,25 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                                                         {isCompactView ? (
                                                             <Tooltip>
                                                                 <TooltipTrigger asChild>
-                                                                    <button
-                                                                        type="button"
-                                                                        disabled={disabled}
-                                                                        onClick={() => handleToggle(tool.key, !checked)}
-                                                                        className="flex items-center justify-center w-full h-full"
+                                                                    <div
+                                                                        role="button"
+                                                                        tabIndex={disabled ? -1 : 0}
+                                                                        aria-disabled={disabled || undefined}
+                                                                        onClick={disabled ? undefined : () => handleToggle(tool.key, !checked)}
+                                                                        onKeyDown={
+                                                                            disabled
+                                                                                ? undefined
+                                                                                : (e: React.KeyboardEvent) => {
+                                                                                      if (e.key === 'Enter' || e.key === ' ') {
+                                                                                          e.preventDefault();
+                                                                                          handleToggle(tool.key, !checked);
+                                                                                      }
+                                                                                  }
+                                                                        }
+                                                                        className="flex items-center justify-center w-full h-full cursor-pointer"
                                                                     >
                                                                         <ToolIcon className="size-4" />
-                                                                    </button>
+                                                                    </div>
                                                                 </TooltipTrigger>
                                                                 <TooltipContent side="bottom" className="max-w-48">
                                                                     <p className="font-medium">{t(tool.labelKey)}</p>

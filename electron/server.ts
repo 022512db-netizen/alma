@@ -2154,6 +2154,33 @@ export class APIServer {
             res.json({ status: 'ok', timestamp: new Date().toISOString() });
         });
 
+        // DEV ONLY: Inject a test message into a thread (for testing Generative UI)
+        if (process.env.NODE_ENV !== 'production') {
+            this.app.post('/api/threads/:threadId/inject-test-message', (req, res) => {
+                try {
+                    const { threadId } = req.params;
+                    const { role, parts } = req.body;
+                    const messageId = `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                    const uiMessage = {
+                        id: messageId,
+                        role: role || 'assistant',
+                        content: '',
+                        parts: parts || [],
+                        createdAt: new Date(),
+                    };
+                    const [savedMsg] = databaseService.addMessage(threadId, uiMessage as any);
+                    this.broadcast({
+                        type: 'message_added',
+                        data: savedMsg,
+                        timestamp: new Date().toISOString(),
+                    });
+                    res.json({ success: true, messageId: savedMsg.id });
+                } catch (error: any) {
+                    res.status(500).json({ error: error.message || 'Failed to inject test message' });
+                }
+            });
+        }
+
         // Auto-update API
         this.app.get('/api/update/status', (_req, res) => {
             res.json(getAppInfo());
@@ -6406,6 +6433,14 @@ export class APIServer {
         // This allows the LLM to discover and search for available tools on-demand
         if (!toolKeys.includes('ToolSearch')) {
             toolEntries.push(['ToolSearch', builtInTools.ToolSearch]);
+        }
+
+        // Auto-inject Generative UI tools (widgetReadme, widgetRenderer, pieChart, barChart)
+        // These are always available — the AI decides when to use them based on context
+        for (const guiTool of ['widgetReadme', 'widgetRenderer', 'pieChart', 'barChart'] as const) {
+            if (!toolKeys.includes(guiTool)) {
+                toolEntries.push([guiTool, builtInTools[guiTool]]);
+            }
         }
 
         const finalTools = Object.fromEntries(toolEntries);

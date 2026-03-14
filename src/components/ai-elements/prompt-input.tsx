@@ -925,13 +925,14 @@ export type PromptInputSubmitProps = ComponentProps<typeof Button> & {
     status?: ChatStatus;
 };
 
-export const PromptInputSubmit = ({ className, size = 'icon', status, children, ...props }: PromptInputSubmitProps) => {
+export const PromptInputSubmit = forwardRef<HTMLButtonElement, PromptInputSubmitProps>(({ className, size = 'icon', status, children, ...props }, ref) => {
     const isStreaming = status === 'streaming';
     const isSubmitted = status === 'submitted';
     const isError = status === 'error';
 
     return (
         <Button
+            ref={ref}
             className={cn(
                 'prompt-submit-btn group relative gap-1.5 overflow-hidden',
                 // Circular shape with refined styling
@@ -989,7 +990,9 @@ export const PromptInputSubmit = ({ className, size = 'icon', status, children, 
             )}
         </Button>
     );
-};
+});
+
+PromptInputSubmit.displayName = 'PromptInputSubmit';
 
 export type PromptInputModelSelectProps = ComponentProps<typeof Select>;
 
