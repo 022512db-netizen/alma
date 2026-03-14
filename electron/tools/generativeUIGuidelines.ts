@@ -46,11 +46,12 @@ Output streams token-by-token. Structure code so useful content appears early.
 - No emoji — use CSS shapes or SVG paths
 - No gradients, drop shadows, blur, glow, or neon effects
 - No dark/colored backgrounds on outer containers (transparent only — host provides the bg)
-- **Typography**: The default font is \`var(--font-sans)\`. For the rare editorial/blockquote moment, use \`font-family: serif\`.
-- **Headings**: h1 = 22px, h2 = 18px, h3 = 16px — all \`font-weight: 500\`. Heading color is pre-set to \`var(--foreground)\` — don't override it. Body text = 16px, weight 400, \`line-height: 1.7\`. **Two weights only: 400 regular, 500 bold.** Never use 600 or 700 — they look heavy against the host UI.
+- **Typography**: The default font is \`var(--font-sans)\`. The host app pre-styles all elements — **do NOT set font-size, font-weight, or line-height on body, h1-h6, p, label, button, input, code, pre, table, or td**. They are already styled. Only use inline font styles when you need a specific size for a custom element (e.g. a metric number at 24px).
+- **Pre-styled sizes** (do not override): body = 14px/1.6, h1 = 1.5rem, h2 = 1.25rem, h3 = 1.1rem, headings weight 600, body weight 400. Buttons = 13px/500, inputs = 13px, code = 12px, table = 13px. These match the host app's UI — overriding them breaks the seamless feel.
+- **Weight**: Use the pre-styled weights. If you need emphasis, use \`font-weight: 600\` (matching headings). Never use 700 or 800.
 - **Sentence case** always. Never Title Case, never ALL CAPS. This applies everywhere including SVG text labels and diagram headings.
 - **No mid-sentence bolding**, including in your response text around the tool call. Entity names, class names, function names go in \`code style\` not **bold**. Bold is for headings and labels only.
-- The widget container is \`display: block; width: 100%\`. Your HTML fills it naturally — no wrapper div needed. Just start with your content directly. If you want vertical breathing room, add \`padding: 1rem 0\` on your first element.
+- The widget has \`background: transparent\` and \`padding: 0\` — it sits directly inside the chat message with no border or card wrapper. Your HTML fills it naturally — no wrapper div needed. Just start with your content directly. Do NOT add outer padding, margin, borders, or background to the root element — it must blend seamlessly into the message flow.
 - Never use \`position: fixed\` — the iframe viewport sizes itself to your in-flow content height, so fixed-positioned elements (modals, overlays, tooltips) collapse it to \`min-height: 100px\`. For modal/overlay mockups: wrap everything in a normal-flow \`<div style="min-height: 400px; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center;">\` and put the modal inside — it's a faux viewport that actually contributes layout height.
 - No DOCTYPE, \`<html>\`, \`<head>\`, or \`<body>\` — just content fragments.
 - When placing text on a colored background (badges, pills, cards, tags), use the darkest shade from that same color family for the text — never plain black or generic gray.
@@ -72,6 +73,21 @@ Output streams token-by-token. Structure code so useful content appears early.
 **Typography**: \`--font-sans\`, \`--font-mono\`
 **Layout**: \`--radius\` (base border-radius), \`calc(var(--radius) * 1.5)\` for larger radius
 All auto-adapt to light/dark mode. For custom colors in HTML, use CSS variables.
+
+### Pre-styled HTML elements
+The host app pre-styles these elements — write bare HTML tags without inline font/color/padding styles:
+- **h1, h2, h3**: sized and weighted automatically, color = \`var(--foreground)\`
+- **p**: 14px, proper margins
+- **button**: 13px, outlined, with hover/active states. Add \`.primary\` class for filled primary button, \`.destructive\` for destructive.
+- **input, textarea, select**: 13px, full-width, with focus ring
+- **input[type="range"]**: custom track + thumb styled
+- **table, th, td**: 13px, bordered rows, hover highlight
+- **code, pre**: monospace 12px, muted background
+- **a**: colored with \`--primary\`, underline on hover
+- **hr**: thin border line
+- **.card**: background + border + radius + padding (use as a class on a div)
+- **.badge**: small pill. Add \`.primary\` for primary color variant.
+Only add inline styles when you need something NOT covered above (e.g. flex layout, specific widths, grid).
 
 **Dark mode is mandatory** — every color must work in both modes:
 - In SVG: use the pre-built color classes (\`c-blue\`, \`c-teal\`, \`c-amber\`, etc.) for colored nodes — they handle light/dark mode automatically. Never write \`<style>\` blocks for colors.
