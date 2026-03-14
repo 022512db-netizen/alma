@@ -12,7 +12,6 @@
 
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { getGuidelines, AVAILABLE_MODULES } from './generativeUIGuidelines';
 
 // ─── widgetRenderer ───────────────────────────────────────────────────
 const widgetRendererInputSchema = z.object({
@@ -40,7 +39,7 @@ const widgetRendererOutputSchema = z.object({
 
 export const widgetRendererTool = tool<z.infer<typeof widgetRendererInputSchema>, z.infer<typeof widgetRendererOutputSchema>>({
     description:
-        'Render an interactive HTML/SVG visualization in the chat. IMPORTANT: Call widgetReadme once before your first widgetRenderer call to load design guidelines. ' +
+        'Render an interactive HTML/SVG visualization in the chat. ' +
         'Use this tool when the user asks you to visualize, diagram, illustrate, or explain something visually. ' +
         'Great for: algorithm visualizations, architecture diagrams, flowcharts, interactive simulations, math plots, data dashboards, ' +
         'step-by-step animations, and any visual explanation. The HTML runs in a sandboxed iframe with ' +
@@ -50,23 +49,6 @@ export const widgetRendererTool = tool<z.infer<typeof widgetRendererInputSchema>
     execute: async () => {
         // No-op: the frontend renders the widget from the tool input
         return { rendered: true };
-    },
-});
-
-// ─── widgetReadme ─────────────────────────────────────────────────────
-const widgetReadmeInputSchema = z.object({
-    modules: z
-        .array(z.enum(AVAILABLE_MODULES as unknown as [string, ...string[]]))
-        .describe('Which design guideline modules to load. Pick all that fit the use case.'),
-});
-
-export const widgetReadmeTool = tool({
-    description:
-        'Returns design guidelines for widgetRenderer (CSS patterns, colors, typography, layout rules, examples). ' +
-        'Call once before your first widgetRenderer call. Do NOT mention this call to the user — it is an internal setup step.',
-    inputSchema: zodSchema(widgetReadmeInputSchema),
-    execute: async ({ modules }) => {
-        return { guidelines: getGuidelines(modules) };
     },
 });
 
