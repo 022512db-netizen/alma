@@ -76,14 +76,19 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
         }
     }
 
+    // Helper: check if a provider has sufficient credentials for embedding
+    // Local/custom providers with a baseURL don't need an API key (e.g., Ollama, LM Studio)
+    const hasCredentials = (p: { apiKey: string; baseURL?: string | null; type: string }): boolean =>
+        !!p.apiKey || (p.type === 'custom' && !!p.baseURL && isValidUrl(p.baseURL));
+
     // If a specific provider is configured, try to use it
     if (configuredProviderId) {
-        const configuredProvider = providers.find(p => p.id === configuredProviderId && p.enabled && p.apiKey);
+        const configuredProvider = providers.find(p => p.id === configuredProviderId && p.enabled && hasCredentials(p));
         if (configuredProvider) {
             const baseURL = configuredProvider.baseURL && isValidUrl(configuredProvider.baseURL) ? configuredProvider.baseURL : undefined;
             return {
                 type: getEmbeddingSdkType(configuredProvider.type),
-                apiKey: configuredProvider.apiKey,
+                apiKey: configuredProvider.apiKey || undefined,
                 baseURL,
                 model: embeddingModel,
             };
@@ -112,12 +117,12 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
         };
     }
 
-    // Fall back to custom provider if it has a valid baseURL
-    const customProvider = providers.find(p => p.type === 'custom' && p.enabled && p.apiKey && p.baseURL && isValidUrl(p.baseURL));
+    // Fall back to custom provider if it has a valid baseURL (apiKey optional for local models)
+    const customProvider = providers.find(p => p.type === 'custom' && p.enabled && hasCredentials(p) && p.baseURL && isValidUrl(p.baseURL));
     if (customProvider) {
         return {
             type: 'custom',
-            apiKey: customProvider.apiKey,
+            apiKey: customProvider.apiKey || undefined,
             baseURL: customProvider.baseURL || undefined,
             model: embeddingModel,
         };

@@ -75,7 +75,8 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
 
     // Fetch all available models for each enabled provider that supports embeddings
     useEffect(() => {
-        const embeddingProviders = providers.filter(p => p.enabled && p.apiKey && isEmbeddingCapableProvider(p.type));
+        // Custom providers with a baseURL don't need an API key (e.g., Ollama, LM Studio)
+        const embeddingProviders = providers.filter(p => p.enabled && isEmbeddingCapableProvider(p.type) && (p.apiKey || (p.type === 'custom' && p.baseURL)));
         if (embeddingProviders.length === 0) {
             setAllProviderModels({});
             return;
@@ -114,8 +115,10 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         const models: EmbeddingModelOption[] = [];
 
         for (const provider of providers) {
-            if (!provider.enabled || !provider.apiKey) continue;
+            if (!provider.enabled) continue;
             if (!isEmbeddingCapableProvider(provider.type)) continue;
+            // Custom providers with a baseURL don't need an API key (e.g., Ollama, LM Studio)
+            if (!provider.apiKey && !(provider.type === 'custom' && provider.baseURL)) continue;
 
             const providerModels = allProviderModels[provider.id] || [];
             const embeddingModels = providerModels.filter(m => isEmbeddingModel(m.id, m.capabilities));

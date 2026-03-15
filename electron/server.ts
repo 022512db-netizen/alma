@@ -15098,6 +15098,11 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
         // Find the first embedding-capable provider with an API key
         const providers = databaseService.getAllProviders();
 
+        // Helper: check if a provider has sufficient credentials for embedding
+        // Local/custom providers with a baseURL don't need an API key (e.g., Ollama, LM Studio)
+        const hasCredentials = (p: { apiKey: string; baseURL?: string | null; type: string }): boolean =>
+            !!p.apiKey || (p.type === 'custom' && !!p.baseURL && this.isValidUrl(p.baseURL));
+
         // Get configured embedding model from settings
         // Format can be "providerId:modelId" or just "modelId" for backward compatibility
         const settingsResult = databaseService.getSettings();
@@ -15126,12 +15131,12 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
         // If a specific provider is configured, try to use it
         if (configuredProviderId) {
-            const configuredProvider = providers.find(p => p.id === configuredProviderId && p.enabled && p.apiKey);
+            const configuredProvider = providers.find(p => p.id === configuredProviderId && p.enabled && hasCredentials(p));
             if (configuredProvider) {
                 const baseURL = configuredProvider.baseURL && this.isValidUrl(configuredProvider.baseURL) ? configuredProvider.baseURL : undefined;
                 return {
                     type: getEmbeddingSdkType(configuredProvider.type),
-                    apiKey: configuredProvider.apiKey,
+                    apiKey: configuredProvider.apiKey || undefined,
                     baseURL,
                     model: embeddingModel,
                 };
@@ -15186,12 +15191,12 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
             };
         }
 
-        // Fall back to custom provider if it has a valid baseURL
-        const customProvider = providers.find(p => p.type === 'custom' && p.enabled && p.apiKey && p.baseURL && this.isValidUrl(p.baseURL));
+        // Fall back to custom provider if it has a valid baseURL (apiKey optional for local models)
+        const customProvider = providers.find(p => p.type === 'custom' && p.enabled && hasCredentials(p) && p.baseURL && this.isValidUrl(p.baseURL));
         if (customProvider) {
             return {
                 type: 'custom',
-                apiKey: customProvider.apiKey,
+                apiKey: customProvider.apiKey || undefined,
                 baseURL: customProvider.baseURL || undefined,
                 model: embeddingModel,
             };

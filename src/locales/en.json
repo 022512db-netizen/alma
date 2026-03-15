@@ -1388,7 +1388,8 @@
         "stop": "Stop",
         "copy": "Copy",
         "copied": "Copied",
-        "learnMore": "Learn more"
+        "learnMore": "Learn more",
+        "optional": "optional"
     },
     "sidebar": {
         "expand": "Expand Sidebar",

@@ -1375,7 +1375,8 @@
         "stop": "停止",
         "copy": "コピー",
         "copied": "コピーしました",
-        "learnMore": "詳細を見る"
+        "learnMore": "詳細を見る",
+        "optional": "任意"
     },
     "sidebar": {
         "expand": "サイドバーを展開",

@@ -84,7 +84,7 @@ const DEFAULT_EMBEDDING_DIMENSIONS = 1536;
 
 export interface EmbeddingProvider {
     type: 'openai' | 'google' | 'custom';
-    apiKey: string;
+    apiKey?: string;
     baseURL?: string;
     model?: string;
 }
@@ -445,12 +445,17 @@ export class MemoryService {
         const baseURL = provider.baseURL || 'https://api.openai.com/v1';
         const model = provider.model || 'text-embedding-3-small';
 
+        const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+        };
+        // Only send Authorization header when apiKey is present (local models like Ollama don't need it)
+        if (provider.apiKey) {
+            headers['Authorization'] = `Bearer ${provider.apiKey}`;
+        }
+
         const response = await networkFetch(`${baseURL}/embeddings`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${provider.apiKey}`,
-            },
+            headers,
             body: JSON.stringify({
                 input: text,
                 model: model,

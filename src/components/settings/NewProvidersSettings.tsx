@@ -1613,7 +1613,7 @@ export function NewProvidersSettings() {
     };
 
     const createCustomProvider = async () => {
-        if (!customProvider.name.trim() || !customProvider.baseURL.trim() || !customProvider.apiKey.trim()) {
+        if (!customProvider.name.trim() || !customProvider.baseURL.trim()) {
             return;
         }
 
@@ -1621,7 +1621,7 @@ export function NewProvidersSettings() {
             const newProvider = await apiClient.createProvider({
                 name: customProvider.name.trim(),
                 type: 'custom',
-                apiKey: customProvider.apiKey.trim(),
+                apiKey: customProvider.apiKey.trim() || '',
                 baseURL: customProvider.baseURL.trim(),
                 apiFormat: customProvider.apiFormat,
                 useMaxCompletionTokens: customProvider.useMaxCompletionTokens,
@@ -3800,7 +3800,10 @@ export function NewProvidersSettings() {
                             />
                         </div>
                         <div>
-                            <label className="block text-sm font-medium mb-2">API Key</label>
+                            <label className="block text-sm font-medium mb-2">
+                                API Key
+                                <span className="text-muted-foreground font-normal ml-1">({t('common.optional')})</span>
+                            </label>
                             <Input
                                 type="password"
                                 value={customProvider.apiKey}
@@ -3846,10 +3849,7 @@ export function NewProvidersSettings() {
                         <Button variant="outline" onClick={() => setShowCustomDialog(false)}>
                             Cancel
                         </Button>
-                        <Button
-                            onClick={createCustomProvider}
-                            disabled={!customProvider.name.trim() || !customProvider.baseURL.trim() || !customProvider.apiKey.trim()}
-                        >
+                        <Button onClick={createCustomProvider} disabled={!customProvider.name.trim() || !customProvider.baseURL.trim()}>
                             Add Provider
                         </Button>
                     </DialogFooter>
