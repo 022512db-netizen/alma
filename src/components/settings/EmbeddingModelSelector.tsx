@@ -4,9 +4,9 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
 import { useProviders, useI18n } from '@/hooks';
-import { ChevronDown, Check, Loader2 } from 'lucide-react';
+import { ChevronDown, Check, Loader2, HardDrive, Download } from 'lucide-react';
 import { cn, extractModelId } from '@/lib/utils';
-import { apiClient, ModelWithCapabilities } from '@/services';
+import { apiClient, ModelWithCapabilities, getLocalEmbeddingModels, downloadLocalEmbeddingModel, type LocalModelInfo } from '@/services';
 import { isEmbeddingCapableProvider } from '@/lib/provider-constants';
 
 interface EmbeddingModelSelectorProps {
@@ -72,6 +72,14 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
     const [isOpen, setIsOpen] = useState(false);
     const [allProviderModels, setAllProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
     const [isLoadingModels, setIsLoadingModels] = useState(false);
+    const [localModels, setLocalModels] = useState<LocalModelInfo[]>([]);
+
+    // Fetch local embedding models
+    useEffect(() => {
+        getLocalEmbeddingModels()
+            .then(setLocalModels)
+            .catch(() => setLocalModels([]));
+    }, []);
 
     // Fetch all available models for each enabled provider that supports embeddings
     useEffect(() => {
@@ -90,13 +98,16 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                     return { providerId: provider.id, providerName: provider.name, providerType: provider.type, models: resp.models || [] };
                 } catch {
                     // Fallback to stored availableModels if API fails
-                    // provider.models is now string[] of enabled IDs, get full data from availableModels
                     const availableModels = provider.availableModels || [];
                     return {
                         providerId: provider.id,
                         providerName: provider.name,
                         providerType: provider.type,
-                        models: availableModels.map(m => ({ id: m.id, name: m.name, capabilities: m.capabilities || {} })) as ModelWithCapabilities[],
+                        models: availableModels.map(m => ({
+                            id: m.id,
+                            name: m.name,
+                            capabilities: m.capabilities || {},
+                        })) as ModelWithCapabilities[],
                     };
                 }
             })
@@ -110,9 +121,21 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         });
     }, [providers]);
 
+    // Build local model options
+    const localModelOptions = useMemo((): EmbeddingModelOption[] => {
+        return localModels.map(m => ({
+            modelId: m.id,
+            name: m.name,
+            providerId: '__local__',
+            providerName: t('settings.memory.localModels'),
+            providerType: 'custom' as ProviderType,
+            value: `__local__:${m.id}`,
+        }));
+    }, [localModels, t]);
+
     // Build embedding model options from providers
     const allEmbeddingModels = useMemo(() => {
-        const models: EmbeddingModelOption[] = [];
+        const models: EmbeddingModelOption[] = [...localModelOptions];
 
         for (const provider of providers) {
             if (!provider.enabled) continue;
@@ -137,10 +160,9 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                         });
                     }
                 } else {
-                    // Fallback to well-known OpenAI embedding models
                     for (const modelId of OPENAI_EMBEDDING_MODELS) {
                         models.push({
-                            modelId: modelId,
+                            modelId,
                             name: modelId,
                             providerId: provider.id,
                             providerName: provider.name,
@@ -150,7 +172,6 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                     }
                 }
             } else if (provider.type === 'google') {
-                // For Google provider, use fallback models if no embedding models found
                 if (embeddingModels.length > 0) {
                     for (const model of embeddingModels) {
                         models.push({
@@ -163,10 +184,9 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                         });
                     }
                 } else {
-                    // Fallback to well-known Google embedding models
                     for (const modelId of GOOGLE_EMBEDDING_MODELS) {
                         models.push({
-                            modelId: modelId,
+                            modelId,
                             name: modelId,
                             providerId: provider.id,
                             providerName: provider.name,
@@ -176,7 +196,6 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                     }
                 }
             } else if (provider.type === 'aihubmix' || provider.type === 'openrouter') {
-                // For AiHubMix/OpenRouter (OpenAI-compatible), use fallback models if no embedding models found
                 if (embeddingModels.length > 0) {
                     for (const model of embeddingModels) {
                         models.push({
@@ -189,10 +208,9 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                         });
                     }
                 } else {
-                    // Fallback to well-known OpenAI embedding models
                     for (const modelId of OPENAI_EMBEDDING_MODELS) {
                         models.push({
-                            modelId: modelId,
+                            modelId,
                             name: modelId,
                             providerId: provider.id,
                             providerName: provider.name,
@@ -202,7 +220,6 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                     }
                 }
             } else {
-                // For custom, deepseek, azure, moonshot - only show models marked as embedding
                 for (const model of embeddingModels) {
                     models.push({
                         modelId: model.id,
@@ -217,7 +234,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         }
 
         return models;
-    }, [providers, allProviderModels]);
+    }, [providers, allProviderModels, localModelOptions]);
 
     // Find the first OpenAI or compatible provider for default model
     const defaultValue = useMemo(() => {
@@ -225,12 +242,10 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         if (openaiProvider) {
             return `${openaiProvider.id}:${DEFAULT_MODEL_ID}`;
         }
-        // Try AiHubMix or OpenRouter as second choice (OpenAI-compatible)
         const compatibleProvider = providers.find(p => (p.type === 'aihubmix' || p.type === 'openrouter') && p.enabled && p.apiKey);
         if (compatibleProvider) {
             return `${compatibleProvider.id}:${DEFAULT_MODEL_ID}`;
         }
-        // Fallback to first available embedding provider
         const firstProvider = providers.find(p => p.enabled && p.apiKey && isEmbeddingCapableProvider(p.type));
         if (firstProvider) {
             const defaultModelForProvider = firstProvider.type === 'google' ? GOOGLE_EMBEDDING_MODELS[0] : DEFAULT_MODEL_ID;
@@ -242,12 +257,9 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
     // Normalize value to handle backward compatibility (modelId only -> providerId:modelId)
     const normalizedValue = useMemo(() => {
         if (!value) return undefined;
-        // If value already contains ":", it's in the new format
         if (value.includes(':')) return value;
-        // Otherwise, try to find a matching model and use its full value
         const matchingModel = allEmbeddingModels.find(m => m.modelId === value);
         if (matchingModel) return matchingModel.value;
-        // Fallback: prepend with first OpenAI-compatible provider
         const openaiProvider = providers.find(p => p.type === 'openai' && p.enabled && p.apiKey);
         if (openaiProvider) return `${openaiProvider.id}:${value}`;
         const compatibleProvider = providers.find(p => (p.type === 'aihubmix' || p.type === 'openrouter') && p.enabled && p.apiKey);
@@ -263,7 +275,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         return allEmbeddingModels.find(m => m.value === effectiveValue) || null;
     }, [effectiveValue, allEmbeddingModels]);
 
-    // Group models by provider, with selected provider/model first
+    // Group models by provider, with local models first, then selected provider
     const groupedModels = useMemo(() => {
         const groups: GroupedModels[] = [];
         const seenProviders = new Set<string>();
@@ -285,14 +297,16 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
             }
         }
 
-        // Sort: selected provider first
+        // Sort: local models first, then selected provider
+        const localGroupName = t('settings.memory.localModels');
         groups.sort((a, b) => {
+            if (a.providerName === localGroupName) return -1;
+            if (b.providerName === localGroupName) return 1;
             if (a.providerName === selectedProviderName) return -1;
             if (b.providerName === selectedProviderName) return 1;
             return 0;
         });
 
-        // Sort models within each group: selected model first
         for (const group of groups) {
             group.models.sort((a, b) => {
                 if (a.value === effectiveValue) return -1;
@@ -302,7 +316,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         }
 
         return groups;
-    }, [allEmbeddingModels, selectedModel?.providerName, effectiveValue]);
+    }, [allEmbeddingModels, selectedModel?.providerName, effectiveValue, t]);
 
     // Get display text for current value
     const displayText = useMemo(() => {
@@ -312,6 +326,18 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
     }, [selectedModel, effectiveValue]);
 
     const isLoading = isProvidersLoading || isLoadingModels;
+    const isLocalSelected = effectiveValue?.startsWith('__local__:');
+
+    // Handle selecting a local model — trigger download if needed
+    const handleSelectLocalModel = (model: EmbeddingModelOption) => {
+        const localInfo = localModels.find(m => m.id === model.modelId);
+        if (localInfo && !localInfo.downloaded) {
+            // Start download in background
+            downloadLocalEmbeddingModel(localInfo.id).catch(console.error);
+        }
+        onChange(model.value);
+        setIsOpen(false);
+    };
 
     return (
         <div className="space-y-2">
@@ -333,7 +359,11 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                                 </>
                             ) : displayText ? (
                                 <>
-                                    <ProviderLogo providerType={selectedModel?.providerType} />
+                                    {isLocalSelected ? (
+                                        <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                    ) : (
+                                        <ProviderLogo providerType={selectedModel?.providerType} />
+                                    )}
                                     <span className="truncate font-mono text-sm">{displayText}</span>
                                     {!value && <span className="text-xs text-muted-foreground shrink-0">({t('settings.memory.defaultModel')})</span>}
                                 </>
@@ -365,42 +395,59 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                                     </CommandItem>
                                 </CommandGroup>
                             )}
-                            {groupedModels.map(group => (
-                                <CommandGroup
-                                    key={group.providerName}
-                                    heading={
-                                        <span className="inline-flex items-center gap-1.5">
-                                            <ProviderLogo providerType={group.providerType} className="size-4" />
-                                            <span>{group.providerName}</span>
-                                        </span>
-                                    }
-                                >
-                                    {group.models.map(model => {
-                                        const isSelected = effectiveValue === model.value;
-                                        const isDefault = model.value === defaultValue;
-                                        return (
-                                            <CommandItem
-                                                key={model.value}
-                                                value={model.value}
-                                                keywords={[model.modelId, model.name, model.providerName].filter(Boolean)}
-                                                onSelect={() => {
-                                                    onChange(model.value);
-                                                    setIsOpen(false);
-                                                }}
-                                                className="gap-2"
-                                            >
-                                                <Check className={cn('h-4 w-4 shrink-0', isSelected ? 'opacity-100' : 'opacity-0')} />
-                                                <span className="truncate font-mono text-sm">{model.name}</span>
-                                                {isDefault && (
-                                                    <span className="ml-auto text-xs text-muted-foreground shrink-0">
-                                                        ({t('settings.memory.defaultModel')})
-                                                    </span>
+                            {groupedModels.map(group => {
+                                const isLocalGroup = group.models[0]?.providerId === '__local__';
+                                return (
+                                    <CommandGroup
+                                        key={group.providerName}
+                                        heading={
+                                            <span className="inline-flex items-center gap-1.5">
+                                                {isLocalGroup ? (
+                                                    <HardDrive className="size-4" />
+                                                ) : (
+                                                    <ProviderLogo providerType={group.providerType} className="size-4" />
                                                 )}
-                                            </CommandItem>
-                                        );
-                                    })}
-                                </CommandGroup>
-                            ))}
+                                                <span>{group.providerName}</span>
+                                            </span>
+                                        }
+                                    >
+                                        {group.models.map(model => {
+                                            const isSelected = effectiveValue === model.value;
+                                            const isDefault = model.value === defaultValue;
+                                            const localInfo = isLocalGroup ? localModels.find(m => m.id === model.modelId) : undefined;
+
+                                            return (
+                                                <CommandItem
+                                                    key={model.value}
+                                                    value={model.value}
+                                                    keywords={[model.modelId, model.name, model.providerName].filter(Boolean)}
+                                                    onSelect={() => {
+                                                        if (isLocalGroup) {
+                                                            handleSelectLocalModel(model);
+                                                        } else {
+                                                            onChange(model.value);
+                                                            setIsOpen(false);
+                                                        }
+                                                    }}
+                                                    className="gap-2"
+                                                >
+                                                    <Check className={cn('h-4 w-4 shrink-0', isSelected ? 'opacity-100' : 'opacity-0')} />
+                                                    <span className="flex-1 text-left truncate font-mono text-sm">{model.name}</span>
+                                                    {localInfo && (
+                                                        <span className="flex items-center gap-1 text-xs text-muted-foreground shrink-0">
+                                                            {localInfo.sizeLabel}
+                                                            {!localInfo.downloaded && <Download className="h-3 w-3" />}
+                                                        </span>
+                                                    )}
+                                                    {isDefault && (
+                                                        <span className="text-xs text-muted-foreground shrink-0">({t('settings.memory.defaultModel')})</span>
+                                                    )}
+                                                </CommandItem>
+                                            );
+                                        })}
+                                    </CommandGroup>
+                                );
+                            })}
                         </CommandList>
                     </Command>
                 </PopoverContent>

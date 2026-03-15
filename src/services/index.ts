@@ -1,5 +1,14 @@
 // Export all services
-export { apiClient, type RebuildProgress, type ToolModelTestResult } from './apiClient';
+export {
+    apiClient,
+    type RebuildProgress,
+    type ToolModelTestResult,
+    type LocalModelInfo,
+    type LocalEmbeddingProgress,
+    getLocalEmbeddingModels,
+    downloadLocalEmbeddingModel,
+    deleteLocalEmbeddingModel,
+} from './apiClient';
 export { chatApiClient } from './chatApiClient';
 export { settingsApiService } from './settingsApiService';
 export { mcpApiClient } from './mcpApiClient';

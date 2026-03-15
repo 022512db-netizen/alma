@@ -168,6 +168,14 @@ export class DatabaseService {
             } catch (memoryErr) {
                 console.error('Failed to initialize memory service (sqlite-vec). Memory features will be disabled:', memoryErr);
             }
+
+            // Initialize local embedding service (model download/inference)
+            try {
+                const { localEmbeddingService } = await import('./local-embedding-service');
+                localEmbeddingService.initialize();
+            } catch (err) {
+                console.error('Failed to initialize local embedding service:', err);
+            }
         } catch (err) {
             console.error('Error opening database:', err);
             throw err;

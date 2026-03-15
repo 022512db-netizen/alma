@@ -83,7 +83,7 @@ function getSqliteVecLoadablePath(): string {
 const DEFAULT_EMBEDDING_DIMENSIONS = 1536;
 
 export interface EmbeddingProvider {
-    type: 'openai' | 'google' | 'custom';
+    type: 'openai' | 'google' | 'custom' | 'local';
     apiKey?: string;
     baseURL?: string;
     model?: string;
@@ -434,6 +434,10 @@ export class MemoryService {
 
     // Generate embedding using provider-specific API
     async generateEmbedding(text: string, provider: EmbeddingProvider): Promise<number[]> {
+        if (provider.type === 'local') {
+            const { localEmbeddingService } = await import('./local-embedding-service');
+            return localEmbeddingService.generateEmbedding(text, provider.model);
+        }
         if (provider.type === 'google') {
             return this.generateGoogleEmbedding(text, provider);
         }

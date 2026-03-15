@@ -508,6 +508,7 @@
             "defaultModel": "デフォルト",
             "useDefaultEmbeddingModel": "デフォルトを使用（text-embedding-3-small）",
             "noEmbeddingModelsFound": "埋め込みモデルが見つかりません",
+            "localModels": "ローカルモデル",
             "dimensions": "次元",
             "embeddingModelChanged": "埋め込みモデルが変更されました",
             "rebuildRequired": "新しいモデルを使用するには、すべてのメモリー埋め込みを再構築する必要があります。保存されているすべてのメモリーの埋め込みが再生成されます。",

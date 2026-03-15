@@ -513,6 +513,7 @@
             "defaultModel": "默认",
             "useDefaultEmbeddingModel": "使用默认值（text-embedding-3-small）",
             "noEmbeddingModelsFound": "未找到嵌入模型",
+            "localModels": "本地模型",
             "dimensions": "维度",
             "embeddingModelChanged": "嵌入模型已更改",
             "rebuildRequired": "您需要重建所有记忆的嵌入向量才能使用新模型。这将为所有已存储的记忆重新生成嵌入向量。",

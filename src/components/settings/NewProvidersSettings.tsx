@@ -57,6 +57,40 @@ import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
 import { Checkbox } from '@/components/ui/checkbox';
 import * as Sentry from '@sentry/electron/renderer';
 
+/**
+ * Hint shown below the Base URL input when the URL looks like it might
+ * be missing a version path (e.g. /v1).  It's intentionally gentle —
+ * some providers genuinely don't need one.
+ */
+const BaseURLVersionHint = memo(({ url }: { url: string }) => {
+    const trimmed = url.trim();
+    if (!trimmed) return null;
+
+    // Don't warn if the URL already ends with a version-like segment
+    if (/\/v\d+\w*\/?$/.test(trimmed)) return null;
+
+    // Only warn for URLs that look like a real endpoint (has protocol + host)
+    try {
+        const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+        // Skip if the path already has multiple segments (user likely knows what they're doing)
+        const segments = parsed.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
+        if (segments.length >= 2) return null;
+    } catch {
+        return null;
+    }
+
+    return (
+        <p className="text-xs text-amber-600 dark:text-amber-400 mt-1.5 flex items-center gap-1">
+            <span className="shrink-0">💡</span>
+            <span>
+                Some providers require a version path (e.g. <code className="px-1 rounded bg-muted font-mono text-[10px]">/v1</code>) at the end of the URL. If
+                requests fail, try appending one.
+            </span>
+        </p>
+    );
+});
+BaseURLVersionHint.displayName = 'BaseURLVersionHint';
+
 /** Safely get provider name, reporting to Sentry if undefined (DB schema says NOT NULL). */
 function safeProviderName(provider: { id?: string; name?: string; type?: string }): string {
     if (provider.name != null) return provider.name;
@@ -2780,6 +2814,7 @@ export function NewProvidersSettings() {
                                                         onChange={value => handleBaseURLChange(provider.id, value)}
                                                         placeholder="https://api.example.com/v1"
                                                     />
+                                                    <BaseURLVersionHint url={provider.baseURL || ''} />
                                                 </div>
 
                                                 <div>
@@ -3798,6 +3833,7 @@ export function NewProvidersSettings() {
                                 onChange={e => setCustomProvider(prev => ({ ...prev, baseURL: e.target.value }))}
                                 placeholder="https://api.example.com/v1"
                             />
+                            <BaseURLVersionHint url={customProvider.baseURL} />
                         </div>
                         <div>
                             <label className="block text-sm font-medium mb-2">

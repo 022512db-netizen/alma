@@ -76,6 +76,14 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
         }
     }
 
+    // Local embedding model (built-in, no external provider needed)
+    if (configuredProviderId === '__local__') {
+        return {
+            type: 'local',
+            model: embeddingModel,
+        };
+    }
+
     // Helper: check if a provider has sufficient credentials for embedding
     // Local/custom providers with a baseURL don't need an API key (e.g., Ollama, LM Studio)
     const hasCredentials = (p: { apiKey: string; baseURL?: string | null; type: string }): boolean =>

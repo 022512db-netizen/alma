@@ -61,6 +61,7 @@
     "@codemirror/lang-javascript": "^6.2.4",
     "@fugood/node-whisper-darwin-arm64": "^1.0.11",
     "@fugood/whisper.node": "^1.0.11",
+    "@huggingface/transformers": "^3.8.1",
     "@iarna/toml": "^2.2.5",
     "@larksuiteoapi/node-sdk": "^1.59.0",
     "@lobehub/icons": "^2.45.0",

@@ -57,6 +57,7 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
+import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
@@ -3086,6 +3087,12 @@ export class APIServer {
         this.app.put('/api/memories/:id', this.updateMemory.bind(this));
         this.app.delete('/api/memories/:id', this.deleteMemory_.bind(this));
         this.app.delete('/api/memories', this.clearMemories.bind(this));
+
+        // Local embedding model routes
+        this.app.get('/api/local-embeddings/models', this.getLocalEmbeddingModels.bind(this));
+        this.app.post('/api/local-embeddings/download', this.downloadLocalEmbeddingModel.bind(this));
+        this.app.delete('/api/local-embeddings/models/:modelId', this.deleteLocalEmbeddingModel.bind(this));
+        this.app.get('/api/local-embeddings/progress', this.getLocalEmbeddingProgress.bind(this));
 
         // People routes
         this.app.get('/api/people', this.getPeople.bind(this));
@@ -15084,6 +15091,66 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
         }
     }
 
+    // ── Local Embedding Model Endpoints ──────────────────────────────────
+
+    private getLocalEmbeddingModels(_req: express.Request, res: express.Response) {
+        try {
+            const models = localEmbeddingService.getAvailableModels();
+            res.json({ models });
+        } catch (error: any) {
+            console.error('Error getting local embedding models:', error);
+            res.status(500).json({ error: error.message });
+        }
+    }
+
+    private async downloadLocalEmbeddingModel(req: express.Request, res: express.Response) {
+        try {
+            const { modelId } = req.body;
+            if (!modelId) {
+                return res.status(400).json({ error: 'modelId is required' });
+            }
+
+            // Start download asynchronously
+            localEmbeddingService.loadModel(modelId).catch(err => {
+                console.error(`[LocalEmbedding] Background download failed for ${modelId}:`, err);
+            });
+
+            // Set up progress broadcasting
+            const unsubscribe = localEmbeddingService.onProgress(progress => {
+                this.broadcastToClients('local-embedding-progress', progress);
+                if (progress.status === 'ready' || progress.status === 'error') {
+                    unsubscribe();
+                }
+            });
+
+            res.json({ success: true, message: 'Download started' });
+        } catch (error: any) {
+            console.error('Error downloading local embedding model:', error);
+            res.status(500).json({ error: error.message });
+        }
+    }
+
+    private deleteLocalEmbeddingModel(req: express.Request, res: express.Response) {
+        try {
+            const { modelId } = req.params;
+            localEmbeddingService.deleteModel(modelId);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error deleting local embedding model:', error);
+            res.status(500).json({ error: error.message });
+        }
+    }
+
+    private getLocalEmbeddingProgress(_req: express.Request, res: express.Response) {
+        try {
+            const progress = localEmbeddingService.getProgress();
+            res.json(progress);
+        } catch (error: any) {
+            console.error('Error getting local embedding progress:', error);
+            res.status(500).json({ error: error.message });
+        }
+    }
+
     private isValidUrl(urlString: string | undefined): boolean {
         if (!urlString) return false;
         try {
@@ -15127,6 +15194,14 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
             } catch {
                 // Ignore parse errors, use default
             }
+        }
+
+        // Local embedding model (built-in, no external provider needed)
+        if (configuredProviderId === '__local__') {
+            return {
+                type: 'local',
+                model: embeddingModel,
+            };
         }
 
         // If a specific provider is configured, try to use it

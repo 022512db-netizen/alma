@@ -25,6 +25,9 @@ asarUnpack:
   - '**/esbuild/**'
   - '**/@esbuild/**'
   - '**/esbuild-wasm/**'
+  - '**/*.wasm'
+  - '**/onnxruntime-web/**'
+  - '**/onnxruntime-node/**'
 extraResources:
   - from: public/AppIcons
     to: AppIcons

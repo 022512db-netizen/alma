@@ -311,4 +311,59 @@ export interface ProviderTestResult {
     modelId?: string;
 }
 
+// ── Local Embedding Models ────────────────────────────────────────────
+
+export interface LocalModelInfo {
+    id: string;
+    name: string;
+    huggingfaceId: string;
+    dimensions: number;
+    sizeLabel: string;
+    description: string;
+    downloaded: boolean;
+}
+
+export interface LocalEmbeddingProgress {
+    status: 'idle' | 'downloading' | 'loading' | 'ready' | 'error';
+    modelId: string | null;
+    progress: number;
+    file?: string;
+    error?: string;
+}
+
+// Standalone helper for non-class API calls
+async function resolveBaseURL(): Promise<string> {
+    if (typeof window !== 'undefined' && window.apiServer) {
+        const info: APIServerInfo = await window.apiServer.getInfo();
+        return info.baseURL;
+    }
+    throw new Error('API server not available');
+}
+
+export async function getLocalEmbeddingModels(): Promise<LocalModelInfo[]> {
+    const base = await resolveBaseURL();
+    const resp = await fetch(`${base}/api/local-embeddings/models`);
+    if (!resp.ok) throw new Error('Failed to fetch local embedding models');
+    const data = await resp.json();
+    return data.models;
+}
+
+export async function downloadLocalEmbeddingModel(modelId: string): Promise<void> {
+    const base = await resolveBaseURL();
+    const resp = await fetch(`${base}/api/local-embeddings/download`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelId }),
+    });
+    if (!resp.ok) throw new Error('Failed to start download');
+}
+
+export async function deleteLocalEmbeddingModel(modelId: string): Promise<void> {
+    const base = await resolveBaseURL();
+    const resp = await fetch(`${base}/api/local-embeddings/models/${encodeURIComponent(modelId)}`, {
+        method: 'DELETE',
+    });
+    if (!resp.ok) throw new Error('Failed to delete model');
+}
+
 export const apiClient = new APIClient();

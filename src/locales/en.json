@@ -513,6 +513,7 @@
             "defaultModel": "default",
             "useDefaultEmbeddingModel": "Use default (text-embedding-3-small)",
             "noEmbeddingModelsFound": "No embedding models found",
+            "localModels": "Local Models",
             "dimensions": "dimensions",
             "embeddingModelChanged": "Embedding model has changed",
             "rebuildRequired": "You need to rebuild all memory embeddings to use the new model. This will regenerate embeddings for all stored memories.",
