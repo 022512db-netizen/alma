@@ -329,6 +329,10 @@ export interface LocalEmbeddingProgress {
     progress: number;
     file?: string;
     error?: string;
+    loadedBytes?: number;
+    totalBytes?: number;
+    /** Download speed in bytes per second */
+    speed?: number;
 }
 
 // Standalone helper for non-class API calls

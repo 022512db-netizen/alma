@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
+import { performance } from 'node:perf_hooks';
 
 /**
  * Metadata for a curated local embedding model.
@@ -59,6 +60,12 @@ export interface DownloadProgress {
     progress: number;
     file?: string;
     error?: string;
+    /** Total bytes loaded across all files */
+    loadedBytes?: number;
+    /** Total bytes expected across all files */
+    totalBytes?: number;
+    /** Current download speed in bytes per second */
+    speed?: number;
 }
 
 type ProgressListener = (progress: DownloadProgress) => void;
@@ -142,19 +149,45 @@ export class LocalEmbeddingService {
 
             env.cacheDir = this.cacheDir;
 
-            // Track per-file progress to compute overall progress
-            const fileProgress = new Map<string, number>();
+            // Track per-file progress to compute overall progress and speed
+            const fileLoaded = new Map<string, number>();
+            const fileTotal = new Map<string, number>();
+            const downloadStartTime = performance.now();
+            let lastSpeedBytes = 0;
+            let lastSpeedTime = downloadStartTime;
+            let currentSpeed = 0;
 
             this.extractor = await pipeline('feature-extraction', hfId, {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 progress_callback: (info: any) => {
                     if (info.status === 'progress' && info.file) {
-                        fileProgress.set(info.file, info.progress ?? 0);
-                        const values = [...fileProgress.values()];
-                        const avg = values.reduce((a, b) => a + b, 0) / values.length;
-                        this.updateProgress({ status: 'downloading', progress: Math.round(avg), file: info.file });
+                        fileLoaded.set(info.file, info.loaded ?? 0);
+                        fileTotal.set(info.file, info.total ?? 0);
+
+                        const totalLoaded = [...fileLoaded.values()].reduce((a, b) => a + b, 0);
+                        const totalSize = [...fileTotal.values()].reduce((a, b) => a + b, 0);
+                        const pct = totalSize > 0 ? (totalLoaded / totalSize) * 100 : 0;
+
+                        // Compute speed (update every 500ms to avoid flicker)
+                        const now = performance.now();
+                        if (now - lastSpeedTime >= 500) {
+                            const deltaBytes = totalLoaded - lastSpeedBytes;
+                            const deltaSec = (now - lastSpeedTime) / 1000;
+                            if (deltaSec > 0) currentSpeed = deltaBytes / deltaSec;
+                            lastSpeedBytes = totalLoaded;
+                            lastSpeedTime = now;
+                        }
+
+                        this.updateProgress({
+                            status: 'downloading',
+                            progress: Math.round(pct),
+                            file: info.file,
+                            loadedBytes: totalLoaded,
+                            totalBytes: totalSize,
+                            speed: Math.round(currentSpeed),
+                        });
                     } else if (info.status === 'done') {
-                        this.updateProgress({ status: 'loading', progress: 100 });
+                        this.updateProgress({ status: 'loading', progress: 100, speed: undefined });
                     }
                 },
             });

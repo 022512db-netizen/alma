@@ -20,10 +20,21 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import type { AppSettings, ChatThread } from '@/types';
-import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity, AlertTriangle, Loader2 } from 'lucide-react';
+import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity, AlertTriangle, Loader2, Download } from 'lucide-react';
 import { ToolModelSelector } from './ToolModelSelector';
 import { EmbeddingModelSelector } from './EmbeddingModelSelector';
-import { apiClient, type RebuildProgress } from '@/services';
+import { apiClient, type RebuildProgress, type LocalEmbeddingProgress } from '@/services';
+
+function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatSpeed(bytesPerSec: number): string {
+    return `${formatBytes(bytesPerSec)}/s`;
+}
 
 interface MemorySettingsProps {
     settings: AppSettings;
@@ -81,6 +92,9 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const [rebuildProgress, setRebuildProgress] = useState<RebuildProgress>({ status: 'idle', total: 0, current: 0 });
     const [needsRebuild, setNeedsRebuild] = useState(false);
     const [isStartingRebuild, setIsStartingRebuild] = useState(false);
+
+    // Local embedding download state
+    const [embeddingDownload, setEmbeddingDownload] = useState<LocalEmbeddingProgress | null>(null);
     const wsRef = useRef<WebSocket | null>(null);
     const memoryListRef = useRef<HTMLDivElement>(null);
 
@@ -146,6 +160,13 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                             setTimeout(() => {
                                 setRebuildProgress({ status: 'idle', total: 0, current: 0 });
                             }, 3000);
+                        }
+                    } else if (message.type === 'local-embedding-progress') {
+                        const data = message.data as LocalEmbeddingProgress;
+                        setEmbeddingDownload(data);
+                        if (data.status === 'ready' || data.status === 'error') {
+                            // Auto-hide after 3 seconds
+                            setTimeout(() => setEmbeddingDownload(null), 3000);
                         }
                     }
                 } catch (error) {
@@ -600,6 +621,55 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                         <h3 className="text-lg font-medium mb-2">{t('settings.memory.embeddingModel')}</h3>
                         <p className="text-xs text-gray-500 mb-4">{t('settings.memory.embeddingModelDesc')}</p>
                         <EmbeddingModelSelector value={settings.memory.embeddingModel} onChange={handleEmbeddingModelSelect} />
+
+                        {/* Local embedding model download progress */}
+                        {embeddingDownload && embeddingDownload.status === 'downloading' && (
+                            <div className="mt-4 p-4 bg-primary/5 border border-primary/20 rounded-lg">
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="flex items-center gap-1.5 text-sm font-medium text-primary/80">
+                                        <Download className="w-4 h-4" />
+                                        {t('settings.memory.downloadingModel')}
+                                    </span>
+                                    <span className="text-xs text-muted-foreground">
+                                        {embeddingDownload.progress}%
+                                        {embeddingDownload.speed != null && embeddingDownload.speed > 0 && <> · {formatSpeed(embeddingDownload.speed)}</>}
+                                    </span>
+                                </div>
+                                <Progress value={embeddingDownload.progress} className="h-2" />
+                                {embeddingDownload.loadedBytes != null && embeddingDownload.totalBytes != null && embeddingDownload.totalBytes > 0 && (
+                                    <p className="text-xs text-muted-foreground mt-1.5">
+                                        {formatBytes(embeddingDownload.loadedBytes)} / {formatBytes(embeddingDownload.totalBytes)}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                        {embeddingDownload && embeddingDownload.status === 'loading' && (
+                            <div className="mt-4 p-4 bg-primary/5 border border-primary/20 rounded-lg">
+                                <div className="flex items-center gap-2">
+                                    <Loader2 className="w-4 h-4 animate-spin text-primary/70" />
+                                    <span className="text-sm text-primary/80">{t('settings.memory.loadingModel')}</span>
+                                </div>
+                            </div>
+                        )}
+                        {embeddingDownload && embeddingDownload.status === 'ready' && (
+                            <div className="mt-4 p-4 bg-emerald-500/5 border border-emerald-500/20 rounded-lg">
+                                <div className="flex items-center gap-2">
+                                    <Check className="w-5 h-5 text-emerald-600/70 dark:text-emerald-400/70" />
+                                    <span className="text-sm text-emerald-700/80 dark:text-emerald-400/80">{t('settings.memory.modelReady')}</span>
+                                </div>
+                            </div>
+                        )}
+                        {embeddingDownload && embeddingDownload.status === 'error' && (
+                            <div className="mt-4 p-4 bg-red-500/10 border border-red-500/30 rounded-lg">
+                                <div className="flex items-start gap-3">
+                                    <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+                                    <div className="flex-1">
+                                        <p className="text-sm text-red-600 dark:text-red-400 font-medium">{t('settings.memory.downloadFailed')}</p>
+                                        {embeddingDownload.error && <p className="text-xs text-muted-foreground mt-1">{embeddingDownload.error}</p>}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Rebuild warning and progress */}
                         {needsRebuild && rebuildProgress.status === 'idle' && (
