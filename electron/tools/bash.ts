@@ -120,6 +120,9 @@ function toPersistedApprovalDecision(approval: { action: PersistedApprovalDecisi
     };
 }
 
+/** Auto-promote foreground commands to background after this many ms */
+const AUTO_PROMOTE_MS = 60_000;
+
 export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bashOutputSchema>>({
     description: 'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput.',
     inputSchema: zodSchema(bashInputSchema),
@@ -257,12 +260,23 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 }
             }
             const effectiveCommand = maybeApplyRtk(command);
-            const result = await runForegroundCommand(effectiveCommand, timeout, onStream, { env: envExtra });
+            const result = await runForegroundCommand(effectiveCommand, timeout, onStream, { env: envExtra, autoPromoteMs: AUTO_PROMOTE_MS });
 
             // Flush any remaining buffered output
             if (throttleTimeout) {
                 clearTimeout(throttleTimeout);
                 flushBuffer();
+            }
+
+            // If the command was auto-promoted to background, return background result
+            if ('promoted' in result && result.promoted) {
+                return {
+                    bash_id: result.snapshot.id,
+                    command: result.snapshot.command,
+                    description: result.snapshot.description,
+                    background: true,
+                    startedAt: result.snapshot.startedAt,
+                };
             }
 
             // Detect and persist PR info if the command created a GitHub PR

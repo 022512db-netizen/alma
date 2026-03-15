@@ -134,10 +134,17 @@ export type RunResult = {
     timedOut: boolean;
 };
 
+export type PromotedResult = {
+    promoted: true;
+    snapshot: BackgroundShellSnapshot;
+};
+
 export type StreamCallback = (chunk: { stdout?: string; stderr?: string }) => void;
 
 export interface RunCommandOptions {
     env?: Record<string, string>;
+    /** Auto-promote to background shell after this many ms. Undefined = no auto-promotion. */
+    autoPromoteMs?: number;
 }
 
 // Track active foreground processes so they can be killed on generation stop
@@ -164,8 +171,72 @@ export function killAllForegroundProcesses(): void {
     activeForegroundProcesses.clear();
 }
 
-export async function runForegroundCommand(command: string, timeoutMs: number, onStream?: StreamCallback, options?: RunCommandOptions): Promise<RunResult> {
+/**
+ * Register an already-running child process as a background shell.
+ * Used when auto-promoting a foreground command that exceeded the promotion threshold.
+ */
+function registerAsBackground(
+    child: ChildProcessWithoutNullStreams,
+    command: string,
+    startWallTime: number,
+    accStdout: string,
+    accStderr: string,
+    remainingTimeoutMs?: number
+): BackgroundShellSnapshot {
+    const shell: BackgroundShell = {
+        id: randomUUID(),
+        command,
+        description: `[auto-promoted to background after ${Math.round((Date.now() - startWallTime) / 1000)}s]`,
+        process: child,
+        stdout: accStdout,
+        stderr: accStderr,
+        stdoutTruncated: accStdout.length >= OUTPUT_LIMIT,
+        stderrTruncated: accStderr.length >= OUTPUT_LIMIT,
+        startTime: startWallTime,
+        timedOut: false,
+    };
+
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+        const { value, truncated } = appendWithLimit(shell.stdout, chunk.toString());
+        shell.stdout = value;
+        shell.stdoutTruncated ||= truncated;
+    });
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+        const { value, truncated } = appendWithLimit(shell.stderr, chunk.toString());
+        shell.stderr = value;
+        shell.stderrTruncated ||= truncated;
+    });
+
+    child.on('error', (error: Error) => {
+        shell.stderr = `${shell.stderr}\n${error.message}`;
+    });
+
+    child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
+        finalizeShell(shell, code, signal);
+    });
+
+    if (remainingTimeoutMs && remainingTimeoutMs > 0) {
+        shell.timeoutHandle = setTimeout(() => {
+            shell.timedOut = true;
+            child.kill('SIGTERM');
+            shell.forceKillHandle = setTimeout(() => {
+                child.kill('SIGKILL');
+            }, 5_000);
+        }, remainingTimeoutMs);
+    }
+
+    backgroundShells.set(shell.id, shell);
+    return toSnapshot(shell);
+}
+
+export async function runForegroundCommand(
+    command: string,
+    timeoutMs: number,
+    onStream?: StreamCallback,
+    options?: RunCommandOptions
+): Promise<RunResult | PromotedResult> {
     const start = performance.now();
+    const startWallTime = Date.now();
     const shellInfo = getShellInfo();
 
     const child = spawn(shellInfo.path, [...shellInfo.args, command], {
@@ -185,6 +256,7 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
     const stderrChunks: string[] = [];
     let timedOut = false;
     let stalled = false;
+    let streamingStopped = false;
     let forceKillTimeout: NodeJS.Timeout | undefined;
     const timeoutHandle = timeoutMs
         ? setTimeout(() => {
@@ -210,7 +282,7 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
         }
     }, 10_000);
 
-    return new Promise<RunResult>((resolve, reject) => {
+    return new Promise<RunResult | PromotedResult>((resolve, reject) => {
         let settled = false;
         let exitGraceTimeout: NodeJS.Timeout | undefined;
 
@@ -220,6 +292,7 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
             if (timeoutHandle) clearTimeout(timeoutHandle);
             if (forceKillTimeout) clearTimeout(forceKillTimeout);
             if (exitGraceTimeout) clearTimeout(exitGraceTimeout);
+            if (autoPromoteTimeout) clearTimeout(autoPromoteTimeout);
         };
 
         const doResolve = (code: number | null) => {
@@ -246,17 +319,43 @@ export async function runForegroundCommand(command: string, timeoutMs: number, o
             });
         };
 
+        // Auto-promotion: if the command runs longer than autoPromoteMs,
+        // move it to a background shell instead of blocking the AI.
+        const autoPromoteTimeout = options?.autoPromoteMs
+            ? setTimeout(() => {
+                  if (settled) return;
+                  settled = true;
+                  streamingStopped = true;
+
+                  // Clean up foreground resources but do NOT kill the process
+                  activeForegroundProcesses.delete(child);
+                  clearInterval(stallCheck);
+                  if (timeoutHandle) clearTimeout(timeoutHandle);
+                  if (forceKillTimeout) clearTimeout(forceKillTimeout);
+
+                  const accStdout = stdoutChunks.join('');
+                  const accStderr = stderrChunks.join('');
+                  const elapsed = performance.now() - start;
+                  const remainingTimeout = timeoutMs ? Math.max(0, timeoutMs - elapsed) : undefined;
+
+                  console.log(`[shellManager] Auto-promoting command to background after ${Math.round(elapsed)}ms: ${command.substring(0, 100)}`);
+
+                  const snapshot = registerAsBackground(child, command, startWallTime, accStdout, accStderr, remainingTimeout);
+                  resolve({ promoted: true, snapshot });
+              }, options.autoPromoteMs)
+            : undefined;
+
         child.stdout?.on('data', chunk => {
             lastOutputTime = Date.now();
             const text = chunk.toString();
             stdoutChunks.push(text);
-            onStream?.({ stdout: text });
+            if (!streamingStopped) onStream?.({ stdout: text });
         });
         child.stderr?.on('data', chunk => {
             lastOutputTime = Date.now();
             const text = chunk.toString();
             stderrChunks.push(text);
-            onStream?.({ stderr: text });
+            if (!streamingStopped) onStream?.({ stderr: text });
         });
         child.on('error', error => {
             if (settled) return;
