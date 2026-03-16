@@ -79,24 +79,11 @@ export const VirtualizedMessageList = memo(
             ref
         ) => {
             const virtuaRef = useRef<VListHandle>(null);
-            const vlistElementRef = useRef<HTMLDivElement>(null);
             const [isAtBottom, setIsAtBottom] = useState(true);
-            const prevMessagesLengthRef = useRef(messages.length);
             const messageIndexMap = useRef<Map<string, number>>(new Map());
             const isAtBottomRef = useRef(true);
-            const autoScrollSuspendedRef = useRef(false);
-            // Track whether the user is actively scrolling via wheel/touch
-            // This distinguishes real user scrolls from programmatic scrolls
-            // (e.g., virtua's internal $fixScrollJump that adjusts scrollTop)
-            const userScrollingRef = useRef(false);
-            const lastUserScrollOffsetRef = useRef<number | null>(null);
             const lastScrollKeyRef = useRef<string | undefined>(undefined);
             const hasInitialScrolledRef = useRef(false);
-            // Ref to avoid stale isLoading closures in event handlers
-            const isLoadingRef = useRef(isLoading);
-            isLoadingRef.current = isLoading;
-            // Timer ref for wheel handler (needed for callback ref cleanup)
-            const wheelTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
             // Keep ref in sync with state
             useEffect(() => {
@@ -110,8 +97,6 @@ export const VirtualizedMessageList = memo(
                 if (scrollKey !== lastScrollKeyRef.current) {
                     lastScrollKeyRef.current = scrollKey;
                     hasInitialScrolledRef.current = false;
-                    autoScrollSuspendedRef.current = false;
-                    lastUserScrollOffsetRef.current = null;
                 }
 
                 if (hasInitialScrolledRef.current || messages.length === 0) {
@@ -202,72 +187,6 @@ export const VirtualizedMessageList = memo(
                 requestAnimationFrame(attemptScroll);
             }, [scrollKey, messages.length, onInitialScrollComplete]);
 
-            // Ensure streaming auto-scroll isn't "stuck" disabled between generations
-            useEffect(() => {
-                if (!isLoading) {
-                    autoScrollSuspendedRef.current = false;
-                }
-            }, [isLoading]);
-
-            // Track real user scroll gestures (wheel/touch) to distinguish from
-            // programmatic scroll adjustments (e.g., virtua's $fixScrollJump).
-            // This prevents false "scroll-up" detection that causes message jitter.
-            //
-            // IMPORTANT: When the user scrolls UP during streaming, we set
-            // autoScrollSuspendedRef directly from the wheel/touch handler — not
-            // from handleScroll.  This is critical because:
-            //   1. Wheel events fire BEFORE rAF callbacks in the browser event loop,
-            //      so the rAF auto-scroll loop will see the suspended flag immediately.
-            //   2. handleScroll fires AFTER rAF (scroll events are dispatched after
-            //      layout), so relying on it alone leaves a one-frame window where
-            //      the rAF loop can call scrollTo() and yank the user back to the
-            //      bottom — which is the root cause of the jitter.
-            //
-            // Uses isLoadingRef (not closure isLoading) to avoid stale closure issues
-            // when the effect doesn't re-run between isLoading changes and element
-            // mount timing.
-            useEffect(() => {
-                const el = vlistElementRef.current;
-                if (!el) return;
-
-                const onWheel = (e: WheelEvent) => {
-                    userScrollingRef.current = true;
-                    clearTimeout(wheelTimerRef.current);
-                    wheelTimerRef.current = setTimeout(() => {
-                        userScrollingRef.current = false;
-                    }, 200);
-
-                    // Immediately suspend auto-scroll when user scrolls up during
-                    // streaming.  Uses ref to always read current isLoading value,
-                    // avoiding stale closure issues.
-                    if (e.deltaY < 0 && isLoadingRef.current) {
-                        autoScrollSuspendedRef.current = true;
-                    }
-                };
-
-                const onTouchStart = () => {
-                    userScrollingRef.current = true;
-                };
-
-                const onTouchEnd = () => {
-                    // Keep the flag a bit longer for momentum scrolling
-                    setTimeout(() => {
-                        userScrollingRef.current = false;
-                    }, 300);
-                };
-
-                el.addEventListener('wheel', onWheel, { passive: true });
-                el.addEventListener('touchstart', onTouchStart, { passive: true });
-                el.addEventListener('touchend', onTouchEnd, { passive: true });
-
-                return () => {
-                    clearTimeout(wheelTimerRef.current);
-                    el.removeEventListener('wheel', onWheel);
-                    el.removeEventListener('touchstart', onTouchStart);
-                    el.removeEventListener('touchend', onTouchEnd);
-                };
-            }, [isLoading]);
-
             // Build message index map for quick lookup
             useEffect(() => {
                 const map = new Map<string, number>();
@@ -277,102 +196,12 @@ export const VirtualizedMessageList = memo(
                 messageIndexMap.current = map;
             }, [messages]);
 
-            // Auto-scroll to bottom when new messages arrive
-            useEffect(() => {
-                const prevLength = prevMessagesLengthRef.current;
-                const currentLength = messages.length;
-                prevMessagesLengthRef.current = currentLength;
-
-                // If messages were added and we were at bottom, scroll to bottom.
-                // Also respect autoScrollSuspended — if the user scrolled up during
-                // streaming, don't yank them back down when new messages arrive.
-                if (currentLength > prevLength && isAtBottomRef.current && !autoScrollSuspendedRef.current) {
-                    requestAnimationFrame(() => {
-                        virtuaRef.current?.scrollToIndex(currentLength - 1, { align: 'end', smooth: false });
-                    });
-                }
-            }, [messages.length]);
-
-            // Auto-scroll during streaming when content height changes
-            // This handles the case where the last message content grows during generation
-            // and when new footer content (e.g., permission requests) appears
-            useEffect(() => {
-                if (!isLoading || !isAtBottomRef.current) return;
-
-                let animationFrameId: number;
-
-                // Track the last scrollSize we programmatically scrolled to.
-                // Used for defensive scroll-up detection: if the actual offset
-                // is significantly less than where we last scrolled, something
-                // (likely the user) moved the scroll position backward.
-                let lastScrolledToSize = 0;
-
-                const checkAndScroll = () => {
-                    const vlist = virtuaRef.current;
-                    if (!vlist) {
-                        animationFrameId = requestAnimationFrame(checkAndScroll);
-                        return;
-                    }
-
-                    // If the user intentionally scrolled away, stop auto-scrolling
-                    // entirely.  Let VList handle its own layout naturally (including
-                    // $fixScrollJump for viewport stability).  Do NOT call
-                    // vlist.scrollTo() here — doing so triggers Virtua's async scroll
-                    // loop which fights user gestures and can freeze scrolling.
-                    if (autoScrollSuspendedRef.current) {
-                        animationFrameId = requestAnimationFrame(checkAndScroll);
-                        return;
-                    }
-
-                    // If the user is actively scrolling (wheel/touch), don't fight it.
-                    // Wait for the gesture to end — handleScroll will set
-                    // autoScrollSuspendedRef if needed.
-                    if (userScrollingRef.current) {
-                        animationFrameId = requestAnimationFrame(checkAndScroll);
-                        return;
-                    }
-
-                    const currentScrollSize = vlist.scrollSize;
-                    const viewportSize = vlist.viewportSize;
-                    const currentScrollOffset = vlist.scrollOffset;
-                    const distanceFromBottom = currentScrollSize - currentScrollOffset - viewportSize;
-
-                    // Defensive: detect scroll-up that wasn't caught by the wheel
-                    // handler (e.g., due to event timing or handler not being
-                    // attached).  If scroll position moved significantly backward
-                    // from our last programmatic target, treat it as user scroll.
-                    if (lastScrolledToSize > 0) {
-                        const maxOffset = Math.max(0, lastScrolledToSize - viewportSize);
-                        if (maxOffset - currentScrollOffset > AT_BOTTOM_THRESHOLD) {
-                            autoScrollSuspendedRef.current = true;
-                            animationFrameId = requestAnimationFrame(checkAndScroll);
-                            return;
-                        }
-                    }
-
-                    // Scroll to bottom if not already there.
-                    if (distanceFromBottom > 1) {
-                        lastScrolledToSize = currentScrollSize;
-                        vlist.scrollTo(currentScrollSize);
-                    }
-
-                    animationFrameId = requestAnimationFrame(checkAndScroll);
-                };
-
-                animationFrameId = requestAnimationFrame(checkAndScroll);
-
-                return () => {
-                    cancelAnimationFrame(animationFrameId);
-                };
-            }, [isLoading]);
-
             // Expose imperative methods
             useImperativeHandle(
                 ref,
                 () => ({
                     scrollToBottom: (immediate = false) => {
                         if (messages.length === 0) return;
-                        autoScrollSuspendedRef.current = false;
                         virtuaRef.current?.scrollToIndex(messages.length - 1, {
                             align: 'end',
                             smooth: !immediate,
@@ -383,7 +212,6 @@ export const VirtualizedMessageList = memo(
                     scrollToMessage: (messageId: string) => {
                         const index = messageIndexMap.current.get(messageId);
                         if (index !== undefined) {
-                            autoScrollSuspendedRef.current = true;
                             virtuaRef.current?.scrollToIndex(index, {
                                 align: 'start',
                                 smooth: true,
@@ -404,41 +232,15 @@ export const VirtualizedMessageList = memo(
                     const virtualList = virtuaRef.current;
                     if (!virtualList) return;
 
-                    const prevOffset = lastUserScrollOffsetRef.current;
-                    lastUserScrollOffsetRef.current = offset;
-
                     const scrollSize = virtualList.scrollSize;
                     const viewportSize = virtualList.viewportSize;
 
                     // Check if at bottom
                     const nearBottom = scrollSize - offset - viewportSize <= AT_BOTTOM_THRESHOLD;
 
-                    // Only treat scroll-offset changes as "user scrolled up/down" when
-                    // there is an active user gesture (wheel / touch).  Programmatic
-                    // scrollTop adjustments — such as virtua's internal $fixScrollJump
-                    // that compensates for item-resize above the viewport — also fire
-                    // this callback, but they should NOT flip the suspended flag.
-                    const isUserGesture = userScrollingRef.current;
-                    const scrolledUp = isUserGesture && prevOffset != null && offset < prevOffset - 2;
-                    const scrolledDown = isUserGesture && prevOffset != null && offset > prevOffset + 2;
-
-                    if (scrolledUp) {
-                        autoScrollSuspendedRef.current = true;
-                    } else if (autoScrollSuspendedRef.current && scrolledDown && nearBottom && !isLoading) {
-                        // Only auto-resume when NOT streaming.  During streaming, trackpad
-                        // momentum / elastic bounce can produce brief downward scroll events
-                        // while userScrollingRef is still true (within the 200ms timeout),
-                        // which would falsely resume auto-scroll and yank the user back to
-                        // the bottom — causing the "jitter" reported during code-block
-                        // generation.  While streaming, resumption happens exclusively via
-                        // the scroll-to-bottom button (scrollToBottom()).
-                        autoScrollSuspendedRef.current = false;
-                    }
-
-                    const effectiveNearBottom = nearBottom && !autoScrollSuspendedRef.current;
-                    isAtBottomRef.current = effectiveNearBottom;
-                    setIsAtBottom(effectiveNearBottom);
-                    onScroll?.(effectiveNearBottom, offset);
+                    isAtBottomRef.current = nearBottom;
+                    setIsAtBottom(nearBottom);
+                    onScroll?.(nearBottom, offset);
 
                     // Track visible message for timeline (at ~25% of viewport)
                     if (onVisibleMessageChange && messages.length > 0) {
@@ -454,7 +256,7 @@ export const VirtualizedMessageList = memo(
                         }
                     }
                 },
-                [onScroll, onVisibleMessageChange, messages, isLoading]
+                [onScroll, onVisibleMessageChange, messages]
             );
 
             // Render a single message item
@@ -542,7 +344,7 @@ export const VirtualizedMessageList = memo(
             }
 
             return (
-                <div ref={vlistElementRef} style={{ height: '100%' }}>
+                <div style={{ height: '100%' }}>
                     <VList
                         ref={virtuaRef}
                         className={className}
