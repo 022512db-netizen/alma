@@ -93,6 +93,12 @@ export function SettingsWindow() {
             component: ChatSettings,
         },
         {
+            id: 'rtkSavings',
+            name: t('settings.rtk.title'),
+            icon: <Zap size={18} strokeWidth={1.6} />,
+            component: RTKSavingsSettings as unknown as SettingsTab['component'],
+        },
+        {
             id: 'prompts',
             name: t('settings.prompts.title'),
             icon: <Sparkles size={18} strokeWidth={1.6} />,
@@ -199,12 +205,6 @@ export function SettingsWindow() {
             name: t('settings.usage.title'),
             icon: <BarChart3 size={18} strokeWidth={1.6} />,
             component: UsageSettings as unknown as SettingsTab['component'],
-        },
-        {
-            id: 'rtkSavings',
-            name: t('settings.rtk.title'),
-            icon: <Zap size={18} strokeWidth={1.6} />,
-            component: RTKSavingsSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'about',
