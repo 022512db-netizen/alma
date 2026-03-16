@@ -220,6 +220,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL!,
                 fetch: customFetch,
+                headers: customHeadersObj,
             });
             return openai(modelId);
         }

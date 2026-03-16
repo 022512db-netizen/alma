@@ -347,6 +347,8 @@ export const providers = sqliteTable('providers', {
     apiVersion: text('api_version'), // API version for Azure OpenAI
     isResponseAPI: integer('is_response_api', { mode: 'boolean' }).default(false), // Use Azure OpenAI Responses API instead of Chat Completions API
     useMaxCompletionTokens: integer('use_max_completion_tokens', { mode: 'boolean' }).default(false), // Use max_completion_tokens instead of max_tokens for custom providers
+
+    customHeaders: text('custom_headers'), // Custom HTTP headers in JSON format
     apiFormat: text('api_format', { enum: ['openai-chat', 'openai-responses', 'anthropic'] }), // API format for custom providers
     // ACP (Agent Communication Protocol) provider fields
     acpCommand: text('acp_command'), // The command to run (e.g., 'claude-code-acp', 'gemini')

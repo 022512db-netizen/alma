@@ -4985,6 +4985,14 @@ export class APIServer {
                     break;
                 }
                 case 'custom': {
+                    let customHeadersObj: Record<string, string> | undefined;
+                    if (provider.customHeaders) {
+                        try {
+                            customHeadersObj = JSON.parse(provider.customHeaders);
+                        } catch (e) {
+                            console.error('Failed to parse custom headers:', e);
+                        }
+                    }
                     if (!provider.baseURL) {
                         return res.status(400).json({ error: 'Base URL is required for custom providers' });
                     }
@@ -4996,6 +5004,7 @@ export class APIServer {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
+                                ...customHeadersObj,
                             },
                         });
 
@@ -5871,6 +5880,14 @@ export class APIServer {
                 break;
             }
             case 'custom': {
+                let customHeadersObj: Record<string, string> | undefined;
+                if (provider.customHeaders) {
+                    try {
+                        customHeadersObj = JSON.parse(provider.customHeaders);
+                    } catch (e) {
+                        console.error('Failed to parse custom headers:', e);
+                    }
+                }
                 // Determine API format: use apiFormat if set, fallback to isResponseAPI for backwards compatibility
                 const format = provider.apiFormat || (provider.isResponseAPI ? 'openai-responses' : 'openai-chat');
 
@@ -5880,6 +5897,7 @@ export class APIServer {
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL || undefined,
                         fetch: networkFetch,
+                        headers: customHeadersObj,
                     });
                     model = anthropic(modelId);
                 } else if (format === 'openai-responses') {
@@ -5888,6 +5906,7 @@ export class APIServer {
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
                         fetch: networkFetch,
+                        headers: customHeadersObj,
                     });
                     model = openai.responses(modelId);
                 } else {
@@ -5905,6 +5924,7 @@ export class APIServer {
                                           return networkFetch(input, {
                                               ...init,
                                               body: JSON.stringify(bodyObj),
+                                              headers: { ...init?.headers, ...customHeadersObj },
                                           });
                                       }
                                   } catch {
@@ -5922,7 +5942,7 @@ export class APIServer {
                         baseURL: provider.baseURL!,
                         fetch: customFetch,
                     });
-                    model = openai(modelId);
+                    (customHeadersObj, (model = openai(modelId)));
                 }
                 break;
             }

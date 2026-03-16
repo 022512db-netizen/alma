@@ -4,6 +4,8 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input, DebouncedInput } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -940,8 +942,9 @@ export function NewProvidersSettings() {
         baseURL: string;
         apiKey: string;
         apiFormat: 'openai-chat' | 'openai-responses' | 'anthropic';
+        customHeaders: string;
         useMaxCompletionTokens: boolean;
-    }>({ name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', useMaxCompletionTokens: false });
+    }>({ customHeaders: '', name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', useMaxCompletionTokens: false });
     const [showCustomACPDialog, setShowCustomACPDialog] = useState(false);
     const [customACPProvider, setCustomACPProvider] = useState({ name: '', acpCommand: '', acpArgs: '' });
     const [searchQuery, setSearchQuery] = useState('');
@@ -1310,6 +1313,14 @@ export function NewProvidersSettings() {
         }
     };
 
+    const handleCustomHeadersChange = async (providerId: string, customHeaders: string) => {
+        try {
+            await apiClient.updateProvider(providerId, { customHeaders: customHeaders || null });
+        } catch (error) {
+            console.error('Failed to update custom headers:', error);
+        }
+    };
+
     const handleApiFormatChange = async (providerId: string, apiFormat: 'openai-chat' | 'openai-responses' | 'anthropic') => {
         try {
             await apiClient.updateProvider(providerId, { apiFormat });
@@ -1659,6 +1670,7 @@ export function NewProvidersSettings() {
                 baseURL: customProvider.baseURL.trim(),
                 apiFormat: customProvider.apiFormat,
                 useMaxCompletionTokens: customProvider.useMaxCompletionTokens,
+                customHeaders: customProvider.customHeaders.trim() || null,
                 models: [],
                 enabled: true,
             });
@@ -1666,7 +1678,7 @@ export function NewProvidersSettings() {
             track(AnalyticsEvents.PROVIDER_CUSTOM_ADDED, {
                 provider_name: customProvider.name.trim(),
             });
-            setCustomProvider({ name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', useMaxCompletionTokens: false });
+            setCustomProvider({ name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', customHeaders: '', useMaxCompletionTokens: false });
             setShowCustomDialog(false);
             // Switch to the newly created provider
             setActiveTab(newProvider.id);
@@ -2868,6 +2880,18 @@ export function NewProvidersSettings() {
                                                         />
                                                     </div>
                                                 )}
+                                                <div className="mt-4 mb-4">
+                                                    <label className="block text-sm font-medium mb-2">Custom Headers (JSON)</label>
+                                                    <Textarea
+                                                        value={provider.customHeaders || ''}
+                                                        onChange={e => handleCustomHeadersChange(provider.id, e.target.value)}
+                                                        placeholder={'{\n  "User-Agent": "claude-code/0.1.0"\n}'}
+                                                        className="font-mono text-xs min-h-[80px]"
+                                                    />
+                                                    <p className="text-xs text-muted-foreground mt-1.5">
+                                                        Optional HTTP headers to send with each request (must be valid JSON format).
+                                                    </p>
+                                                </div>
 
                                                 {/* Always show Models section — some providers (e.g. Ollama, LM Studio) don't need an API key */}
                                                 <div>
@@ -3879,6 +3903,16 @@ export function NewProvidersSettings() {
                                 />
                             </div>
                         )}
+                        <div className="mt-4 mb-2">
+                            <label className="block text-sm font-medium mb-2">Custom Headers (JSON)</label>
+                            <Textarea
+                                value={customProvider.customHeaders || ''}
+                                onChange={e => setCustomProvider(prev => ({ ...prev, customHeaders: e.target.value }))}
+                                placeholder={'{\n  "User-Agent": "claude-code/0.1.0"\n}'}
+                                className="font-mono text-xs min-h-[80px]"
+                            />
+                            <p className="text-xs text-muted-foreground mt-1.5">Optional HTTP headers to send with each request (must be valid JSON format).</p>
+                        </div>
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setShowCustomDialog(false)}>

@@ -105,6 +105,7 @@ export interface ProviderConfig {
     apiVersion?: string | null; // API version for Azure OpenAI
     isResponseAPI?: boolean | null; // Use Azure OpenAI Responses API instead of Chat Completions API
     useMaxCompletionTokens?: boolean | null; // Use max_completion_tokens instead of max_tokens for custom providers
+    customHeaders?: string | null; // Custom HTTP headers in JSON format
     apiFormat?: 'openai-chat' | 'openai-responses' | 'anthropic' | null; // API format for custom providers
     // ACP (Agent Communication Protocol) provider fields
     acpCommand?: string | null; // The command to run (e.g., 'claude-code-acp', 'gemini')
