@@ -149,25 +149,25 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
         }) || [];
 
     return (
-        <CollapsibleTrigger className={cn('flex items-center gap-2 text-muted-foreground text-sm', className)} {...props}>
+        <CollapsibleTrigger className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-sm', className)} {...props}>
             {children ?? (
                 <>
                     <BrainIcon className="size-4" />
                     {isStreaming ? (
-                        <p className="fleeting highlight" style={{ animationDuration: '1.6s' }}>
+                        <p className="fleeting highlight whitespace-nowrap" style={{ animationDuration: '1.6s' }}>
                             {t('reasoning.thinking')}
                         </p>
                     ) : duration > 0 ? (
-                        <p>{t('reasoning.duration', { duration })}</p>
+                        <p className="whitespace-nowrap">{t('reasoning.duration', { duration })}</p>
                     ) : (
-                        <p>{t('reasoning.thought')}</p>
+                        <p className="whitespace-nowrap">{t('reasoning.thought')}</p>
                     )}
                     <ChevronDownIcon className={cn('size-4 text-muted-foreground transition-transform', isOpen ? 'rotate-180' : 'rotate-0')} />
                     {showMemories && memories && (
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span
-                                    className="ml-2 inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                    className="ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-primary cursor-help underline decoration-dotted underline-offset-2"
                                     onClick={e => e.stopPropagation()}
                                 >
                                     <BrainIcon className="size-3" />
@@ -196,7 +196,7 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span
-                                    className="ml-2 inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                    className="ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-primary cursor-help underline decoration-dotted underline-offset-2"
                                     onClick={e => e.stopPropagation()}
                                 >
                                     <WrenchIcon className="size-3" />
@@ -219,7 +219,7 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span
-                                    className="ml-2 inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                    className="ml-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-primary cursor-help underline decoration-dotted underline-offset-2"
                                     onClick={e => e.stopPropagation()}
                                 >
                                     <Wand2Icon className="size-3" />
