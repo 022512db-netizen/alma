@@ -238,7 +238,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     return (
         <div className={cn('h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>
             {/* Background layer for transparent windows */}
-            <div className={cn('absolute inset-0 bg-slate-100 dark:bg-background', isMac && 'rounded-[26px]')} />
+            <div className={cn('absolute inset-0 bg-background', isMac && 'rounded-[26px]')} />
 
             {/* Main content area: titlebar above (without control buttons), content below */}
             <div

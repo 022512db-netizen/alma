@@ -127,7 +127,7 @@ export function PromptAppRunnerWindow() {
     }
 
     return (
-        <div className="flex h-screen flex-col bg-slate-100 dark:bg-background">
+        <div className="flex h-screen flex-col bg-background">
             {/* Custom title bar */}
             <div className="flex h-12 items-center justify-between px-4 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div className="flex items-center gap-2.5 select-none">

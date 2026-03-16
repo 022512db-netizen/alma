@@ -318,7 +318,7 @@ export function SettingsWindow() {
     return (
         <div className={`settings-shell h-screen bg-transparent flex relative overflow-hidden ${isMac ? 'rounded-[26px]' : ''}`}>
             {/* Background layer for transparent windows */}
-            <div className={`absolute inset-0 bg-slate-100 dark:bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
+            <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
 
             {/* Sidebar (match main window visual style) */}
             <div

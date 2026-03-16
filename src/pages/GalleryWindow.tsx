@@ -258,11 +258,11 @@ export function GalleryWindow() {
     return (
         <div className={`gallery-shell min-h-screen bg-transparent relative ${isMac ? 'rounded-[26px] overflow-hidden' : ''}`}>
             {/* Background layer for transparent windows */}
-            <div className={`absolute inset-0 bg-slate-100 dark:bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
+            <div className={`absolute inset-0 bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
 
             {/* Header - fixed at top for window scroll */}
             <div
-                className="fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-6 py-4 border-b border-border bg-slate-100 dark:bg-background"
+                className="fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-6 py-4 border-b border-border bg-background"
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
             >
                 <div className="flex items-center gap-3">
