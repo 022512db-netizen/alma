@@ -391,6 +391,10 @@
             "dark": "ダーク",
             "system": "システムに従う"
         },
+        "appIcon": {
+            "title": "アプリアイコン",
+            "description": "Dock、タスクバー、トレイに表示されるアプリアイコンを選択します。"
+        },
         "startup": {
             "title": "起動設定",
             "autoStart": "システム起動時に開始",

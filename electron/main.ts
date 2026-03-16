@@ -25,6 +25,7 @@ import { APIServer } from './server';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
+import { databaseService } from './database-sqlite';
 import { copilotService } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { mcpOAuthManager, setOAuthServerPort } from './mcp-oauth-service';
@@ -151,12 +152,16 @@ export const RENDERER_DIST = path.join(process.env.APP_ROOT, app.isPackaged ? 'o
 process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL ? path.join(process.env.APP_ROOT, app.isPackaged ? '' : '..', 'public') : RENDERER_DIST;
 
 const APP_ICON_FILES: Partial<Record<NodeJS.Platform, string[]>> = {
-    darwin: ['alma.png', 'alma.icns'],
-    win32: ['alma.ico', 'alma.png'],
+    darwin: ['.png', '.icns'],
+    win32: ['.ico', '.png'],
 };
 
-function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform): string {
-    const iconFileNames = APP_ICON_FILES[targetPlatform] ?? ['alma.png'];
+// Track current icon name for runtime changes
+let currentAppIconName = 'alma';
+
+function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform, iconName?: string): string {
+    const name = iconName ?? currentAppIconName;
+    const extensions = APP_ICON_FILES[targetPlatform] ?? ['.png'];
     const iconDirs = new Set<string>();
 
     if (app.isPackaged) {
@@ -172,8 +177,8 @@ function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform): str
     }
 
     const candidates = Array.from(iconDirs)
-        .flatMap(dir => iconFileNames.map(filename => path.join(dir, filename)))
-        .concat(Array.from(iconDirs).map(dir => path.join(dir, 'alma.png')));
+        .flatMap(dir => extensions.map(ext => path.join(dir, `${name}${ext}`)))
+        .concat(Array.from(iconDirs).map(dir => path.join(dir, `${name}.png`)));
 
     for (const candidate of candidates) {
         if (fs.existsSync(candidate)) {
@@ -181,7 +186,7 @@ function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform): str
         }
     }
 
-    return app.isPackaged ? path.join(process.resourcesPath, 'AppIcons', 'alma.png') : path.join(__dirname, '../../public/AppIcons/alma.png');
+    return app.isPackaged ? path.join(process.resourcesPath, 'AppIcons', `${name}.png`) : path.join(__dirname, `../../public/AppIcons/${name}.png`);
 }
 
 let win: BrowserWindow | null;
@@ -1749,6 +1754,45 @@ ipcMain.handle('get-auto-start', () => {
     }
 });
 
+// IPC handler for changing app icon at runtime
+ipcMain.handle('set-app-icon', (_, iconKey: string) => {
+    try {
+        const iconName = iconKey === 'alt1' ? 'alma-alt1' : 'alma';
+        currentAppIconName = iconName;
+
+        const iconPath = getAppIconPath();
+        const image = nativeImage.createFromPath(iconPath);
+
+        if (image.isEmpty()) {
+            console.error('[AppIcon] Failed to load icon:', iconPath);
+            return false;
+        }
+
+        // Update main window icon
+        if (win && !win.isDestroyed()) {
+            win.setIcon(image);
+        }
+
+        // Update dock icon on macOS
+        if (process.platform === 'darwin' && app.dock) {
+            app.dock.setIcon(iconPath);
+        }
+
+        // Update tray icon
+        if (tray && !tray.isDestroyed()) {
+            const traySize = process.platform === 'darwin' ? 22 : 24;
+            const resizedIcon = image.resize({ width: traySize, height: traySize });
+            tray.setImage(resizedIcon);
+        }
+
+        console.log(`[AppIcon] Icon changed to: ${iconName}`);
+        return true;
+    } catch (error) {
+        console.error('[AppIcon] Failed to change icon:', error);
+        return false;
+    }
+});
+
 // Open external URL in default browser IPC handler
 ipcMain.handle('open-external-url', async (_, url: string) => {
     try {
@@ -2853,6 +2897,20 @@ app.whenReady().then(async () => {
         setOAuthServerPort(port);
     } catch (error) {
         console.error('Failed to start API server:', error);
+    }
+
+    // Load saved icon preference from settings
+    try {
+        const savedSettings = databaseService.getSettings();
+        if (savedSettings) {
+            const parsed = JSON.parse(savedSettings.settingsData);
+            const iconKey = parsed?.general?.appIcon;
+            if (iconKey === 'alt1') {
+                currentAppIconName = 'alma-alt1';
+            }
+        }
+    } catch (error) {
+        console.warn('[AppIcon] Failed to load saved icon preference:', error);
     }
 
     if (process.platform === 'darwin' && app.dock) {

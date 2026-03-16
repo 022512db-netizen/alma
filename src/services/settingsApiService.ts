@@ -20,6 +20,7 @@ const defaultSettings: AppSettings = {
         closeToTray: false,
         startMinimized: false,
         quickChatHideOnBlur: false,
+        appIcon: 'default',
     },
     chat: {
         defaultModel: '',

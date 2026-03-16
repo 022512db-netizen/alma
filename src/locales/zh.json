@@ -391,6 +391,10 @@
             "dark": "深色",
             "system": "跟随系统"
         },
+        "appIcon": {
+            "title": "应用图标",
+            "description": "选择你喜欢的应用图标，将应用于 Dock、任务栏和托盘。"
+        },
         "startup": {
             "title": "启动设置",
             "autoStart": "开机启动",

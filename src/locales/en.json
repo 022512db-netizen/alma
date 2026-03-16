@@ -391,6 +391,10 @@
             "dark": "Dark",
             "system": "System"
         },
+        "appIcon": {
+            "title": "App Icon",
+            "description": "Choose your preferred app icon for the dock, taskbar, and tray."
+        },
         "startup": {
             "title": "Startup Settings",
             "autoStart": "Auto Start",

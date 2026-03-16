@@ -12,6 +12,8 @@ export interface AppSettings {
         quickChatHideOnBlur: boolean;
         // Default workspace for new threads (if not set, creates temporary workspace)
         defaultWorkspaceId?: string;
+        // App icon selection
+        appIcon?: 'default' | 'alt1';
     };
 
     // Chat settings

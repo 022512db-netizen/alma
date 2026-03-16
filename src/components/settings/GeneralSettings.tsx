@@ -6,7 +6,8 @@ import { Switch } from '@/components/ui/switch';
 import { AppSettings } from '@/types';
 import { useI18n, useProviders } from '@/hooks';
 import { ToolModelSelector } from './ToolModelSelector';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Check } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 interface GeneralSettingsProps {
     settings: AppSettings;
@@ -26,6 +27,15 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                 await window.almaApp.setAutoStart(value);
             } catch (error) {
                 console.error('Failed to set auto-start:', error);
+            }
+        }
+
+        // Handle app icon change via Electron API
+        if (field === 'appIcon' && typeof value === 'string') {
+            try {
+                await window.almaApp.setAppIcon(value);
+            } catch (error) {
+                console.error('Failed to set app icon:', error);
             }
         }
 
@@ -166,6 +176,38 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                             </SelectContent>
                         </Select>
                     </div>
+                </div>
+            </Card>
+
+            {/* App Icon */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.appIcon.title')}</h3>
+                <p className="text-xs text-gray-500 mb-4">{t('settings.appIcon.description')}</p>
+                <div className="flex gap-4">
+                    {[
+                        { key: 'default', src: '/AppIcons/alma.png', label: 'Default' },
+                        { key: 'alt1', src: '/AppIcons/alma-alt1.png', label: 'Alt' },
+                    ].map(icon => {
+                        const isSelected = (settings.general.appIcon ?? 'default') === icon.key;
+                        return (
+                            <button
+                                key={icon.key}
+                                onClick={() => handleGeneralUpdate('appIcon', icon.key)}
+                                className={cn(
+                                    'relative flex flex-col items-center gap-2 rounded-lg border-2 p-3 transition-colors',
+                                    isSelected ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'
+                                )}
+                            >
+                                <img src={icon.src} alt={icon.label} className="h-16 w-16 rounded-xl" />
+                                <span className="text-xs font-medium">{icon.label}</span>
+                                {isSelected && (
+                                    <div className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                                        <Check className="h-3 w-3" />
+                                    </div>
+                                )}
+                            </button>
+                        );
+                    })}
                 </div>
             </Card>
 

@@ -118,6 +118,7 @@ interface Window {
         onAutoUpdateStatus: (callback: (payload: import('../src/types/auto-update').AutoUpdateStatusPayload) => void) => () => void;
         setAutoStart: (enabled: boolean) => Promise<boolean>;
         getAutoStart: () => Promise<boolean>;
+        setAppIcon: (iconKey: string) => Promise<boolean>;
     };
     playwright: {
         getStatus: () => Promise<import('./preload').PlaywrightInstallStatus>;
