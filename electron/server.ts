@@ -13834,11 +13834,14 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             }
                         }
 
-                        // Strip reasoning parts when reasoning is disabled.
+                        // Strip reasoning parts when the user explicitly turned reasoning off.
                         // Some local providers (Ollama, mlx-lm-server) always produce
                         // reasoning content regardless of API parameters.  Filtering here
                         // ensures the UI never sees reasoning when the user turned it off.
-                        if (!reasoningEnabled && uiMessage.parts) {
+                        // Important: only filter when the user EXPLICITLY chose 'off', not
+                        // when the backend inferred 'off' due to modelSupportsReasoning=false
+                        // (which can happen when models.dev doesn't know the model).
+                        if (opts?.reasoningEffort === 'off' && uiMessage.parts) {
                             uiMessage.parts = uiMessage.parts.filter(part => (part as { type?: string }).type !== 'reasoning');
                         }
 
