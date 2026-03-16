@@ -5568,6 +5568,9 @@ export class APIServer {
             // ACP-specific options
             threadId?: string;
             workspacePath?: string;
+            // For custom providers: inject enable_thinking:false into the request
+            // body to disable default reasoning in models like Qwen3 on Ollama/vLLM
+            disableThinking?: boolean;
         }
     ): Promise<LanguageModel> {
         let model: any;
@@ -5866,21 +5869,29 @@ export class APIServer {
                     });
                     model = openai.responses(modelId);
                 } else {
-                    // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
-                    const customFetch: typeof fetch = provider.useMaxCompletionTokens
+                    // Custom fetch wrapper for custom providers:
+                    // 1. Convert max_tokens → max_completion_tokens when configured
+                    // 2. Inject enable_thinking:false when reasoning is off
+                    //    (for Ollama/vLLM/mlx-lm serving Qwen3 etc.)
+                    const needsCustomFetch = provider.useMaxCompletionTokens || options?.disableThinking;
+                    const customFetch: typeof fetch = needsCustomFetch
                         ? async (input, init) => {
                               if (init?.body) {
                                   try {
                                       const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
                                       const bodyObj = JSON.parse(bodyStr);
-                                      // Convert max_tokens to max_completion_tokens for newer OpenAI models
-                                      if ('max_tokens' in bodyObj) {
+                                      let modified = false;
+                                      if (provider.useMaxCompletionTokens && 'max_tokens' in bodyObj) {
                                           bodyObj.max_completion_tokens = bodyObj.max_tokens;
                                           delete bodyObj.max_tokens;
-                                          return networkFetch(input, {
-                                              ...init,
-                                              body: JSON.stringify(bodyObj),
-                                          });
+                                          modified = true;
+                                      }
+                                      if (options?.disableThinking) {
+                                          bodyObj.enable_thinking = false;
+                                          modified = true;
+                                      }
+                                      if (modified) {
+                                          return networkFetch(input, { ...init, body: JSON.stringify(bodyObj) });
                                       }
                                   } catch {
                                       // If parsing fails, proceed with original body
@@ -12705,6 +12716,14 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     modelSupportsReasoning = await supportsReasoning(modelId, providerTypeForCapabilities);
                 }
 
+                // Also check user-configured capability overrides (e.g. user manually
+                // enabled "reasoning" for a custom model in the settings UI).  This
+                // ensures the backend honours the same capabilities the frontend uses
+                // to show/hide the Reasoning selector.
+                if (!modelSupportsReasoning && enabledModel?.capabilityOverrides?.reasoning === true) {
+                    modelSupportsReasoning = true;
+                }
+
                 // For custom providers with imageOutput capability, use generateImage API
                 // This handles dedicated image generation models like xAI grok-imagine-image that require
                 // /v1/images/generations endpoint instead of /v1/chat/completions
@@ -12734,9 +12753,13 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
                 // Map Alma's reasoning effort to OpenAI SDK's reasoningEffort value
                 // Alma uses: 'off' | 'low' | 'medium' | 'high' | 'xhigh'
-                // OpenAI SDK expects: 'low' | 'medium' | 'high' | 'xhigh' (or undefined for off)
+                // OpenAI SDK accepts: 'none' | 'low' | 'medium' | 'high' | 'xhigh'
+                // 'none' explicitly disables reasoning (important for models like Qwen3
+                // that reason by default — omitting the param won't turn it off).
                 const getOpenAIReasoningEffort = (effort: string): string | undefined => {
                     switch (effort) {
+                        case 'off':
+                            return 'none';
                         case 'low':
                         case 'medium':
                         case 'high':
@@ -12830,9 +12853,10 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                         // Reference: opencode transform.ts line 460-462
                         // Applied to ALL OpenAI providers (not just plugins)
                         promptCacheKey: threadId,
-                        // Pass reasoning effort to OpenAI SDK for models that support it (e.g., o-series, GPT-5 series)
-                        // The SDK sends this as `reasoning_effort` in the API request
-                        ...(openaiReasoningEffort ? { reasoningEffort: openaiReasoningEffort } : {}),
+                        // Pass reasoning effort to OpenAI SDK for models that support it (e.g., o-series, GPT-5 series, Qwen3)
+                        // 'none' explicitly disables reasoning for models that think by default.
+                        // Only send for models with reasoning capability to avoid errors on models that don't support it.
+                        ...(openaiReasoningEffort && modelSupportsReasoning ? { reasoningEffort: openaiReasoningEffort } : {}),
                     };
 
                     // Additional options for plugin providers using Responses API (e.g., openai-codex-auth)
@@ -13060,6 +13084,8 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                         // ACP-specific options
                         threadId,
                         workspacePath: workspacePath || undefined,
+                        // For custom providers: disable thinking when reasoning is off
+                        disableThinking: provider?.type === 'custom' && modelSupportsReasoning && !reasoningEnabled,
                     });
                 }
 
@@ -13806,6 +13832,14 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                                     }
                                 }
                             }
+                        }
+
+                        // Strip reasoning parts when reasoning is disabled.
+                        // Some local providers (Ollama, mlx-lm-server) always produce
+                        // reasoning content regardless of API parameters.  Filtering here
+                        // ensures the UI never sees reasoning when the user turned it off.
+                        if (!reasoningEnabled && uiMessage.parts) {
+                            uiMessage.parts = uiMessage.parts.filter(part => (part as { type?: string }).type !== 'reasoning');
                         }
 
                         applyBashApprovalDecisions(uiMessage.parts as UIPart[] | undefined);
