@@ -21,7 +21,7 @@ export const BarChart = memo(function BarChart({ title, description, data }: Bar
 
     if (!data || !Array.isArray(data) || data.length === 0) {
         return (
-            <div className="my-3 max-w-2xl rounded-xl border border-border/60 bg-background p-6 shadow-sm" data-testid="generative-bar-chart">
+            <div className="my-3 rounded-xl border border-border/60 bg-background p-6 shadow-sm" data-testid="generative-bar-chart">
                 <div className="mb-4">
                     <h3 className="text-lg font-bold">{title}</h3>
                     <p className="text-sm text-muted-foreground">{description}</p>
@@ -46,7 +46,7 @@ export const BarChart = memo(function BarChart({ title, description, data }: Bar
     const yTicks = Array.from({ length: tickCount + 1 }, (_, i) => Math.round((niceMax / tickCount) * i));
 
     return (
-        <div className="my-3 max-w-2xl rounded-xl border border-border/60 bg-background p-6 shadow-sm" data-testid="generative-bar-chart">
+        <div className="my-3 rounded-xl border border-border/60 bg-background p-6 shadow-sm" data-testid="generative-bar-chart">
             <div className="mb-4">
                 <h3 className="text-lg font-bold">{title}</h3>
                 <p className="text-sm text-muted-foreground">{description}</p>

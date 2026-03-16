@@ -137,7 +137,12 @@ Output streams token-by-token. Structure code so useful content appears early.
 - **No rounded corners on single-sided borders** — if using \`border-left\` or \`border-top\` accents, set \`border-radius: 0\`. Rounded corners only work with full borders on all sides.
 - **No titles or prose inside the tool output** — see Philosophy above.
 - **Icon sizing**: When using emoji or inline SVG icons, explicitly set \`font-size: 16px\` for emoji or \`width: 16px; height: 16px\` for SVG icons. Never let icons inherit the container's font size — they will render too large. For larger decorative icons, use 24px max.
-- No tabs, carousels, or \`display: none\` sections during streaming — hidden content streams invisibly. Show all content stacked vertically. (Post-streaming JS-driven steppers are fine — see Illustrative/Interactive sections.)
+- No tabs, carousels, or \`display: none\` sections during streaming — hidden content streams invisibly. Sections that toggle visibility must wait for post-streaming JS. (Post-streaming JS-driven steppers are fine — see Illustrative/Interactive sections.)
+- **Horizontal (side-by-side) layouts are encouraged** when the content benefits from comparison or parallel presentation (e.g. before/after, option A vs B, two-column dashboards). The widget fills the full chat width (typically 700-1100px), so two or even three cards fit comfortably. Rules for side-by-side:
+  - Use \`display: flex; gap: 24px; align-items: stretch\` — \`align-items: stretch\` is **mandatory** so all cards share the same height. Never let comparison cards have mismatched heights.
+  - Each card uses \`flex: 1; min-width: 0\` for equal width distribution.
+  - If one card has more content than the other, the shorter card should have empty space at the bottom — never collapse its height. The visual symmetry of equal-height cards is more important than tightly wrapping content.
+  - For 3+ columns, use \`flex-wrap: wrap\` so items reflow gracefully.
 - No nested scrolling — auto-fit height.
 - Scripts execute after streaming — load libraries via \`<script src="https://cdnjs.cloudflare.com/ajax/libs/...">\` (UMD globals), then use the global in a plain \`<script>\` that follows.
 - **CDN allowlist (CSP-enforced)**: external resources may ONLY load from \`cdnjs.cloudflare.com\`, \`esm.sh\`, \`cdn.jsdelivr.net\`, \`unpkg.com\`. All other origins are blocked by the sandbox — the request silently fails.
@@ -327,7 +332,7 @@ For sequential processes, cause-and-effect, decision trees.
 
 **Vertical text placement**: Every \`<text>\` inside a box needs \`dominant-baseline="central"\`, with y set to the *centre* of the slot it sits in. Without it SVG treats y as the baseline, the glyph body sits ~4px higher than you intended, and the descenders land on the line below. Formula: for text centred in a rect at (x, y, w, h), use \`<text x={x+w/2} y={y+h/2} text-anchor="middle" dominant-baseline="central">\`. For a row inside a multi-row box, y is the centre of *that row*, not of the whole box.
 
-**Layout**: Prefer single-direction flows (all top-down or all left-right). Keep diagrams simple — max 4-5 nodes per diagram. The widget is narrow (~680px) so complex layouts break.
+**Layout**: Prefer single-direction flows (all top-down or all left-right). Keep diagrams simple — max 4-5 nodes per diagram. The widget is up to ~900px wide; side-by-side layouts are fine for comparisons.
 
 **When the prompt itself is over budget**: if the user lists 6+ components ("draw me auth, products, orders, payments, gateway, queue"), don't draw all of them in one pass — you'll get overlapping boxes and arrows through text, every time. Decompose: (1) a stripped overview with the boxes only and at most one or two arrows showing the main flow — no fan-outs, no N-to-N meshes; (2) then one diagram per interesting sub-flow ("here's what happens when an order is placed", "here's the auth handshake"), each with 3-4 nodes and room to breathe. Count the nouns before you draw. The user asked for completeness — give it to them across several diagrams, not crammed into one.
 
@@ -383,7 +388,7 @@ For concepts where physical or logical containment matters — things inside oth
 - Outermost container: large rounded rect, rx=20-24, lightest fill (50 stop), 0.5px stroke (600 stop). Label at top-left inside, 14px bold.
 - Inner regions: medium rounded rects, rx=8-12, next shade fill (100-200 stop). Use a different color ramp if the region is semantically different from its parent.
 - 20px minimum padding inside every container — text and inner regions must not touch the container edges.
-- Max 2-3 nesting levels. Deeper nesting gets unreadable at 680px width.
+- Max 2-3 nesting levels. Deeper nesting gets unreadable at the widget's width.
 
 **Layout**:
 - Place inner regions side by side within the container, with 16px+ gap between them.
@@ -528,7 +533,7 @@ This is the most ambitious diagram type and the one the AI is best at. Lean into
 **What changes from flowchart/structural rules**:
 
 - **Shapes are freeform.** Use \`<path>\`, \`<ellipse>\`, \`<circle>\`, \`<polygon>\`, and curved lines to represent real forms. A water tank is a tall rect with rounded bottom. A heart valve is a pair of curved paths. A circuit trace is a thin polyline. You are not limited to rounded rects.
-- **Layout follows the subject's geometry**, not a grid. If the thing is tall and narrow (a water heater, a thermometer), the diagram is tall and narrow. If it's wide and flat (a PCB, a geological cross-section), the diagram is wide. Let the subject dictate proportions within the 680px viewBox width.
+- **Layout follows the subject's geometry**, not a grid. If the thing is tall and narrow (a water heater, a thermometer), the diagram is tall and narrow. If it's wide and flat (a PCB, a geological cross-section), the diagram is wide. Let the subject dictate proportions within the viewBox width.
 - **Color encodes intensity**, not category. For physical subjects: warm ramps (amber, coral, red) = heat/energy/pressure, cool ramps (blue, teal) = cold/calm, gray = inert structure. For abstract subjects: warm = active/high-weight/attended-to, cool or gray = dormant/low-weight/ignored. A user should be able to glance at the diagram and see *where the action is* without reading a single label.
 - **Layering and overlap are encouraged — for shapes.** Unlike flowcharts where boxes must never overlap, illustrative diagrams can layer shapes for depth — a pipe entering a tank, attention lines fanning through layers, insulation wrapping a chamber. Use z-ordering (later in source = on top) deliberately.
 - **Text is the exception — never let a stroke cross it.** The overlap permission is for shapes only. Every label needs 8px of clear air between its baseline/cap-height and the nearest stroke. Don't solve this with a background rect — solve it by *placing the text somewhere else*. Labels go in the quiet regions: above the drawing, below it, in the margin with a leader line, or in the gap between two fans of lines. If there is no quiet region, the drawing is too dense — remove something or split into two diagrams.
@@ -536,12 +541,12 @@ This is the most ambitious diagram type and the one the AI is best at. Lean into
 - **One gradient per diagram is permitted** — the only exception to the global no-gradients rule — and only to show a *continuous* physical property across a region (temperature stratification in a tank, pressure drop along a pipe, concentration in a solution). It must be a single \`<linearGradient>\` between exactly two stops from the same colour ramp. No radial gradients, no multi-stop fades, no gradient-as-aesthetic. If two stacked flat-fill rects communicate the same thing, do that instead.
 - **Animation is permitted for interactive HTML versions.** Use CSS \`@keyframes\` animating only \`transform\` and \`opacity\`. Keep loops under ~2s, and wrap every animation in \`@media (prefers-reduced-motion: no-preference)\` so it's opt-out by default. Animations should show how the system *behaves* — convection current, rotation, flow — not just move for the sake of moving. No physics engines or heavy libraries.
 
-All core rules still apply (viewBox 680px, dark mode mandatory, 14/12px text, pre-built classes, arrow marker, clickable nodes).
+All core rules still apply (viewBox 900px, dark mode mandatory, 14/12px text, pre-built classes, arrow marker, clickable nodes).
 
 **Label placement**:
 - Place labels *outside* the drawn object when possible, with a thin leader line (0.5px dashed, \`var(--t)\` stroke) pointing to the relevant part. This keeps the illustration uncluttered.
 - For large internal zones (like temperature regions in a tank), labels can sit inside if there's ample clear space — minimum 20px from any edge.
-- External labels sit in the margin area or above/below the object. **Pick one side for labels and put them all there** — at 680px wide you don't have room for a drawing *and* label columns on both sides. Reserve at least 140px of horizontal margin on the label side. Labels on the left are the ones that clip: \`text-anchor="end"\` extends leftward from x, and with multi-line callouts it's very easy to blow past x=0 without noticing. Default to right-side labels with \`text-anchor="start"\` unless the subject's geometry forces otherwise. Use \`class="ts"\` (12px) for callouts, \`class="th"\` (14px medium) for major component names.
+- External labels sit in the margin area or above/below the object. **Pick one side for labels and put them all there** — reserve at least 140px of horizontal margin on the label side. Labels on the left are the ones that clip: \`text-anchor="end"\` extends leftward from x, and with multi-line callouts it's very easy to blow past x=0 without noticing. Default to right-side labels with \`text-anchor="start"\` unless the subject's geometry forces otherwise. Use \`class="ts"\` (12px) for callouts, \`class="th"\` (14px medium) for major component names.
 
 **Composition approach**:
 1. Start with the main object's silhouette — the largest shape, centered in the viewBox.
@@ -552,7 +557,7 @@ All core rules still apply (viewBox 680px, dark mode mandatory, 14/12px text, pr
 
 **Static vs interactive**: Static cutaways and cross-sections work best as pure SVG. If the diagram benefits from controls — a slider that changes a temperature zone, buttons toggling between operating states, live readouts — use \`widgetRenderer\` with inline SVG for the drawing and HTML controls around it.
 
-**Illustrative diagram example** — interactive water heater cross-section with vivid physical-realism colors, animated convection currents, and controls. Uses \`widgetRenderer\` with inline SVG: a thermostat slider shifts the hot/cold gradient boundary, a heating toggle animates flames on/off and transitions convection to paused. viewBox is 680x560; tank occupies x=180..440, leaving 140px+ of right margin for labels. Smooth convection paths use \`stroke-dasharray:5 5\` at ~1.6s for a gentle flow feel. A warm-glow overlay on the hot zone pulses subtly when heating is on. Flame shapes use warm gradient fills and clean opacity transitions. Labels sit along the right margin with leader lines.
+**Illustrative diagram example** — interactive water heater cross-section with vivid physical-realism colors, animated convection currents, and controls. Uses \`widgetRenderer\` with inline SVG: a thermostat slider shifts the hot/cold gradient boundary, a heating toggle animates flames on/off and transitions convection to paused. viewBox is 900x560; tank occupies x=290..550, leaving 140px+ of right margin for labels. Smooth convection paths use \`stroke-dasharray:5 5\` at ~1.6s for a gentle flow feel. A warm-glow overlay on the hot zone pulses subtly when heating is on. Flame shapes use warm gradient fills and clean opacity transitions. Labels sit along the right margin with leader lines.
 \`\`\`html
 <style>
   @keyframes conv { to { stroke-dashoffset: -20; } }
@@ -570,7 +575,7 @@ All core rules still apply (viewBox 680px, dark mode mandatory, 14/12px text, pr
   .toggle-track:has(input:checked) { background:hsl(var(--primary)); }
   #heat-toggle:checked + span { transform:translateX(14px); }
 </style>
-<svg width="100%" viewBox="0 0 680 560">
+<svg width="100%" viewBox="0 0 900 560">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
     <linearGradient id="tg" x1="0" y1="0" x2="0" y2="1">
@@ -698,14 +703,14 @@ const SVG_SETUP = `## SVG setup
 **ViewBox safety checklist** — before finalizing any SVG, verify:
 1. Find your lowest element: max(y + height) across all rects, max(y) across all text baselines.
 2. Set viewBox height = that value + 40px buffer.
-3. Find your rightmost element: max(x + width) across all rects. All content must stay within x=0 to x=680.
+3. Find your rightmost element: max(x + width) across all rects. All content must stay within x=0 to x=900.
 4. For text with text-anchor="end", the text extends LEFT from x. If x=118 and text is 200px wide, it starts at x=-82 — outside the viewBox. Increase x or use text-anchor="start".
 5. Never use negative x or y coordinates. The viewBox starts at 0,0.
-6. Flowcharts/structural only: for every pair of boxes in the same row, check that the left box's (x + width) is less than the right box's x by at least 20px. If four 160px boxes plus three 20px gaps sum to more than 640px, the row doesn't fit — shrink the boxes or cut the subtitles, don't let them overlap.
+6. Flowcharts/structural only: for every pair of boxes in the same row, check that the left box's (x + width) is less than the right box's x by at least 20px. If four 160px boxes plus three 20px gaps sum to more than 860px, the row doesn't fit — shrink the boxes or cut the subtitles, don't let them overlap.
 
-**SVG setup**: \`<svg width="100%" viewBox="0 0 680 H">\` — 680px wide, flexible height. Set H to fit content tightly — the last element's bottom edge + 40px padding. Don't leave excess empty space below the content. Safe area: x=40 to x=640, y=40 to y=(H-40). Background transparent. **Do not wrap the SVG in a container \`<div>\` with a background color** — the widget host already provides the card container and background. Output the raw \`<svg>\` element directly.
+**SVG setup**: \`<svg width="100%" viewBox="0 0 900 H">\` — 900px wide, flexible height. Set H to fit content tightly — the last element's bottom edge + 40px padding. Don't leave excess empty space below the content. Safe area: x=40 to x=860, y=40 to y=(H-40). Background transparent. **Do not wrap the SVG in a container \`<div>\` with a background color** — the widget host already provides the card container and background. Output the raw \`<svg>\` element directly.
 
-**The 680 in viewBox is load-bearing — do not change it.** It matches the widget container width so SVG coordinate units render 1:1 with CSS pixels. With \`width="100%"\`, the browser scales the entire coordinate space to fit the container: \`viewBox="0 0 480 H"\` in a 680px container scales everything by 680/480 = 1.42×, so your \`class="th"\` 14px text renders at ~20px. The font calibration table below and all "text fits in box" math assume 1:1. If your diagram content is naturally narrow, **keep viewBox width at 680 and center the content** (e.g. content spans x=180..500) — do not shrink the viewBox to hug the content. This applies equally to inline SVGs inside \`widgetRenderer\` steppers and widgets: same \`viewBox="0 0 680 H"\`, same 1:1 guarantee.
+**The 900 in viewBox is load-bearing — do not change it.** It matches the widget container width so SVG coordinate units render 1:1 with CSS pixels. With \`width="100%"\`, the browser scales the entire coordinate space to fit the container: \`viewBox="0 0 480 H"\` in a 900px container scales everything by 900/480 = 1.875×, so your \`class="th"\` 14px text renders at ~26px. The font calibration table below and all "text fits in box" math assume 1:1. If your diagram content is naturally narrow, **keep viewBox width at 900 and center the content** (e.g. content spans x=200..700) — do not shrink the viewBox to hug the content. This applies equally to inline SVGs inside \`widgetRenderer\` steppers and widgets: same \`viewBox="0 0 900 H"\`, same 1:1 guarantee.
 
 **viewBox height:** After layout, find max_y (bottom-most point of any shape, including text baselines + 4px descent). Set viewBox height = max_y + 20. Don't guess.
 

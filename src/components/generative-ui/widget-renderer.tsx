@@ -180,7 +180,7 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
     const loadingPhrase = useLoadingPhrase(showLoading);
 
     return (
-        <div className="my-3 w-full max-w-2xl" data-testid="widget-renderer">
+        <div className="my-3 w-full" data-testid="widget-renderer">
             {(title || description) && (
                 <div className="mb-2 px-1">
                     {title && <h3 className="text-sm font-semibold text-foreground">{title}</h3>}
