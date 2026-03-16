@@ -1,4 +1,3 @@
-import { rtkCompress } from './rtkCompressor';
 import { maybeApplyRtk } from './rtkBridge';
 
 type TruncationStrategy = 'head' | 'tail' | 'head-tail';
@@ -413,20 +412,12 @@ function getProfileForTool(toolName: string): ToolResultCleaningProfile | null {
 }
 
 export function cleanToolResult(toolName: string, result: unknown, toolInput?: Record<string, unknown>): unknown {
-    // RTK semantic pre-compression for Bash outputs.
-    // If the native RTK binary already compressed the output, skip ALL further processing
-    // (both the TS rtkCompress fallback and the generic cleanValue truncation).
+    // If the native RTK binary already compressed the output, skip ALL post-processing.
+    // RTK produces optimally compressed output — no truncation or re-compression needed.
     if ((toolName === 'Bash' || toolName === 'BashOutput') && result && typeof result === 'object') {
         const command = (toolInput as Record<string, unknown> | undefined)?.command as string | undefined;
-        const r = result as Record<string, unknown>;
-        if (command && typeof r.stdout === 'string') {
-            if (maybeApplyRtk(command) !== command) {
-                // RTK binary already handled this command — return as-is, no further processing
-                return result;
-            }
-            // RTK didn't handle it — apply the TS fallback compressor
-            const compressed = rtkCompress(command, r.stdout, typeof r.stderr === 'string' ? r.stderr : '');
-            result = { ...r, stdout: compressed.stdout, stderr: compressed.stderr };
+        if (command && maybeApplyRtk(command) !== command) {
+            return result;
         }
     }
 
