@@ -2869,124 +2869,123 @@ export function NewProvidersSettings() {
                                                     </div>
                                                 )}
 
-                                                {provider.apiKey && (
-                                                    <div>
-                                                        <div className="flex items-center justify-between mb-3">
-                                                            <label className="block text-sm font-medium">Models</label>
+                                                {/* Always show Models section — some providers (e.g. Ollama, LM Studio) don't need an API key */}
+                                                <div>
+                                                    <div className="flex items-center justify-between mb-3">
+                                                        <label className="block text-sm font-medium">Models</label>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => fetchProviderModels(provider.id)}
+                                                            disabled={provider.isLoadingModels}
+                                                        >
+                                                            {provider.isLoadingModels ? (
+                                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                                            ) : (
+                                                                <Download className="h-4 w-4" />
+                                                            )}
+                                                            Fetch
+                                                        </Button>
+                                                    </div>
+
+                                                    {/* Manual model input */}
+                                                    <div className="mb-3">
+                                                        <div className="flex gap-2">
+                                                            <Input
+                                                                placeholder="Model ID (e.g., gpt-4o)"
+                                                                value={manualModelInput[provider.id]?.id || ''}
+                                                                onChange={e =>
+                                                                    setManualModelInput(prev => ({
+                                                                        ...prev,
+                                                                        [provider.id]: { ...prev[provider.id], id: e.target.value },
+                                                                    }))
+                                                                }
+                                                                onKeyDown={e => {
+                                                                    if (e.key === 'Enter') {
+                                                                        handleAddManualModel(provider.id);
+                                                                    }
+                                                                }}
+                                                                className="flex-1"
+                                                            />
+                                                            <Input
+                                                                placeholder="Display Name (optional)"
+                                                                value={manualModelInput[provider.id]?.name || ''}
+                                                                onChange={e =>
+                                                                    setManualModelInput(prev => ({
+                                                                        ...prev,
+                                                                        [provider.id]: { ...prev[provider.id], name: e.target.value },
+                                                                    }))
+                                                                }
+                                                                onKeyDown={e => {
+                                                                    if (e.key === 'Enter') {
+                                                                        handleAddManualModel(provider.id);
+                                                                    }
+                                                                }}
+                                                                className="flex-1"
+                                                            />
                                                             <Button
                                                                 variant="outline"
-                                                                size="sm"
-                                                                onClick={() => fetchProviderModels(provider.id)}
-                                                                disabled={provider.isLoadingModels}
+                                                                onClick={() => handleAddManualModel(provider.id)}
+                                                                disabled={!manualModelInput[provider.id]?.id?.trim()}
                                                             >
-                                                                {provider.isLoadingModels ? (
-                                                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                                                ) : (
-                                                                    <Download className="h-4 w-4" />
-                                                                )}
-                                                                Fetch
+                                                                <Plus className="h-4 w-4" />
+                                                                Add
                                                             </Button>
                                                         </div>
-
-                                                        {/* Manual model input */}
-                                                        <div className="mb-3">
-                                                            <div className="flex gap-2">
-                                                                <Input
-                                                                    placeholder="Model ID (e.g., gpt-4o)"
-                                                                    value={manualModelInput[provider.id]?.id || ''}
-                                                                    onChange={e =>
-                                                                        setManualModelInput(prev => ({
-                                                                            ...prev,
-                                                                            [provider.id]: { ...prev[provider.id], id: e.target.value },
-                                                                        }))
-                                                                    }
-                                                                    onKeyDown={e => {
-                                                                        if (e.key === 'Enter') {
-                                                                            handleAddManualModel(provider.id);
-                                                                        }
-                                                                    }}
-                                                                    className="flex-1"
-                                                                />
-                                                                <Input
-                                                                    placeholder="Display Name (optional)"
-                                                                    value={manualModelInput[provider.id]?.name || ''}
-                                                                    onChange={e =>
-                                                                        setManualModelInput(prev => ({
-                                                                            ...prev,
-                                                                            [provider.id]: { ...prev[provider.id], name: e.target.value },
-                                                                        }))
-                                                                    }
-                                                                    onKeyDown={e => {
-                                                                        if (e.key === 'Enter') {
-                                                                            handleAddManualModel(provider.id);
-                                                                        }
-                                                                    }}
-                                                                    className="flex-1"
-                                                                />
-                                                                <Button
-                                                                    variant="outline"
-                                                                    onClick={() => handleAddManualModel(provider.id)}
-                                                                    disabled={!manualModelInput[provider.id]?.id?.trim()}
-                                                                >
-                                                                    <Plus className="h-4 w-4" />
-                                                                    Add
-                                                                </Button>
-                                                            </div>
-                                                            <p className="text-xs text-gray-500 mt-1">Add models manually or use Fetch to load from API</p>
-                                                        </div>
-
-                                                        {(provider.availableModels.length > 0 || provider.models.length > 0) && (
-                                                            <div className="mb-3">
-                                                                <div className="relative">
-                                                                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
-                                                                    <Input
-                                                                        placeholder="Search models..."
-                                                                        value={searchQuery}
-                                                                        onChange={e => setSearchQuery(e.target.value)}
-                                                                        className="pl-10"
-                                                                    />
-                                                                </div>
-                                                            </div>
-                                                        )}
-
-                                                        {provider.isLoadingModels && (
-                                                            <div className="flex items-center justify-center py-8">
-                                                                <RefreshCw className="h-6 w-6 animate-spin text-gray-400" />
-                                                                <span className="ml-2 text-gray-600">Fetching models...</span>
-                                                            </div>
-                                                        )}
-
-                                                        {provider.modelsError && (
-                                                            <div className="text-red-600 text-sm py-4">
-                                                                <div>Error: {provider.modelsError}</div>
-                                                                {provider.modelsErrorDetails && (
-                                                                    <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
-                                                                        {provider.modelsErrorDetails}
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        )}
-
-                                                        {!provider.isLoadingModels && (provider.availableModels.length > 0 || provider.models.length > 0) && (
-                                                            <div className="space-y-2">
-                                                                <p className="text-xs text-gray-500">
-                                                                    Showing {filteredModels(provider.availableModels, provider.models).length} models (enabled
-                                                                    models shown first)
-                                                                </p>
-                                                                <TooltipProvider>
-                                                                    <VirtualModelsList
-                                                                        models={filteredModels(provider.availableModels, provider.models)}
-                                                                        enabledModels={provider.models}
-                                                                        modelsWithCapabilities={provider.availableModelsWithCapabilities}
-                                                                        onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
-                                                                        onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
-                                                                        onEditOptions={model => handleEditModelOptions(provider.id, model)}
-                                                                    />
-                                                                </TooltipProvider>
-                                                            </div>
-                                                        )}
+                                                        <p className="text-xs text-gray-500 mt-1">Add models manually or use Fetch to load from API</p>
                                                     </div>
-                                                )}
+
+                                                    {(provider.availableModels.length > 0 || provider.models.length > 0) && (
+                                                        <div className="mb-3">
+                                                            <div className="relative">
+                                                                <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+                                                                <Input
+                                                                    placeholder="Search models..."
+                                                                    value={searchQuery}
+                                                                    onChange={e => setSearchQuery(e.target.value)}
+                                                                    className="pl-10"
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    )}
+
+                                                    {provider.isLoadingModels && (
+                                                        <div className="flex items-center justify-center py-8">
+                                                            <RefreshCw className="h-6 w-6 animate-spin text-gray-400" />
+                                                            <span className="ml-2 text-gray-600">Fetching models...</span>
+                                                        </div>
+                                                    )}
+
+                                                    {provider.modelsError && (
+                                                        <div className="text-red-600 text-sm py-4">
+                                                            <div>Error: {provider.modelsError}</div>
+                                                            {provider.modelsErrorDetails && (
+                                                                <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
+                                                                    {provider.modelsErrorDetails}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+
+                                                    {!provider.isLoadingModels && (provider.availableModels.length > 0 || provider.models.length > 0) && (
+                                                        <div className="space-y-2">
+                                                            <p className="text-xs text-gray-500">
+                                                                Showing {filteredModels(provider.availableModels, provider.models).length} models (enabled
+                                                                models shown first)
+                                                            </p>
+                                                            <TooltipProvider>
+                                                                <VirtualModelsList
+                                                                    models={filteredModels(provider.availableModels, provider.models)}
+                                                                    enabledModels={provider.models}
+                                                                    modelsWithCapabilities={provider.availableModelsWithCapabilities}
+                                                                    onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
+                                                                    onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
+                                                                    onEditOptions={model => handleEditModelOptions(provider.id, model)}
+                                                                />
+                                                            </TooltipProvider>
+                                                        </div>
+                                                    )}
+                                                </div>
                                             </div>
                                         </div>
                                     </Card>
