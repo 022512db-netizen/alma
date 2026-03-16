@@ -24,6 +24,7 @@ import { TTSSettings } from '@/components/settings/TTSSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { DataSettings } from '@/components/settings/DataSettings';
 import { UsageSettings } from '@/components/settings/UsageSettings';
+import { RTKSavingsSettings } from '@/components/settings/RTKSavingsSettings';
 import { ChromeRelaySettings } from '@/components/settings/ChromeRelaySettings';
 import {
     Bot,
@@ -49,6 +50,7 @@ import {
     Users,
     Cable,
     MonitorSmartphone,
+    Zap,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -197,6 +199,12 @@ export function SettingsWindow() {
             name: t('settings.usage.title'),
             icon: <BarChart3 size={18} strokeWidth={1.6} />,
             component: UsageSettings as unknown as SettingsTab['component'],
+        },
+        {
+            id: 'rtkSavings',
+            name: t('settings.rtk.title'),
+            icon: <Zap size={18} strokeWidth={1.6} />,
+            component: RTKSavingsSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'about',

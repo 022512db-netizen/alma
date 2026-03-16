@@ -9,7 +9,7 @@ import { toolHooksContext } from './toolHooks';
 import { requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import * as githubService from '../githubService';
-import { maybeApplyRtk } from './rtkBridge';
+import { maybeApplyRtk, isRtkPrefixed, getRtkDbPath } from './rtkBridge';
 
 /**
  * Detect GitHub PR URLs in bash command output and auto-persist PR info to workspace.
@@ -260,6 +260,10 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 }
             }
             const effectiveCommand = maybeApplyRtk(command);
+            // Tell RTK to use Alma's own tracking database so stats stay separate
+            if (isRtkPrefixed(effectiveCommand)) {
+                envExtra.RTK_DB_PATH = getRtkDbPath();
+            }
             const result = await runForegroundCommand(effectiveCommand, timeout, onStream, { env: envExtra, autoPromoteMs: AUTO_PROMOTE_MS });
 
             // Flush any remaining buffered output

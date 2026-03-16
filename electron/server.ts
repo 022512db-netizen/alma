@@ -2150,6 +2150,31 @@ export class APIServer {
             }
         });
 
+        // RTK savings stats
+        this.app.get('/api/rtk/stats', async (_req, res) => {
+            try {
+                const { getRtkStats } = await import('./rtk-stats');
+                res.json(getRtkStats());
+            } catch (error) {
+                console.error('[RTK Stats] Failed to get stats:', error);
+                res.json({
+                    available: false,
+                    summary: {
+                        totalCommands: 0,
+                        totalInputTokens: 0,
+                        totalOutputTokens: 0,
+                        totalSavedTokens: 0,
+                        avgSavingsPct: 0,
+                        totalTimeMs: 0,
+                        avgTimeMs: 0,
+                    },
+                    daily: [],
+                    byCommand: [],
+                    recent: [],
+                });
+            }
+        });
+
         // Health check
         this.app.get('/api/health', (_req, res) => {
             res.json({ status: 'ok', timestamp: new Date().toISOString() });

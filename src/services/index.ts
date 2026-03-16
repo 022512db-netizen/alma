@@ -68,3 +68,4 @@ export type {
 } from '@/types';
 
 export type { SettingsAPIService } from './settingsApiService';
+export { rtkApiClient, type RtkSummary, type RtkDayStats, type RtkCommandStats, type RtkRecentCommand, type RtkStatsResponse } from './rtkApiClient';

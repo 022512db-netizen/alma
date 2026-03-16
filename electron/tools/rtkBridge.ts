@@ -18,6 +18,27 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
+// RTK database path for Alma-specific tracking
+// ---------------------------------------------------------------------------
+
+/**
+ * Return the path where Alma stores its own RTK tracking database.
+ * This keeps Alma's RTK stats separate from other RTK consumers (e.g. Claude Code).
+ */
+export function getRtkDbPath(): string {
+    const platform = process.platform;
+    let dataDir: string;
+    if (platform === 'darwin') {
+        dataDir = path.join(os.homedir(), 'Library', 'Application Support', 'alma');
+    } else if (platform === 'win32') {
+        dataDir = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'alma');
+    } else {
+        dataDir = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'alma');
+    }
+    return path.join(dataDir, 'rtk-tracking.db');
+}
+
+// ---------------------------------------------------------------------------
 // RTK binary resolution
 // ---------------------------------------------------------------------------
 
