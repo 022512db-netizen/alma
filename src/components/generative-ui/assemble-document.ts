@@ -75,7 +75,7 @@ const THEME_CSS = `
 // ─── Body & Form Styles: using Alma's variables ──────────────────────
 const FORM_STYLES_CSS = `
 * { box-sizing: border-box; margin: 0; }
-html { background: transparent; }
+html { background: transparent; overflow: hidden; }
 body {
   font-family: var(--font-sans);
   font-size: 14px;
@@ -84,6 +84,7 @@ body {
   background: transparent;
   -webkit-font-smoothing: antialiased;
   padding: 0;
+  overflow: hidden;
 }
 h1, h2, h3, h4, h5, h6 { color: var(--foreground); font-weight: 600; }
 h1 { font-size: 1.5rem; margin-bottom: 0.75rem; }
