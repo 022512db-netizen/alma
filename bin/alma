@@ -146,6 +146,23 @@ function truncate(str, len = 60) {
     return str.length > len ? str.slice(0, len - 1) + '…' : str;
 }
 
+function resolveCronJob(jobs, id) {
+    const exactMatch = jobs.find(j => j.id === id);
+    if (exactMatch) return exactMatch;
+
+    const prefixMatches = jobs.filter(j => j.id.startsWith(id));
+    if (prefixMatches.length === 1) return prefixMatches[0];
+
+    if (prefixMatches.length > 1) {
+        const matches = prefixMatches.map(j => `${j.id} (${j.name})`).join(', ');
+        console.error(`Ambiguous job id: ${id}. Matches: ${matches}`);
+        process.exit(1);
+    }
+
+    console.error(`Job not found: ${id}`);
+    process.exit(1);
+}
+
 const IMAGE_MODEL_PRIORITY = ['nano-banana-2', 'nano-banana-pro', 'nano-banana', 'gemini-3-pro-image', 'gemini-2.5-flash-image', 'gemini-2.0-flash'];
 
 async function getEnabledGoogleProvider() {
@@ -1949,11 +1966,7 @@ Environment:
                 process.exit(1);
             }
             const jobs = await api('GET', '/api/cron/jobs');
-            const match = jobs.find(j => j.id === id || j.id.startsWith(id));
-            if (!match) {
-                console.error(`Job not found: ${id}`);
-                process.exit(1);
-            }
+            const match = resolveCronJob(jobs, id);
             const patch = { payload: {} };
             for (let i = 3; i < args.length; i++) {
                 if (args[i] === '--name' && args[i + 1]) patch.name = args[++i];
@@ -1978,11 +1991,7 @@ Environment:
             }
             // Support partial ID matching
             const jobs = await api('GET', '/api/cron/jobs');
-            const match = jobs.find(j => j.id === id || j.id.startsWith(id));
-            if (!match) {
-                console.error(`Job not found: ${id}`);
-                process.exit(1);
-            }
+            const match = resolveCronJob(jobs, id);
             await api('DELETE', `/api/cron/jobs/${match.id}`);
             console.log(`✅ Removed job: ${match.name}`);
             return;
@@ -1995,11 +2004,7 @@ Environment:
                 process.exit(1);
             }
             const jobs = await api('GET', '/api/cron/jobs');
-            const match = jobs.find(j => j.id === id || j.id.startsWith(id));
-            if (!match) {
-                console.error(`Job not found: ${id}`);
-                process.exit(1);
-            }
+            const match = resolveCronJob(jobs, id);
             await api('POST', `/api/cron/jobs/${match.id}/run`);
             console.log(`✅ Job triggered: ${match.name}`);
             return;
@@ -2012,11 +2017,7 @@ Environment:
                 process.exit(1);
             }
             const jobs = await api('GET', '/api/cron/jobs');
-            const match = jobs.find(j => j.id === id || j.id.startsWith(id));
-            if (!match) {
-                console.error(`Job not found: ${id}`);
-                process.exit(1);
-            }
+            const match = resolveCronJob(jobs, id);
             await api('POST', `/api/cron/jobs/${match.id}/toggle`, { enabled: subcmd === 'enable' });
             console.log(`✅ Job ${subcmd}d: ${match.name}`);
             return;
@@ -2029,11 +2030,7 @@ Environment:
                 process.exit(1);
             }
             const jobs = await api('GET', '/api/cron/jobs');
-            const match = jobs.find(j => j.id === id || j.id.startsWith(id));
-            if (!match) {
-                console.error(`Job not found: ${id}`);
-                process.exit(1);
-            }
+            const match = resolveCronJob(jobs, id);
             const runs = await api('GET', `/api/cron/jobs/${match.id}/runs?limit=10`);
             if (Array.isArray(runs) && runs.length > 0) {
                 for (const r of runs) {
