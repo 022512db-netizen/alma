@@ -70,7 +70,7 @@ function getRtkBinaryDir(): string | null {
     // 3. System-installed RTK (e.g. via brew/cargo)
     const systemDirs = isWin
         ? [path.join(os.homedir(), '.cargo', 'bin')]
-        : [path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.cargo', 'bin'), '/usr/local/bin'];
+        : [path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.cargo', 'bin'), '/usr/local/bin', '/opt/homebrew/bin'];
 
     for (const dir of systemDirs) {
         if (existsSync(path.join(dir, binaryName))) {
