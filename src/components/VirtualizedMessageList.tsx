@@ -92,6 +92,11 @@ export const VirtualizedMessageList = memo(
             const lastUserScrollOffsetRef = useRef<number | null>(null);
             const lastScrollKeyRef = useRef<string | undefined>(undefined);
             const hasInitialScrolledRef = useRef(false);
+            // Ref to avoid stale isLoading closures in event handlers
+            const isLoadingRef = useRef(isLoading);
+            isLoadingRef.current = isLoading;
+            // Timer ref for wheel handler (needed for callback ref cleanup)
+            const wheelTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
             // Keep ref in sync with state
             useEffect(() => {
@@ -217,23 +222,25 @@ export const VirtualizedMessageList = memo(
             //      layout), so relying on it alone leaves a one-frame window where
             //      the rAF loop can call scrollTo() and yank the user back to the
             //      bottom — which is the root cause of the jitter.
+            //
+            // Uses isLoadingRef (not closure isLoading) to avoid stale closure issues
+            // when the effect doesn't re-run between isLoading changes and element
+            // mount timing.
             useEffect(() => {
                 const el = vlistElementRef.current;
                 if (!el) return;
 
-                let wheelTimer: ReturnType<typeof setTimeout>;
-
                 const onWheel = (e: WheelEvent) => {
                     userScrollingRef.current = true;
-                    clearTimeout(wheelTimer);
-                    wheelTimer = setTimeout(() => {
+                    clearTimeout(wheelTimerRef.current);
+                    wheelTimerRef.current = setTimeout(() => {
                         userScrollingRef.current = false;
                     }, 200);
 
                     // Immediately suspend auto-scroll when user scrolls up during
-                    // streaming.  This fires before the next rAF callback, so the
-                    // auto-scroll loop won't fight the user's gesture.
-                    if (e.deltaY < 0 && isLoading) {
+                    // streaming.  Uses ref to always read current isLoading value,
+                    // avoiding stale closure issues.
+                    if (e.deltaY < 0 && isLoadingRef.current) {
                         autoScrollSuspendedRef.current = true;
                     }
                 };
@@ -254,7 +261,7 @@ export const VirtualizedMessageList = memo(
                 el.addEventListener('touchend', onTouchEnd, { passive: true });
 
                 return () => {
-                    clearTimeout(wheelTimer);
+                    clearTimeout(wheelTimerRef.current);
                     el.removeEventListener('wheel', onWheel);
                     el.removeEventListener('touchstart', onTouchStart);
                     el.removeEventListener('touchend', onTouchEnd);
@@ -294,11 +301,11 @@ export const VirtualizedMessageList = memo(
 
                 let animationFrameId: number;
 
-                // Track the scroll offset the user "owns" while auto-scroll is
-                // suspended.  Any deviation from this value that isn't caused by a
-                // user gesture (e.g. Virtua's internal $fixScrollJump) will be
-                // reverted to keep the viewport stable.
-                let suspendedScrollOffset: number | null = null;
+                // Track the last scrollSize we programmatically scrolled to.
+                // Used for defensive scroll-up detection: if the actual offset
+                // is significantly less than where we last scrolled, something
+                // (likely the user) moved the scroll position backward.
+                let lastScrolledToSize = 0;
 
                 const checkAndScroll = () => {
                     const vlist = virtuaRef.current;
@@ -307,34 +314,15 @@ export const VirtualizedMessageList = memo(
                         return;
                     }
 
-                    // If the user intentionally scrolled away, never fight their scroll.
+                    // If the user intentionally scrolled away, stop auto-scrolling
+                    // entirely.  Let VList handle its own layout naturally (including
+                    // $fixScrollJump for viewport stability).  Do NOT call
+                    // vlist.scrollTo() here — doing so triggers Virtua's async scroll
+                    // loop which fights user gestures and can freeze scrolling.
                     if (autoScrollSuspendedRef.current) {
-                        // Capture the user's scroll position when first suspended
-                        if (suspendedScrollOffset === null) {
-                            suspendedScrollOffset = vlist.scrollOffset;
-                        }
-
-                        // If the user is actively scrolling, update the anchored offset
-                        // so their gesture is respected.
-                        if (userScrollingRef.current) {
-                            suspendedScrollOffset = vlist.scrollOffset;
-                        } else {
-                            // No active user gesture — any scroll offset change was
-                            // programmatic (e.g. Virtua's $fixScrollJump when an item
-                            // above the viewport resizes during streaming).  Revert it
-                            // to keep the user's viewport stable.
-                            const drift = vlist.scrollOffset - suspendedScrollOffset;
-                            if (Math.abs(drift) > 1) {
-                                vlist.scrollTo(suspendedScrollOffset);
-                            }
-                        }
-
                         animationFrameId = requestAnimationFrame(checkAndScroll);
                         return;
                     }
-
-                    // No longer suspended — clear the anchor.
-                    suspendedScrollOffset = null;
 
                     // If the user is actively scrolling (wheel/touch), don't fight it.
                     // Wait for the gesture to end — handleScroll will set
@@ -349,10 +337,22 @@ export const VirtualizedMessageList = memo(
                     const currentScrollOffset = vlist.scrollOffset;
                     const distanceFromBottom = currentScrollSize - currentScrollOffset - viewportSize;
 
-                    // Scroll to bottom if not already there. Using distanceFromBottom
-                    // instead of scrollSize comparison ensures we catch all cases:
-                    // tool expansion, VList internal layout shifts, etc.
+                    // Defensive: detect scroll-up that wasn't caught by the wheel
+                    // handler (e.g., due to event timing or handler not being
+                    // attached).  If scroll position moved significantly backward
+                    // from our last programmatic target, treat it as user scroll.
+                    if (lastScrolledToSize > 0) {
+                        const maxOffset = Math.max(0, lastScrolledToSize - viewportSize);
+                        if (maxOffset - currentScrollOffset > AT_BOTTOM_THRESHOLD) {
+                            autoScrollSuspendedRef.current = true;
+                            animationFrameId = requestAnimationFrame(checkAndScroll);
+                            return;
+                        }
+                    }
+
+                    // Scroll to bottom if not already there.
                     if (distanceFromBottom > 1) {
+                        lastScrolledToSize = currentScrollSize;
                         vlist.scrollTo(currentScrollSize);
                     }
 
