@@ -221,6 +221,7 @@ export function Chat({
         setIsOpen,
         setActiveTab,
         isOpen: isArtifactSidebarOpen,
+        userDismissedSidebar,
         workspaceId,
         fileTree,
         setSendMessage,
@@ -1594,8 +1595,11 @@ export function Chat({
                 if (lastAutoSelectedFileRef.current !== filePath && localIsLoading) {
                     lastAutoSelectedFileRef.current = filePath;
                     selectFile(filePath);
-                    setIsOpen(true);
-                    setActiveTab('files');
+                    // Only auto-open if the user hasn't manually closed the sidebar
+                    if (!userDismissedSidebar) {
+                        setIsOpen(true);
+                        setActiveTab('files');
+                    }
                 }
 
                 // Throttle content updates during streaming to reduce re-renders
@@ -1638,6 +1642,7 @@ export function Chat({
         selectFile,
         setIsOpen,
         setActiveTab,
+        userDismissedSidebar,
     ]);
 
     const scrollToBottom = useCallback(() => {

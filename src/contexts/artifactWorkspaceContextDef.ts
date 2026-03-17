@@ -29,6 +29,8 @@ export interface ArtifactWorkspaceContextValue {
     // Sidebar state
     isOpen: boolean;
     setIsOpen: (open: boolean) => void;
+    /** True if the user manually closed the sidebar in this thread session */
+    userDismissedSidebar: boolean;
     width: number;
     setWidth: (width: number) => void;
     isResizing: boolean;

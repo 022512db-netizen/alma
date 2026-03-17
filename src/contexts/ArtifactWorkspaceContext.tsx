@@ -52,6 +52,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
     // Sidebar state
     const [isOpen, setIsOpenState] = useState(false);
+    const [userDismissedSidebar, setUserDismissedSidebar] = useState(false);
     const [width, setWidthState] = useState<number>(settings?.ui?.artifactPanelWidth || ARTIFACT_PANEL_DEFAULTS.defaultWidth);
     const [isResizing, setIsResizing] = useState(false);
     const [activeTab, setActiveTabState] = useState<ArtifactSidebarTab>('files');
@@ -117,6 +118,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const setIsOpen = useCallback(
         (open: boolean) => {
             setIsOpenState(open);
+            if (!open) {
+                setUserDismissedSidebar(true);
+            }
             // Persist state for current workspace
             if (workspaceId) {
                 const currentState = getSidebarState(workspaceId) || { isOpen: false, activeTab: 'files' as ArtifactSidebarTab };
@@ -654,6 +658,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setActiveTerminalId(null);
         terminalCounterRef.current = 0;
         setIsOpenState(false);
+        setUserDismissedSidebar(false);
     }, [terminalSessions, workspaceId, previewServer?.status, settings?.terminal?.persistTerminals]);
 
     // Cleanup on unmount
@@ -674,6 +679,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 threadId: currentThreadId,
                 isOpen,
                 setIsOpen,
+                userDismissedSidebar,
                 width,
                 setWidth,
                 isResizing,
