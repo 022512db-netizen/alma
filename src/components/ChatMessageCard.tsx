@@ -8,7 +8,6 @@ import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput
 import { TaskToolBlock } from '@/components/ai-elements/task-tool';
 import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
 import type { SubagentMessage } from '@/types/streaming';
-import { MissionProgressCard } from '@/components/MissionProgressCard';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
 import type { WebSearchResultItem } from '@/types/chat';
 import { collectWebSearchResults } from '@/lib/webSearchUtils';
@@ -1147,18 +1146,6 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
     }
 
     const baseKey = `${messageId}-${partIndex}`;
-
-    // Check for mission progress card marker: <!-- mission:ID -->
-    const missionMatch = text.match(/<!-- mission:([\w-]+) -->/);
-    if (missionMatch) {
-        const missionId = missionMatch[1];
-        const plainText = text.replace(/<!-- mission:[\w-]+ -->/g, '').trim();
-        return (
-            <div key={baseKey}>
-                <MissionProgressCard missionId={missionId} initialText={plainText} />
-            </div>
-        );
-    }
 
     // Wrap assistant message content in StreamingErrorBoundary to prevent white screen crashes
     // This provides a second layer of protection (in addition to Streamdown-level error boundary)

@@ -593,100 +593,9 @@ export class HeartbeatService {
             // ignore task review errors
         }
 
-        // Sync mission status with actual task state before reviewing
-        try {
-            await syncMissionStatusWithTasks();
-        } catch {
-            // ignore sync errors — mission review still works with stale data
-        }
-
-        // Mission review — check active missions and their agent status
-        let missionReviewHint = '';
-        try {
-            const missionsFile = path.join(os.homedir(), '.config', 'alma', 'missions', 'missions.json');
-            if (fs.existsSync(missionsFile)) {
-                const missions: Array<{
-                    id: string;
-                    description: string;
-                    status: string;
-                    goals: Array<{ id: number; status: string }>;
-                    agents: Array<{ taskId: string; role: string }>;
-                }> = JSON.parse(fs.readFileSync(missionsFile, 'utf-8'));
-                const activeMissions = missions.filter(m => m.status === 'active');
-                if (activeMissions.length > 0) {
-                    const { listTasks: listAllTasks } = await import('../tools/taskManager');
-                    const allTasks = listAllTasks();
-                    const reviewParts: string[] = ['MISSION REVIEW:'];
-                    for (const m of activeMissions) {
-                        const doneCount = m.goals.filter(g => g.status === 'done').length;
-                        const totalCount = m.goals.length;
-                        const blockedCount = m.goals.filter(g => g.status === 'blocked').length;
-                        const mIcon = blockedCount > 0 ? '🔴' : doneCount === totalCount && totalCount > 0 ? '✅' : '🟢';
-                        reviewParts.push(
-                            `${mIcon} Mission "${m.description}" (${m.id}) — ${doneCount}/${totalCount} goals${blockedCount > 0 ? `, ${blockedCount} blocked` : ''}`
-                        );
-                        for (const agent of m.agents || []) {
-                            const task = allTasks.find(t => t.id === agent.taskId);
-                            if (task) {
-                                const runMin = Math.round((Date.now() - new Date(task.createdAt).getTime()) / 60000);
-                                const sIcon = task.status === 'completed' ? (task.result?.success ? '✅' : '❌') : task.status === 'running' ? '⏳' : '⚪';
-                                const stuck = task.status === 'running' && runMin > 10 ? ' ⚠️ may be stuck' : '';
-                                reviewParts.push(`   ${sIcon} Agent ${agent.taskId.substring(0, 8)} (${agent.role}): ${task.status} ${runMin}min${stuck}`);
-                            }
-                        }
-                        const commsFile = path.join(os.homedir(), '.config', 'alma', 'missions', 'comms', `${m.id}.jsonl`);
-                        if (fs.existsSync(commsFile)) {
-                            const commsLines = fs.readFileSync(commsFile, 'utf-8').trim().split('\n').filter(Boolean);
-                            if (commsLines.length > 0) {
-                                reviewParts.push(`   💬 ${commsLines.length} comms messages`);
-                            }
-                        }
-                        if (doneCount === totalCount && totalCount > 0) {
-                            reviewParts.push(`   🎉 All goals done! Consider: alma mission complete ${m.id} --summary "..."`);
-                        }
-                    }
-                    // Check for pending missions that need action
-                    const pendingMissions = missions.filter(m => m.status === 'pending');
-                    for (const m of pendingMissions) {
-                        reviewParts.push(`⏸️ Mission "${m.description}" (${m.id}) — PENDING, needs activation`);
-                    }
-
-                    const stalled = activeMissions.filter(m => {
-                        const pending = m.goals.filter(g => g.status === 'pending').length;
-                        return pending > 0 && (!m.agents || m.agents.length === 0);
-                    });
-
-                    if (stalled.length > 0) {
-                        reviewParts.push('\n⚠️ STALLED MISSIONS DETECTED! The following missions have pending goals but NO agents working on them:');
-                        for (const m of stalled) {
-                            const pendingGoals = m.goals.filter(g => g.status === 'pending');
-                            reviewParts.push(`   → ${m.id}: "${m.description}" — ${pendingGoals.length} pending goals, 0 agents`);
-                        }
-                        reviewParts.push('\n🚨 YOU MUST ACT NOW: For each stalled mission, either:');
-                        reviewParts.push('   1. Spawn a coding agent: Use the Task tool with `subagent_type="coder"` to work on the next pending goal');
-                        reviewParts.push('   2. Do it yourself if the task is simple enough');
-                        reviewParts.push('   3. Cancel the mission if it\'s no longer relevant: `alma mission cancel <id> --reason "..."`');
-                        reviewParts.push('   DO NOT just acknowledge this — take concrete action to advance the mission.');
-                    }
-
-                    reviewParts.push(
-                        '\nACTIONS: Check stuck agents (TaskOutput), read comms (alma comms read <id>), update progress, report milestones to user.'
-                    );
-                    missionReviewHint = `\n\n---\n${reviewParts.join('\n')}`;
-                }
-            }
-        } catch {
-            // ignore mission review errors
-        }
-
         // Empty HEARTBEAT.md skip optimization: if nothing needs attention, skip API call
         const hasExtras =
-            groupStatusText.length > 0 ||
-            reflectionHint.length > 0 ||
-            travelHint.length > 0 ||
-            emotionRefreshHint.length > 0 ||
-            taskReviewHint.length > 0 ||
-            missionReviewHint.length > 0;
+            groupStatusText.length > 0 || reflectionHint.length > 0 || travelHint.length > 0 || emotionRefreshHint.length > 0 || taskReviewHint.length > 0;
         if (!hasExtras) {
             // Check if HEARTBEAT.md has meaningful content (not just empty lines, comments, markdown headers)
             const meaningfulContent = heartbeatMd
@@ -704,8 +613,8 @@ export class HeartbeatService {
         }
 
         const messageText = heartbeatMd
-            ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}${taskReviewHint}${missionReviewHint}`
-            : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}${taskReviewHint}${missionReviewHint}`;
+            ? `${prompt}\n\n---\nHEARTBEAT.md content:\n${heartbeatMd}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}${taskReviewHint}`
+            : `${prompt}${groupStatusText}${emotionRefreshHint}${reflectionHint}${travelHint}${taskReviewHint}`;
 
         // Use tool model for routine heartbeats, main model for daily reflection
         const isReflection = reflectionHint.length > 0;

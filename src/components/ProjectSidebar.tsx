@@ -18,7 +18,6 @@ import {
     Trash2,
     ArrowUpCircle,
     X,
-    Rocket,
     MessageSquare,
 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -1776,20 +1775,6 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                 >
                                     <ImageIcon size={14} />
                                     <span className="text-sm">{t('gallery.title')}</span>
-                                </Button>
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="justify-start gap-2 px-2"
-                                    onClick={() => {
-                                        setIsMoreMenuOpen(false);
-                                        if (window.missionControlWindow) {
-                                            window.missionControlWindow.open().catch(console.error);
-                                        }
-                                    }}
-                                >
-                                    <Rocket size={14} />
-                                    <span className="text-sm">Mission Control</span>
                                 </Button>
                                 <Button
                                     variant="ghost"

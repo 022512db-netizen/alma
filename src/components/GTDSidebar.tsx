@@ -18,7 +18,6 @@ import {
     ListTodo,
     ImageIcon,
     Music,
-    Rocket,
     MessageSquare,
     ArrowUpCircle,
     CheckSquare,
@@ -1573,20 +1572,6 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                             >
                                 <ImageIcon size={14} />
                                 <span className="text-sm">{t('gallery.title')}</span>
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="justify-start gap-2 px-2"
-                                onClick={() => {
-                                    setIsMoreMenuOpen(false);
-                                    if (window.missionControlWindow) {
-                                        window.missionControlWindow.open().catch(console.error);
-                                    }
-                                }}
-                            >
-                                <Rocket size={14} />
-                                <span className="text-sm">{t('missionControl.title')}</span>
                             </Button>
                             <Button
                                 variant="ghost"
