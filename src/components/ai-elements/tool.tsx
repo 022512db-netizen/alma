@@ -1,13 +1,11 @@
 'use client';
 
-import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
 import {
     CheckCircleIcon,
     ChevronDownIcon,
-    CircleIcon,
     ClockIcon,
     WrenchIcon,
     XCircleIcon,
@@ -154,42 +152,52 @@ const LoadingDots = () => (
 );
 
 const getStatusBadge = (status: ToolState) => {
-    const labels: Record<ToolState, string> = {
-        'input-streaming': 'Pending',
-        'input-available': 'Running',
-        'output-available': 'Completed',
-        'output-error': 'Error',
-        'output-denied': 'Denied',
-        'permission-requested': 'Requesting Permission',
-        'permission-denied': 'Rejected',
-        'approval-requested': 'Approval Requested',
-        'approval-responded': 'Approval Responded',
-    };
+    // Completed / responded states: minimal icon-only indicator
+    if (status === 'output-available' || status === 'approval-responded') {
+        return <CheckCircleIcon className="size-3.5 text-emerald-500/70 dark:text-emerald-400/60" />;
+    }
 
-    const icons: Record<ToolState, React.ReactNode> = {
-        'input-streaming': <CircleIcon className="size-4" />,
-        'input-available': <ClockIcon className="size-4 animate-pulse" />,
-        'output-available': <CheckCircleIcon className="size-4 text-green-600" />,
-        'output-error': <XCircleIcon className="size-4 text-red-600" />,
-        'output-denied': <XCircleIcon className="size-4 text-red-600" />,
-        'permission-requested': <ShieldAlert className="size-4" />,
-        'permission-denied': <XCircleIcon className="size-4" />,
-        'approval-requested': <ShieldAlert className="size-4" />,
-        'approval-responded': <CheckCircleIcon className="size-4" />,
-    };
+    // Running / streaming states: subtle animated dot + text
+    if (status === 'input-streaming' || status === 'input-available') {
+        return (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70">
+                <span className="size-1.5 rounded-full bg-amber-500/80 animate-pulse" />
+                {status === 'input-streaming' ? 'Pending' : 'Running'}
+            </span>
+        );
+    }
 
-    const badgeClassNames: Partial<Record<ToolState, string>> = {
-        'permission-requested': 'bg-amber-700/5 text-amber-800/60 dark:bg-amber-300/5 dark:text-amber-200/60 border-0',
-        'permission-denied': 'bg-red-700/5 text-red-800/60 dark:bg-red-300/5 dark:text-red-200/60 border-0',
-    };
+    // Error / denied states: subtle colored text
+    if (status === 'output-error' || status === 'output-denied') {
+        return (
+            <span className="inline-flex items-center gap-1 text-xs text-red-500/80 dark:text-red-400/70">
+                <XCircleIcon className="size-3.5" />
+                {status === 'output-error' ? 'Error' : 'Denied'}
+            </span>
+        );
+    }
 
-    return (
-        <Badge className={cn('rounded-full text-xs flex items-center gap-1', badgeClassNames[status])} variant="secondary">
-            {icons[status]}
-            {labels[status]}
-            {status === 'permission-requested' && <LoadingDots />}
-        </Badge>
-    );
+    // Permission states: slightly more prominent since they need attention
+    if (status === 'permission-requested' || status === 'approval-requested') {
+        return (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-700/80 dark:text-amber-300/70">
+                <ShieldAlert className="size-3.5" />
+                {status === 'permission-requested' ? 'Permission' : 'Approval'}
+                <LoadingDots />
+            </span>
+        );
+    }
+
+    if (status === 'permission-denied') {
+        return (
+            <span className="inline-flex items-center gap-1 text-xs text-red-500/80 dark:text-red-400/70">
+                <XCircleIcon className="size-3.5" />
+                Rejected
+            </span>
+        );
+    }
+
+    return null;
 };
 
 // Helper to extract display info from WebFetch/WebSearch input
