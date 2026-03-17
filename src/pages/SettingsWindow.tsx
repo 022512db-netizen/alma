@@ -48,12 +48,12 @@ import {
     Webhook,
     Volume2,
     Users,
-    Cable,
     MonitorSmartphone,
     Zap,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
+import { OpenClawIcon } from '@/components/icons/OpenClawIcon';
 import { settingsSyncClient } from '@/lib/settingsSync';
 
 type SettingsTab = {
@@ -79,6 +79,12 @@ export function SettingsWindow() {
             name: t('settings.providers.title'),
             icon: <Bot size={18} strokeWidth={1.6} />,
             component: NewProvidersSettings,
+        },
+        {
+            id: 'channels',
+            name: t('settings.channels.title', 'Channels'),
+            icon: <OpenClawIcon size={18} />,
+            component: ChannelsSettings,
         },
         {
             id: 'workspace',
@@ -151,12 +157,6 @@ export function SettingsWindow() {
             name: 'People',
             icon: <Users size={18} strokeWidth={1.6} />,
             component: PeopleSettings,
-        },
-        {
-            id: 'channels',
-            name: t('settings.channels.title', 'Channels'),
-            icon: <Cable size={18} strokeWidth={1.6} />,
-            component: ChannelsSettings,
         },
         {
             id: 'websearch',
@@ -345,7 +345,7 @@ export function SettingsWindow() {
                                 }`}
                             >
                                 <span className={`text-base transition-opacity duration-200 ${isActive ? 'opacity-100' : 'opacity-70'}`}>{tab.icon}</span>
-                                <span className="leading-tight">{tab.name}</span>
+                                <span className="leading-tight text-left">{tab.name}</span>
                             </button>
                         );
                     })}
