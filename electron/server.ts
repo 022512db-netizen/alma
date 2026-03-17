@@ -12869,12 +12869,19 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 const isOpenAIProvider = provider?.type === 'openai' || provider?.type === 'copilot' || pluginSdkType === 'openai' || isCustomOpenAIProvider;
                 if (isOpenAIProvider) {
                     const openaiReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
+
+                    // promptCacheKey is a custom extension field that causes strict compatible APIs
+                    // (like Volcengine Doubao) to fail with "unknown field prompt_cache_key".
+                    // We should only send it to the official OpenAI API or known supported ones.
+                    const isCompatibleAPI =
+                        isCustomOpenAIProvider || (provider?.type === 'openai' && provider?.baseURL && !provider.baseURL.includes('api.openai.com'));
+                    const shouldSendPromptCacheKey = !isCompatibleAPI;
+
                     providerOptions.openai = {
                         ...(providerOptions.openai || {}),
                         // promptCacheKey: Enable prompt caching with threadId as the cache key
                         // Reference: opencode transform.ts line 460-462
-                        // Applied to ALL OpenAI providers (not just plugins)
-                        promptCacheKey: threadId,
+                        ...(shouldSendPromptCacheKey ? { promptCacheKey: threadId } : {}),
                         // Pass reasoning effort to OpenAI SDK for models that support it (e.g., o-series, GPT-5 series)
                         // The SDK sends this as `reasoning_effort` in the API request
                         ...(openaiReasoningEffort ? { reasoningEffort: openaiReasoningEffort } : {}),
