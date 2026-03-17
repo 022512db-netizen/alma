@@ -98,7 +98,6 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
-import { maybeCreateMission } from './services/autoMissionService';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -3132,15 +3131,6 @@ export class APIServer {
         this.app.get('/api/gallery/images', this.getGalleryImages.bind(this));
         this.app.get('/api/gallery/images/:id', this.getGalleryImageById.bind(this));
 
-        // Mission Control routes
-        this.app.get('/api/missions', this.getMissions.bind(this));
-        this.app.get('/api/missions/stats', this.getMissionStats.bind(this));
-        this.app.get('/api/missions/:id', this.getMission.bind(this));
-        this.app.get('/api/missions/:id/comms', this.getMissionComms.bind(this));
-        this.app.post('/api/missions/:id/goals/:goalId/retry', this.retryMissionGoal.bind(this));
-        this.app.post('/api/missions/:id/reactivate', this.reactivateMission.bind(this));
-        this.app.post('/api/missions/:id/cancel', this.cancelMission.bind(this));
-
         // Agent discovery routes
         this.app.get('/api/agents', this.getAgents.bind(this));
         this.app.get('/api/agents/tasks/:taskId', this.getAgentTaskDetail.bind(this));
@@ -3948,8 +3938,51 @@ export class APIServer {
                         args: provider.acpArgs || [],
                         session: { cwd: process.cwd(), mcpServers: [] },
                     };
-                    // Claude Code ACP handles auth externally - don't pass authMethodId
-                    if (provider.acpAuthMethodId && provider.acpCommand !== 'claude-code-acp') {
+
+                    // Build env and authMethodId for test provider session.
+                    // Without these, agents like codex-acp hang on session/new waiting for auth.
+                    if (provider.acpCommand === 'claude-code-acp') {
+                        if (provider.acpApiProviderId) {
+                            const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
+                            if (linkedProv?.apiKey) {
+                                (acpOptions as unknown as Record<string, unknown>).env = {
+                                    ANTHROPIC_AUTH_TOKEN: linkedProv.apiKey,
+                                    ANTHROPIC_BASE_URL: linkedProv.baseURL || 'https://api.anthropic.com',
+                                };
+                            }
+                        }
+                    } else if (provider.acpCommand === 'codex-acp') {
+                        if (provider.acpApiProviderId) {
+                            const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
+                            if (linkedProv?.apiKey) {
+                                (acpOptions as unknown as Record<string, unknown>).authMethodId = 'openai-api-key';
+                                (acpOptions as unknown as Record<string, unknown>).env = {
+                                    OPENAI_API_KEY: linkedProv.apiKey,
+                                    OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
+                                };
+                            }
+                        } else {
+                            // No linked provider — try reading key from ~/.codex/auth.json
+                            try {
+                                const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
+                                if (fs.existsSync(codexAuthPath)) {
+                                    const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
+                                    const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
+                                    if (codexKey) {
+                                        (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
+                                            ? 'codex-api-key'
+                                            : 'openai-api-key';
+                                        (acpOptions as unknown as Record<string, unknown>).env = {
+                                            ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
+                                            ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
+                                        };
+                                    }
+                                }
+                            } catch {
+                                // Ignore - will fall through to timeout with helpful error
+                            }
+                        }
+                    } else if (provider.acpAuthMethodId) {
                         (acpOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
                     }
                     const tempProvider = createACPProvider(acpOptions);
@@ -5309,8 +5342,58 @@ export class APIServer {
                             args: provider.acpArgs || [],
                             session: { cwd: process.cwd(), mcpServers: [] },
                         };
-                        // Claude Code ACP handles auth externally - don't pass authMethodId
-                        if (provider.acpAuthMethodId && provider.acpCommand !== 'claude-code-acp') {
+
+                        // Build env and authMethodId for model discovery.
+                        // Without these, agents like codex-acp hang on session/new waiting for auth.
+                        if (provider.acpCommand === 'claude-code-acp') {
+                            // Claude Code ACP handles auth externally via env vars - don't pass authMethodId
+                            if (provider.acpApiProviderId) {
+                                const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
+                                if (linkedProv?.apiKey) {
+                                    (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
+                                        ANTHROPIC_AUTH_TOKEN: linkedProv.apiKey,
+                                        ANTHROPIC_BASE_URL: linkedProv.baseURL || 'https://api.anthropic.com',
+                                    };
+                                }
+                            }
+                        } else if (provider.acpCommand === 'codex-acp') {
+                            // Codex ACP requires authentication via authMethodId + env vars.
+                            // Without auth, session/new hangs indefinitely causing timeout.
+                            // Interactive auth methods (e.g. "chatgpt" OAuth) cannot work headless,
+                            // so we always use "openai-api-key" with the key from linked provider or ~/.codex/auth.json.
+                            if (provider.acpApiProviderId) {
+                                const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
+                                if (linkedProv?.apiKey) {
+                                    (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = 'openai-api-key';
+                                    (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
+                                        OPENAI_API_KEY: linkedProv.apiKey,
+                                        OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
+                                    };
+                                }
+                            } else {
+                                // No linked provider — try reading key from ~/.codex/auth.json
+                                try {
+                                    const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
+                                    if (fs.existsSync(codexAuthPath)) {
+                                        const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
+                                        const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
+                                        if (codexKey) {
+                                            console.log('[ACP] Using API key from ~/.codex/auth.json for model discovery');
+                                            (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
+                                                ? 'codex-api-key'
+                                                : 'openai-api-key';
+                                            (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
+                                                ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
+                                                ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
+                                            };
+                                        }
+                                    }
+                                } catch {
+                                    console.log('[ACP] Could not read ~/.codex/auth.json, skipping');
+                                }
+                            }
+                        } else if (provider.acpAuthMethodId) {
+                            // Other ACP agents: pass configured authMethodId
                             (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
                         }
                         const tempProvider = createACPProvider(acpDiscoverOptions);
@@ -10588,19 +10671,6 @@ ${memoryList}`;
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
         let savedUserMessageId: string | undefined;
-        // Track auto-created mission so we can inject context into the system prompt
-        let autoCreatedMission: { id: string; description: string; goals: Array<{ id: number; text: string }> } | null = null;
-        // Check if Mission Control is enabled in settings (used for prompt and auto-creation)
-        let missionControlEnabled = false;
-        try {
-            const settingsRow = databaseService.getSettings();
-            if (settingsRow?.settingsData) {
-                const parsed = JSON.parse(settingsRow.settingsData);
-                missionControlEnabled = !!parsed?.chat?.enableMissionControl;
-            }
-        } catch {
-            /* default to disabled */
-        }
         const _genStart = Date.now();
 
         // Step 1: If new message mode, save the user message to the database
@@ -10659,85 +10729,6 @@ ${memoryList}`;
                         this.generateThreadTitle(threadId, [uiMessage]).catch(err => {
                             console.error('Background title generation failed:', err);
                         });
-                    }
-                }
-
-                // Auto-mission creation: await analysis so we can prevent the chat AI
-                // from also working on the task (mission executor will handle it).
-                const userTextParts = uiMessage.parts.filter((p): p is { type: 'text'; text: string } => p.type === 'text').map(p => p.text);
-                const userText = userTextParts.join('\n');
-                if (missionControlEnabled && userText.length >= 10) {
-                    // Build context from recent messages in this thread
-                    const recentDbMessages = databaseService.getMessagesByThreadId(threadId);
-                    const contextMsgs = recentDbMessages
-                        .slice(-5)
-                        .map(m => {
-                            const textPart = m.message.parts?.find((p: { type: string }) => p.type === 'text') as { type: 'text'; text: string } | undefined;
-                            return { role: m.message.role, text: textPart?.text || '' };
-                        })
-                        .filter(m => m.text.length > 0);
-
-                    // Build mission source from thread's channel mapping
-                    let missionSource: Parameters<typeof maybeCreateMission>[3];
-                    try {
-                        const sqlite = databaseService.getSqlite();
-                        if (sqlite) {
-                            const mapping = sqlite
-                                .prepare(
-                                    'SELECT platform, external_chat_id, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 LIMIT 1'
-                                )
-                                .get(threadId) as { platform: string; external_chat_id: string; external_user_id: string } | undefined;
-                            if (mapping) {
-                                const isGroup = mapping.external_user_id === 'group' || mapping.external_chat_id !== mapping.external_user_id;
-                                missionSource = {
-                                    type: isGroup ? 'group-chat' : 'dm',
-                                    platform: mapping.platform,
-                                    chatId: mapping.external_chat_id,
-                                    userId: mapping.external_user_id,
-                                    triggerMessage: userText.substring(0, 500),
-                                    threadId,
-                                };
-                                // Try to get user name from message prefix
-                                const nameMatch = userText.match(/^\[From:\s*(.+?)\s*(?:\(|@|\[)/);
-                                if (nameMatch) missionSource.userName = nameMatch[1];
-                            }
-                        }
-                    } catch {
-                        /* ignore — source is optional */
-                    }
-
-                    try {
-                        const missionResult = await maybeCreateMission(userText, threadId, contextMsgs, missionSource);
-                        if (missionResult.created && missionResult.mission) {
-                            const m = missionResult.mission;
-                            console.log(`[AutoMission] Created mission ${m.id} for thread ${threadId}: "${m.description}"`);
-                            // Store for system prompt injection later
-                            autoCreatedMission = m;
-
-                            // Inject mission card into the chat thread
-                            try {
-                                const goalsStr = m.goals.map((g: { text: string }) => `- ${g.text}`).join('\n');
-                                const markedText = `<!-- mission:${m.id} -->\n📋 **Mission Created** — ${m.description}\n\n${goalsStr}\n📊 ${m.goals.length} goals`;
-                                const missionMsg: UIMessage = {
-                                    id: `mission-created-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-                                    role: 'assistant',
-                                    parts: [{ type: 'text', text: markedText }],
-                                    createdAt: new Date(),
-                                };
-                                const [savedMsg] = databaseService.addMessage(threadId, missionMsg, { appendToActivePath: true });
-                                const forBroadcast = this.extractAndPersistImages(savedMsg);
-                                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
-                                console.log(`[AutoMission] Injected mission card for ${m.id} into thread ${threadId}`);
-                            } catch (injectErr) {
-                                console.error('[AutoMission] Failed to inject mission card:', injectErr);
-                            }
-                        } else {
-                            console.log(`[AutoMission] Skipped for thread ${threadId}: ${missionResult.reason}`);
-                            autoCreatedMission = null;
-                        }
-                    } catch (err) {
-                        console.error('[AutoMission] Mission creation failed:', err);
-                        autoCreatedMission = null;
                     }
                 }
             }
@@ -11626,8 +11617,7 @@ BAD replies (NEVER do this):
 SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}${dateAwarenessPrompt}`;
 
                 // Skills First architecture guidance
-                const skillsFirstPrompt =
-                    `
+                const skillsFirstPrompt = `
 
 SKILLS FIRST — This is your core architecture principle. NEVER bypass it.
 - Your core tools handle files, shell, and tasks. ALL extended capabilities are provided by **skills**.
@@ -11656,40 +11646,8 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
 **⚠️ NEVER run coding-agent CLIs directly via Bash.** Always use the **Task tool** to delegate coding work. The Task tool handles the configured coding agent, permission flow, and real-time log streaming. Running agent CLIs via Bash causes output misinterpretation and permission confusion.
 **Hierarchy of task delegation** (prefer higher methods):
 1. **Do it yourself** — simple edits, searches, file operations. Just use your tools directly.
-2. **Task tool (coding agent)** — code-heavy tasks: Use the Task tool with type "coder". It automatically uses Alma's configured coding agent backend with structured streaming and mission tracking. The agent runs in the background and results appear in Mission Control.
-3. **New thread** (Task tool) — non-coding multi-step tasks, or when you need a separate conversational context.` +
-                    (missionControlEnabled
-                        ? `
-
-MISSION MANAGEMENT — You are an **orchestrator and manager**, not just a chatbot. For any multi-step task or significant project, you MUST create and manage missions:
-1. **Create mission**: \`alma mission create "description" --goals "step1" "step2" ...\` — do this when you receive a task with 2+ steps
-2. **Activate**: \`alma mission activate <id>\` — when you start working on it
-3. **Update progress**: \`alma mission progress <id> --goal <num> --status done\` — as you complete each goal
-4. **Log events**: \`alma mission log <id> "what happened"\` — log important decisions, blockers, findings
-5. **Complete/Cancel**: \`alma mission complete <id> --summary "result"\` or \`alma mission cancel <id> --reason "why"\`
-This is NOT optional. Every significant task should be tracked. The owner monitors Mission Control to see what you're working on. If Mission Control is empty, the owner assumes you're doing nothing. Simple one-shot questions (weather, translation) don't need missions, but anything involving code changes, research, multi-step investigation, or creative work DOES.
-
-**AUTO-MISSION CREATION — When you receive a task, IMMEDIATELY decide if it needs a mission BEFORE you start working.** Create a mission automatically (without asking) when ANY of these apply:
-- The task requires **2 or more distinct steps** (e.g., "add a feature and write tests", "research X then implement Y")
-- The task involves **code changes across multiple files** (refactoring, new features, bug fixes touching several modules)
-- The task requires **research + action** (investigate an issue, then fix it)
-- The task is **open-ended or exploratory** (optimize performance, improve UX, clean up codebase)
-- The task will take **more than a few minutes** to complete
-- The user says something like "帮我做 X" / "implement X" / "fix X" where X is non-trivial
-Do NOT create missions for: single quick questions, translations, one-line fixes, weather checks, or simple lookups.
-Your FIRST action upon receiving a qualifying task should be: \`alma mission create "concise description" --goals "goal1" "goal2" ...\` followed immediately by \`alma mission activate <id>\`. Then start working. The user should see the mission appear in Mission Control within seconds of giving you the task.
-
-**CRITICAL: You must ACTIVELY PUSH missions forward.** Creating a mission is step 1. You must immediately start working on it:
-- Activate it: \`alma mission activate <id>\`
-- Spawn an agent or start working on the first pending goal RIGHT AWAY
-- Do NOT wait for the user to remind you. Do NOT just create the mission card and stop.
-- If the user asks to use a specific coding agent, honor that via the Task tool when possible, then track progress.
-- During heartbeat, check for stalled missions (pending goals + no agents) and take action.
-You are a **proactive manager**, not a passive tracker. Missions without progress are YOUR failure.
-
-**MISSION HEALTH**: During heartbeat, run \`alma mission list\` to check mission status. If a mission has blocked goals, investigate the errors and either fix the root cause or cancel the mission with a clear reason. Never leave a mission stuck — either push it forward or make a decision about it.
-When delegating to a coding agent via Task tool, create a mission to track it. You are the **manager** — you decide the approach, delegate the work, and report results.`
-                        : '');
+2. **Task tool (coding agent)** — code-heavy tasks: Use the Task tool with type "coder". It automatically uses Alma's configured coding agent backend with structured streaming and mission tracking. The agent runs in the background.
+3. **New thread** (Task tool) — non-coding multi-step tasks, or when you need a separate conversational context.`;
 
                 // Load SOUL.md from app data dir (global, not per-workspace)
                 let soulContext = '';
@@ -12291,27 +12249,6 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 }
 
                 // TodoWrite guidance is now part of the todo skill
-
-                // Inject mission context: tell the AI NOT to work on the task if a mission was created.
-                // The mission executor will spawn background agents to handle each goal.
-                if (autoCreatedMission) {
-                    const missionGoals = autoCreatedMission.goals.map((g: { id: number; text: string }) => `  ${g.id}. ${g.text}`).join('\n');
-                    const missionContext = `
-
-MISSION AUTO-CREATED (CRITICAL — READ CAREFULLY):
-A mission has been automatically created for this task. The Mission Executor will spawn background agents to work on each goal.
-
-Mission ID: ${autoCreatedMission.id}
-Description: ${autoCreatedMission.description}
-Goals:
-${missionGoals}
-
-⚠️ You MUST NOT start working on these goals yourself. Do NOT write code, create files, run commands, or use tools to execute the task.
-Instead, briefly acknowledge that a mission has been created and the goals will be handled by background agents.
-You may answer follow-up questions about the mission or provide clarifications, but do NOT execute the work.`;
-                    systemPrompt = `${systemPrompt}${missionContext}`;
-                    console.log(`[AutoMission] Injected mission context for ${autoCreatedMission.id} into system prompt`);
-                }
 
                 // Inject Telegram-specific capabilities when message comes from Telegram
                 const isTelegramSource = opts?.source === 'telegram' || opts?.source === 'telegram-group';
@@ -15969,17 +15906,6 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     console.error('[ThreadArchiver] Init failed:', e);
                 }
 
-                // Start mission executor (only if Mission Control is enabled)
-                try {
-                    const mcSettings = databaseService.getSettings();
-                    const mcParsed = mcSettings?.settingsData ? JSON.parse(mcSettings.settingsData) : {};
-                    if (mcParsed?.chat?.enableMissionControl) {
-                        this.initializeMissionExecutor();
-                    }
-                } catch (e) {
-                    console.error('[MissionExecutor] Init failed:', e);
-                }
-
                 resolve(this.port);
             });
 
@@ -16258,145 +16184,6 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
         } catch (error) {
             console.error('Error getting gallery image:', error);
             res.status(500).json({ error: 'Failed to get gallery image' });
-        }
-    }
-
-    // Mission Control API
-    private getMissionsDir(): string {
-        return path.join(os.homedir(), '.config', 'alma', 'missions');
-    }
-
-    private readMissionsFile(): any[] {
-        const filePath = path.join(this.getMissionsDir(), 'missions.json');
-        if (!fs.existsSync(filePath)) return [];
-        try {
-            return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-        } catch {
-            return [];
-        }
-    }
-
-    private writeMissionsFile(missions: any[]): void {
-        const dir = this.getMissionsDir();
-        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(path.join(dir, 'missions.json'), JSON.stringify(missions, null, 2), 'utf-8');
-    }
-
-    private getMissions(_req: express.Request, res: express.Response) {
-        try {
-            const missions = this.readMissionsFile();
-            res.json(missions);
-        } catch (error) {
-            console.error('Error reading missions:', error);
-            res.status(500).json({ error: 'Failed to read missions' });
-        }
-    }
-
-    private getMissionStats(_req: express.Request, res: express.Response) {
-        try {
-            const missions = this.readMissionsFile();
-            const stats = {
-                total: missions.length,
-                pending: missions.filter((m: any) => m.status === 'pending').length,
-                active: missions.filter((m: any) => m.status === 'active').length,
-                completed: missions.filter((m: any) => m.status === 'completed').length,
-                cancelled: missions.filter((m: any) => m.status === 'cancelled').length,
-                totalGoals: missions.reduce((sum: number, m: any) => sum + (m.goals?.length || 0), 0),
-                completedGoals: missions.reduce((sum: number, m: any) => sum + (m.goals?.filter((g: any) => g.status === 'completed').length || 0), 0),
-                totalAgents: missions.reduce((sum: number, m: any) => sum + (m.agents?.length || 0), 0),
-            };
-            res.json(stats);
-        } catch (error) {
-            console.error('Error getting mission stats:', error);
-            res.status(500).json({ error: 'Failed to get mission stats' });
-        }
-    }
-
-    private getMission(req: express.Request, res: express.Response) {
-        try {
-            const missions = this.readMissionsFile();
-            const mission = missions.find((m: any) => m.id === req.params.id);
-            if (!mission) {
-                return res.status(404).json({ error: 'Mission not found' });
-            }
-            res.json(mission);
-        } catch (error) {
-            console.error('Error getting mission:', error);
-            res.status(500).json({ error: 'Failed to get mission' });
-        }
-    }
-
-    private getMissionComms(req: express.Request, res: express.Response) {
-        try {
-            const commsFile = path.join(this.getMissionsDir(), `${req.params.id}.comms.jsonl`);
-            if (!fs.existsSync(commsFile)) {
-                return res.json([]);
-            }
-            const lines = fs.readFileSync(commsFile, 'utf-8').split('\n').filter(Boolean);
-            const comms = lines
-                .map((line: string) => {
-                    try {
-                        return JSON.parse(line);
-                    } catch {
-                        return null;
-                    }
-                })
-                .filter(Boolean);
-            res.json(comms);
-        } catch (error) {
-            console.error('Error getting mission comms:', error);
-            res.status(500).json({ error: 'Failed to get mission comms' });
-        }
-    }
-
-    private async retryMissionGoal(req: express.Request, res: express.Response) {
-        try {
-            const { retryMissionGoal } = await import('./services/missionExecutorService');
-            const result = retryMissionGoal(req.params.id, req.params.goalId);
-            if (result.success) {
-                res.json({ success: true });
-            } else {
-                res.status(400).json({ error: result.error });
-            }
-        } catch (error) {
-            console.error('Error retrying mission goal:', error);
-            res.status(500).json({ error: 'Failed to retry goal' });
-        }
-    }
-
-    private async reactivateMission(req: express.Request, res: express.Response) {
-        try {
-            const { reactivateMission } = await import('./services/missionExecutorService');
-            const result = reactivateMission(req.params.id);
-            if (result.success) {
-                res.json({ success: true, reactivated: result.reactivated });
-            } else {
-                res.status(400).json({ error: result.error });
-            }
-        } catch (error) {
-            console.error('Error reactivating mission:', error);
-            res.status(500).json({ error: 'Failed to reactivate mission' });
-        }
-    }
-
-    private async cancelMission(req: express.Request, res: express.Response) {
-        try {
-            const missions = this.readMissionsFile();
-            const mission = missions.find((m: any) => m.id === req.params.id);
-            if (!mission) {
-                return res.status(404).json({ error: 'Mission not found' });
-            }
-            if (mission.status === 'completed' || mission.status === 'cancelled') {
-                return res.status(400).json({ error: `Mission already ${mission.status}` });
-            }
-            mission.status = 'cancelled';
-            mission.updatedAt = new Date().toISOString();
-            mission.summary = mission.summary || 'Cancelled by user';
-            this.writeMissionsFile(missions);
-            res.json({ success: true });
-        } catch (error) {
-            console.error('Error cancelling mission:', error);
-            res.status(500).json({ error: 'Failed to cancel mission' });
         }
     }
 
@@ -20407,84 +20194,6 @@ ${result.logs}
         } catch (err) {
             console.error('[ThreadArchiver] Init error:', err);
         }
-    }
-
-    private async initializeMissionExecutor(): Promise<void> {
-        const { startMissionExecutor, setThreadNotifier, setChatTakeoverCallback, onChatTakeoverComplete } = await import('./services/missionExecutorService');
-
-        // Wire up real-time thread notification: mission events → WebSocket → chat UI
-        setThreadNotifier((threadId: string, uiMessage: UIMessage) => {
-            try {
-                const [savedMsg] = databaseService.addMessage(threadId, uiMessage, { appendToActivePath: true });
-                const forBroadcast = this.extractAndPersistImages(savedMsg);
-                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
-            } catch (err) {
-                console.error('[MissionExecutor] Thread notification failed:', err);
-            }
-        });
-
-        // Wire up Alma chat takeover: when agents fail, Alma's own AI takes over via a chat thread
-        setChatTakeoverCallback(async ({ missionId, goalId, prompt, missionDescription }) => {
-            try {
-                // Resolve default model
-                const settingsRow = databaseService.getSettings();
-                const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                let model = settings?.chat?.defaultModel as string | undefined;
-                if (!model) {
-                    console.error('[ChatTakeover] No default model configured');
-                    return null;
-                }
-                if (!model.includes(':')) {
-                    const resolved = this.resolveUnprefixedModel(model);
-                    if (resolved) model = resolved;
-                }
-
-                // Create a dedicated thread for this takeover
-                const title = `🧠 Alma Takeover: ${missionDescription.substring(0, 60)} — Goal #${goalId}`;
-                const thread = databaseService.createThread(title, model);
-
-                this.broadcastThreadSync('thread_created', thread);
-                console.log(`[ChatTakeover] Created thread ${thread.id.substring(0, 8)} for mission ${missionId} goal #${goalId}`);
-
-                // Trigger AI generation with the goal prompt
-                const userMessage = {
-                    role: 'user' as const,
-                    parts: [{ type: 'text' as const, text: prompt }],
-                };
-
-                // generateChatResponse is async — we track completion via the generation_completed broadcast
-                this.generateChatResponse(thread.id, model!, userMessage)
-                    .then(() => {
-                        console.log(`[ChatTakeover] Generation completed for thread ${thread.id.substring(0, 8)}`);
-                        // Read the thread to get the AI's response
-                        const threadWithMessages = databaseService.getThreadWithMessages(thread.id);
-                        const assistantMessages =
-                            threadWithMessages?.messages?.filter((m: any) => m.role === 'assistant' || m.message?.role === 'assistant') ?? [];
-                        const lastAssistant = assistantMessages[assistantMessages.length - 1] as any;
-                        const msg = lastAssistant?.message ?? lastAssistant;
-                        const parts = msg?.parts ?? [];
-                        const summary =
-                            parts
-                                .filter((p: any) => p.type === 'text')
-                                .map((p: any) => p.text)
-                                .join('\n')
-                                .substring(0, 200) || 'Completed';
-
-                        onChatTakeoverComplete(thread.id, true, summary);
-                    })
-                    .catch(err => {
-                        console.error(`[ChatTakeover] Generation failed for thread ${thread.id.substring(0, 8)}:`, err);
-                        onChatTakeoverComplete(thread.id, false, String(err).substring(0, 200));
-                    });
-
-                return { threadId: thread.id };
-            } catch (err) {
-                console.error('[ChatTakeover] Failed to create takeover thread:', err);
-                return null;
-            }
-        });
-
-        startMissionExecutor();
     }
 
     // Public methods for accessing prompt apps from main process

@@ -29,17 +29,29 @@ export function resolveAcpCommand(command: string): string {
         return command;
     }
 
-    // Unix (macOS/Linux): Use `which` to resolve command path
+    // Unix (macOS/Linux): Use `which -a` to resolve command path
+    // Use `which -a` to find ALL matching executables, then pick the best one.
+    // This is important because Electron's PATH may differ from the user's shell,
+    // and an older binary (e.g. in ~/.local/bin) may shadow a newer npm-installed one.
     if (process.platform !== 'win32') {
         try {
-            const resolvedPath = execSync(`which ${command}`, {
+            const allPaths = execSync(`which -a ${command}`, {
                 encoding: 'utf-8',
                 timeout: 5000,
                 stdio: ['pipe', 'pipe', 'pipe'],
-            }).trim();
+            })
+                .trim()
+                .split('\n')
+                .filter(p => p && existsSync(p));
 
-            if (resolvedPath && existsSync(resolvedPath)) {
-                console.log(`[ACP] Resolved '${command}' to: ${resolvedPath}`);
+            if (allPaths.length > 0) {
+                // Prefer npm/node-managed paths over standalone binaries,
+                // as they tend to be more up-to-date
+                const npmPath = allPaths.find(
+                    p => p.includes('/node_modules/') || p.includes('/npm/') || p.includes('/node/') || p.includes('/pnpm/') || p.includes('/mise/')
+                );
+                const resolvedPath = npmPath || allPaths[0];
+                console.log(`[ACP] Resolved '${command}' to: ${resolvedPath}` + (allPaths.length > 1 ? ` (from ${allPaths.length} candidates)` : ''));
                 return resolvedPath;
             }
         } catch (error) {
