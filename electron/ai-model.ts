@@ -201,6 +201,14 @@ export async function getAIModel(provider: Provider, modelId: string) {
             return ollama(modelId);
         }
         case 'custom': {
+            let customHeadersObj: Record<string, string> | undefined;
+            if (provider.customHeaders) {
+                try {
+                    customHeadersObj = JSON.parse(provider.customHeaders);
+                } catch (e) {
+                    console.error('Failed to parse custom headers:', e);
+                }
+            }
             // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
             const customFetch: typeof fetch = provider.useMaxCompletionTokens
                 ? async (input, init) => {
