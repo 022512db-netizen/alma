@@ -247,10 +247,16 @@ const ThreadItem = React.memo(function ThreadItem({
                                     }}
                                     onBlur={() => {
                                         setTimeout(() => {
-                                            if (isRenameFocusedRef.current && document.activeElement !== renameInputRef.current) {
+                                            if (!isEditing) return;
+                                            if (document.activeElement === renameInputRef.current) return;
+                                            if (renameInputRef.current && isRenameFocusedRef.current) {
+                                                renameInputRef.current.focus();
+                                                return;
+                                            }
+                                            if (isRenameFocusedRef.current) {
                                                 onRenameSubmit();
                                             }
-                                        }, 100);
+                                        }, 150);
                                     }}
                                     onClick={e => e.stopPropagation()}
                                     onMouseDown={e => e.stopPropagation()}

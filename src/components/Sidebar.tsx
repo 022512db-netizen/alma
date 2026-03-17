@@ -139,7 +139,11 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         return () => document.removeEventListener('keydown', handleKeyDown);
     }, [isSelectionMode]);
 
-    // Focus input when inline editing starts
+    // Track editing state in a ref so onBlur timeout can check the latest value
+    const editingThreadIdRef = useRef<string | null>(null);
+    editingThreadIdRef.current = editingThreadId;
+
+    // Focus input when inline editing starts, and re-focus after virtualizer re-renders
     useEffect(() => {
         if (editingThreadId) {
             isRenameFocusedRef.current = false;
@@ -780,17 +784,22 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                                         }
                                                                                     }}
                                                                                     onBlur={() => {
-                                                                                        // Delay blur handling to avoid race conditions
+                                                                                        // Delay blur handling to avoid race conditions with virtualizer re-renders
                                                                                         setTimeout(() => {
-                                                                                            // Only submit if focus was established and the input is no longer active
-                                                                                            // This prevents spurious blur events during initial render from triggering submit
-                                                                                            if (
-                                                                                                isRenameFocusedRef.current &&
-                                                                                                document.activeElement !== renameInputRef.current
-                                                                                            ) {
+                                                                                            // If we're no longer editing, nothing to do
+                                                                                            if (!editingThreadIdRef.current) return;
+                                                                                            // If input regained focus (e.g. after virtualizer re-render), skip
+                                                                                            if (document.activeElement === renameInputRef.current) return;
+                                                                                            // If input ref still exists but lost focus due to re-render, re-focus it
+                                                                                            if (renameInputRef.current && isRenameFocusedRef.current) {
+                                                                                                renameInputRef.current.focus();
+                                                                                                return;
+                                                                                            }
+                                                                                            // Only submit if focus was truly established and then lost
+                                                                                            if (isRenameFocusedRef.current) {
                                                                                                 void handleRenameSubmit();
                                                                                             }
-                                                                                        }, 100);
+                                                                                        }, 150);
                                                                                     }}
                                                                                     onClick={e => e.stopPropagation()}
                                                                                     onMouseDown={e => e.stopPropagation()}

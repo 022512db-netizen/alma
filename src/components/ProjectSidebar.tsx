@@ -603,6 +603,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         setBatchDeleteConfirm(false);
     }, [selectedThreadIds, threads, location.pathname, handleThreadDelete]);
 
+    // Track editing state in a ref so onBlur timeout can check the latest value
+    const editingThreadIdRef = useRef<string | null>(null);
+    editingThreadIdRef.current = editingThreadId;
+
     // Focus rename input when editing starts
     useEffect(() => {
         if (editingThreadId) {
@@ -1576,13 +1580,17 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                             }}
                                                                                             onBlur={() => {
                                                                                                 setTimeout(() => {
-                                                                                                    if (
-                                                                                                        isRenameFocusedRef.current &&
-                                                                                                        document.activeElement !== renameInputRef.current
-                                                                                                    ) {
+                                                                                                    if (!editingThreadIdRef.current) return;
+                                                                                                    const el = renameInputRef.current;
+                                                                                                    if (document.activeElement === el) return;
+                                                                                                    if (el && isRenameFocusedRef.current) {
+                                                                                                        el.focus();
+                                                                                                        return;
+                                                                                                    }
+                                                                                                    if (isRenameFocusedRef.current) {
                                                                                                         void handleRenameSubmit();
                                                                                                     }
-                                                                                                }, 100);
+                                                                                                }, 150);
                                                                                             }}
                                                                                             onClick={e => e.stopPropagation()}
                                                                                             onMouseDown={e => e.stopPropagation()}
