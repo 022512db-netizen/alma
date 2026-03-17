@@ -1150,3 +1150,23 @@
 .animate-audio-bar {
     animation: audioBar 1.2s ease-in-out infinite;
 }
+
+/* Widget shimmer: diagonal light band sweeps from top-left to bottom-right */
+@keyframes widget-shimmer {
+    0% {
+        transform: translateX(-60%) translateY(-60%);
+    }
+    100% {
+        transform: translateX(60%) translateY(60%);
+    }
+}
+
+.widget-shimmer-band {
+    animation: widget-shimmer 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .widget-shimmer-band {
+        animation: none !important;
+    }
+}

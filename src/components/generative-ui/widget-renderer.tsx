@@ -48,6 +48,8 @@ function useLoadingPhrase(active: boolean): string {
 export const WidgetRenderer = memo(function WidgetRenderer({ title, description, html, isStreaming = false }: WidgetRendererProps) {
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [height, setHeight] = useState(0);
+    const elementCountRef = useRef(0);
+    const [elementCount, setElementCount] = useState(0);
     const [loaded, setLoaded] = useState(false);
     const shellInitRef = useRef(false);
     const lastSentHtmlRef = useRef('');
@@ -69,6 +71,14 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
 
             if (d.type === 'widget-resize' && typeof d.height === 'number') {
                 setHeight(Math.max(50, Math.min(d.height + 8, 4000)));
+                if (typeof d.elementCount === 'number') {
+                    const prev = elementCountRef.current;
+                    elementCountRef.current = d.elementCount;
+                    // Notify React when element count changes during streaming
+                    if (d.elementCount !== prev) {
+                        setElementCount(d.elementCount);
+                    }
+                }
             }
             if (d.type === 'open-link' && typeof d.url === 'string') {
                 window.systemFile?.openExternal(d.url).catch(err => {
@@ -179,6 +189,46 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
     const showLoading = !!html && !ready && !isStreaming;
     const loadingPhrase = useLoadingPhrase(showLoading);
 
+    // ── Shimmer: show only after element count stabilizes ──
+    // New spatial elements → elementCount grows → reset timer.
+    // Only after no new elements for 1.2s (data-only phase) show shimmer.
+    const [layoutSettled, setLayoutSettled] = useState(false);
+    const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const prevElementCountRef = useRef(0);
+
+    useEffect(() => {
+        if (!isStreaming || !ready) {
+            setLayoutSettled(false);
+            prevElementCountRef.current = 0;
+            if (settleTimerRef.current) {
+                clearTimeout(settleTimerRef.current);
+                settleTimerRef.current = null;
+            }
+            return;
+        }
+
+        if (elementCount !== prevElementCountRef.current) {
+            prevElementCountRef.current = elementCount;
+            setLayoutSettled(false);
+            if (settleTimerRef.current) {
+                clearTimeout(settleTimerRef.current);
+            }
+            settleTimerRef.current = setTimeout(() => {
+                settleTimerRef.current = null;
+                setLayoutSettled(true);
+            }, 1200);
+        }
+
+        return () => {
+            if (settleTimerRef.current) {
+                clearTimeout(settleTimerRef.current);
+                settleTimerRef.current = null;
+            }
+        };
+    }, [isStreaming, ready, elementCount]);
+
+    const showShimmer = isStreaming && ready && layoutSettled;
+
     return (
         <div className="my-3 w-full" data-testid="widget-renderer">
             {(title || description) && (
@@ -198,21 +248,48 @@ export const WidgetRenderer = memo(function WidgetRenderer({ title, description,
                 </div>
             )}
 
-            <iframe
-                ref={iframeRef}
-                sandbox="allow-scripts"
-                className="w-full"
-                onLoad={() => setLoaded(true)}
-                style={{
-                    height: ready ? height : 0,
-                    overflow: 'hidden',
-                    background: 'transparent',
-                    opacity: ready ? 1 : 0,
-                    transition: 'opacity 300ms ease-in',
-                    display: html ? undefined : 'none',
-                }}
-                title={title || 'Interactive widget'}
-            />
+            <div className="relative" style={{ display: html ? undefined : 'none' }}>
+                <iframe
+                    ref={iframeRef}
+                    sandbox="allow-scripts"
+                    className="w-full"
+                    onLoad={() => setLoaded(true)}
+                    style={{
+                        height: ready ? height : 0,
+                        overflow: 'hidden',
+                        background: 'transparent',
+                        opacity: ready ? 1 : 0,
+                        transition: 'opacity 300ms ease-in',
+                    }}
+                    title={title || 'Interactive widget'}
+                />
+
+                {/* Diagonal shimmer: light band sweeps from top-left to bottom-right */}
+                <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl"
+                    style={{
+                        opacity: showShimmer ? 1 : 0,
+                        transition: 'opacity 600ms ease-out',
+                        height: ready ? height : 0,
+                    }}
+                >
+                    <div
+                        className={showShimmer ? 'widget-shimmer-band' : undefined}
+                        style={{
+                            position: 'absolute',
+                            // Oversized so the band can travel fully across the container
+                            width: '200%',
+                            height: '200%',
+                            top: '-50%',
+                            left: '-50%',
+                            background: isDark
+                                ? 'linear-gradient(135deg, transparent 40%, rgba(255,255,255,0.03) 45%, rgba(255,255,255,0.07) 50%, rgba(255,255,255,0.03) 55%, transparent 60%)'
+                                : 'linear-gradient(135deg, transparent 40%, rgba(255,255,255,0.25) 45%, rgba(255,255,255,0.5) 50%, rgba(255,255,255,0.25) 55%, transparent 60%)',
+                        }}
+                    />
+                </div>
+            </div>
         </div>
     );
 });

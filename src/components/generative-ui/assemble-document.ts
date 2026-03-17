@@ -243,7 +243,7 @@ window._setContent = function(html) {
       return node;
     }
   });
-  reportHeight();
+  reportSize();
 };
 window._runScripts = function() {
   document.querySelectorAll('#content script').forEach(function(old) {
@@ -251,14 +251,15 @@ window._runScripts = function() {
     if (old.src) { s.src = old.src; } else { s.textContent = old.textContent; }
     old.parentNode.replaceChild(s, old);
   });
-  setTimeout(reportHeight, 100);
+  setTimeout(reportSize, 100);
 };
-function reportHeight() {
+function reportSize() {
   var c = document.getElementById('content');
   var h = c ? c.offsetHeight : document.documentElement.scrollHeight;
-  window.parent.postMessage({ type: 'widget-resize', height: h }, '*');
+  var n = c ? c.querySelectorAll('*').length : 0;
+  window.parent.postMessage({ type: 'widget-resize', height: h, elementCount: n }, '*');
 }
-var _ro = new ResizeObserver(reportHeight);
+var _ro = new ResizeObserver(reportSize);
 // Bridge: sendPrompt — sends a message to chat as if the user typed it
 window.sendPrompt = function(text) {
   window.parent.postMessage({ type: 'send-prompt', text: text }, '*');
@@ -283,7 +284,7 @@ document.addEventListener('click', function(e) {
     window.parent.postMessage({ type: 'open-link', url: a.href }, '*');
   }
 });
-var _ri = setInterval(reportHeight, 300);
+var _ri = setInterval(reportSize, 300);
 setTimeout(function() { clearInterval(_ri); }, 15000);
 `;
 
@@ -321,15 +322,16 @@ export function assembleDocument(html: string, isDark: boolean): string {
 <body>
 <div id="content">${html}</div>
 <script>
-function reportHeight() {
+function reportSize() {
   var c = document.getElementById('content');
   var h = c ? c.offsetHeight : document.documentElement.scrollHeight;
-  window.parent.postMessage({ type: 'widget-resize', height: h }, '*');
+  var n = c ? c.querySelectorAll('*').length : 0;
+  window.parent.postMessage({ type: 'widget-resize', height: h, elementCount: n }, '*');
 }
-var ro = new ResizeObserver(reportHeight);
+var ro = new ResizeObserver(reportSize);
 ro.observe(document.getElementById('content') || document.body);
-window.addEventListener('load', reportHeight);
-var _ri = setInterval(reportHeight, 300);
+window.addEventListener('load', reportSize);
+var _ri = setInterval(reportSize, 300);
 setTimeout(function() { clearInterval(_ri); }, 15000);
 window.sendPrompt = function(text) {
   window.parent.postMessage({ type: 'send-prompt', text: text }, '*');
