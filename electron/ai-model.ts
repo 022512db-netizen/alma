@@ -190,6 +190,16 @@ export async function getAIModel(provider: Provider, modelId: string) {
             });
             return zai(modelId);
         }
+        case 'ollama': {
+            const ollamaBaseURL = provider.baseURL || 'http://localhost:11434/v1';
+            const ollama = createOpenAICompatible({
+                name: 'ollama',
+                apiKey: provider.apiKey || 'ollama',
+                baseURL: ollamaBaseURL,
+                fetch: networkFetch,
+            });
+            return ollama(modelId);
+        }
         case 'custom': {
             // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
             const customFetch: typeof fetch = provider.useMaxCompletionTokens

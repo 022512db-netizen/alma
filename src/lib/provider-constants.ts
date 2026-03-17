@@ -21,6 +21,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'claude-subscription',
     'zai-coding-plan',
     'cloudflare-ai-gateway',
+    'ollama',
 ] as const;
 
 export type DatabaseProviderType = (typeof DATABASE_PROVIDER_TYPES)[number];
@@ -35,7 +36,7 @@ export type ProviderType = (typeof PROVIDER_TYPES)[number];
 /**
  * Provider types that support embedding models.
  */
-export const EMBEDDING_CAPABLE_PROVIDER_TYPES = ['openai', 'google', 'aihubmix', 'openrouter', 'deepseek', 'azure', 'moonshot', 'custom'] as const;
+export const EMBEDDING_CAPABLE_PROVIDER_TYPES = ['openai', 'google', 'aihubmix', 'openrouter', 'deepseek', 'azure', 'moonshot', 'custom', 'ollama'] as const;
 
 export type EmbeddingCapableProviderType = (typeof EMBEDDING_CAPABLE_PROVIDER_TYPES)[number];
 
@@ -58,7 +59,15 @@ export function isPluginEmbeddingCapable(sdkType: string | null | undefined): bo
  * Map a provider type to its embedding SDK type.
  */
 export function getEmbeddingSdkType(type: string): 'openai' | 'google' | 'custom' {
-    if (type === 'openai' || type === 'aihubmix' || type === 'openrouter' || type === 'deepseek' || type === 'azure' || type === 'moonshot') {
+    if (
+        type === 'openai' ||
+        type === 'aihubmix' ||
+        type === 'openrouter' ||
+        type === 'deepseek' ||
+        type === 'azure' ||
+        type === 'moonshot' ||
+        type === 'ollama'
+    ) {
         return 'openai';
     }
     if (type === 'google') {

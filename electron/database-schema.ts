@@ -25,6 +25,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'claude-subscription',
     'zai-coding-plan',
     'cloudflare-ai-gateway',
+    'ollama',
 ] as const;
 
 export type DatabaseProviderType = (typeof DATABASE_PROVIDER_TYPES)[number];
@@ -46,7 +47,7 @@ export type ProviderType = (typeof PROVIDER_TYPES)[number];
  * the plugin's SDK type (openai/google/custom). Use isPluginEmbeddingCapable()
  * to check if a specific plugin provider supports embeddings.
  */
-export const EMBEDDING_CAPABLE_PROVIDER_TYPES = ['openai', 'google', 'aihubmix', 'openrouter', 'deepseek', 'azure', 'moonshot', 'custom'] as const;
+export const EMBEDDING_CAPABLE_PROVIDER_TYPES = ['openai', 'google', 'aihubmix', 'openrouter', 'deepseek', 'azure', 'moonshot', 'custom', 'ollama'] as const;
 
 export type EmbeddingCapableProviderType = (typeof EMBEDDING_CAPABLE_PROVIDER_TYPES)[number];
 
@@ -75,7 +76,15 @@ export function isPluginEmbeddingCapable(sdkType: string | null | undefined): bo
  * Used for creating embedding model instances.
  */
 export function getEmbeddingSdkType(type: string): 'openai' | 'google' | 'custom' {
-    if (type === 'openai' || type === 'aihubmix' || type === 'openrouter' || type === 'deepseek' || type === 'azure' || type === 'moonshot') {
+    if (
+        type === 'openai' ||
+        type === 'aihubmix' ||
+        type === 'openrouter' ||
+        type === 'deepseek' ||
+        type === 'azure' ||
+        type === 'moonshot' ||
+        type === 'ollama'
+    ) {
         return 'openai';
     }
     if (type === 'google') {
@@ -338,6 +347,7 @@ export const providers = sqliteTable('providers', {
             'claude-subscription',
             'zai-coding-plan',
             'cloudflare-ai-gateway',
+            'ollama',
         ],
     }).notNull(),
     models: text('models', { mode: 'json' }).$type<string[]>().notNull(), // Enabled model IDs (references availableModels)

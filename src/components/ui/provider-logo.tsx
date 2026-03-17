@@ -10,6 +10,7 @@ import DeepSeekMono from '@lobehub/icons/es/DeepSeek/components/Mono';
 import GithubCopilotMono from '@lobehub/icons/es/GithubCopilot/components/Mono';
 import AzureAIMono from '@lobehub/icons/es/AzureAI/components/Mono';
 import MoonshotMono from '@lobehub/icons/es/Moonshot/components/Mono';
+import OllamaMono from '@lobehub/icons/es/Ollama/components/Mono';
 import type { ProviderConfig } from '@/services';
 
 // Z.AI Coding Plan custom icon (based on opencode's icon)
@@ -52,6 +53,8 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
             return <AzureAIMono className={iconClassName} />;
         case 'moonshot':
             return <MoonshotMono className={iconClassName} />;
+        case 'ollama':
+            return <OllamaMono className={iconClassName} />;
         case 'acp':
             return <Terminal className={iconClassName} />;
         case 'claude-subscription':

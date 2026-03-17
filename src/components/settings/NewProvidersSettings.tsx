@@ -447,6 +447,15 @@ const PREDEFINED_PROVIDERS = [
         isACP: true,
     },
     {
+        id: 'ollama',
+        name: 'Ollama',
+        type: 'ollama' as const,
+        description: 'Run open-source LLMs locally with Ollama',
+        baseURL: 'http://localhost:11434/v1',
+        models: [],
+        noApiKey: true,
+    },
+    {
         id: 'cloudflare-ai-gateway',
         name: 'Cloudflare AI Gateway',
         type: 'cloudflare-ai-gateway' as const,
@@ -1631,7 +1640,9 @@ export function NewProvidersSettings() {
             | 'custom'
             | 'acp'
             | 'claude-subscription'
-            | 'zai-coding-plan';
+            | 'zai-coding-plan'
+            | 'cloudflare-ai-gateway'
+            | 'ollama';
         baseURL: string;
         // ACP-specific optional fields
         acpCommand?: string;
@@ -1642,10 +1653,10 @@ export function NewProvidersSettings() {
                 id: predefinedProvider.id,
                 name: predefinedProvider.name,
                 type: predefinedProvider.type,
-                apiKey: predefinedProvider.type === 'acp' ? 'acp-provider' : '', // ACP providers don't need API keys
+                apiKey: predefinedProvider.type === 'acp' ? 'acp-provider' : predefinedProvider.type === 'ollama' ? 'ollama' : '', // ACP/Ollama providers don't need API keys
                 baseURL: predefinedProvider.baseURL || undefined,
                 models: [],
-                enabled: predefinedProvider.type === 'acp' ? true : false, // ACP providers can start enabled
+                enabled: predefinedProvider.type === 'acp' || predefinedProvider.type === 'ollama' ? true : false, // ACP/Ollama providers can start enabled
                 // ACP-specific fields
                 ...(predefinedProvider.type === 'acp' && {
                     acpCommand: predefinedProvider.acpCommand || undefined,
@@ -2000,7 +2011,9 @@ export function NewProvidersSettings() {
                                                             disabled={
                                                                 provider.type === 'acp'
                                                                     ? !provider.acpCommand || testingProvider[provider.id]
-                                                                    : !provider.apiKey || testingProvider[provider.id]
+                                                                    : provider.type === 'ollama'
+                                                                      ? testingProvider[provider.id]
+                                                                      : !provider.apiKey || testingProvider[provider.id]
                                                             }
                                                             t={t}
                                                         />
@@ -2066,6 +2079,47 @@ export function NewProvidersSettings() {
                                                                 handleApiKeyChange(provider.id, '');
                                                             }}
                                                         />
+                                                    ) : predefinedProvider.type === 'ollama' ? (
+                                                        /* Ollama runs locally, no API key needed */
+                                                        <div className="space-y-4">
+                                                            <div>
+                                                                <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                                <DebouncedInput
+                                                                    value={provider.baseURL || ''}
+                                                                    onChange={value => handleBaseURLChange(provider.id, value)}
+                                                                    placeholder="http://localhost:11434/v1"
+                                                                />
+                                                                <p className="text-xs text-gray-500 mt-1">
+                                                                    Leave empty to use the default Ollama endpoint (http://localhost:11434/v1)
+                                                                </p>
+                                                            </div>
+                                                            <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-2">
+                                                                <p className="font-medium">Getting Started:</p>
+                                                                <p>Make sure Ollama is installed and running locally.</p>
+                                                                <ul className="list-disc list-inside space-y-1 ml-1">
+                                                                    <li>
+                                                                        <strong>Install:</strong>{' '}
+                                                                        <a
+                                                                            href="https://ollama.com/download"
+                                                                            onClick={e => {
+                                                                                e.preventDefault();
+                                                                                window.systemFile?.openExternal('https://ollama.com/download');
+                                                                            }}
+                                                                            className="text-primary hover:underline cursor-pointer"
+                                                                        >
+                                                                            ollama.com/download
+                                                                        </a>
+                                                                    </li>
+                                                                    <li>
+                                                                        <strong>Pull a model:</strong>{' '}
+                                                                        <code className="bg-muted px-1 rounded">ollama pull llama3.2</code>
+                                                                    </li>
+                                                                    <li>
+                                                                        <strong>Run:</strong> <code className="bg-muted px-1 rounded">ollama serve</code>
+                                                                    </li>
+                                                                </ul>
+                                                            </div>
+                                                        </div>
                                                     ) : predefinedProvider.type === 'acp' ? (
                                                         /* ACP providers use local CLI commands instead of API keys */
                                                         <div className="space-y-4">

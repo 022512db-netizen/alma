@@ -3815,7 +3815,7 @@ export class APIServer {
             }
 
             // Normalize common provider type aliases
-            const TYPE_ALIASES: Record<string, string> = { gemini: 'google', 'google-gemini': 'google', gpt: 'openai', claude: 'anthropic' };
+            const TYPE_ALIASES: Record<string, string> = { gemini: 'google', 'google-gemini': 'google', gpt: 'openai', claude: 'anthropic', llama: 'ollama' };
             const normalizedType = TYPE_ALIASES[type.toLowerCase()] || type;
 
             // Create base provider
@@ -5078,6 +5078,41 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'ollama': {
+                    const ollamaBaseURL = provider.baseURL || 'http://localhost:11434/v1';
+                    try {
+                        const response = await networkFetch(`${ollamaBaseURL}/models`, {
+                            headers: {
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            const data = await response.json();
+                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                            modelsWithCapabilities = await Promise.all(
+                                modelIds.map(async (id: string) => ({
+                                    id,
+                                    name: id,
+                                    capabilities: await getModelCapabilitiesForApi(id, 'ollama'),
+                                }))
+                            );
+                        } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            return res.status(response.status).json({
+                                error: `Failed to fetch models: ${response.status} ${response.statusText}`,
+                                details: errorText,
+                            });
+                        }
+                    } catch (error) {
+                        console.error('Error fetching Ollama models:', error);
+                        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                        return res.status(500).json({
+                            error: `Failed to connect to Ollama. Make sure Ollama is running at ${ollamaBaseURL}: ${errorMessage}`,
+                        });
+                    }
+                    break;
+                }
                 case 'cloudflare-ai-gateway': {
                     if (!provider.baseURL) {
                         return res
@@ -5960,6 +5995,17 @@ export class APIServer {
                     });
                     model = openai(modelId);
                 }
+                break;
+            }
+            case 'ollama': {
+                const ollamaBaseURL = provider.baseURL || 'http://localhost:11434/v1';
+                const ollama = createOpenAICompatible({
+                    name: 'ollama',
+                    apiKey: provider.apiKey || 'ollama',
+                    baseURL: ollamaBaseURL,
+                    fetch: networkFetch,
+                });
+                model = ollama(modelId);
                 break;
             }
             case 'custom': {
@@ -6951,6 +6997,9 @@ export class APIServer {
                 case 'cloudflare-ai-gateway':
                     baseUrl = provider.baseURL || '';
                     break;
+                case 'ollama':
+                    baseUrl = provider.baseURL || 'http://localhost:11434/v1';
+                    break;
                 default:
                     baseUrl = provider.baseURL || 'https://api.openai.com/v1';
             }
@@ -7091,6 +7140,9 @@ export class APIServer {
                     break;
                 case 'cloudflare-ai-gateway':
                     baseUrl = provider.baseURL || '';
+                    break;
+                case 'ollama':
+                    baseUrl = provider.baseURL || 'http://localhost:11434/v1';
                     break;
                 default:
                     baseUrl = provider.baseURL || 'https://api.openai.com/v1';

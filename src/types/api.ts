@@ -99,6 +99,8 @@ export interface ProviderConfig {
         | 'acp'
         | 'claude-subscription'
         | 'zai-coding-plan'
+        | 'cloudflare-ai-gateway'
+        | 'ollama'
         | 'plugin';
     apiKey: string;
     baseURL?: string | null;
