@@ -18,6 +18,8 @@ export interface ArtifactPanelContextValue {
     removeArtifact: (id: string) => void;
     clearArtifacts: () => void;
     openArtifact: (artifact: Artifact) => void;
+    /** True if the user manually closed the panel in this thread session */
+    userDismissed: boolean;
 }
 
 export const ArtifactPanelContext = createContext<ArtifactPanelContextValue | null>(null);

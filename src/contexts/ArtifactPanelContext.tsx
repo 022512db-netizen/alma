@@ -12,6 +12,7 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
     const [activeArtifactId, setActiveArtifactId] = useState<string | null>(null);
     const [viewMode, setViewMode] = useState<ArtifactViewMode>('preview');
     const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+    const [userDismissed, setUserDismissed] = useState(false);
     const widthRef = useRef(width);
     const lastWidthChangeTime = useRef<number>(0);
 
@@ -33,7 +34,10 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
 
     const setIsOpen = useCallback((open: boolean) => {
         setIsOpenState(open);
-        // If closing, don't clear artifacts - keep them for reopening
+        // Track when user explicitly closes the panel so auto-open won't override their choice
+        if (!open) {
+            setUserDismissed(true);
+        }
     }, []);
 
     const setWidth = useCallback((newWidth: number) => {
@@ -97,6 +101,7 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
         setArtifacts([]);
         setActiveArtifactId(null);
         setIsOpenState(false);
+        setUserDismissed(false);
     }, []);
 
     const openArtifact = useCallback((artifact: Artifact) => {
@@ -132,6 +137,7 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
                 removeArtifact,
                 clearArtifacts,
                 openArtifact,
+                userDismissed,
             }}
         >
             {children}

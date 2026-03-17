@@ -1235,7 +1235,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
 
     const { t } = useI18n();
     const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
-    const { openArtifact, addArtifacts, clearArtifacts } = useArtifactPanelContext();
+    const { openArtifact, addArtifacts, clearArtifacts, userDismissed } = useArtifactPanelContext();
     const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
     const resolvedToolApprovalsByThread = useResolvedToolApprovalsByThread();
 
@@ -1530,10 +1530,18 @@ const ChatMessageContent = memo(function ChatMessageContent({
         if (artifactsPanelOpenedRef.current === message.id) return;
 
         artifactsPanelOpenedRef.current = message.id;
+
+        // If the user manually closed the panel in this thread, respect their choice
+        // and only update artifacts without auto-opening the panel.
+        if (userDismissed) {
+            addArtifacts(artifacts);
+            return;
+        }
+
         clearArtifacts();
         addArtifacts(artifacts);
         openArtifact(artifacts[0]);
-    }, [artifacts, message.id, isStreaming, addArtifacts, clearArtifacts, openArtifact]);
+    }, [artifacts, message.id, isStreaming, addArtifacts, clearArtifacts, openArtifact, userDismissed]);
 
     // Collect all WebSearch results from tool parts
     const allSearchResults = useMemo(() => {
