@@ -8,6 +8,8 @@ import { useI18n, useProviders } from '@/hooks';
 import { ToolModelSelector } from './ToolModelSelector';
 import { ExternalLink, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import almaLogo from '@/../public/AppIcons/alma.png';
+import almaAlt1Logo from '@/../public/AppIcons/alma-alt1.png';
 
 interface GeneralSettingsProps {
     settings: AppSettings;
@@ -185,8 +187,8 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                 <p className="text-xs text-gray-500 mb-4">{t('settings.appIcon.description')}</p>
                 <div className="flex gap-4">
                     {[
-                        { key: 'default', src: '/AppIcons/alma.png', label: 'Default' },
-                        { key: 'alt1', src: '/AppIcons/alma-alt1.png', label: 'Alt' },
+                        { key: 'default', src: almaLogo, label: 'Default' },
+                        { key: 'alt1', src: almaAlt1Logo, label: 'Alt' },
                     ].map(icon => {
                         const isSelected = (settings.general.appIcon ?? 'default') === icon.key;
                         return (
