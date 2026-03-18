@@ -82,6 +82,7 @@ import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, normalizeProxySettings, wrapFetchWithProxy } from './network';
 import {
     getModelCapabilitiesForApi,
+    getModelCapabilitiesForApiSync,
     getModelCapabilitiesWithOverrides,
     getModelCapabilitiesWithOverridesSync,
     supportsImageOutput,
@@ -4118,38 +4119,37 @@ export class APIServer {
         try {
             const providersWithModels = databaseService.getAllProviders().filter(provider => provider.enabled);
 
-            const models = await Promise.all(
-                providersWithModels.flatMap(provider => {
-                    // Build a map of model id to model data from availableModels
-                    const availableModels = (provider.availableModels || []) as StoredProviderModel[];
-                    const modelDataMap = new Map<string, StoredProviderModel>();
-                    for (const m of availableModels) {
-                        modelDataMap.set(m.id, m);
-                    }
+            // Use sync version to avoid blocking main thread
+            const models = providersWithModels.flatMap(provider => {
+                // Build a map of model id to model data from availableModels
+                const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+                const modelDataMap = new Map<string, StoredProviderModel>();
+                for (const m of availableModels) {
+                    modelDataMap.set(m.id, m);
+                }
 
-                    // provider.models is now string[] of enabled model IDs
-                    const enabledModelIds = (provider.models || []) as string[];
-                    return enabledModelIds.map(async modelId => {
-                        // Get model data from availableModels
-                        const modelData = modelDataMap.get(modelId);
-                        const displayName = modelData?.name || modelId;
-                        // Get capabilities with user customizations merged
-                        const mergedCapabilities = await getModelCapabilitiesWithOverrides(modelId, provider.type, {
-                            userCapabilities: modelData?.capabilityOverrides,
-                            forApiResponse: true,
-                        });
-
-                        return {
-                            providerId: provider.id,
-                            providerName: provider.name,
-                            providerType: provider.type,
-                            id: modelId,
-                            name: displayName,
-                            capabilities: mergedCapabilities,
-                        };
+                // provider.models is now string[] of enabled model IDs
+                const enabledModelIds = (provider.models || []) as string[];
+                return enabledModelIds.map(modelId => {
+                    // Get model data from availableModels
+                    const modelData = modelDataMap.get(modelId);
+                    const displayName = modelData?.name || modelId;
+                    // Get capabilities with user customizations merged
+                    const mergedCapabilities = getModelCapabilitiesWithOverridesSync(modelId, provider.type, {
+                        userCapabilities: modelData?.capabilityOverrides,
+                        forApiResponse: true,
                     });
-                })
-            );
+
+                    return {
+                        providerId: provider.id,
+                        providerName: provider.name,
+                        providerType: provider.type,
+                        id: modelId,
+                        name: displayName,
+                        capabilities: mergedCapabilities,
+                    };
+                });
+            });
 
             // Also include models from plugin providers (only enabled models)
             const pluginProviderModels: Array<{
@@ -4221,14 +4221,16 @@ export class APIServer {
                     const models = await providerRegistry.getModels(providerId);
                     const sdkType = providerRegistry.getSDKType(providerId);
 
-                    const modelsWithCapabilities = await Promise.all(
-                        models.map(async m => ({
+                    // Use sync versions to avoid blocking main thread with O(n) extractKnownModelId
+                    const modelsWithCapabilities = models.map(m => {
+                        const caps = getModelCapabilitiesForApiSync(m.id, sdkType);
+                        return {
                             id: m.id,
                             name: m.name || m.id,
-                            capabilities: await getModelCapabilitiesForApi(m.id, sdkType),
-                            autoDetectedCapabilities: await getModelCapabilitiesForApi(m.id, sdkType),
-                        }))
-                    );
+                            capabilities: caps,
+                            autoDetectedCapabilities: caps,
+                        };
+                    });
 
                     return res.json({
                         data: modelsWithCapabilities.map(m => m.id),
@@ -4253,25 +4255,25 @@ export class APIServer {
             // Filter out invalid models (missing id) that might exist from corrupted data
             const validModels = availableModels.filter(m => m && typeof m.id === 'string' && m.id.length > 0);
 
-            const modelsWithCapabilities = await Promise.all(
-                validModels.map(async m => {
-                    // Get auto-detected capabilities (without user overrides)
-                    const autoDetectedCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
-                    // Get merged capabilities (auto-detected + user overrides from capabilityOverrides)
-                    const mergedCapabilities = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
-                        userCapabilities: m.capabilityOverrides,
-                        forApiResponse: true,
-                    });
+            // Use sync versions to avoid blocking main thread with O(n) extractKnownModelId
+            // per model. The cache is already loaded at startup via initializeCapabilitiesCache().
+            const modelsWithCapabilities = validModels.map(m => {
+                // Get auto-detected capabilities (without user overrides)
+                const autoDetectedCapabilities = getModelCapabilitiesForApiSync(m.id, provider.type);
+                // Get merged capabilities (auto-detected + user overrides from capabilityOverrides)
+                const mergedCapabilities = getModelCapabilitiesWithOverridesSync(m.id, provider.type, {
+                    userCapabilities: m.capabilityOverrides,
+                    forApiResponse: true,
+                });
 
-                    return {
-                        id: m.id,
-                        name: m.name,
-                        capabilities: mergedCapabilities,
-                        autoDetectedCapabilities,
-                        isManual: m.isManual,
-                    };
-                })
-            );
+                return {
+                    id: m.id,
+                    name: m.name,
+                    capabilities: mergedCapabilities,
+                    autoDetectedCapabilities,
+                    isManual: m.isManual,
+                };
+            });
 
             res.json({
                 data: modelsWithCapabilities.map(m => m.id),
