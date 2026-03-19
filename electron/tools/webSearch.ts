@@ -1060,8 +1060,21 @@ const simulateGoogleSearch = async (window: BrowserWindow, query: string): Promi
  * Collect search results from a search engine using Electron BrowserWindow
  * For Google: simulate typing in search box to avoid 403
  */
-const collectSerpResults = async (url: string, extractorSource: string, waitSelector?: string): Promise<BaseResult[]> => {
+const collectSerpResults = async (url: string, extractorSource: string, waitSelector?: string, abortSignal?: AbortSignal): Promise<BaseResult[]> => {
     const searchWindow = await createSearchWindow(true); // Visible window for search (may need CAPTCHA solving)
+
+    // If already aborted before we even start, clean up and bail out
+    if (abortSignal?.aborted) {
+        if (!searchWindow.isDestroyed()) searchWindow.destroy();
+        return [];
+    }
+
+    // Listen for abort to immediately destroy the window and unblock pending awaits
+    const onAbort = () => {
+        console.log('[WebSearch] Aborted — destroying search window');
+        if (!searchWindow.isDestroyed()) searchWindow.destroy();
+    };
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
 
     // Use deepchat's timeout pattern: setTimeout + stop() instead of Promise.race
     const loadTimeout = setTimeout(() => {
@@ -1144,19 +1157,17 @@ const collectSerpResults = async (url: string, extractorSource: string, waitSele
     } finally {
         // Clean up
         clearTimeout(loadTimeout);
+        abortSignal?.removeEventListener('abort', onAbort);
         if (!searchWindow.isDestroyed()) {
             searchWindow.destroy();
         }
     }
 };
 
-const performSearch = async ({
-    query,
-    allowed_domains,
-    blocked_domains,
-    max_results,
-    include_markdown,
-}: z.infer<typeof webSearchInputSchema>): Promise<EnrichedResult[]> => {
+const performSearch = async (
+    { query, allowed_domains, blocked_domains, max_results, include_markdown }: z.infer<typeof webSearchInputSchema>,
+    abortSignal?: AbortSignal
+): Promise<EnrichedResult[]> => {
     const normalizedAllowed = new Set((allowed_domains ?? []).map(normalizeDomain).filter(Boolean));
     const normalizedBlocked = new Set([...DEFAULT_SKIPPED_DOMAINS, ...(blocked_domains ?? [])].map(normalizeDomain).filter(Boolean));
     const maxResults = max_results ?? 5;
@@ -1173,7 +1184,7 @@ const performSearch = async ({
         console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
 
         // Xiaohongshu uses different selectors
-        serpResults = await collectSerpResults(xiaohongshuUrl, XIAOHONGSHU_SERP_EXTRACTOR_SOURCE, '.note-item, section.note-item, a.cover');
+        serpResults = await collectSerpResults(xiaohongshuUrl, XIAOHONGSHU_SERP_EXTRACTOR_SOURCE, '.note-item, section.note-item, a.cover', abortSignal);
         console.log(`[WebSearch] Xiaohongshu returned ${serpResults.length} results`);
     } else {
         // Use Google search - simple URL like deepchat to avoid bot detection
@@ -1181,7 +1192,7 @@ const performSearch = async ({
         console.log(`[WebSearch] Search URL: ${googleUrl}`);
         console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
 
-        serpResults = await collectSerpResults(googleUrl, GOOGLE_SERP_EXTRACTOR_SOURCE, '#search .MjjYud');
+        serpResults = await collectSerpResults(googleUrl, GOOGLE_SERP_EXTRACTOR_SOURCE, '#search .MjjYud', abortSignal);
         console.log(`[WebSearch] Google returned ${serpResults.length} results`);
     }
 
@@ -1278,23 +1289,34 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
 
         console.log(`[WebSearch] Previous results count: ${previousCount}, starting from index: ${citationStartIndex}`);
 
-        // Hard timeout to prevent hanging when BrowserWindow is unavailable (e.g. screen locked)
+        // Hard timeout to prevent hanging when BrowserWindow is unavailable (e.g. screen locked).
+        // We use an AbortController so that when the timeout fires (or the parent generation is
+        // stopped), performSearch/collectSerpResults can immediately destroy the BrowserWindow
+        // and stop all pending work instead of continuing in the background.
         const HARD_TIMEOUT_MS = 90_000;
-        const results = await Promise.race([
-            performSearch({
-                query: normalizedQuery,
-                allowed_domains,
-                blocked_domains,
-                max_results,
-                include_markdown,
-            }),
-            new Promise<never>((_, reject) =>
-                setTimeout(
-                    () => reject(new Error(`WebSearch timed out after ${HARD_TIMEOUT_MS / 1000}s. The search may have failed due to browser unavailability.`)),
-                    HARD_TIMEOUT_MS
-                )
-            ),
-        ]);
+        const searchAbort = new AbortController();
+
+        // Forward the parent abort signal (e.g. user stops generation)
+        const parentAbort = options.abortSignal as AbortSignal | undefined;
+        const onParentAbort = () => searchAbort.abort();
+        if (parentAbort?.aborted) {
+            searchAbort.abort();
+        } else {
+            parentAbort?.addEventListener('abort', onParentAbort, { once: true });
+        }
+
+        const hardTimer = setTimeout(() => {
+            console.log(`[WebSearch] Hard timeout (${HARD_TIMEOUT_MS / 1000}s) — aborting search`);
+            searchAbort.abort();
+        }, HARD_TIMEOUT_MS);
+
+        let results: EnrichedResult[];
+        try {
+            results = await performSearch({ query: normalizedQuery, allowed_domains, blocked_domains, max_results, include_markdown }, searchAbort.signal);
+        } finally {
+            clearTimeout(hardTimer);
+            parentAbort?.removeEventListener('abort', onParentAbort);
+        }
 
         // Assign citationIndex starting from calculated index
         const numberedResults = results.map((result, index) => ({
