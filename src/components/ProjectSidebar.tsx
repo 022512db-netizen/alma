@@ -684,7 +684,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     });
                 }
 
-                const thread = await chatThreadManager.createThread(t('chat.newChat'));
+                const thread = await chatThreadManager.createThread();
                 if (workspaceId) {
                     await chatThreadManager.updateThread(thread.id, { workspaceId });
                 }
@@ -693,7 +693,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 console.error('Failed to create thread:', error);
             }
         },
-        [navigate, t, collapsedProjects, settings?.ui, updateSettings]
+        [navigate, collapsedProjects, settings?.ui, updateSettings]
     );
 
     const workspaceById = useMemo(() => {
@@ -1524,7 +1524,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                             {thread.isFavorited && (
                                                                                 <Star size={11} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
                                                                             )}
-                                                                            <span className="truncate">{thread.title}</span>
+                                                                            <span className="truncate">
+                                                                                {thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
+                                                                            </span>
                                                                             {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
                                                                         </div>
                                                                         {pendingApprovalCount > 0 && (
@@ -1600,7 +1602,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                         />
                                                                                     ) : (
                                                                                         <ThreadTitle
-                                                                                            title={thread.title}
+                                                                                            title={
+                                                                                                thread.title === 'New Chat' ? t('chat.newChat') : thread.title
+                                                                                            }
                                                                                             isGenerating={generatingTitleThreadIds.has(thread.id)}
                                                                                             newTitle={titleGeneratedMap.get(thread.id)}
                                                                                             onAnimationComplete={() => clearTitleGenerated(thread.id)}

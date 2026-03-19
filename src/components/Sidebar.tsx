@@ -730,7 +730,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                     {thread.isFavorited && (
                                                                         <Star size={12} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
                                                                     )}
-                                                                    <span className="truncate">{thread.title}</span>
+                                                                    <span className="truncate">
+                                                                        {thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
+                                                                    </span>
                                                                 </div>
                                                                 {pendingApprovalCount > 0 && (
                                                                     <div className="truncate text-[10px] mt-0.5 text-primary/70 dark:text-primary/75">
@@ -809,7 +811,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                                 />
                                                                             ) : (
                                                                                 <ThreadTitle
-                                                                                    title={thread.title}
+                                                                                    title={thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
                                                                                     isGenerating={generatingTitleThreadIds.has(thread.id)}
                                                                                     newTitle={titleGeneratedMap.get(thread.id)}
                                                                                     onAnimationComplete={() => clearTitleGenerated(thread.id)}

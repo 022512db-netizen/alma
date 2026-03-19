@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useImperativeHandle, useRef, useEffect } from 'react';
 import CodeMirror, { ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { javascript } from '@codemirror/lang-javascript';
-import { keymap } from '@codemirror/view';
+import { keymap } from '@uiw/react-codemirror';
 import { useTheme } from '@/hooks';
 import { liveCodingExtensions, liveCodingLightExtensions } from '@/lib/strudel/codemirror-theme';
 import { strudelHighlightExtension, updateMiniLocations, updateActiveLocations } from '@/lib/strudel/codemirror-highlight';

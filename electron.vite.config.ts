@@ -106,8 +106,23 @@ export default defineConfig({
             alias: {
                 '@': path.resolve(__dirname, './src'),
             },
-            // Dedupe Strudel packages to avoid "loaded more than once" warning
-            dedupe: ['@strudel/core', '@strudel/mini', '@strudel/tonal', '@strudel/transpiler', '@strudel/webaudio', '@strudel/web'],
+            // Dedupe packages to avoid multiple instances breaking instanceof checks
+            dedupe: [
+                '@strudel/core',
+                '@strudel/mini',
+                '@strudel/tonal',
+                '@strudel/transpiler',
+                '@strudel/webaudio',
+                '@strudel/web',
+                '@codemirror/state',
+                '@codemirror/view',
+                '@codemirror/language',
+            ],
+        },
+        optimizeDeps: {
+            // Force @codemirror/state to be a shared pre-bundled chunk so that
+            // @uiw/react-codemirror and our code use the same instance
+            include: ['@codemirror/state', '@codemirror/view', '@codemirror/language'],
         },
         plugins: [tailwindcss(), react(), createSentryPlugin(['out/renderer/**/*.map'])].filter(Boolean),
     },

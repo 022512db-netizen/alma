@@ -266,7 +266,7 @@ const ThreadItem = React.memo(function ThreadItem({
                                 />
                             ) : (
                                 <ThreadTitle
-                                    title={thread.title}
+                                    title={thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
                                     isGenerating={isGeneratingTitle}
                                     newTitle={newTitle}
                                     onAnimationComplete={onTitleAnimationComplete}

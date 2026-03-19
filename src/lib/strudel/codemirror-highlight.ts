@@ -2,8 +2,8 @@
  * CodeMirror extension for Strudel code highlighting
  * Highlights currently playing code tokens in real-time
  */
-import { StateEffect, StateField, RangeSetBuilder } from '@codemirror/state';
-import { Decoration, DecorationSet, EditorView } from '@codemirror/view';
+import { StateEffect, StateField, RangeSetBuilder, Decoration, EditorView } from '@uiw/react-codemirror';
+import type { DecorationSet } from '@codemirror/view';
 import type { MiniLocation } from './engine';
 
 // State effect to set all mini locations (from transpiler)
