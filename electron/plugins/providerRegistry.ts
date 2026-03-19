@@ -34,7 +34,9 @@ class ProviderRegistry {
     private providers: Map<string, RegisteredProvider> = new Map();
     private initContexts: Map<string, ProviderInitContext> = new Map();
     private providerInfoCache: Map<string, ProviderInfoCache> = new Map();
+    private authCache: Map<string, { isAuth: boolean; cachedAt: number }> = new Map();
     private static readonly PROVIDER_INFO_CACHE_TTL_MS = 30 * 1000; // 30 seconds
+    private static readonly AUTH_CACHE_TTL_MS = 30 * 1000; // 30 seconds
 
     /**
      * Register a new provider from a plugin.
@@ -107,6 +109,7 @@ class ProviderRegistry {
         this.providers.delete(providerId);
         this.initContexts.delete(providerId);
         this.providerInfoCache.delete(providerId);
+        this.authCache.delete(providerId);
 
         // Notify listeners
         this.notifyProvidersChanged();
@@ -179,7 +182,16 @@ class ProviderRegistry {
             return false;
         }
 
-        return registered.definition.isAuthenticated();
+        // Check auth cache first to avoid expensive keychain lookups
+        const now = Date.now();
+        const cached = this.authCache.get(providerId);
+        if (cached && now - cached.cachedAt < ProviderRegistry.AUTH_CACHE_TTL_MS) {
+            return cached.isAuth;
+        }
+
+        const isAuth = await registered.definition.isAuthenticated();
+        this.authCache.set(providerId, { isAuth, cachedAt: now });
+        return isAuth;
     }
 
     /**
@@ -203,8 +215,9 @@ class ProviderRegistry {
         console.log('[ProviderRegistry] Calling provider.authenticate()');
         const result = await registered.definition.authenticate();
 
-        // Clear cache and notify listeners that provider state changed after authentication
+        // Clear caches and notify listeners that provider state changed after authentication
         if (result.success) {
+            this.authCache.delete(providerId);
             this.clearProviderInfoCache(providerId);
             this.notifyProvidersChanged();
         }
@@ -223,7 +236,8 @@ class ProviderRegistry {
 
         if (registered.definition.logout) {
             await registered.definition.logout();
-            // Clear cache and notify listeners that provider state changed after logout
+            // Clear caches and notify listeners that provider state changed after logout
+            this.authCache.delete(providerId);
             this.clearProviderInfoCache(providerId);
             this.notifyProvidersChanged();
         }
@@ -308,7 +322,8 @@ class ProviderRegistry {
 
         await registered.definition.removeAccount(accountId);
 
-        // Clear cache and notify listeners that provider state changed
+        // Clear caches and notify listeners that provider state changed
+        this.authCache.delete(providerId);
         this.clearProviderInfoCache(providerId);
         this.notifyProvidersChanged();
     }
@@ -432,8 +447,10 @@ class ProviderRegistry {
     clearProviderInfoCache(providerId?: string): void {
         if (providerId) {
             this.providerInfoCache.delete(providerId);
+            this.authCache.delete(providerId);
         } else {
             this.providerInfoCache.clear();
+            this.authCache.clear();
         }
     }
 

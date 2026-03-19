@@ -9952,17 +9952,23 @@ Output ONLY the branch name, nothing else.`,
 
     // Rewrite user query to optimize it for memory embedding search
     // Uses the tool model to transform conversational queries into semantic search terms
-    private async rewriteQueryForMemorySearch(userMessage: string): Promise<string> {
+    private async rewriteQueryForMemorySearch(userMessage: string, toolModelOverride?: string): Promise<string> {
         const startTime = performance.now();
         try {
-            // Get the memory tool model (or fallback to general tool model)
-            const toolModelResult = await getMemoryToolModel();
-            if (!toolModelResult.model) {
+            // Use override if provided (pre-resolved for performance), otherwise resolve now
+            let toolModelString: string | undefined;
+            if (toolModelOverride) {
+                toolModelString = toolModelOverride;
+            } else {
+                const toolModelResult = await getMemoryToolModel();
+                toolModelString = toolModelResult.model ?? undefined;
+            }
+            if (!toolModelString) {
                 console.log('[Memory] No tool model available for query rewriting, using original query');
                 return userMessage;
             }
 
-            const parsedToolModel = parseModelString(toolModelResult.model);
+            const parsedToolModel = parseModelString(toolModelString);
             if (!parsedToolModel) {
                 console.log('[Memory] Invalid tool model format for query rewriting');
                 return userMessage;
@@ -10032,7 +10038,8 @@ English only. Match the storage format. No quotes around output.`,
         userMessage: string,
         threadId: string,
         onProgress?: (progress: { stage: 'retrieving' | 'ready'; message: string; retrievedMemories?: Array<{ id: string; content: string }> }) => void,
-        userId?: string
+        userId?: string,
+        toolModelOverride?: string
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
         // Check if thread is in incognito mode - skip memory retrieval
         const thread = databaseService.getThreadById(threadId);
@@ -10059,7 +10066,7 @@ English only. Match the storage format. No quotes around output.`,
             // Optionally rewrite the query for better semantic matching
             let searchQuery = userMessage;
             if (memorySettings.queryRewriting) {
-                searchQuery = await this.rewriteQueryForMemorySearch(userMessage);
+                searchQuery = await this.rewriteQueryForMemorySearch(userMessage, toolModelOverride);
             }
 
             const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
@@ -11284,6 +11291,28 @@ ${memoryList}`;
                 // Start all three analysis operations in parallel
                 console.log('[ParallelAnalysis] Starting parallel analysis - tools:', useAutoToolSelection, 'memory: true, skills:', useAutoSkillSelection);
 
+                // Pre-resolve tool models once to avoid redundant isAuthenticated() calls
+                // (each call involves expensive keychain I/O for plugin providers)
+                const needsToolModel =
+                    (useAutoToolSelection && userTextForAnalysis.trim()) ||
+                    (useAutoSkillSelection && userTextForAnalysis.trim() && skillsForAnalysis.length > 0);
+                const needsMemoryToolModel = userTextForAnalysis.trim();
+
+                const [preResolvedToolModel, preResolvedMemoryToolModel] = await Promise.all([
+                    needsToolModel
+                        ? getEffectiveToolModel()
+                              .then(r => r.model ?? undefined)
+                              .catch(() => undefined)
+                        : Promise.resolve(undefined),
+                    needsMemoryToolModel
+                        ? getMemoryToolModel()
+                              .then(r => r.model ?? undefined)
+                              .catch(() => undefined)
+                        : Promise.resolve(undefined),
+                ]);
+
+                console.log(`[PERF] generateChatResponse: tool model pre-resolution took ${Date.now() - _genStart}ms`);
+
                 const toolAnalysisPromise =
                     useAutoToolSelection && userTextForAnalysis.trim()
                         ? analyzeToolsForMessage(
@@ -11297,7 +11326,8 @@ ${memoryList}`;
                                   });
                               },
                               contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined,
-                              mcpToolsForAnalysis
+                              mcpToolsForAnalysis,
+                              preResolvedToolModel
                           )
                         : Promise.resolve(null);
 
@@ -11333,7 +11363,8 @@ ${memoryList}`;
                                       retrievedMemories: progress.retrievedMemories,
                                   });
                               },
-                              memUserId
+                              memUserId,
+                              preResolvedMemoryToolModel
                           );
                       })()
                     : Promise.resolve({ context: '', usedMemories: [] as Array<{ id: string; content: string }> });
@@ -11351,7 +11382,8 @@ ${memoryList}`;
                                       selectedSkills: progress.selectedSkills,
                                   });
                               },
-                              contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined
+                              contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined,
+                              preResolvedToolModel
                           )
                         : Promise.resolve(null);
 
