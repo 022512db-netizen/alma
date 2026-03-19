@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Switch } from '@/components/ui/switch';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -398,9 +398,9 @@ export function HooksSettings() {
                     <p className="text-xs">{t('settings.hooks.addHooksHint')}</p>
                 </div>
             ) : (
-                <ScrollArea className="h-[460px] pr-4">
+                <OverflowContainer className="h-[460px] pr-4">
                     <div className="space-y-2">{hookEvents.map(event => renderHookEvent(event, effectiveConfig.hooks[event] ?? []))}</div>
-                </ScrollArea>
+                </OverflowContainer>
             )}
 
             {/* Add hook event */}

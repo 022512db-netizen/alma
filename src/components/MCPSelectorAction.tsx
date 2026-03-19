@@ -5,7 +5,7 @@ import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useMCPServers, useMCPClientStatus, useI18n } from '@/hooks';
@@ -166,7 +166,7 @@ export function MCPSelectorAction({ selectedMCPServers, onChange, disabled }: MC
                         </Button>
                     </div>
                 ) : (
-                    <ScrollArea className="h-[200px]">
+                    <OverflowContainer className="h-[200px]">
                         <div className="p-2 space-y-1">
                             {enabledServers.map(server => {
                                 const isSelected = selectedMCPServers.includes(server.id);
@@ -201,7 +201,7 @@ export function MCPSelectorAction({ selectedMCPServers, onChange, disabled }: MC
                                 );
                             })}
                         </div>
-                    </ScrollArea>
+                    </OverflowContainer>
                 )}
             </HoverCardContent>
         </HoverCard>

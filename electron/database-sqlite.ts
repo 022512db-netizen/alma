@@ -12,6 +12,9 @@ import {
     chatThreads,
     chatMessages,
     appSettings,
+    agentMissions,
+    agentRuns,
+    agentHandoffs,
     providers,
     modelCapabilitiesCache,
     providerModelsCache,
@@ -27,6 +30,12 @@ import {
     type ChatThreadWithMessages,
     type AppSettings,
     type NewAppSettings,
+    type AgentMission,
+    type NewAgentMission,
+    type AgentRun,
+    type NewAgentRun,
+    type AgentHandoff,
+    type NewAgentHandoff,
     type Provider,
     type NewProvider,
     type ModelCapabilitiesCache,
@@ -86,6 +95,7 @@ import {
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
 import { tokenizeForIndex, tokenizeForSearch } from './tokenizer';
+import { buildAgentMissionSummary, type AgentCrewTimeline, type AgentMissionWithTimeline } from '../src/lib/agentCrew';
 
 const _require = createRequire(import.meta.url);
 const DatabaseConstructor = _require('better-sqlite3');
@@ -224,6 +234,55 @@ export class DatabaseService {
             CREATE TABLE IF NOT EXISTS app_settings (
                 id TEXT PRIMARY KEY DEFAULT 'default',
                 settings_data TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createAgentMissionsTable = `
+            CREATE TABLE IF NOT EXISTS agent_missions (
+                id TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+                root_message_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                objective TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'running',
+                shared_summary TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createAgentRunsTable = `
+            CREATE TABLE IF NOT EXISTS agent_runs (
+                id TEXT PRIMARY KEY,
+                mission_id TEXT NOT NULL REFERENCES agent_missions(id) ON DELETE CASCADE,
+                task_id TEXT NOT NULL UNIQUE,
+                agent_id TEXT NOT NULL,
+                agent_name TEXT NOT NULL,
+                parent_run_id TEXT,
+                spawned_by_handoff_id TEXT,
+                execution_mode TEXT NOT NULL,
+                model TEXT,
+                status TEXT NOT NULL DEFAULT 'queued',
+                input_summary TEXT NOT NULL,
+                output_summary TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createAgentHandoffsTable = `
+            CREATE TABLE IF NOT EXISTS agent_handoffs (
+                id TEXT PRIMARY KEY,
+                mission_id TEXT NOT NULL REFERENCES agent_missions(id) ON DELETE CASCADE,
+                from_run_id TEXT,
+                to_agent_id TEXT NOT NULL,
+                to_agent_name TEXT NOT NULL,
+                to_run_id TEXT,
+                status TEXT NOT NULL DEFAULT 'created',
+                packet TEXT NOT NULL,
+                result_summary TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
@@ -535,6 +594,15 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_messages_slot_id ON chat_messages(slot_id)',
             'CREATE INDEX IF NOT EXISTS idx_messages_depth ON chat_messages(depth)',
             'CREATE INDEX IF NOT EXISTS idx_threads_updated_at ON chat_threads(updated_at)',
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_missions_thread_root ON agent_missions(thread_id, root_message_id)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_missions_thread_id ON agent_missions(thread_id)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_missions_updated_at ON agent_missions(updated_at)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_runs_mission_id ON agent_runs(mission_id)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_runs_parent_run_id ON agent_runs(parent_run_id)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_runs_status ON agent_runs(status)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_handoffs_mission_id ON agent_handoffs(mission_id)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_handoffs_from_run_id ON agent_handoffs(from_run_id)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_handoffs_to_run_id ON agent_handoffs(to_run_id)',
             'CREATE INDEX IF NOT EXISTS idx_providers_type ON providers(type)',
             'CREATE INDEX IF NOT EXISTS idx_providers_enabled ON providers(enabled)',
             'CREATE INDEX IF NOT EXISTS idx_provider_models_cache_provider_id ON provider_models_cache(provider_id)',
@@ -570,6 +638,9 @@ export class DatabaseService {
         this.sqlite.exec(createThreadsTable);
         this.sqlite.exec(createMessagesTable);
         this.sqlite.exec(createSettingsTable);
+        this.sqlite.exec(createAgentMissionsTable);
+        this.sqlite.exec(createAgentRunsTable);
+        this.sqlite.exec(createAgentHandoffsTable);
         this.sqlite.exec(createProvidersTable);
         this.sqlite.exec(createModelCapabilitiesCacheTable);
         this.sqlite.exec(createProviderModelsCacheTable);
@@ -2099,6 +2170,340 @@ export class DatabaseService {
         return { ...thread, messages };
     }
 
+    getAgentMissionByThreadAndRootMessage(threadId: string, rootMessageId: string): AgentMission | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select()
+            .from(agentMissions)
+            .where(and(eq(agentMissions.threadId, threadId), eq(agentMissions.rootMessageId, rootMessageId)))
+            .get();
+    }
+
+    createAgentMission(data: {
+        threadId: string;
+        rootMessageId: string;
+        title: string;
+        objective: string;
+        status?: AgentMission['status'];
+        sharedSummary?: string | null;
+    }): AgentMission {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newMission: NewAgentMission = {
+            id: this.generateId(),
+            threadId: data.threadId,
+            rootMessageId: data.rootMessageId,
+            title: data.title,
+            objective: data.objective,
+            status: data.status || 'running',
+            sharedSummary: data.sharedSummary || null,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(agentMissions).values(newMission).returning().get();
+    }
+
+    getOrCreateAgentMission(data: { threadId: string; rootMessageId: string; title: string; objective: string }): AgentMission {
+        const existing = this.getAgentMissionByThreadAndRootMessage(data.threadId, data.rootMessageId);
+        if (existing) {
+            return existing;
+        }
+
+        try {
+            return this.createAgentMission(data);
+        } catch (error) {
+            if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
+                const raced = this.getAgentMissionByThreadAndRootMessage(data.threadId, data.rootMessageId);
+                if (raced) {
+                    return raced;
+                }
+            }
+
+            throw error;
+        }
+    }
+
+    updateAgentMission(id: string, updates: Partial<Omit<AgentMission, 'id' | 'threadId' | 'rootMessageId' | 'createdAt'>>): AgentMission | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db
+            .update(agentMissions)
+            .set({
+                ...updates,
+                updatedAt: new Date().toISOString(),
+            })
+            .where(eq(agentMissions.id, id))
+            .returning()
+            .get();
+
+        return result;
+    }
+
+    getAgentRunByTaskId(taskId: string): AgentRun | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db.select().from(agentRuns).where(eq(agentRuns.taskId, taskId)).get();
+    }
+
+    createAgentRun(data: {
+        missionId: string;
+        taskId: string;
+        agentId: string;
+        agentName: string;
+        parentRunId?: string | null;
+        spawnedByHandoffId?: string | null;
+        executionMode: string;
+        model?: string | null;
+        status?: AgentRun['status'];
+        inputSummary: string;
+        outputSummary?: string | null;
+    }): AgentRun {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newRun: NewAgentRun = {
+            id: this.generateId(),
+            missionId: data.missionId,
+            taskId: data.taskId,
+            agentId: data.agentId,
+            agentName: data.agentName,
+            parentRunId: data.parentRunId || null,
+            spawnedByHandoffId: data.spawnedByHandoffId || null,
+            executionMode: data.executionMode,
+            model: data.model || null,
+            status: data.status || 'queued',
+            inputSummary: data.inputSummary,
+            outputSummary: data.outputSummary || null,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        const run = this.db.insert(agentRuns).values(newRun).returning().get();
+
+        if (run.spawnedByHandoffId) {
+            this.updateAgentHandoff(run.spawnedByHandoffId, {
+                toRunId: run.id,
+                status: 'accepted',
+            });
+        }
+
+        this.refreshAgentMissionStatus(run.missionId);
+        return run;
+    }
+
+    updateAgentRun(id: string, updates: Partial<Omit<AgentRun, 'id' | 'taskId' | 'missionId' | 'createdAt'>>): AgentRun | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const existing = this.db.select().from(agentRuns).where(eq(agentRuns.id, id)).get();
+        if (!existing) {
+            return undefined;
+        }
+
+        const result = this.db
+            .update(agentRuns)
+            .set({
+                ...updates,
+                updatedAt: new Date().toISOString(),
+            })
+            .where(eq(agentRuns.id, id))
+            .returning()
+            .get();
+
+        if (!result) {
+            return undefined;
+        }
+
+        if (result.spawnedByHandoffId && (updates.status || updates.outputSummary)) {
+            const handoffStatus =
+                result.status === 'completed'
+                    ? 'completed'
+                    : result.status === 'failed' || result.status === 'cancelled'
+                      ? 'failed'
+                      : result.status === 'running'
+                        ? 'accepted'
+                        : undefined;
+            this.updateAgentHandoff(result.spawnedByHandoffId, {
+                ...(handoffStatus ? { status: handoffStatus } : {}),
+                ...(updates.outputSummary !== undefined ? { resultSummary: updates.outputSummary } : {}),
+            });
+        }
+
+        this.refreshAgentMissionStatus(result.missionId);
+        return result;
+    }
+
+    updateAgentRunByTaskId(taskId: string, updates: Partial<Omit<AgentRun, 'id' | 'taskId' | 'missionId' | 'createdAt'>>): AgentRun | undefined {
+        const run = this.getAgentRunByTaskId(taskId);
+        if (!run) {
+            return undefined;
+        }
+
+        return this.updateAgentRun(run.id, updates);
+    }
+
+    createAgentHandoff(data: {
+        missionId: string;
+        fromRunId?: string | null;
+        toAgentId: string;
+        toAgentName: string;
+        toRunId?: string | null;
+        status?: AgentHandoff['status'];
+        packet: AgentHandoff['packet'];
+        resultSummary?: string | null;
+    }): AgentHandoff {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newHandoff: NewAgentHandoff = {
+            id: this.generateId(),
+            missionId: data.missionId,
+            fromRunId: data.fromRunId || null,
+            toAgentId: data.toAgentId,
+            toAgentName: data.toAgentName,
+            toRunId: data.toRunId || null,
+            status: data.status || 'created',
+            packet: data.packet,
+            resultSummary: data.resultSummary || null,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        const handoff = this.db.insert(agentHandoffs).values(newHandoff).returning().get();
+        this.touchAgentMission(handoff.missionId);
+        return handoff;
+    }
+
+    updateAgentHandoff(id: string, updates: Partial<Omit<AgentHandoff, 'id' | 'missionId' | 'createdAt'>>): AgentHandoff | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const existing = this.db.select().from(agentHandoffs).where(eq(agentHandoffs.id, id)).get();
+        if (!existing) {
+            return undefined;
+        }
+
+        const result = this.db
+            .update(agentHandoffs)
+            .set({
+                ...updates,
+                updatedAt: new Date().toISOString(),
+            })
+            .where(eq(agentHandoffs.id, id))
+            .returning()
+            .get();
+
+        if (result) {
+            this.touchAgentMission(result.missionId);
+        }
+
+        return result;
+    }
+
+    getAgentCrewTimelineByThreadId(threadId: string): AgentCrewTimeline {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const missions = this.db.select().from(agentMissions).where(eq(agentMissions.threadId, threadId)).orderBy(desc(agentMissions.updatedAt)).all();
+
+        if (missions.length === 0) {
+            return { missions: [] };
+        }
+
+        const missionIds = missions.map(mission => mission.id);
+        const runs = this.db.select().from(agentRuns).where(inArray(agentRuns.missionId, missionIds)).orderBy(asc(agentRuns.createdAt)).all();
+        const handoffs = this.db.select().from(agentHandoffs).where(inArray(agentHandoffs.missionId, missionIds)).orderBy(asc(agentHandoffs.createdAt)).all();
+
+        const runsByMission = new Map<string, AgentRun[]>();
+        const handoffsByMission = new Map<string, AgentHandoff[]>();
+
+        for (const run of runs) {
+            const bucket = runsByMission.get(run.missionId) || [];
+            bucket.push(run);
+            runsByMission.set(run.missionId, bucket);
+        }
+
+        for (const handoff of handoffs) {
+            const bucket = handoffsByMission.get(handoff.missionId) || [];
+            bucket.push(handoff);
+            handoffsByMission.set(handoff.missionId, bucket);
+        }
+
+        const timelineMissions: AgentMissionWithTimeline[] = missions.map(mission => {
+            const missionRuns = runsByMission.get(mission.id) || [];
+            const missionHandoffs = handoffsByMission.get(mission.id) || [];
+
+            return {
+                ...mission,
+                runs: missionRuns,
+                handoffs: missionHandoffs,
+                summary: buildAgentMissionSummary(missionRuns),
+            };
+        });
+
+        return { missions: timelineMissions };
+    }
+
+    private touchAgentMission(missionId: string): void {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        this.db.update(agentMissions).set({ updatedAt: new Date().toISOString() }).where(eq(agentMissions.id, missionId)).run();
+    }
+
+    private refreshAgentMissionStatus(missionId: string): void {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const mission = this.db.select().from(agentMissions).where(eq(agentMissions.id, missionId)).get();
+        if (!mission) {
+            return;
+        }
+
+        const runs = this.db.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.missionId, missionId)).all();
+        if (runs.length === 0) {
+            return;
+        }
+
+        let nextStatus: AgentMission['status'] = 'running';
+        if (runs.some(run => run.status === 'running' || run.status === 'queued')) {
+            nextStatus = 'running';
+        } else if (runs.some(run => run.status === 'failed' || run.status === 'cancelled')) {
+            nextStatus = 'failed';
+        } else if (runs.every(run => run.status === 'completed')) {
+            nextStatus = 'completed';
+        }
+
+        this.db
+            .update(agentMissions)
+            .set({
+                status: nextStatus,
+                updatedAt: new Date().toISOString(),
+            })
+            .where(eq(agentMissions.id, missionId))
+            .run();
+    }
+
     createThread(title: string, model?: string, workspaceId?: string, enableArtifacts?: boolean, parentThreadId?: string): ChatThread {
         if (!this.db) {
             throw new Error('Database not initialized');
@@ -2824,6 +3229,7 @@ export class DatabaseService {
     getDistinctChannels(platform: string): Array<{ externalChatId: string; label: string; lastActive: string }> {
         if (!this.db) throw new Error('Database not initialized');
         const sqlite = this.getSqlite();
+        if (!sqlite) throw new Error('Database not initialized');
         const rows = sqlite
             .prepare(
                 `SELECT cm.external_chat_id, ct.title, cm.updated_at

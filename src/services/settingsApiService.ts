@@ -1,4 +1,5 @@
 import { AppSettings } from '@/types';
+import { createDefaultManagedAgentsSettings, normalizeManagedAgentsSettings } from '@/lib/managedAgents';
 
 export interface ProxyTestResult {
     ok: boolean;
@@ -161,6 +162,7 @@ const defaultSettings: AppSettings = {
             autoSync: false,
         },
     },
+    agents: createDefaultManagedAgentsSettings(),
 };
 
 export class SettingsAPIService {
@@ -200,6 +202,7 @@ export class SettingsAPIService {
             // Merge with default settings to ensure all fields exist
             const mergedSettings = this.deepMerge(defaultSettings, settings);
             this.normalizeUIFontSize(mergedSettings);
+            mergedSettings.agents = normalizeManagedAgentsSettings(mergedSettings.agents);
             // Sanitize deprecated sound presets to supported ones
             const preset = mergedSettings.chat?.soundEffects?.synthPreset;
             const allowedPresets = ['classic', 'ethereal', 'digital', 'retro', 'off'];
@@ -280,6 +283,7 @@ export class SettingsAPIService {
             await this.ensureInitialized();
             const payload = JSON.parse(JSON.stringify(settings)) as AppSettings;
             this.normalizeUIFontSize(payload);
+            payload.agents = normalizeManagedAgentsSettings(payload.agents);
             const response = await fetch(`${this.baseURL}/api/settings`, {
                 method: 'PUT',
                 headers: {
@@ -294,6 +298,7 @@ export class SettingsAPIService {
 
             const savedSettings = (await response.json()) as AppSettings;
             this.normalizeUIFontSize(savedSettings);
+            savedSettings.agents = normalizeManagedAgentsSettings(savedSettings.agents);
             return savedSettings;
         } catch (error) {
             console.error('Failed to save settings to API:', error);
@@ -314,7 +319,7 @@ export class SettingsAPIService {
             }
 
             // Return default settings after reset
-            return { ...defaultSettings };
+            return { ...defaultSettings, agents: createDefaultManagedAgentsSettings() };
         } catch (error) {
             console.error('Failed to reset settings via API:', error);
             throw error;

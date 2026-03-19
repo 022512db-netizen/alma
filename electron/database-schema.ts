@@ -1,6 +1,7 @@
 import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
 import { relations, InferSelectModel, InferInsertModel } from 'drizzle-orm';
 import { UIMessage } from 'ai';
+import type { AgentHandoffPacket, AgentHandoffStatus, AgentMissionStatus, AgentRunStatus } from '../src/lib/agentCrew';
 
 // ============================================================================
 // Provider Type Constants
@@ -262,7 +263,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
     skillIds: text('skill_ids', { mode: 'json' }).$type<string[] | '__auto_skill__'>(), // Skill selection: array of skill IDs or '__auto_skill__'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    metadata: text('metadata', { mode: 'json' }).$type<any>().default('{}'),
+    metadata: text('metadata', { mode: 'json' }).$type<any>().default({}),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
@@ -282,7 +283,7 @@ export const chatMessages = sqliteTable('chat_messages', {
     parentToolCallId: text('parent_tool_call_id'), // toolCallId of the parent tool-Task part
     message: text('message', { mode: 'json' }).$type<UIMessage>().notNull(),
     timestamp: text('timestamp').notNull(),
-    metadata: text('metadata', { mode: 'json' }).$type<ChatMessageMetadata>().default('{}'),
+    metadata: text('metadata', { mode: 'json' }).$type<ChatMessageMetadata>().default({}),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
@@ -290,6 +291,55 @@ export const chatMessages = sqliteTable('chat_messages', {
 export const appSettings = sqliteTable('app_settings', {
     id: text('id').primaryKey().default('default'),
     settingsData: text('settings_data').notNull(), // JSON string of all settings
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export const agentMissions = sqliteTable('agent_missions', {
+    id: text('id').primaryKey(),
+    threadId: text('thread_id')
+        .notNull()
+        .references(() => chatThreads.id, { onDelete: 'cascade' }),
+    rootMessageId: text('root_message_id').notNull(),
+    title: text('title').notNull(),
+    objective: text('objective').notNull(),
+    status: text('status').$type<AgentMissionStatus>().notNull().default('running'),
+    sharedSummary: text('shared_summary'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export const agentRuns = sqliteTable('agent_runs', {
+    id: text('id').primaryKey(),
+    missionId: text('mission_id')
+        .notNull()
+        .references(() => agentMissions.id, { onDelete: 'cascade' }),
+    taskId: text('task_id').notNull().unique(),
+    agentId: text('agent_id').notNull(),
+    agentName: text('agent_name').notNull(),
+    parentRunId: text('parent_run_id'),
+    spawnedByHandoffId: text('spawned_by_handoff_id'),
+    executionMode: text('execution_mode').notNull(),
+    model: text('model'),
+    status: text('status').$type<AgentRunStatus>().notNull().default('queued'),
+    inputSummary: text('input_summary').notNull(),
+    outputSummary: text('output_summary'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export const agentHandoffs = sqliteTable('agent_handoffs', {
+    id: text('id').primaryKey(),
+    missionId: text('mission_id')
+        .notNull()
+        .references(() => agentMissions.id, { onDelete: 'cascade' }),
+    fromRunId: text('from_run_id'),
+    toAgentId: text('to_agent_id').notNull(),
+    toAgentName: text('to_agent_name').notNull(),
+    toRunId: text('to_run_id'),
+    status: text('status').$type<AgentHandoffStatus>().notNull().default('created'),
+    packet: text('packet', { mode: 'json' }).$type<AgentHandoffPacket>().notNull(),
+    resultSummary: text('result_summary'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
@@ -482,6 +532,12 @@ export type ChatMessage = InferSelectModel<typeof chatMessages>;
 export type NewChatMessage = InferInsertModel<typeof chatMessages>;
 export type AppSettings = InferSelectModel<typeof appSettings>;
 export type NewAppSettings = InferInsertModel<typeof appSettings>;
+export type AgentMission = InferSelectModel<typeof agentMissions>;
+export type NewAgentMission = InferInsertModel<typeof agentMissions>;
+export type AgentRun = InferSelectModel<typeof agentRuns>;
+export type NewAgentRun = InferInsertModel<typeof agentRuns>;
+export type AgentHandoff = InferSelectModel<typeof agentHandoffs>;
+export type NewAgentHandoff = InferInsertModel<typeof agentHandoffs>;
 export type Provider = InferSelectModel<typeof providers>;
 export type NewProvider = InferInsertModel<typeof providers>;
 export type PromptApp = InferSelectModel<typeof promptApps>;

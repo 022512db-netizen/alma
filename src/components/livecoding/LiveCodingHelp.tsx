@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { useI18n } from '@/hooks';
 
 export interface LiveCodingHelpProps {
@@ -18,7 +18,7 @@ export const LiveCodingHelp = memo(function LiveCodingHelp({ open, onOpenChange 
                     <DialogTitle>{t('liveCoding.helpTitle', 'Live Coding Help')}</DialogTitle>
                     <DialogDescription>{t('liveCoding.helpDescription', 'Quick reference for Strudel live coding patterns')}</DialogDescription>
                 </DialogHeader>
-                <ScrollArea className="h-[60vh]">
+                <OverflowContainer className="h-[60vh]">
                     <div className="space-y-6 text-sm px-6 pb-6 pr-4">
                         {/* Keyboard Shortcuts */}
                         <section>
@@ -148,7 +148,7 @@ export const LiveCodingHelp = memo(function LiveCodingHelp({ open, onOpenChange 
                             </div>
                         </section>
                     </div>
-                </ScrollArea>
+                </OverflowContainer>
             </DialogContent>
         </Dialog>
     );

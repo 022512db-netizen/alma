@@ -2,7 +2,7 @@ import { memo, useCallback } from 'react';
 import type { ChatMessage } from '@/types/chat';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 
@@ -83,7 +83,7 @@ export const MessageSelector = memo(function MessageSelector({ messages, selecte
                 </div>
             </div>
 
-            <ScrollArea className="h-[200px] rounded-md border">
+            <OverflowContainer className="h-[200px] rounded-md border">
                 <div className="p-2 space-y-1">
                     {messages.map(message => {
                         const isUser = message.message.role === 'user';
@@ -110,7 +110,7 @@ export const MessageSelector = memo(function MessageSelector({ messages, selecte
                         );
                     })}
                 </div>
-            </ScrollArea>
+            </OverflowContainer>
         </div>
     );
 });

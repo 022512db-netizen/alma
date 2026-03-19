@@ -3,7 +3,7 @@ import useSWR from 'swr';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { GitCommitDetail as GitCommitDetailType } from '@/types/git';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { X, Loader2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { highlightCode } from '@/lib/shikiHighlighter';
@@ -337,7 +337,7 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
                 </Button>
             </div>
 
-            <ScrollArea className="flex-1 min-h-0" scrollHorizontal ref={scrollAreaRef}>
+            <OverflowContainer className="flex-1 min-h-0" ref={scrollAreaRef}>
                 <div className="p-3 space-y-4">
                     {/* Commit info */}
                     <div className="space-y-2">
@@ -458,7 +458,7 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
                         })}
                     </div>
                 </div>
-            </ScrollArea>
+            </OverflowContainer>
         </div>
     );
 });

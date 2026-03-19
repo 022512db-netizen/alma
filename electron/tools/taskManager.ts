@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { syncTaskResultToCrew, syncTaskStatusToCrew } from './agentCrewService';
 
 export type SubagentType = 'general-purpose' | 'statusline-setup' | 'Explore' | 'Plan' | 'alma-guide' | 'alma-operator' | 'coder';
 
@@ -19,6 +20,12 @@ export type TaskRecord = {
     description: string;
     prompt: string;
     subagentType: SubagentType;
+    agentProfileId?: string;
+    agentProfileName?: string;
+    agentExecutionMode?: SubagentType;
+    missionId?: string;
+    runId?: string;
+    handoffId?: string;
     model?: string;
     resumeFrom?: string;
     runInBackground?: boolean;
@@ -78,6 +85,7 @@ for (const [, task] of tasks) {
             error: 'Process terminated on app restart',
             completedAt: new Date().toISOString(),
         };
+        syncTaskResultToCrew(task.id, task.result);
         cleanedCount++;
     }
 }
@@ -92,7 +100,15 @@ export function createTask(
     subagentType: SubagentType,
     model?: string,
     resumeFrom?: string,
-    runInBackground?: boolean
+    runInBackground?: boolean,
+    metadata?: {
+        agentProfileId?: string;
+        agentProfileName?: string;
+        agentExecutionMode?: SubagentType;
+        missionId?: string;
+        runId?: string;
+        handoffId?: string;
+    }
 ): TaskRecord {
     const now = new Date().toISOString();
     const task: TaskRecord = {
@@ -100,6 +116,12 @@ export function createTask(
         description,
         prompt,
         subagentType,
+        agentProfileId: metadata?.agentProfileId,
+        agentProfileName: metadata?.agentProfileName,
+        agentExecutionMode: metadata?.agentExecutionMode,
+        missionId: metadata?.missionId,
+        runId: metadata?.runId,
+        handoffId: metadata?.handoffId,
         model,
         resumeFrom,
         runInBackground,
@@ -128,6 +150,20 @@ export function getTask(taskId: string): TaskRecord | undefined {
     return tasks.get(taskId);
 }
 
+export function updateTaskMetadata(
+    taskId: string,
+    metadata: Partial<Pick<TaskRecord, 'missionId' | 'runId' | 'handoffId' | 'agentProfileId' | 'agentProfileName' | 'agentExecutionMode'>>
+): TaskRecord | undefined {
+    const existing = tasks.get(taskId);
+    if (!existing) return undefined;
+
+    Object.assign(existing, metadata);
+    existing.updatedAt = new Date().toISOString();
+    tasks.set(taskId, existing);
+    persistTasks();
+    return existing;
+}
+
 export function listTasks(): TaskRecord[] {
     return Array.from(tasks.values());
 }
@@ -139,6 +175,7 @@ export function updateTaskStatus(taskId: string, status: TaskStatus): TaskRecord
     existing.updatedAt = new Date().toISOString();
     tasks.set(taskId, existing);
     persistTasks();
+    syncTaskStatusToCrew(taskId, status);
     return existing;
 }
 
@@ -225,6 +262,7 @@ export function updateTaskResult(taskId: string, result: TaskResult): TaskRecord
     existing.updatedAt = new Date().toISOString();
     tasks.set(taskId, existing);
     persistTasks();
+    syncTaskResultToCrew(taskId, result);
 
     // Notify listeners (event-driven mission execution)
     for (const listener of completionListeners) {

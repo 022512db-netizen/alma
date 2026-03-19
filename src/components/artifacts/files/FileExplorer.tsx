@@ -24,7 +24,7 @@ import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import type { FileTreeNode, StreamingFile } from '@/contexts/artifactWorkspaceContextDef';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { FileTypeIcon } from './FileTypeIcon';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -717,7 +717,7 @@ export const FileExplorer = memo(function FileExplorer() {
             </div>
             <ContextMenu>
                 <ContextMenuTrigger asChild>
-                    <ScrollArea className="flex-1 min-h-0">
+                    <OverflowContainer className="flex-1 min-h-0">
                         <div className="py-1 min-h-full">
                             {mergedTree.length === 0 && !isLoadingFiles && streamingFiles.length === 0 && (
                                 <div className="px-4 py-8 text-center text-sm text-muted-foreground">No files yet. AI will create files here.</div>
@@ -741,7 +741,7 @@ export const FileExplorer = memo(function FileExplorer() {
                                 />
                             ))}
                         </div>
-                    </ScrollArea>
+                    </OverflowContainer>
                 </ContextMenuTrigger>
                 <ContextMenuContent>
                     <ContextMenuItem onClick={openRootNewFolderDialog}>

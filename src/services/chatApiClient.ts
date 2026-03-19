@@ -1,4 +1,14 @@
-import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, ThreadFileChange, APIServerInfo, UIMessage } from '@/types';
+import {
+    BroadcastMessage,
+    ChatMessage,
+    ChatThread,
+    ChatThreadWithMessages,
+    ThreadSearchResult,
+    ThreadFileChange,
+    AgentCrewTimeline,
+    APIServerInfo,
+    UIMessage,
+} from '@/types';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
 class ChatAPIClient {
@@ -189,6 +199,10 @@ class ChatAPIClient {
 
     async getSubagentMessages(threadId: string): Promise<ChatMessage[]> {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/subagent-messages`);
+    }
+
+    async getThreadAgentCrew(threadId: string): Promise<AgentCrewTimeline> {
+        return this.request<AgentCrewTimeline>(`/api/threads/${threadId}/agent-crew`);
     }
 
     async getThreadFileWrites(threadId: string): Promise<{ fileWrites: ThreadFileChange[] }> {

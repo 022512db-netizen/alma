@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Input } from '@/components/ui/input';
 import { GitBranch as GitBranchIcon, ChevronDown, RefreshCw, ArrowUp, ArrowDown, Plus, Check, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 
 interface GitBranchSectionProps {
     workspaceId: string;
@@ -135,7 +135,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                             </Button>
                         </div>
                     </div>
-                    <ScrollArea className="max-h-[300px]">
+                    <OverflowContainer className="max-h-[300px]">
                         {localBranches.length > 0 && (
                             <div className="p-1">
                                 <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Local</div>
@@ -181,7 +181,7 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                                 ))}
                             </div>
                         )}
-                    </ScrollArea>
+                    </OverflowContainer>
                 </PopoverContent>
             </Popover>
 

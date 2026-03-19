@@ -18,6 +18,7 @@ import * as os from 'os';
 import * as fs from 'fs';
 import { fileURLToPath } from 'url';
 import { getWorkspaceRoot } from './utils';
+import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './managedAgents';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -460,6 +461,24 @@ export function getSystemPromptForSubagent(subagentType: SubagentType): string {
     return SUBAGENT_SYSTEM_PROMPTS[subagentType] || SUBAGENT_SYSTEM_PROMPTS['general-purpose'];
 }
 
+function buildExternalTaskPrompt(task: TaskRecord): string {
+    if (!task.agentProfileId) {
+        return task.prompt;
+    }
+
+    const profilePrompt = getManagedAgentSystemPrompt(task.agentProfileId);
+    const catalogPrompt = getManagedAgentCatalogPrompt(task.agentProfileId);
+
+    return [
+        profilePrompt ? `<managed_agent_profile>\n${profilePrompt}\n</managed_agent_profile>` : '',
+        catalogPrompt ? `<managed_agent_catalog>\n${catalogPrompt}\n</managed_agent_catalog>` : '',
+        'Task to complete:',
+        task.prompt,
+    ]
+        .filter(Boolean)
+        .join('\n\n');
+}
+
 /**
  * Delta tracker for subagent streaming
  */
@@ -652,6 +671,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
     }
 
     const { threadId, parentMessageId, parentToolCallId, onStreamProgress, abortSignal } = options || {};
+    const taskPrompt = buildExternalTaskPrompt(task);
 
     updateTaskStatus(task.id, 'running');
 
@@ -698,7 +718,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
 
         console.log(`[Agent] Spawning: ${execPath} ${args.join(' ')}`);
         console.log(`[Agent] CWD: ${getWorkspaceRoot()}`);
-        console.log(`[Agent] Prompt length: ${task.prompt?.length ?? 0} chars`);
+        console.log(`[Agent] Prompt length: ${taskPrompt.length} chars`);
 
         const proc = spawn(execPath, args, {
             env: cleanEnv,
@@ -976,7 +996,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
 
         // Send the prompt via stdin
         // Both claude (-p) and acpx (exec --file -) read from stdin
-        proc.stdin?.write(task.prompt);
+        proc.stdin?.write(taskPrompt);
         proc.stdin?.end();
 
         // Handle abort signal
@@ -1079,6 +1099,7 @@ async function executeWithACPProvider(
     options?: SubagentExecutionOptions
 ): Promise<{ success: boolean; result: string; error?: string }> {
     const { threadId: requestThreadId, parentMessageId, parentToolCallId, onStreamProgress, abortSignal } = options || {};
+    const taskPrompt = buildExternalTaskPrompt(task);
 
     updateTaskStatus(task.id, 'running');
     appendTaskMessage(task.id, 'system', `🚀 Starting ${provider.name}${modelId ? ` (${modelId})` : ''}`);
@@ -1109,7 +1130,7 @@ async function executeWithACPProvider(
             messages: [
                 {
                     role: 'user',
-                    content: task.prompt,
+                    content: taskPrompt,
                 },
             ],
             tools: acpProvider.tools,
@@ -1322,6 +1343,18 @@ export async function executeAgent(
         // Get tools and system prompt for this subagent type
         const tools = getToolsForSubagent(task.subagentType);
         let systemPrompt = getSystemPromptForSubagent(task.subagentType);
+
+        const managedAgentPrompt = getManagedAgentSystemPrompt(task.agentProfileId);
+        if (managedAgentPrompt) {
+            systemPrompt += `\n\n<managed_agent_profile>\n${managedAgentPrompt}\n</managed_agent_profile>`;
+            systemPrompt +=
+                '\n\nWhen delegating to another managed specialist, call the Task tool with agent_id instead of only relying on a generic subagent_type.';
+        }
+
+        const managedAgentCatalogPrompt = getManagedAgentCatalogPrompt(task.agentProfileId);
+        if (managedAgentCatalogPrompt) {
+            systemPrompt += `\n\n<managed_agent_catalog>\n${managedAgentCatalogPrompt}\n</managed_agent_catalog>`;
+        }
 
         // Inject available skills context for skill-capable subagents
         const toolKeys = SUBAGENT_TOOL_SETS[task.subagentType] || [];

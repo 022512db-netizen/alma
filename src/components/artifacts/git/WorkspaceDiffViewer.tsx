@@ -4,7 +4,7 @@ import { diffLines } from 'diff';
 import { chatApiClient } from '@/services/chatApiClient';
 import { ThreadFileChange, ThreadFileWriteChange, ThreadFileEditChange } from '@/types';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Loader2, FileText, RefreshCw, AlertCircle, FileCode, FilePen, ChevronRight, ChevronDown } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks/useTheme';
@@ -428,7 +428,7 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
                 </Button>
             </div>
 
-            <ScrollArea className="flex-1 min-h-0">
+            <OverflowContainer className="flex-1 min-h-0">
                 <div className="divide-y">
                     {fileChanges.map(change => {
                         const key = getChangeKey(change);
@@ -449,7 +449,7 @@ export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
                         }
                     })}
                 </div>
-            </ScrollArea>
+            </OverflowContainer>
         </div>
     );
 });

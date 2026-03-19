@@ -121,6 +121,7 @@ import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
+import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
@@ -1944,6 +1945,7 @@ export class APIServer {
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
         this.app.get('/api/threads/:threadId/subagent-messages', this.getSubagentMessages.bind(this));
+        this.app.get('/api/threads/:threadId/agent-crew', this.getThreadAgentCrew.bind(this));
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
         this.app.get('/api/threads/:threadId/file-writes', this.getThreadFileWrites.bind(this));
         this.app.get('/api/threads/:threadId/diff-stats', this.getThreadDiffStats.bind(this));
@@ -8011,6 +8013,65 @@ export class APIServer {
         }
     }
 
+    private async getThreadAgentCrew(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const timeline = databaseService.getAgentCrewTimelineByThreadId(threadId);
+            const { getTask } = await import('./tools/taskManager');
+            const { summarizeAgentCrewMarkdown } = await import('../src/lib/agentCrew');
+
+            const hydratedTimeline = {
+                missions: timeline.missions.map(mission => {
+                    const runPromptById = new Map<string, string>();
+                    const runOutputById = new Map<string, string>();
+
+                    const runs = mission.runs.map(run => {
+                        const task = getTask(run.taskId);
+                        const prompt = task?.prompt?.trim() || '';
+                        const output = (task?.result?.result || task?.result?.error || '').trim();
+
+                        if (prompt) {
+                            runPromptById.set(run.id, prompt);
+                        }
+
+                        if (output) {
+                            runOutputById.set(run.id, output);
+                        }
+
+                        return {
+                            ...run,
+                            ...(prompt ? { inputSummary: summarizeAgentCrewMarkdown(prompt, 240) } : {}),
+                            ...(output ? { outputSummary: summarizeAgentCrewMarkdown(output, 280) } : {}),
+                        };
+                    });
+
+                    const primaryPrompt = mission.runs.map(run => runPromptById.get(run.id)).find(Boolean);
+                    const handoffs = mission.handoffs.map(handoff => {
+                        const matchingRun = runs.find(run => run.spawnedByHandoffId === handoff.id);
+                        const resultSummary = matchingRun?.id ? runOutputById.get(matchingRun.id) : '';
+
+                        return {
+                            ...handoff,
+                            ...(resultSummary ? { resultSummary: summarizeAgentCrewMarkdown(resultSummary, 280) } : {}),
+                        };
+                    });
+
+                    return {
+                        ...mission,
+                        objective: primaryPrompt ? summarizeAgentCrewMarkdown(primaryPrompt, 480) : mission.objective,
+                        runs,
+                        handoffs,
+                    };
+                }),
+            };
+
+            res.json(hydratedTimeline);
+        } catch (error) {
+            console.error('Error getting agent crew timeline:', error);
+            res.status(500).json({ error: 'Failed to get agent crew timeline' });
+        }
+    }
+
     /**
      * Get all file changes from Write and Edit tool calls in a thread
      * GET /api/threads/:threadId/file-writes
@@ -11968,6 +12029,19 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                     parentThreadPrompt +
                     skillsFirstPrompt;
 
+                const managedCrewCatalog = getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false });
+                if (managedCrewCatalog) {
+                    systemPrompt += `\n\nMANAGED AGENT CREW — Alma has a configured specialist roster you can route work to with the Task tool using agent_id.
+- Use the managed crew naturally when a request spans multiple disciplines, benefits from specialist ownership, or would be clearer/faster if split into product, research, design, engineering, or operations lanes.
+- Do NOT wait for the user to explicitly ask for "crew", "agents", or "delegation" if specialist routing is obviously the better execution path.
+- Keep simple one-step asks in the main conversation. Delegate when the task is multi-step, cross-functional, or would benefit from specialist depth.
+- When delegating to these specialists, prefer Task(agent_id=...) over a generic subagent_type.
+
+<managed_agent_catalog>
+${managedCrewCatalog}
+</managed_agent_catalog>`;
+                }
+
                 // Prompt user to set up USER.md if missing
                 if (userMdMissing) {
                     systemPrompt += `\n\n⚠️ SETUP NEEDED — USER.md is not configured yet! On your FIRST interaction with a new user, gently introduce yourself and ask them to set up their profile. Guide them naturally:
@@ -12306,17 +12380,29 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         console.log(`[Skills] ✨ Injected ${skillNames.length} skill(s): ${skillNames.join(', ')}`);
                     }
 
-                    // Auto-inject ALL built-in tools when skills are selected
-                    // Plugin providers use standard tools like database providers
+                    // Auto-inject only the minimal tools needed for skills to function.
+                    // Skills use CLI commands via Bash (skill-first architecture), so they need
+                    // Bash + Skill as baseline. Each skill can also declare allowedTools for
+                    // additional tools it requires.
                     // Skip if noTools flag is set (e.g., image generation mode)
                     if (!opts?.noTools && (!provider || provider.type !== 'acp')) {
-                        for (const tool of Object.keys(builtInTools)) {
+                        const skillRequiredTools = new Set(['Bash', 'Skill']);
+                        // Collect allowedTools from each selected skill
+                        for (const skillId of effectiveSkillIds) {
+                            const skill = skillsManager.getSkillById(skillId);
+                            if (skill?.allowedTools) {
+                                for (const tool of skill.allowedTools) {
+                                    skillRequiredTools.add(tool);
+                                }
+                            }
+                        }
+                        for (const tool of skillRequiredTools) {
                             if (!effectiveToolKeys.includes(tool)) {
                                 effectiveToolKeys.push(tool);
                             }
                         }
-                        console.log('[Skills] Auto-injected all built-in tools because skills are selected');
-                        // Update initialActiveTools to include newly added built-in tools.
+                        console.log('[Skills] Auto-injected skill-required tools:', Array.from(skillRequiredTools));
+                        // Update initialActiveTools to include newly added tools.
                         // IMPORTANT: Do NOT replace selectedTools here. When selectedTools was
                         // loaded via resolveAllAvailableTools(), it contains ALL tools (built-in +
                         // MCP + plugin) which is required for ToolSearch dynamic activation in
@@ -12327,7 +12413,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             const activeToolsSet = new Set(effectiveToolKeys);
                             activeToolsSet.add('ToolSearch');
                             initialActiveTools = Array.from(activeToolsSet);
-                            console.log('[Skills] Updated initialActiveTools to include built-in tools:', initialActiveTools.length, 'tools');
+                            console.log('[Skills] Updated initialActiveTools:', initialActiveTools.length, 'tools');
                         } else {
                             // No activeTools filtering in place — all tools in selectedTools are
                             // already available, so no action needed.

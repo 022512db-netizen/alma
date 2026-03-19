@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Search, Loader2, MessageSquare } from 'lucide-react';
 import { ChatMessage, ThreadSearchResult } from '@/services';
 import { chatApiClient } from '@/services';
@@ -285,7 +285,7 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
                 <div className="h-[calc(100%-56px)] grid grid-cols-[360px_1fr] min-h-0">
                     {/* Results list */}
                     <div className="border-r border-black/5 dark:border-white/10 bg-white/40 dark:bg-white/[0.03] min-h-0 overflow-hidden">
-                        <ScrollArea className="h-full">
+                        <OverflowContainer className="h-full">
                             <div className="py-2">
                                 {!hasQuery ? (
                                     <div className="px-4 py-10 text-sm text-muted-foreground">Start typing to search…</div>
@@ -324,7 +324,7 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
                                     ))
                                 )}
                             </div>
-                        </ScrollArea>
+                        </OverflowContainer>
                     </div>
 
                     {/* Preview */}
@@ -344,7 +344,7 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
                                 )}
                             </div>
                         ) : (
-                            <ScrollArea className="h-full">
+                            <OverflowContainer className="h-full">
                                 <div className="p-4 space-y-4">
                                     <div className="space-y-1">
                                         <div className="text-base font-semibold leading-tight">{selectedItem.title}</div>
@@ -359,7 +359,7 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
                                         )}
                                     </div>
                                 </div>
-                            </ScrollArea>
+                            </OverflowContainer>
                         )}
                     </div>
                 </div>

@@ -1,17 +1,16 @@
 'use client';
 
-import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { cn } from '@/lib/utils';
 import type { ComponentProps, ButtonHTMLAttributes } from 'react';
 import ReactMarkdown from 'react-markdown';
 
-export type SuggestionsProps = ComponentProps<typeof ScrollArea>;
+export type SuggestionsProps = ComponentProps<typeof OverflowContainer>;
 
 export const Suggestions = ({ className, children, ...props }: SuggestionsProps) => (
-    <ScrollArea className="w-full overflow-x-auto whitespace-nowrap" {...props}>
+    <OverflowContainer className="w-full overflow-x-auto whitespace-nowrap" {...props}>
         <div className={cn('flex w-max flex-nowrap items-center gap-2', className)}>{children}</div>
-        <ScrollBar className="hidden" orientation="horizontal" />
-    </ScrollArea>
+    </OverflowContainer>
 );
 
 export type SuggestionProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {

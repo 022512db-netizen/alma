@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Search, ExternalLink, CheckCircle, Download, Loader2, RefreshCw, Plus } from 'lucide-react';
 import type { MCPRegistryServer } from '@/types/mcp';
@@ -84,7 +84,7 @@ export function MCPMarketplace() {
             ) : servers.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">{t('settings.mcp.noServersFound')}</div>
             ) : (
-                <ScrollArea className="h-[400px] pr-4">
+                <OverflowContainer className="h-[400px] pr-4">
                     <div className="space-y-3">
                         {servers.map(server => {
                             const isInstalled = installedServerNames.has(server.name);
@@ -154,7 +154,7 @@ export function MCPMarketplace() {
                             );
                         })}
                     </div>
-                </ScrollArea>
+                </OverflowContainer>
             )}
 
             {/* Install Dialog */}

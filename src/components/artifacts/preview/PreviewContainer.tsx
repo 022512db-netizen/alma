@@ -3,7 +3,7 @@ import { Play, Square, RefreshCw, ExternalLink, Loader2, AlertCircle, Download, 
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 
@@ -415,12 +415,12 @@ export const PreviewContainer = memo(function PreviewContainer() {
                                 </>
                             )}
                         </div>
-                        <ScrollArea className="flex-1 min-h-0 bg-muted/30">
+                        <OverflowContainer className="flex-1 min-h-0 bg-muted/30">
                             <pre className="p-3 text-xs font-mono whitespace-pre-wrap text-muted-foreground">
                                 {logOutput || (isInstalling ? 'Preparing to install...' : 'Initializing...')}
                                 <div ref={logEndRef} />
                             </pre>
-                        </ScrollArea>
+                        </OverflowContainer>
                     </div>
                 ) : (
                     <div className="h-full flex flex-col items-center justify-center text-muted-foreground bg-background">

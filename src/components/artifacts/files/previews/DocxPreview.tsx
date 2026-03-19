@@ -1,6 +1,6 @@
 import { memo, useState, useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { useTheme } from '@/hooks';
 
 interface DocxPreviewProps {
@@ -69,7 +69,7 @@ export const DocxPreview = memo(function DocxPreview({ src }: DocxPreviewProps) 
     const isDark = effectiveTheme === 'dark';
 
     return (
-        <ScrollArea className="h-full">
+        <OverflowContainer className="h-full">
             <style>
                 {`
                     .docx-content {
@@ -115,6 +115,6 @@ export const DocxPreview = memo(function DocxPreview({ src }: DocxPreviewProps) 
                 `}
             </style>
             <div className="docx-content" dangerouslySetInnerHTML={{ __html: htmlContent || '' }} />
-        </ScrollArea>
+        </OverflowContainer>
     );
 });

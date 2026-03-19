@@ -14,7 +14,7 @@ import { GitFileDiff } from './GitFileDiff';
 import { GitPRSection } from './GitPRSection';
 import { GitHubStatusWarning } from './GitHubStatusWarning';
 import { ConflictResolutionPanel } from './ConflictResolutionPanel';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Button } from '@/components/ui/button';
 import { GitBranch, RefreshCw, Loader2 } from 'lucide-react';
 
@@ -188,8 +188,8 @@ export const GitPanel = memo(function GitPanel() {
             {/* GitHub CLI warning for worktree workspaces */}
             {workspace?.isWorktree && githubStatus && <GitHubStatusWarning status={githubStatus} />}
 
-            {/* Scrollable content area - override Radix's internal table display to allow text truncation */}
-            <ScrollArea className="flex-1 min-h-0 [&_[data-radix-scroll-area-viewport]>div]:!block">
+            {/* Scrollable content area */}
+            <OverflowContainer className="flex-1 min-h-0">
                 <div className="p-3 space-y-4">
                     {/* PR section for worktree workspaces */}
                     {workspace?.isWorktree && workspace.worktreeBranch && githubStatus?.isAuthenticated && (
@@ -229,7 +229,7 @@ export const GitPanel = memo(function GitPanel() {
                         onSelectCommit={handleSelectCommit}
                     />
                 </div>
-            </ScrollArea>
+            </OverflowContainer>
         </div>
     );
 });

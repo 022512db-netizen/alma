@@ -3,7 +3,7 @@ import type { Artifact } from '@/types/artifact';
 import type { BunExecutionResult } from '@/types/bun';
 import { getDisplayLanguage } from '@/lib/artifactParser';
 import { highlightCode } from '@/lib/shikiHighlighter';
-import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks';
 import { bunApiClient } from '@/services/bunApiClient';
@@ -84,10 +84,7 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
     // Auto-scroll output
     useEffect(() => {
         if (outputRef.current) {
-            const viewport = outputRef.current.querySelector('[data-radix-scroll-area-viewport]');
-            if (viewport) {
-                viewport.scrollTop = viewport.scrollHeight;
-            }
+            outputRef.current.scrollTop = outputRef.current.scrollHeight;
         }
     }, [output]);
 
@@ -178,7 +175,7 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
 
             {/* Code Section */}
             <div className="flex-1 min-h-0 overflow-hidden">
-                <ScrollArea className="h-full">
+                <OverflowContainer className="h-full">
                     <div className="w-max min-w-full">
                         {rawLines.map((rawLine, lineIndex) => {
                             const hasHighlight = isHighlightValid && lineIndex < highlightedLines.length;
@@ -199,21 +196,20 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
                             );
                         })}
                     </div>
-                    <ScrollBar orientation="horizontal" />
-                </ScrollArea>
+                </OverflowContainer>
             </div>
 
             {/* Output Section */}
             {(output || error) && (
                 <div className="border-t border-border">
                     <div className="px-3 py-1.5 text-xs font-medium text-muted-foreground bg-muted/30 border-b border-border">Output</div>
-                    <ScrollArea className="h-32" ref={outputRef}>
+                    <OverflowContainer className="h-32" ref={outputRef}>
                         <pre className={cn('p-3 font-mono text-xs whitespace-pre-wrap', error && 'text-red-500')}>
                             {output}
                             {error && !output && error}
                             {result?.stderr && <span className="text-red-500">{result.stderr}</span>}
                         </pre>
-                    </ScrollArea>
+                    </OverflowContainer>
                 </div>
             )}
         </div>

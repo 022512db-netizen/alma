@@ -1,3 +1,5 @@
+import type { AgentOrchestrationSettings } from '@/lib/managedAgents';
+
 // Application settings type definitions
 export interface AppSettings {
     // General settings
@@ -237,6 +239,9 @@ export interface AppSettings {
             autoSync: boolean;
         };
     };
+
+    // Managed specialist agents
+    agents: AgentOrchestrationSettings;
 }
 
 // Re-export API types
@@ -264,6 +269,10 @@ export type {
     ThreadFileEditChange,
     ThreadFileChange,
     ThreadFileChangeType,
+    AgentCrewTimeline,
+    AgentMissionWithTimeline,
+    AgentRunRecord,
+    AgentHandoffRecord,
     FileUIPart,
     TextUIPart,
     UIMessage,

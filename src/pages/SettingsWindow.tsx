@@ -26,9 +26,11 @@ import { DataSettings } from '@/components/settings/DataSettings';
 import { UsageSettings } from '@/components/settings/UsageSettings';
 import { RTKSavingsSettings } from '@/components/settings/RTKSavingsSettings';
 import { ChromeRelaySettings } from '@/components/settings/ChromeRelaySettings';
+import { AgentsSettings } from '@/components/settings/AgentsSettings';
 import {
     Bot,
     Cog,
+    GitBranch,
     Globe,
     MessageCircleMore,
     Palette,
@@ -79,6 +81,12 @@ export function SettingsWindow() {
             name: t('settings.providers.title'),
             icon: <Bot size={18} strokeWidth={1.6} />,
             component: NewProvidersSettings,
+        },
+        {
+            id: 'agents',
+            name: t('settings.agents.title', 'Agents'),
+            icon: <GitBranch size={18} strokeWidth={1.6} />,
+            component: AgentsSettings,
         },
         {
             id: 'channels',

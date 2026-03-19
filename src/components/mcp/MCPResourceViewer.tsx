@@ -3,7 +3,7 @@ import { useI18n } from '@/hooks';
 import { useMCPClientResources, useMCPResourceContent, type MCPClientResource } from '@/hooks/useMCPClientResources';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Loader2, FileText, File, FolderOpen, Eye, Copy, Check } from 'lucide-react';
 import { isTextContent } from '@/types/mcp';
@@ -44,7 +44,7 @@ export function MCPResourceViewer({ open, onOpenChange }: MCPResourceViewerProps
                 <div className="flex gap-4 h-[500px]">
                     {/* Resource List */}
                     <div className="w-1/3 border-r pr-4">
-                        <ScrollArea className="h-full">
+                        <OverflowContainer className="h-full">
                             {isLoading ? (
                                 <div className="flex items-center justify-center py-8">
                                     <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -84,7 +84,7 @@ export function MCPResourceViewer({ open, onOpenChange }: MCPResourceViewerProps
                                     ))}
                                 </div>
                             )}
-                        </ScrollArea>
+                        </OverflowContainer>
                     </div>
 
                     {/* Resource Content */}
@@ -156,7 +156,7 @@ function ResourceContentView({ resource }: { resource: MCPClientResource }) {
             </div>
 
             {/* Content */}
-            <ScrollArea className="flex-1 min-h-0">
+            <OverflowContainer className="flex-1 min-h-0">
                 {isTextContent(content) ? (
                     <pre className="text-sm font-mono bg-muted p-3 rounded whitespace-pre-wrap break-all">{content.text}</pre>
                 ) : (
@@ -168,7 +168,7 @@ function ResourceContentView({ resource }: { resource: MCPClientResource }) {
                         </p>
                     </div>
                 )}
-            </ScrollArea>
+            </OverflowContainer>
         </div>
     );
 }

@@ -5,48 +5,63 @@ import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
-import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, PlayIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon } from 'lucide-react';
+import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon } from 'lucide-react';
 import type { SubagentMessage } from '@/types/streaming';
 import { Response } from './response';
 import { useReducedMotion } from 'framer-motion';
+import { formatManagedAgentName } from '@/lib/managedAgents';
 
 interface TaskToolBlockProps {
     part: ToolUIPart;
     subagentMessage?: SubagentMessage;
     durationLabel?: string;
+    descriptionOverride?: string;
 }
 
 type ToolState = ToolUIPart['state'];
 
 const getStatusBadge = (status: ToolState, isStreaming?: boolean) => {
-    const labels: Record<ToolState, string> = {
-        'input-streaming': 'Pending',
-        'input-available': 'Running',
-        'output-available': 'Completed',
-        'output-error': 'Error',
-        'output-denied': 'Denied',
-        'approval-requested': 'Approval Requested',
-        'approval-responded': 'Approval Responded',
-    };
+    // Streaming subagent progress should take priority over the parent tool part state.
+    if (isStreaming || status === 'input-streaming' || status === 'input-available') {
+        return (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70">
+                <span className="size-1.5 rounded-full bg-amber-500/80 animate-pulse" />
+                {isStreaming ? 'Streaming' : status === 'input-streaming' ? 'Pending' : 'Running'}
+            </span>
+        );
+    }
 
-    const icons: Record<ToolState, React.ReactNode> = {
-        'input-streaming': <CircleIcon className="size-4" />,
-        'input-available': isStreaming ? <PlayIcon className="size-4 animate-pulse" /> : <ClockIcon className="size-4 animate-pulse" />,
-        'output-available': <CheckCircleIcon className="size-4 text-green-600" />,
-        'output-error': <XCircleIcon className="size-4 text-red-600" />,
-        'output-denied': <XCircleIcon className="size-4 text-red-600" />,
-        'approval-requested': <ClockIcon className="size-4" />,
-        'approval-responded': <CheckCircleIcon className="size-4" />,
-    };
+    // Completed / responded states: minimal icon-only indicator (matches tool.tsx style)
+    if (status === 'output-available' || status === 'approval-responded') {
+        return (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70">
+                <CheckCircleIcon className="size-3.5 text-emerald-500/70 dark:text-emerald-400/60" />
+                {status === 'output-available' ? 'Completed' : 'Responded'}
+            </span>
+        );
+    }
 
-    const label = isStreaming ? 'Streaming' : labels[status];
+    // Error / denied states: subtle colored text
+    if (status === 'output-error' || status === 'output-denied') {
+        return (
+            <span className="inline-flex items-center gap-1 text-xs text-red-500/80 dark:text-red-400/70">
+                <XCircleIcon className="size-3.5" />
+                {status === 'output-error' ? 'Error' : 'Denied'}
+            </span>
+        );
+    }
 
-    return (
-        <Badge className="rounded-full text-xs flex items-center gap-1" variant="secondary">
-            {icons[status]}
-            {label}
-        </Badge>
-    );
+    // Approval requested
+    if (status === 'approval-requested') {
+        return (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70">
+                <ClockIcon className="size-3.5 animate-pulse" />
+                Approval
+            </span>
+        );
+    }
+
+    return null;
 };
 
 // Extract description from Task tool input
@@ -60,6 +75,28 @@ const getTaskDescription = (input: unknown): string => {
     return 'Task';
 };
 
+const getTaskOutputTaskId = (input: unknown): string | null => {
+    if (typeof input === 'object' && input !== null) {
+        const inputObj = input as Record<string, unknown>;
+        if (typeof inputObj.task_id === 'string' && inputObj.task_id.trim()) {
+            return inputObj.task_id.trim();
+        }
+    }
+
+    return null;
+};
+
+const getTaskAgentName = (input: unknown): string | null => {
+    if (typeof input === 'object' && input !== null) {
+        const inputObj = input as Record<string, unknown>;
+        if (typeof inputObj.agent_id === 'string' && inputObj.agent_id.trim()) {
+            return formatManagedAgentName(inputObj.agent_id);
+        }
+    }
+
+    return null;
+};
+
 // Extract result from Task tool output
 const getTaskResult = (output: unknown): string | null => {
     if (typeof output === 'object' && output !== null) {
@@ -67,10 +104,24 @@ const getTaskResult = (output: unknown): string | null => {
         if (typeof outputObj.result === 'string' && outputObj.result) {
             return outputObj.result;
         }
+        if (typeof outputObj.output === 'string' && outputObj.output) {
+            return outputObj.output;
+        }
         if (typeof outputObj.message === 'string') {
             return outputObj.message;
         }
     }
+    return null;
+};
+
+const getTaskError = (output: unknown): string | null => {
+    if (typeof output === 'object' && output !== null) {
+        const outputObj = output as Record<string, unknown>;
+        if (typeof outputObj.error === 'string' && outputObj.error) {
+            return outputObj.error;
+        }
+    }
+
     return null;
 };
 
@@ -138,10 +189,10 @@ const truncateText = (text?: string, maxLen = 40): string | undefined => {
 const getToolStateIcon = (state: string) => {
     switch (state) {
         case 'output-available':
-            return <CheckCircleIcon className="size-3.5 text-green-600" />;
+            return <CheckCircleIcon className="size-3.5 text-emerald-500/70 dark:text-emerald-400/60" />;
         case 'output-error':
         case 'output-denied':
-            return <XCircleIcon className="size-3.5 text-red-600" />;
+            return <XCircleIcon className="size-3.5 text-red-500/80 dark:text-red-400/70" />;
         case 'input-streaming':
             return <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />;
         case 'input-available':
@@ -181,7 +232,11 @@ const ToolPartInline = memo(function ToolPartInline({
             <span
                 className={cn(
                     'text-xs shrink-0 ml-auto',
-                    state === 'output-available' ? 'text-green-600' : state === 'output-error' ? 'text-red-600' : 'text-muted-foreground'
+                    state === 'output-available'
+                        ? 'text-emerald-500/70 dark:text-emerald-400/60'
+                        : state === 'output-error'
+                          ? 'text-red-500/80 dark:text-red-400/70'
+                          : 'text-muted-foreground'
                 )}
             >
                 {state === 'output-available' ? '✓' : state === 'output-error' ? '✗' : state === 'input-available' ? '…' : '○'}
@@ -190,7 +245,7 @@ const ToolPartInline = memo(function ToolPartInline({
     );
 });
 
-export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage, durationLabel }: TaskToolBlockProps) {
+export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage, durationLabel, descriptionOverride }: TaskToolBlockProps) {
     const isStreaming = subagentMessage?.isStreaming ?? false;
     const [isOpen, setIsOpen] = useState(false);
     // Track whether the user explicitly collapsed — once collapsed, don't auto-expand
@@ -226,8 +281,11 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
         setIsOpen(open);
     }, []);
 
-    const description = useMemo(() => getTaskDescription(part.input), [part.input]);
+    const description = useMemo(() => descriptionOverride || getTaskDescription(part.input), [descriptionOverride, part.input]);
+    const agentName = useMemo(() => getTaskAgentName(part.input), [part.input]);
     const result = useMemo(() => getTaskResult(part.output), [part.output]);
+    const taskError = useMemo(() => getTaskError(part.output), [part.output]);
+    const shouldHideResult = result === 'Agent started in background. Use TaskOutput to check results.';
 
     // Count tool calls for badge
     const subagentToolCount = useMemo(() => {
@@ -363,6 +421,11 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
                         <div className="flex items-center gap-2 min-w-0">
                             <BotIcon className="size-4 shrink-0 text-muted-foreground" />
                             <span className="font-medium text-sm break-all">{description}</span>
+                            {agentName && (
+                                <Badge variant="outline" className="rounded-full text-[10px] uppercase tracking-[0.18em]">
+                                    {agentName}
+                                </Badge>
+                            )}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                             {getStatusBadge(part.state, isStreaming)}
@@ -391,11 +454,20 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
                                 {renderParts()}
 
                                 {/* Final result */}
-                                {result && part.state === 'output-available' && (
+                                {result && part.state === 'output-available' && !taskError && !shouldHideResult && (
                                     <div className="space-y-2 pt-2 border-t mt-3">
                                         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
                                         <div className="rounded-md border border-muted bg-muted/40 p-3 text-sm">
                                             <Response>{result}</Response>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {taskError && part.state === 'output-available' && (
+                                    <div className="space-y-2 pt-2 border-t mt-3">
+                                        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Error</h4>
+                                        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                                            {taskError}
                                         </div>
                                     </div>
                                 )}
@@ -416,6 +488,17 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
             </Collapsible>
         </div>
     );
+});
+
+export const TaskOutputToolBlock = memo(function TaskOutputToolBlock({
+    part,
+    subagentMessage,
+    durationLabel,
+}: Omit<TaskToolBlockProps, 'descriptionOverride'>) {
+    const taskId = useMemo(() => getTaskOutputTaskId(part.input), [part.input]);
+    const description = taskId ? `TaskOutput ${taskId.slice(0, 8)}` : 'TaskOutput';
+
+    return <TaskToolBlock part={part} subagentMessage={subagentMessage} durationLabel={durationLabel} descriptionOverride={description} />;
 });
 
 export default TaskToolBlock;

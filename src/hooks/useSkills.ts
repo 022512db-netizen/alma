@@ -78,6 +78,7 @@ export function useSkills(workspacePath?: string) {
     }, [mutate, workspacePath]);
 
     const enabledSkills = data?.filter(skill => skill.enabled) ?? [];
+    const bundledSkills = data?.filter(skill => skill.source === 'bundled') ?? [];
     const personalSkills = data?.filter(skill => skill.source === 'personal') ?? [];
     const claudeCodeSkills = data?.filter(skill => skill.source === 'claude-code') ?? [];
     const codexSkills = data?.filter(skill => skill.source === 'codex') ?? [];
@@ -87,6 +88,7 @@ export function useSkills(workspacePath?: string) {
     return {
         skills: data ?? [],
         enabledSkills,
+        bundledSkills,
         personalSkills,
         claudeCodeSkills,
         codexSkills,

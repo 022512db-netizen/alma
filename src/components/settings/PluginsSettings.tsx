@@ -6,7 +6,7 @@ import useSWR, { useSWRConfig } from 'swr';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -713,14 +713,14 @@ export function PluginsSettings() {
                             </Button>
                         </div>
                     ) : (
-                        <ScrollArea className="h-full pr-4">
+                        <OverflowContainer className="h-full pr-4">
                             <div className="space-y-6">
                                 {renderPluginGroup(t('settings.plugins.globalPlugins', 'Global Plugins'), Globe, globalPlugins)}
                                 {renderPluginGroup(t('settings.plugins.localPlugins', 'Local Plugins'), Folder, localPlugins)}
                                 {renderPluginGroup(t('settings.plugins.npmPlugins', 'NPM Plugins'), Package, npmPlugins)}
                                 {renderPluginGroup(t('settings.plugins.marketplacePlugins', 'Marketplace Plugins'), Store, marketplacePlugins)}
                             </div>
-                        </ScrollArea>
+                        </OverflowContainer>
                     )}
                 </TabsContent>
 
@@ -771,7 +771,7 @@ export function PluginsSettings() {
                             <p>{t('settings.plugins.noPluginsFound', 'No plugins found')}</p>
                         </div>
                     ) : (
-                        <ScrollArea className="flex-1 min-h-0 pr-4">
+                        <OverflowContainer className="flex-1 min-h-0 pr-4">
                             <div className="space-y-3">
                                 {/* Sort: installed first, then by featured status */}
                                 {[...filteredMarketplacePlugins]
@@ -787,7 +787,7 @@ export function PluginsSettings() {
                                     })
                                     .map(renderMarketplacePluginCard)}
                             </div>
-                        </ScrollArea>
+                        </OverflowContainer>
                     )}
                 </TabsContent>
             </Tabs>

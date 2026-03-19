@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { Copy, Upload, Palette, Code, Sparkles, Settings2 } from 'lucide-react';
@@ -419,7 +419,7 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
                                     </div>
 
                                     <TabsContent value="base30" className="flex-1 min-h-0 mt-0">
-                                        <ScrollArea className="h-[280px] pr-3">
+                                        <OverflowContainer className="h-[280px] pr-3">
                                             <div className="space-y-3">
                                                 {BASE30_GROUPS.map(group => (
                                                     <ColorGroup
@@ -432,11 +432,11 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
                                                     />
                                                 ))}
                                             </div>
-                                        </ScrollArea>
+                                        </OverflowContainer>
                                     </TabsContent>
 
                                     <TabsContent value="base16" className="flex-1 min-h-0 mt-0">
-                                        <ScrollArea className="h-[280px] pr-3">
+                                        <OverflowContainer className="h-[280px] pr-3">
                                             <div className="space-y-3">
                                                 {BASE16_GROUPS.map(group => (
                                                     <ColorGroup
@@ -449,7 +449,7 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
                                                     />
                                                 ))}
                                             </div>
-                                        </ScrollArea>
+                                        </OverflowContainer>
                                     </TabsContent>
 
                                     <TabsContent value="import" className="flex-1 min-h-0 mt-0">

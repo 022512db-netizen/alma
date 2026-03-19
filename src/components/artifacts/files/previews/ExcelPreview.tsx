@@ -1,6 +1,6 @@
 import { memo, useState, useEffect, useMemo } from 'react';
 import { Loader2 } from 'lucide-react';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { useTheme } from '@/hooks';
 import * as XLSX from 'xlsx';
 
@@ -107,7 +107,7 @@ export const ExcelPreview = memo(function ExcelPreview({ src }: ExcelPreviewProp
             )}
 
             {/* Table content */}
-            <ScrollArea className="flex-1 min-h-0">
+            <OverflowContainer className="flex-1 min-h-0">
                 <div className="p-4">
                     {currentSheet && currentSheet.data.length > 0 && (
                         <table className="w-full border-collapse text-sm" style={{ borderColor }}>
@@ -145,7 +145,7 @@ export const ExcelPreview = memo(function ExcelPreview({ src }: ExcelPreviewProp
                     )}
                     {currentSheet && currentSheet.data.length === 0 && <div className="text-center text-muted-foreground py-8">This sheet is empty</div>}
                 </div>
-            </ScrollArea>
+            </OverflowContainer>
         </div>
     );
 });

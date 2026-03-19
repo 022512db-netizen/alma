@@ -1,0 +1,314 @@
+import { useEffect, useMemo } from 'react';
+import useSWR from 'swr';
+import { ArrowRight, CheckCircle2, Clock3, GitBranch, Loader2, Users, XCircle } from 'lucide-react';
+import { chatApiClient } from '@/services';
+import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
+import type { AgentCrewTimeline, AgentHandoffRecord, AgentMissionWithTimeline, AgentRunRecord } from '@/types';
+import { useI18n } from '@/hooks';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Response } from '@/components/ai-elements/response';
+
+interface AgentCrewPanelProps {
+    threadId: string;
+    className?: string;
+}
+
+type TimelineItem = { type: 'handoff'; createdAt: string; payload: AgentHandoffRecord } | { type: 'run'; createdAt: string; payload: AgentRunRecord };
+
+const fetchCrewTimeline = async (threadId: string): Promise<AgentCrewTimeline> => {
+    return chatApiClient.getThreadAgentCrew(threadId);
+};
+
+function formatTimeLabel(timestamp: string): string {
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) {
+        return '';
+    }
+
+    return new Intl.DateTimeFormat(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+        month: 'short',
+        day: 'numeric',
+    }).format(date);
+}
+
+function missionStatusTone(status: AgentMissionWithTimeline['status']): string {
+    switch (status) {
+        case 'completed':
+            return 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+        case 'failed':
+            return 'border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300';
+        case 'blocked':
+            return 'border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-300';
+        default:
+            return 'border-sky-500/20 bg-sky-500/10 text-sky-700 dark:text-sky-300';
+    }
+}
+
+function runStatusTone(status: AgentRunRecord['status']): string {
+    switch (status) {
+        case 'completed':
+            return 'text-emerald-600 dark:text-emerald-300';
+        case 'failed':
+        case 'cancelled':
+            return 'text-red-600 dark:text-red-300';
+        case 'running':
+            return 'text-sky-600 dark:text-sky-300';
+        default:
+            return 'text-amber-600 dark:text-amber-300';
+    }
+}
+
+function buildTimelineItems(mission: AgentMissionWithTimeline): TimelineItem[] {
+    return [
+        ...mission.handoffs.map(handoff => ({
+            type: 'handoff' as const,
+            createdAt: handoff.createdAt,
+            payload: handoff,
+        })),
+        ...mission.runs.map(run => ({
+            type: 'run' as const,
+            createdAt: run.createdAt,
+            payload: run,
+        })),
+    ].sort((left, right) => new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime());
+}
+
+function RunStatusIcon({ status }: { status: AgentRunRecord['status'] }) {
+    if (status === 'completed') {
+        return <CheckCircle2 className="size-3.5" />;
+    }
+    if (status === 'failed' || status === 'cancelled') {
+        return <XCircle className="size-3.5" />;
+    }
+    if (status === 'running') {
+        return <Loader2 className="size-3.5 animate-spin" />;
+    }
+
+    return <Clock3 className="size-3.5" />;
+}
+
+function CrewRichText({ children, className }: { children?: string | null; className?: string }) {
+    if (!children) return null;
+
+    return (
+        <Response
+            className={cn(
+                '[&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-foreground [&_h2]:text-sm [&_h2]:font-semibold [&_h2]:text-foreground [&_h3]:text-sm [&_h3]:font-medium [&_h3]:text-foreground [&_ol]:pl-5 [&_ul]:pl-5 [&_li]:marker:text-muted-foreground [&_p]:my-0 [&_p+*]:mt-2 [&_pre]:max-h-56 [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-border/60 [&_pre]:bg-background/50 [&_pre]:p-3 [&_code]:break-words',
+                className
+            )}
+        >
+            {children}
+        </Response>
+    );
+}
+
+function CrewMissionCard({ mission }: { mission: AgentMissionWithTimeline }) {
+    const { t } = useI18n();
+    const timelineItems = useMemo(() => buildTimelineItems(mission), [mission]);
+
+    return (
+        <section className="rounded-[22px] border border-border/60 bg-card p-4 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground/70">{t('chat.crew.mission', 'Mission')}</p>
+                    <h4 className="mt-1 text-sm font-semibold text-foreground">{mission.title}</h4>
+                    <CrewRichText className="mt-1 text-xs leading-5 text-muted-foreground">{mission.objective}</CrewRichText>
+                </div>
+                <Badge variant="outline" className={cn('shrink-0 border px-2 py-1 text-[11px] font-medium capitalize', missionStatusTone(mission.status))}>
+                    {mission.status}
+                </Badge>
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-2 text-left">
+                <div className="rounded-2xl bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
+                    <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.crew.running', 'Running')}</div>
+                    <div className="mt-1 text-lg font-semibold text-foreground">{mission.summary.activeRuns}</div>
+                </div>
+                <div className="rounded-2xl bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
+                    <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.crew.completed', 'Done')}</div>
+                    <div className="mt-1 text-lg font-semibold text-foreground">{mission.summary.completedRuns}</div>
+                </div>
+                <div className="rounded-2xl bg-black/[0.03] px-3 py-2 dark:bg-white/[0.04]">
+                    <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">{t('chat.crew.handoffs', 'Handoffs')}</div>
+                    <div className="mt-1 text-lg font-semibold text-foreground">{mission.handoffs.length}</div>
+                </div>
+            </div>
+
+            <div className="mt-4 space-y-3">
+                {timelineItems.map((item, index) => (
+                    <div key={`${item.type}-${item.payload.id}`} className="grid grid-cols-[14px_1fr] gap-3">
+                        <div className="relative flex justify-center">
+                            <span className="mt-1.5 size-2.5 rounded-full bg-foreground/70" />
+                            {index < timelineItems.length - 1 && <span className="absolute top-4 bottom-[-14px] w-px bg-border/80" />}
+                        </div>
+
+                        {item.type === 'handoff' ? (
+                            <div className="rounded-2xl border border-border/50 bg-background/70 px-3 py-3 shadow-sm dark:bg-background/40">
+                                <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                                    <GitBranch className="size-3.5" />
+                                    {t('chat.crew.handoff', 'Handoff')}
+                                    <span className="ml-auto normal-case tracking-normal">{formatTimeLabel(item.createdAt)}</span>
+                                </div>
+                                <div className="mt-2 flex items-center gap-2 text-sm font-medium text-foreground">
+                                    <span>{item.payload.fromRunId ? t('chat.crew.delegated', 'Delegated') : t('chat.crew.spawned', 'Spawned')}</span>
+                                    <ArrowRight className="size-3.5 text-muted-foreground" />
+                                    <span>{item.payload.toAgentName}</span>
+                                </div>
+                                <CrewRichText className="mt-2 text-xs leading-5 text-muted-foreground">{item.payload.packet.goal}</CrewRichText>
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                    <Badge variant="secondary" className="rounded-full bg-secondary/70 px-2 py-0.5 text-[11px] font-medium">
+                                        {item.payload.packet.writeBack}
+                                    </Badge>
+                                    <Badge variant="outline" className="rounded-full px-2 py-0.5 text-[11px] font-medium capitalize">
+                                        {item.payload.status}
+                                    </Badge>
+                                </div>
+                                {item.payload.packet.deliverable && (
+                                    <div className="mt-2">
+                                        <p className="text-[11px] font-medium leading-5 text-muted-foreground">{t('chat.crew.deliverable', 'Deliverable')}</p>
+                                        <CrewRichText className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                                            {item.payload.packet.deliverable}
+                                        </CrewRichText>
+                                    </div>
+                                )}
+                                <CrewRichText className="mt-2 text-[11px] leading-5 text-foreground/80">{item.payload.resultSummary}</CrewRichText>
+                            </div>
+                        ) : (
+                            <div className="rounded-2xl border border-border/50 bg-background/70 px-3 py-3 shadow-sm dark:bg-background/40">
+                                <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                                    <RunStatusIcon status={item.payload.status} />
+                                    {t('chat.crew.run', 'Run')}
+                                    <span className="ml-auto normal-case tracking-normal">{formatTimeLabel(item.createdAt)}</span>
+                                </div>
+                                <div className="mt-2 flex items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <p className="truncate text-sm font-medium text-foreground">{item.payload.agentName}</p>
+                                        <p className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground/70">{item.payload.executionMode}</p>
+                                    </div>
+                                    <span className={cn('shrink-0 text-xs font-medium capitalize', runStatusTone(item.payload.status))}>
+                                        {item.payload.status}
+                                    </span>
+                                </div>
+                                <CrewRichText className="mt-2 text-xs leading-5 text-muted-foreground">{item.payload.inputSummary}</CrewRichText>
+                                <CrewRichText className="mt-2 text-[11px] leading-5 text-foreground/80">{item.payload.outputSummary}</CrewRichText>
+                            </div>
+                        )}
+                    </div>
+                ))}
+            </div>
+        </section>
+    );
+}
+
+export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
+    const { t } = useI18n();
+    const { data, isLoading, mutate } = useSWR(threadId ? `agent-crew-${threadId}` : null, () => fetchCrewTimeline(threadId), {
+        revalidateOnFocus: false,
+        revalidateOnReconnect: false,
+        dedupingInterval: 1500,
+        refreshInterval: 5000,
+    });
+
+    useEffect(() => {
+        if (!threadId) {
+            return;
+        }
+
+        const unsubscribe = chatThreadManager.addListener(message => {
+            const payload = message.data as { threadId?: string; context?: { threadId?: string } };
+            const sameThread = payload?.threadId === threadId || payload?.context?.threadId === threadId;
+
+            if (!sameThread) {
+                return;
+            }
+
+            if (
+                message.type === 'subagent_message_added' ||
+                message.type === 'subagent_message_completed' ||
+                message.type === 'generation_completed' ||
+                message.type === 'generation_error'
+            ) {
+                void mutate();
+            }
+        });
+
+        return () => {
+            unsubscribe();
+        };
+    }, [mutate, threadId]);
+
+    const missions = useMemo(() => data?.missions || [], [data?.missions]);
+    const totals = useMemo(() => {
+        return missions.reduce(
+            (acc, mission) => {
+                acc.missions += 1;
+                acc.runs += mission.summary.totalRuns;
+                acc.active += mission.summary.activeRuns;
+                return acc;
+            },
+            { missions: 0, runs: 0, active: 0 }
+        );
+    }, [missions]);
+
+    if (missions.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className={cn('pointer-events-auto', className)}>
+            <Popover>
+                <PopoverTrigger asChild>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-10 rounded-full border-border/70 bg-background/80 pl-3 pr-2 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/65"
+                    >
+                        <Users className="mr-2 size-4" />
+                        <span className="text-sm font-medium">{t('chat.crew.title', 'Crew')}</span>
+                        <Badge variant="secondary" className="ml-2 rounded-full px-2 py-0 text-[11px] font-semibold">
+                            {totals.runs}
+                        </Badge>
+                    </Button>
+                </PopoverTrigger>
+
+                <PopoverContent
+                    side="left"
+                    align="start"
+                    sideOffset={12}
+                    className="w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-[28px] border p-0 shadow-md"
+                >
+                    <div className="border-b border-border/60 px-5 py-4">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-muted-foreground/70">
+                                    {t('chat.crew.kicker', 'Agent Crew')}
+                                </p>
+                                <h3 className="mt-1 text-base font-semibold text-foreground">{t('chat.crew.title', 'Crew')}</h3>
+                                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                                    {t('chat.crew.summary', {
+                                        defaultValue: '{{missions}} missions, {{runs}} runs, {{active}} active',
+                                        ...totals,
+                                    })}
+                                </p>
+                            </div>
+                            {isLoading && <Loader2 className="mt-1 size-4 animate-spin text-muted-foreground" />}
+                        </div>
+                    </div>
+
+                    <div className="max-h-[70vh] overflow-y-auto px-4 py-4">
+                        <div className="space-y-4">
+                            {missions.map(mission => (
+                                <CrewMissionCard key={mission.id} mission={mission} />
+                            ))}
+                        </div>
+                    </div>
+                </PopoverContent>
+            </Popover>
+        </div>
+    );
+}

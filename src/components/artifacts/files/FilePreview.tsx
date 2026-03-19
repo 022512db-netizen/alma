@@ -9,7 +9,7 @@ import { useSetAtom } from 'jotai';
 import { fileQuoteAtom } from '@/atoms/quote';
 import { getFileTypeInfo, isBinaryFileType } from '@/lib/fileTypeUtils';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Streamdown } from 'streamdown';
 
 // Lazy load preview components for binary files
@@ -283,13 +283,13 @@ export const FilePreview = memo(function FilePreview() {
             <div className="flex-1 overflow-auto">
                 <Suspense fallback={<LoadingFallback />}>
                     {isMarkdown && showMarkdownPreview && !isStreaming ? (
-                        <ScrollArea className="h-full">
+                        <OverflowContainer className="h-full">
                             <div className="p-4">
                                 <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0" components={{ a: ExternalLink }}>
                                     {displayContent || ''}
                                 </Streamdown>
                             </div>
-                        </ScrollArea>
+                        </OverflowContainer>
                     ) : (
                         renderPreview()
                     )}

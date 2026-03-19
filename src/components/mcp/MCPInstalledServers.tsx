@@ -4,7 +4,7 @@ import { useMCPClientResources } from '@/hooks/useMCPClientResources';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -128,7 +128,7 @@ export function MCPInstalledServers() {
                     <p>{t('settings.mcp.noServersHint')}</p>
                 </div>
             ) : (
-                <ScrollArea className="h-[400px] pr-4">
+                <OverflowContainer className="h-[400px] pr-4">
                     <div className="space-y-3">
                         {mcpServers.map(server => (
                             <Card key={server.id} className="gap-2 py-4">
@@ -208,7 +208,7 @@ export function MCPInstalledServers() {
                             </Card>
                         ))}
                     </div>
-                </ScrollArea>
+                </OverflowContainer>
             )}
 
             {/* Delete Confirmation Dialog */}

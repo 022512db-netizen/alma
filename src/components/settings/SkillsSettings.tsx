@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Switch } from '@/components/ui/switch';
 import {
     AlertDialog,
@@ -17,13 +17,14 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Sparkles, Trash2, RefreshCw, FolderOpen, Loader2, ChevronDown, User, FolderGit2, Terminal, Store, Search } from 'lucide-react';
+import { Sparkles, Trash2, RefreshCw, FolderOpen, Loader2, ChevronDown, User, FolderGit2, Terminal, Store, Search, Package } from 'lucide-react';
 import type { Skill } from '@/types/skill';
 
 export function SkillsSettings() {
     const { t } = useI18n();
     const {
         skills,
+        bundledSkills,
         personalSkills,
         claudeCodeSkills,
         codexSkills,
@@ -70,12 +71,19 @@ export function SkillsSettings() {
         [searchQuery]
     );
 
+    const filteredBundled = useMemo(() => filterSkills(bundledSkills), [filterSkills, bundledSkills]);
     const filteredPersonal = useMemo(() => filterSkills(personalSkills), [filterSkills, personalSkills]);
     const filteredClaudeCode = useMemo(() => filterSkills(claudeCodeSkills), [filterSkills, claudeCodeSkills]);
     const filteredCodex = useMemo(() => filterSkills(codexSkills), [filterSkills, codexSkills]);
     const filteredMarketplace = useMemo(() => filterSkills(marketplaceSkills), [filterSkills, marketplaceSkills]);
     const filteredProject = useMemo(() => filterSkills(projectSkills), [filterSkills, projectSkills]);
-    const totalFiltered = filteredPersonal.length + filteredClaudeCode.length + filteredCodex.length + filteredMarketplace.length + filteredProject.length;
+    const totalFiltered =
+        filteredBundled.length +
+        filteredPersonal.length +
+        filteredClaudeCode.length +
+        filteredCodex.length +
+        filteredMarketplace.length +
+        filteredProject.length;
 
     const handleDelete = async () => {
         if (!skillToDelete) return;
@@ -212,13 +220,27 @@ export function SkillsSettings() {
                     <p className="text-xs">{t('settings.skills.addSkillsHint')}</p>
                 </div>
             ) : (
-                <ScrollArea className="h-[500px] pr-4">
+                <OverflowContainer className="h-[500px] pr-4">
                     <div className="space-y-6">
                         {/* No results */}
                         {searchQuery && totalFiltered === 0 && (
                             <div className="text-center py-8 text-muted-foreground">
                                 <Search size={32} className="mx-auto mb-2 opacity-50" />
                                 <p className="text-sm">{t('settings.skills.noResults')}</p>
+                            </div>
+                        )}
+
+                        {/* Bundled Skills */}
+                        {filteredBundled.length > 0 && (
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                    <Package size={14} />
+                                    <span>{t('settings.skills.bundledSkills', 'Built-in Skills')}</span>
+                                    <Badge variant="secondary" className="text-xs">
+                                        {filteredBundled.length}
+                                    </Badge>
+                                </div>
+                                <div className="space-y-2">{filteredBundled.map(renderSkillCard)}</div>
                             </div>
                         )}
 
@@ -292,7 +314,7 @@ export function SkillsSettings() {
                             </div>
                         )}
                     </div>
-                </ScrollArea>
+                </OverflowContainer>
             )}
 
             {/* Delete Confirmation Dialog */}

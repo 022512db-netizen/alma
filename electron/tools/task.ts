@@ -1,25 +1,66 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { createTask, resumeTask, getTask, type SubagentType } from './taskManager';
+import { createTask, resumeTask, getTask, updateTaskMetadata, type SubagentType } from './taskManager';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './agentExecutor';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { coercedBoolean } from './utils';
+import { resolveManagedAgentProfile } from './managedAgents';
+import { DEFAULT_MANAGED_AGENT_PROFILES } from '../../src/lib/managedAgents';
+import { registerTaskCrewContext } from './agentCrewService';
 
-const taskInputSchema = z.object({
-    description: z.string().min(3).max(80).describe('A short (3-5 word) description of the task'),
-    prompt: z.string().min(1).describe('The task for the agent to perform. Should be clear and detailed so the agent can work autonomously.'),
-    subagent_type: z
-        .enum(['general-purpose', 'statusline-setup', 'Explore', 'Plan', 'alma-guide', 'alma-operator', 'coder'])
-        .describe('The type of specialized agent to use for this task'),
-    model: z
-        .string()
-        .optional()
-        .describe(
-            'Optional model to use for this agent. If not specified, inherits from parent. Prefer smaller models for quick, straightforward tasks to minimize cost and latency.'
-        ),
-    resume: z.string().optional().describe('Optional agent ID to resume from. If provided, the agent will continue from the previous execution transcript.'),
-    run_in_background: coercedBoolean().optional().describe('Set to true to run this agent in the background. Use TaskOutput to read the output later.'),
-});
+const taskInputSchema = z
+    .object({
+        description: z.string().min(3).max(80).describe('A short (3-5 word) description of the task'),
+        prompt: z.string().min(1).describe('The task for the agent to perform. Should be clear and detailed so the agent can work autonomously.'),
+        subagent_type: z
+            .enum(['general-purpose', 'statusline-setup', 'Explore', 'Plan', 'alma-guide', 'alma-operator', 'coder'])
+            .optional()
+            .describe('The type of specialized agent to use for this task. Optional when agent_id is provided.'),
+        agent_id: z
+            .string()
+            .optional()
+            .describe(
+                'Optional managed specialist agent ID, such as designer, product-manager, developer, researcher, or operator. When provided, Alma maps it to the configured execution mode and injects the specialist brief.'
+            ),
+        model: z
+            .string()
+            .optional()
+            .describe(
+                'Optional model to use for this agent. If not specified, inherits from parent. Prefer smaller models for quick, straightforward tasks to minimize cost and latency.'
+            ),
+        resume: z
+            .string()
+            .optional()
+            .describe('Optional agent ID to resume from. If provided, the agent will continue from the previous execution transcript.'),
+        run_in_background: coercedBoolean().optional().describe('Set to true to run this agent in the background. Use TaskOutput to read the output later.'),
+        handoff: z
+            .object({
+                goal: z.string().min(1).optional().describe('Why this agent is being engaged and what outcome it owns.'),
+                context: z.array(z.string().min(1)).optional().describe('Compact context bullets the receiving agent should know before acting.'),
+                constraints: z
+                    .array(z.string().min(1))
+                    .optional()
+                    .describe('Non-negotiable constraints such as deadlines, scope limits, or technical boundaries.'),
+                deliverable: z.string().min(1).optional().describe('The artifact or answer the receiving agent should return.'),
+                acceptanceCriteria: z.array(z.string().min(1)).optional().describe('Concrete checks that define a successful handoff completion.'),
+                artifactRefs: z.array(z.string().min(1)).optional().describe('Relevant file paths, URLs, IDs, or artifact handles to inspect.'),
+                writeBack: z
+                    .enum(['summary', 'artifact', 'decision', 'patch'])
+                    .optional()
+                    .describe('How the receiving agent should package the result for the caller.'),
+            })
+            .optional()
+            .describe('Optional structured handoff packet used for crew timeline and specialist collaboration.'),
+    })
+    .superRefine((value, ctx) => {
+        if (!value.subagent_type && !value.agent_id) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                message: 'Provide either subagent_type or agent_id.',
+                path: ['subagent_type'],
+            });
+        }
+    });
 
 const taskOutputSchema = z.object({
     taskId: z.string(),
@@ -31,9 +72,17 @@ const taskOutputSchema = z.object({
     message: z.string(),
 });
 
+const builtInManagedAgentsDescription = DEFAULT_MANAGED_AGENT_PROFILES.map(
+    profile => `- ${profile.id}: ${profile.name}. ${profile.summary} (execution mode: ${profile.executionMode})`
+).join('\n');
+
 const taskDescription = `Launch a new agent to handle complex, multi-step tasks autonomously.
 
 The Task tool launches specialized agents (subprocesses) that autonomously handle complex tasks. Each agent type has specific capabilities and tools available to it.
+
+You can invoke agents in two ways:
+- subagent_type: pick a raw execution lane such as coder or Plan
+- agent_id: pick a managed specialist profile configured in Alma; the runtime maps it to the right execution lane and injects the role brief
 
 Available agent types and the tools they have access to:
 - general-purpose: General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you. (Tools: *)
@@ -44,7 +93,10 @@ Available agent types and the tools they have access to:
 - coder: Use this agent to write, fix, or refactor code. This is your go-to agent for implementing bug fixes, adding features, and making code changes. It can read the codebase, make targeted edits, and verify changes by running tests or type-checks. Use this when the user asks you to fix a bug, implement a feature, or make any code modification. (Tools: Bash, Glob, Grep, Read, Edit, Write, Skill)
 - alma-operator: Use this agent to read or modify Alma's runtime configuration. This includes: (1) Reading current settings (language, theme, chat options, memory settings, etc.); (2) Updating settings; (3) Managing AI providers (list, create, update, delete, test connection); (4) Fetching available models from providers. **NOTE:** When users say "you" in requests like "Change your theme" or "Update your settings", they are referring to Alma (the app). The agent reads ~/.config/alma/api-spec.md for the actual API port. (Tools: Bash, Read)
 
-When using the Task tool, you must specify a subagent_type parameter to select which agent type to use.
+Built-in managed specialist agents:
+${builtInManagedAgentsDescription}
+
+When using the Task tool, you must specify either subagent_type or agent_id.
 
 When NOT to use the Task tool:
 - If you want to read a specific file path, use the Read or Glob tool instead of the Task tool, to find the match more quickly
@@ -55,6 +107,8 @@ When NOT to use the Task tool:
 
 Usage notes:
 - Always include a short description (3-5 words) summarizing what the agent will do
+- When delegating specialist-to-specialist work, prefer filling the handoff packet so the receiving agent gets a clear goal, constraints, and deliverable
+- For user-facing specialist work, prefer foreground execution so the user can watch the agent's progress stream inline. Use run_in_background only when concurrency matters more than live visibility, or when the user explicitly wants background work.
 - Launch multiple agents concurrently whenever possible, to maximize performance; to do that, use a single message with multiple tool uses
 - When the agent is done, it will return a single message back to you. The result returned by the agent is not visible to the user. To show the user the result, you should send a text message back to the user with a concise summary of the result.
 - You can optionally run agents in the background using the run_in_background parameter. When an agent runs in the background, you will need to use TaskOutput to retrieve its results once it's done. You can continue to work while background agents run - When you need their results to continue you can use TaskOutput in blocking mode to pause and wait for their results.
@@ -108,9 +162,16 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
     description: taskDescription,
     inputSchema: zodSchema(taskInputSchema),
     outputSchema: zodSchema(taskOutputSchema),
-    execute: async ({ description, prompt, subagent_type, model, resume, run_in_background }, options) => {
+    execute: async ({ description, prompt, subagent_type, agent_id, model, resume, run_in_background, handoff }, options) => {
         // Extract toolCallId from AI SDK options for parent-child linking
         const parentToolCallId = (options as { toolCallId?: string })?.toolCallId;
+        const managedAgent = agent_id ? resolveManagedAgentProfile(agent_id) : null;
+        if (agent_id && !managedAgent) {
+            throw new Error(`Managed agent "${agent_id}" is unavailable or disabled.`);
+        }
+
+        const effectiveSubagentType = (managedAgent?.executionMode || subagent_type) as SubagentType;
+        const effectiveModel = model || managedAgent?.model;
 
         let task;
 
@@ -122,16 +183,45 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
         }
 
         if (!task) {
-            task = createTask(description, prompt, subagent_type as SubagentType, model, undefined, run_in_background);
+            task = createTask(description, prompt, effectiveSubagentType, effectiveModel, undefined, run_in_background, {
+                agentProfileId: managedAgent?.id,
+                agentProfileName: managedAgent?.name,
+                agentExecutionMode: managedAgent?.executionMode as SubagentType | undefined,
+            });
         }
 
         // Get streaming context if available (needed for abort signal in both foreground and background)
         const subagentInfo = getSubagentExecutionInfo();
+        const crewContext = registerTaskCrewContext({
+            taskId: task.id,
+            threadId: subagentInfo?.threadId,
+            rootMessageId: subagentInfo?.parentMessageId,
+            description,
+            prompt,
+            agentId: managedAgent?.id || effectiveSubagentType,
+            agentName: managedAgent?.name || effectiveSubagentType,
+            executionMode: managedAgent?.executionMode || effectiveSubagentType,
+            model: effectiveModel,
+            handoff,
+        });
+
+        updateTaskMetadata(task.id, {
+            agentProfileId: managedAgent?.id || task.agentProfileId,
+            agentProfileName: managedAgent?.name || task.agentProfileName,
+            agentExecutionMode: (managedAgent?.executionMode as SubagentType | undefined) || task.agentExecutionMode,
+            missionId: crewContext.missionId,
+            runId: crewContext.runId,
+            handoffId: crewContext.handoffId,
+        });
 
         // If running in background, start the agent and return immediately
         if (run_in_background) {
             const started = executeAgentInBackgroundWithCurrentModel(task, {
+                threadId: subagentInfo?.threadId,
+                parentMessageId: subagentInfo?.parentMessageId,
+                parentToolCallId,
                 abortSignal: subagentInfo?.abortSignal,
+                onStreamProgress: subagentInfo?.onStreamProgress,
             });
             return {
                 taskId: task.id,

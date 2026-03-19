@@ -2,7 +2,7 @@ import { memo, useState, useCallback } from 'react';
 import useSWR from 'swr';
 import { Loader2, Wand2, Check, X, AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { Progress } from '@/components/ui/progress';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
@@ -155,7 +155,7 @@ export const ConflictResolutionPanel = memo(function ConflictResolutionPanel({ w
             </div>
 
             {/* Conflicts list */}
-            <ScrollArea className="flex-1 min-h-0">
+            <OverflowContainer className="flex-1 min-h-0">
                 <div className="p-3 space-y-2">
                     {conflicts.map(file => {
                         const resolution = resolvedFiles.get(file.path);
@@ -172,7 +172,7 @@ export const ConflictResolutionPanel = memo(function ConflictResolutionPanel({ w
                         );
                     })}
                 </div>
-            </ScrollArea>
+            </OverflowContainer>
 
             {/* Error message */}
             {error && (

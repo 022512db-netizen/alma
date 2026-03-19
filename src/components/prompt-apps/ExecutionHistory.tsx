@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useSafeNavigate } from '@/hooks/useSafeNavigate';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { useI18n } from '@/hooks';
 import { usePromptAppExecutions } from '@/hooks/usePromptAppExecutions';
 import { ExternalLink, RotateCcw, Trash2, Paperclip } from 'lucide-react';
@@ -93,7 +93,7 @@ export function ExecutionHistory({ open, onOpenChange, promptApp, onRerun, onNav
                     </DialogTitle>
                 </DialogHeader>
 
-                <ScrollArea className="flex-1 min-h-0">
+                <OverflowContainer className="flex-1 min-h-0">
                     {isLoading ? (
                         <div className="flex items-center justify-center py-8 text-muted-foreground">{t('common.loading') || 'Loading...'}</div>
                     ) : executions.length === 0 ? (
@@ -168,7 +168,7 @@ export function ExecutionHistory({ open, onOpenChange, promptApp, onRerun, onNav
                             ))}
                         </div>
                     )}
-                </ScrollArea>
+                </OverflowContainer>
             </DialogContent>
         </Dialog>
     );

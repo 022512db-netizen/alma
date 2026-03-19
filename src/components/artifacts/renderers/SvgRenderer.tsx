@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Artifact } from '@/types/artifact';
 import { AlertCircle, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 
 interface SvgRendererProps {
     artifact: Artifact;
@@ -65,7 +65,7 @@ export function SvgRenderer({ artifact }: SvgRendererProps) {
             </div>
 
             {/* SVG content */}
-            <ScrollArea className="flex-1 min-h-0">
+            <OverflowContainer className="flex-1 min-h-0">
                 <div className="flex items-center justify-center p-4 min-h-full">
                     <div
                         className="transition-transform duration-200"
@@ -73,7 +73,7 @@ export function SvgRenderer({ artifact }: SvgRendererProps) {
                         dangerouslySetInnerHTML={{ __html: sanitizedSvg }}
                     />
                 </div>
-            </ScrollArea>
+            </OverflowContainer>
         </div>
     );
 }

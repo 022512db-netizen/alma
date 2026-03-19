@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import type { Artifact } from '@/types/artifact';
 import { getDisplayLanguage } from '@/lib/artifactParser';
 import { highlightCode } from '@/lib/shikiHighlighter';
-import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { useTheme } from '@/hooks';
 
 interface CodeRendererProps {
@@ -168,7 +168,7 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
     const bgColor = isDark ? 'color-mix(in srgb, var(--muted) 30%, var(--background))' : 'color-mix(in srgb, var(--muted) 80%, var(--background))';
 
     return (
-        <ScrollArea className="h-full" ref={scrollContainerRef} style={{ backgroundColor: bgColor }}>
+        <OverflowContainer className="h-full" ref={scrollContainerRef} style={{ backgroundColor: bgColor }}>
             <div className="w-max min-w-full">
                 {rawLines.map((rawLine, lineIndex) => {
                     const hasHighlight = isHighlightValid && lineIndex < highlightedLines.length;
@@ -196,7 +196,6 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
                     );
                 })}
             </div>
-            <ScrollBar orientation="horizontal" />
-        </ScrollArea>
+        </OverflowContainer>
     );
 });

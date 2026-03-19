@@ -2,7 +2,7 @@ import { memo, useMemo, useState, useEffect } from 'react';
 import useSWR from 'swr';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { OverflowContainer } from '@/components/ui/overflow-container';
 import { X, Loader2 } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks/useTheme';
@@ -284,7 +284,7 @@ export const GitFileDiff = memo(function GitFileDiff({ workspaceId, filePath, st
                 </Button>
             </div>
 
-            <ScrollArea className="flex-1 min-h-0" scrollHorizontal>
+            <OverflowContainer className="flex-1 min-h-0">
                 <div className="text-xs font-mono">
                     {parsedDiff.chunks.map((chunk, chunkIndex) => (
                         <div key={chunkIndex}>
@@ -325,7 +325,7 @@ export const GitFileDiff = memo(function GitFileDiff({ workspaceId, filePath, st
                         </div>
                     ))}
                 </div>
-            </ScrollArea>
+            </OverflowContainer>
         </div>
     );
 });

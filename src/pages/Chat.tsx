@@ -6,6 +6,7 @@ import { useAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ConversationTimeline } from '@/components/ConversationTimeline';
 import { VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
+import { AgentCrewPanel } from '@/components/AgentCrewPanel';
 import { chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
 import type {
@@ -2237,6 +2238,12 @@ export function Chat({
 
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
+            {(currentThread.messages.length > 0 || currentThread.isGenerating) && (
+                <div className={cn('relative z-20 flex shrink-0 justify-end pb-2 pt-3', showFloatingArtifactBar ? 'pr-14' : 'pr-3')}>
+                    <AgentCrewPanel threadId={currentThread.id} />
+                </div>
+            )}
+
             {/* Virtualized message list */}
             <div
                 ref={messagesContainerRef}
