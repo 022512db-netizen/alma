@@ -1649,6 +1649,25 @@ export function Chat({
         virtualizedListRef.current?.scrollToBottom();
     }, []);
 
+    // Auto-scroll to bottom when new messages are added or footer content changes while followBottom is true
+    const prevMessageCountRef = useRef(visibleMessages.length);
+    const prevIsLoadingRef2 = useRef(localIsLoading);
+    useEffect(() => {
+        const prevCount = prevMessageCountRef.current;
+        const prevLoading = prevIsLoadingRef2.current;
+        prevMessageCountRef.current = visibleMessages.length;
+        prevIsLoadingRef2.current = localIsLoading;
+
+        const messagesAdded = visibleMessages.length > prevCount;
+        const loadingStarted = localIsLoading && !prevLoading;
+
+        if (followBottomRef.current && (messagesAdded || loadingStarted)) {
+            requestAnimationFrame(() => {
+                virtualizedListRef.current?.scrollToBottom(true);
+            });
+        }
+    }, [visibleMessages.length, localIsLoading]);
+
     // Scroll to a specific message (used by ConversationTimeline)
     const scrollToMessage = useCallback((messageId: string) => {
         virtualizedListRef.current?.scrollToMessage(messageId);

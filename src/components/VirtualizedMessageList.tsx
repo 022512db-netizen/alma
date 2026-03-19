@@ -201,11 +201,23 @@ export const VirtualizedMessageList = memo(
                 ref,
                 () => ({
                     scrollToBottom: (immediate = false) => {
-                        if (messages.length === 0) return;
-                        virtuaRef.current?.scrollToIndex(messages.length - 1, {
-                            align: 'end',
-                            smooth: !immediate,
-                        });
+                        const vlist = virtuaRef.current;
+                        if (messages.length === 0 || !vlist) return;
+                        if (immediate) {
+                            vlist.scrollTo(vlist.scrollSize);
+                        } else {
+                            vlist.scrollToIndex(messages.length - 1, {
+                                align: 'end',
+                                smooth: true,
+                            });
+                            // After smooth scroll to last message, ensure footer is also visible
+                            requestAnimationFrame(() => {
+                                const v = virtuaRef.current;
+                                if (v && v.scrollSize - v.scrollOffset - v.viewportSize > AT_BOTTOM_THRESHOLD) {
+                                    v.scrollTo(v.scrollSize);
+                                }
+                            });
+                        }
                         isAtBottomRef.current = true;
                         setIsAtBottom(true);
                     },
