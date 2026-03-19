@@ -2159,7 +2159,7 @@ Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 �
             formData.append('file', new Blob([audioBytes], { type: mimeType }), `voice.${ext}`);
             formData.append('model', 'whisper-1');
 
-            const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+            const resp = await networkFetch('https://api.openai.com/v1/audio/transcriptions', {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${apiKey}` },
                 body: formData,

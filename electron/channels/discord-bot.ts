@@ -6,8 +6,27 @@
  * Mirrors the TelegramBot pattern: receive messages, route to callbacks.
  */
 
-import { Client, GatewayIntentBits, Message, Partials, TextChannel, AttachmentBuilder } from 'discord.js';
+import { createRequire } from 'node:module';
 import * as fs from 'fs';
+import { networkFetch, getProxyUndiciDispatcher } from '../network';
+
+// discord.js is loaded lazily to allow ws-proxy-patch to run first.
+// Types are imported for type-checking only.
+import type { Client as ClientType, Message as MessageType, TextChannel as TextChannelType } from 'discord.js';
+type Client = ClientType;
+type Message = MessageType;
+type TextChannel = TextChannelType;
+
+// Lazy-load discord.js at runtime (after ws is patched for proxy support).
+// Must use createRequire since the bundle output is ESM where bare require() is unavailable.
+const require_ = createRequire(import.meta.url);
+let _discordJs: typeof import('discord.js') | null = null;
+function getDiscordJs(): typeof import('discord.js') {
+    if (!_discordJs) {
+        _discordJs = require_('discord.js');
+    }
+    return _discordJs!;
+}
 
 function botDebugLog(msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
@@ -121,15 +140,22 @@ export class DiscordBot {
         this.onCommand = opts.onCommand;
         this.onShouldRespond = opts.onShouldRespond;
 
-        this.client = new Client({
+        // discord.js is loaded lazily (via require) so that ws-proxy-patch can
+        // replace ws.WebSocket BEFORE @discordjs/ws captures it at import time.
+        const djs = getDiscordJs();
+        const proxyDispatcher = getProxyUndiciDispatcher();
+
+        this.client = new djs.Client({
             intents: [
-                GatewayIntentBits.Guilds,
-                GatewayIntentBits.GuildMessages,
-                GatewayIntentBits.MessageContent,
-                GatewayIntentBits.DirectMessages,
-                GatewayIntentBits.GuildMessageReactions,
+                djs.GatewayIntentBits.Guilds,
+                djs.GatewayIntentBits.GuildMessages,
+                djs.GatewayIntentBits.MessageContent,
+                djs.GatewayIntentBits.DirectMessages,
+                djs.GatewayIntentBits.GuildMessageReactions,
             ],
-            partials: [Partials.Channel, Partials.Message],
+            partials: [djs.Partials.Channel, djs.Partials.Message],
+            // Apply proxy to REST API calls (undici Dispatcher)
+            rest: proxyDispatcher ? { agent: proxyDispatcher as any } : undefined,
         });
 
         this.loadState();
@@ -141,6 +167,13 @@ export class DiscordBot {
             this.botId = this.client.user?.id || null;
             this.botUsername = this.client.user?.username || null;
             console.log(`[DiscordBot] Logged in as ${this.client.user?.tag} (ID: ${this.botId})`);
+
+            // Set bot presence to online
+            const djs = getDiscordJs();
+            this.client.user?.setPresence({
+                status: 'online',
+                activities: [{ name: 'Alma', type: djs.ActivityType.Playing }],
+            });
         });
 
         this.client.on('messageCreate', msg => {
@@ -218,7 +251,7 @@ export class DiscordBot {
 
         for (const attachment of Array.from(msg.attachments.values())) {
             try {
-                const resp = await fetch(attachment.url);
+                const resp = await networkFetch(attachment.url);
                 const buffer = Buffer.from(await resp.arrayBuffer());
                 const ext = path.extname(attachment.name || 'file') || '.bin';
                 const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(ext);
@@ -320,7 +353,7 @@ export class DiscordBot {
                             const ext = path.extname(attachment.name || 'file') || '.bin';
                             const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(ext);
                             if (isImage) {
-                                const resp = await fetch(attachment.url);
+                                const resp = await networkFetch(attachment.url);
                                 const buffer = Buffer.from(await resp.arrayBuffer());
                                 const localPath = path.join(mediaDir, `discord_ref_${channelId}_${Date.now()}${ext}`);
                                 fs.writeFileSync(localPath, buffer);
@@ -624,7 +657,7 @@ export class DiscordBot {
             const channel = await this.client.channels.fetch(channelId);
             if (!channel || !('send' in channel)) return null;
 
-            const attachment = new AttachmentBuilder(filePath);
+            const attachment = new (getDiscordJs().AttachmentBuilder)(filePath);
             const sent = await (channel as TextChannel).send({
                 content: caption || undefined,
                 files: [attachment],
@@ -642,7 +675,7 @@ export class DiscordBot {
             const channel = await this.client.channels.fetch(channelId);
             if (!channel || !('send' in channel)) return null;
 
-            const attachment = new AttachmentBuilder(filePath);
+            const attachment = new (getDiscordJs().AttachmentBuilder)(filePath);
             const sent = await (channel as TextChannel).send({
                 content: caption || undefined,
                 files: [attachment],

@@ -2,6 +2,9 @@ import { databaseService } from './database-sqlite';
 import { Agent, ProxyAgent, buildConnector, type Dispatcher } from 'undici';
 import * as dns from 'dns';
 import { SocksClient } from 'socks';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { SocksProxyAgent } from 'socks-proxy-agent';
+import type { Agent as HttpAgent } from 'http';
 
 export type ProxyType = 'http' | 'https' | 'socks5';
 
@@ -219,6 +222,36 @@ function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     }
 
     return cachedProxyDispatcher;
+}
+
+/**
+ * Get the undici proxy Dispatcher for use with discord.js REST client.
+ * Returns undefined if proxy is not enabled.
+ */
+export function getProxyUndiciDispatcher(): Dispatcher | undefined {
+    const settings = getNetworkSettings();
+    return getProxyDispatcher(settings);
+}
+
+/**
+ * Create a Node.js http.Agent for the configured proxy.
+ * Used by libraries (like ws) that need a standard Node.js agent for proxy support.
+ * Returns undefined if proxy is not enabled.
+ */
+export function getProxyNodeAgent(): HttpAgent | undefined {
+    const settings = getNetworkSettings();
+    const proxy = settings.proxy;
+    if (!proxy.enabled || !proxy.host || !proxy.port) {
+        return undefined;
+    }
+
+    if (proxy.type === 'socks5') {
+        const auth = proxy.username ? `${proxy.username}:${proxy.password || ''}` : undefined;
+        return new SocksProxyAgent(`socks5://${auth ? auth + '@' : ''}${proxy.host}:${proxy.port}`);
+    }
+
+    const proxyUrl = buildProxyUrl(proxy);
+    return new HttpsProxyAgent(proxyUrl);
 }
 
 const baseFetch: typeof fetch = globalThis.fetch.bind(globalThis);

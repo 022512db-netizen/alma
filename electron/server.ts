@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+// Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
+import './ws-proxy-patch';
 import express from 'express';
 import fs from 'fs';
 import os from 'os';
