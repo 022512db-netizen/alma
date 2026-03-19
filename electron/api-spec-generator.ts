@@ -338,6 +338,25 @@ interface AppSettings {
     };
   };
 
+  agents: {
+    enabled: boolean;
+    allowSubagentDelegation: boolean;
+    profiles: Array<{
+      id: string;
+      name: string;
+      category: 'design' | 'product' | 'engineering' | 'research' | 'operations' | 'custom';
+      executionMode: 'general-purpose' | 'statusline-setup' | 'Explore' | 'Plan' | 'alma-guide' | 'alma-operator' | 'coder';
+      enabled: boolean;
+      builtIn: boolean;
+      color: string;
+      summary: string;
+      focus: string[];
+      delegatesTo: string[];
+      prompt: string;
+      model?: string;  // Format: "providerId:modelId"
+    }>;
+  };
+
   ui: {
     fontSize: number;
     density: 'compact' | 'comfortable' | 'spacious';

@@ -1,5 +1,5 @@
 import { useMemo, memo, useCallback } from 'react';
-import { Wand2, User, FolderGit2, Terminal, Store } from 'lucide-react';
+import { Wand2, User, FolderGit2, Terminal, Store, Package } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 import { Action } from '@/components/ai-elements/actions';
@@ -55,12 +55,13 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
 
     // Group skills by source
     const groupedSkills = useMemo(() => {
+        const bundled = enabledSkills.filter(s => s.source === 'bundled');
         const personal = enabledSkills.filter(s => s.source === 'personal');
         const claudeCode = enabledSkills.filter(s => s.source === 'claude-code');
         const codex = enabledSkills.filter(s => s.source === 'codex');
         const marketplace = enabledSkills.filter(s => s.source === 'marketplace');
         const project = enabledSkills.filter(s => s.source === 'project');
-        return { personal, claudeCode, codex, marketplace, project };
+        return { bundled, personal, claudeCode, codex, marketplace, project };
     }, [enabledSkills]);
 
     const renderSkillItem = (skill: Skill) => {
@@ -164,6 +165,17 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
 
                 <div className="max-h-[300px] overflow-y-auto p-2">
                     <AnimatePresence mode="popLayout">
+                        {/* Bundled Skills */}
+                        {groupedSkills.bundled.length > 0 && (
+                            <div key="group-bundled" className="mb-2">
+                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                    <Package size={12} />
+                                    <span>{t('chat.skills.bundled', 'Built-in')}</span>
+                                </div>
+                                {groupedSkills.bundled.map(renderSkillItem)}
+                            </div>
+                        )}
+
                         {/* Personal Skills */}
                         {groupedSkills.personal.length > 0 && (
                             <div key="group-personal" className="mb-2">

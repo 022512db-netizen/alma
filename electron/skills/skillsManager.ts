@@ -21,7 +21,7 @@ export interface SkillMetadata {
 }
 
 // Skill source types
-export type SkillSource = 'personal' | 'project' | 'claude-code' | 'codex' | 'marketplace';
+export type SkillSource = 'personal' | 'project' | 'claude-code' | 'codex' | 'marketplace' | 'bundled';
 
 // Claude Code installed plugins JSON structure
 interface InstalledPluginsJson {
@@ -345,10 +345,14 @@ class SkillsManager {
 
         console.log('[Skills] Loading skills...', workspacePath ? `workspace: ${workspacePath}` : '(no workspace)');
 
-        // Install bundled skills for built-in defaults.
-        // IMPORTANT: Do not overwrite user skills that share the same directory name.
-        // Users should be able to customize a built-in skill by editing their copy.
-        await this.installBundledSkills({ overwriteExisting: false });
+        // Scan bundled skills directly from their source directory (read-only, always up to date)
+        const bundledSkills = await this.scanBundledSkills();
+        console.log(`[Skills] Found ${bundledSkills.length} bundled skills`);
+
+        // Migration: remove old bundled skill copies from personal directory.
+        // Previously bundled skills were copied into ~/.config/alma/skills/, which mixed
+        // them with user skills and prevented bundled updates from taking effect.
+        await this.cleanupLegacyBundledSkills(bundledSkills);
 
         // Scan personal skills
         const personalSkills = await this.scanSkillsDirectory(this.personalSkillsPath, 'personal');
@@ -378,9 +382,12 @@ class SkillsManager {
             console.log(`[Skills] Found ${projectSkills.length} project skills`);
         }
 
-        // Combine all filesystem skills (dedupe by name, prefer personal > claude-code > codex > agent > marketplace > project)
+        // Combine all filesystem skills (dedupe by name, prefer personal > claude-code > codex > agent > marketplace > project > bundled)
         const skillsByName = new Map<string, FileSystemSkill>();
         // Add in reverse priority order so higher priority overwrites
+        for (const skill of bundledSkills) {
+            skillsByName.set(skill.name.toLowerCase(), skill);
+        }
         for (const skill of projectSkills) {
             skillsByName.set(skill.name.toLowerCase(), skill);
         }
@@ -593,98 +600,142 @@ class SkillsManager {
     }
 
     /**
-     * Install bundled skills to personal skills directory (only if not already present).
-     * Called on startup to ensure built-in skills are available out of the box.
+     * Resolve the bundled skills directory path.
+     * Bundled skills are read-only and always up to date with the app version.
      */
-    async installBundledSkills(options?: { overwriteExisting?: boolean }): Promise<void> {
+    private async resolveBundledSkillsDir(): Promise<string | null> {
+        const bundledPaths = [
+            // Production: extraResources path (electron-builder copies here)
+            path.join(process.resourcesPath || '', 'bundled-skills'),
+            // Dev: relative to __dirname (out/main/) → source
+            path.join(__dirname, 'bundled'),
+            path.join(__dirname, '..', 'skills', 'bundled'),
+            path.join(__dirname, '..', '..', 'electron', 'skills', 'bundled'),
+            path.join(app.getAppPath(), 'electron', 'skills', 'bundled'),
+            path.join(app.getAppPath(), '..', 'electron', 'skills', 'bundled'),
+        ];
+
+        for (const p of bundledPaths) {
+            try {
+                await fsp.access(p);
+                return p;
+            } catch {
+                // not found, try next
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Scan bundled skills directly from their source directory.
+     * These are read-only, always reflect the current app version, and cannot be
+     * modified by users. Users can override a bundled skill by placing a skill
+     * with the same name in their personal skills directory.
+     */
+    private async scanBundledSkills(): Promise<FileSystemSkill[]> {
+        const bundledDir = await this.resolveBundledSkillsDir();
+        if (!bundledDir) {
+            console.log('[Skills] No bundled skills directory found');
+            return [];
+        }
+        return this.scanSkillsDirectory(bundledDir, 'bundled');
+    }
+
+    /** Marker file path for the one-time bundled skills migration. */
+    private get bundledMigrationMarkerPath(): string {
+        return path.join(this.personalSkillsPath, '.bundled-skills-migrated');
+    }
+
+    /**
+     * ONE-TIME migration: remove old bundled skill copies from the personal directory.
+     *
+     * Safety guarantees:
+     * - Runs at most ONCE. A marker file is written on completion; subsequent calls are no-ops.
+     * - Only examines personal skills whose **directory name** exactly matches a known
+     *   bundled skill's directory name (case-insensitive).
+     * - Only deletes if the personal SKILL.md content is **byte-for-byte identical** to the
+     *   bundled SKILL.md (after trimming whitespace), OR identical after stripping the legacy
+     *   `always-inject:` line that old copies may contain.
+     * - If the content differs in any other way, the skill is assumed to be user-customized
+     *   and is left untouched.
+     */
+    private async cleanupLegacyBundledSkills(bundledSkills: FileSystemSkill[]): Promise<void> {
+        // Check marker — never run twice
         try {
-            this.ensurePersonalSkillsDir();
+            await fsp.access(this.bundledMigrationMarkerPath);
+            return; // Already migrated
+        } catch {
+            // Marker doesn't exist — proceed with migration
+        }
 
-            // Bundled skills are in electron/skills/bundled/ (dev) or resources path (prod)
-            const bundledPaths = [
-                // Production: extraResources path (electron-builder copies here)
-                path.join(process.resourcesPath || '', 'bundled-skills'),
-                // Dev: relative to __dirname (out/main/) → source
-                path.join(__dirname, 'bundled'),
-                path.join(__dirname, '..', 'skills', 'bundled'),
-                path.join(__dirname, '..', '..', 'electron', 'skills', 'bundled'),
-                path.join(app.getAppPath(), 'electron', 'skills', 'bundled'),
-                path.join(app.getAppPath(), '..', 'electron', 'skills', 'bundled'),
-            ];
-            // Resolved at runtime from __dirname or app.getAppPath()
+        // Build a map of bundled directory-name → bundled SKILL.md path
+        const bundledByDirName = new Map<string, string>();
+        for (const skill of bundledSkills) {
+            const dirName = path.basename(skill.path).toLowerCase();
+            bundledByDirName.set(dirName, path.join(skill.path, 'SKILL.md'));
+        }
+        if (bundledByDirName.size === 0) {
+            // No bundled skills found (path resolution issue?) — do NOT write marker,
+            // so migration can retry next time when bundled dir is available.
+            return;
+        }
 
-            let bundledDir: string | null = null;
-            for (const p of bundledPaths) {
-                try {
-                    await fsp.access(p);
-                    bundledDir = p;
-                    break;
-                } catch {
-                    // not found, try next
-                }
-            }
-
-            if (!bundledDir) {
-                console.log('[Skills] No bundled skills directory found');
-                return;
-            }
-
-            const entries = await fsp.readdir(bundledDir, { withFileTypes: true });
-            let installed = 0;
-
-            const overwriteExisting = options?.overwriteExisting ?? true;
-
+        let removed = 0;
+        try {
+            const entries = await fsp.readdir(this.personalSkillsPath, { withFileTypes: true });
             for (const entry of entries) {
                 if (!entry.isDirectory()) continue;
+                const dirName = entry.name.toLowerCase();
 
-                const skillName = entry.name;
-                const destDir = path.join(this.personalSkillsPath, skillName);
-                const sourceSkillMd = path.join(bundledDir, skillName, 'SKILL.md');
+                // Only look at directories that exactly match a bundled skill name
+                const bundledSkillMdPath = bundledByDirName.get(dirName);
+                if (!bundledSkillMdPath) continue;
 
-                // Skip if no SKILL.md in source
+                const personalSkillMdPath = path.join(this.personalSkillsPath, entry.name, 'SKILL.md');
                 try {
-                    await fsp.access(sourceSkillMd);
-                } catch {
-                    continue;
-                }
+                    const [personalContent, bundledContent] = await Promise.all([
+                        fsp.readFile(personalSkillMdPath, 'utf-8'),
+                        fsp.readFile(bundledSkillMdPath, 'utf-8'),
+                    ]);
 
-                // Default behavior (historical): keep bundled skills synced.
-                // New behavior when overwriteExisting=false: only install missing skills.
-                let destExists = false;
-                try {
-                    await fsp.access(destDir);
-                    destExists = true;
-                } catch {
-                    /* doesn't exist */
-                }
+                    const pTrimmed = personalContent.trim();
+                    const bTrimmed = bundledContent.trim();
 
-                if (destExists) {
-                    if (!overwriteExisting) continue;
+                    // Exact match → safe to remove
+                    let isLegacyCopy = pTrimmed === bTrimmed;
 
-                    const destSkillMd = path.join(destDir, 'SKILL.md');
-                    try {
-                        const [srcContent, dstContent] = await Promise.all([fsp.readFile(sourceSkillMd, 'utf-8'), fsp.readFile(destSkillMd, 'utf-8')]);
-                        if (srcContent === dstContent) continue; // Already up to date
-                    } catch {
-                        // dest SKILL.md doesn't exist, proceed with copy
+                    // Also match if the only difference is a legacy `always-inject:` line
+                    if (!isLegacyCopy) {
+                        const stripAlwaysInject = (s: string) => s.replace(/^always-inject:.*\n?/m, '').trim();
+                        isLegacyCopy = stripAlwaysInject(pTrimmed) === stripAlwaysInject(bTrimmed);
                     }
-                    // Content differs — update
-                    this.copyDirSync(path.join(bundledDir, skillName), destDir);
-                    installed++;
-                    console.log(`[Skills] Updated bundled skill: ${skillName}`);
-                } else {
-                    // First install
-                    this.copyDirSync(path.join(bundledDir, skillName), destDir);
-                    installed++;
-                    console.log(`[Skills] Installed bundled skill: ${skillName}`);
+
+                    if (isLegacyCopy) {
+                        const dirToRemove = path.join(this.personalSkillsPath, entry.name);
+                        fs.rmSync(dirToRemove, { recursive: true, force: true });
+                        removed++;
+                        console.log(`[Skills] Removed legacy bundled skill copy: ${entry.name}`);
+                    }
+                } catch {
+                    // Can't read one of the files — skip this skill, don't risk it
                 }
             }
+        } catch {
+            // Personal dir doesn't exist — nothing to clean
+        }
 
-            if (installed > 0) {
-                console.log(`[Skills] Installed ${installed} bundled skills`);
-            }
+        // Write marker so this never runs again
+        try {
+            this.ensurePersonalSkillsDir();
+            await fsp.writeFile(this.bundledMigrationMarkerPath, `Migration completed at ${new Date().toISOString()}\nRemoved ${removed} legacy copies.\n`);
         } catch (error) {
-            console.error('[Skills] Error installing bundled skills:', error);
+            console.error('[Skills] Failed to write migration marker:', error);
+        }
+
+        if (removed > 0) {
+            console.log(`[Skills] One-time migration: cleaned up ${removed} legacy bundled skill copies`);
+        } else {
+            console.log('[Skills] One-time migration: no legacy copies to clean up');
         }
     }
 

@@ -1,7 +1,6 @@
 ---
 name: skill-search
 description: Search and install new skills to extend your capabilities. Use when you encounter a task beyond your current skills.
-always-inject: true
 allowed-tools:
   - Bash
 ---
