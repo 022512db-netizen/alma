@@ -40,17 +40,27 @@ const taskInputSchema = z
                 constraints: z
                     .array(z.string().min(1))
                     .optional()
-                    .describe('Non-negotiable constraints such as deadlines, scope limits, or technical boundaries.'),
+                    .describe(
+                        'Non-negotiable constraints such as deadlines, scope limits, or technical boundaries. Use a real JSON array like ["..."], not a quoted JSON string.'
+                    ),
                 deliverable: z.string().min(1).optional().describe('The artifact or answer the receiving agent should return.'),
-                acceptanceCriteria: z.array(z.string().min(1)).optional().describe('Concrete checks that define a successful handoff completion.'),
-                artifactRefs: z.array(z.string().min(1)).optional().describe('Relevant file paths, URLs, IDs, or artifact handles to inspect.'),
+                acceptanceCriteria: z
+                    .array(z.string().min(1))
+                    .optional()
+                    .describe('Concrete checks that define a successful handoff completion. Use a real JSON array like ["..."], not a quoted JSON string.'),
+                artifactRefs: z
+                    .array(z.string().min(1))
+                    .optional()
+                    .describe('Relevant file paths, URLs, IDs, or artifact handles to inspect. Use a real JSON array like ["..."], not a quoted JSON string.'),
                 writeBack: z
                     .enum(['summary', 'artifact', 'decision', 'patch'])
                     .optional()
                     .describe('How the receiving agent should package the result for the caller.'),
             })
             .optional()
-            .describe('Optional structured handoff packet used for crew timeline and specialist collaboration.'),
+            .describe(
+                'Optional structured handoff packet used for crew timeline and specialist collaboration. Must be a plain JSON object. Never use XML/HTML tags such as <parameter name="goal">...</parameter>.'
+            ),
     })
     .superRefine((value, ctx) => {
         if (!value.subagent_type && !value.agent_id) {
@@ -108,6 +118,7 @@ When NOT to use the Task tool:
 Usage notes:
 - Always include a short description (3-5 words) summarizing what the agent will do
 - When delegating specialist-to-specialist work, prefer filling the handoff packet so the receiving agent gets a clear goal, constraints, and deliverable
+- handoff must be literal JSON. Never emit placeholder syntax like <parameter name="goal">...</parameter>, and never wrap arrays such as constraints in quotes
 - For user-facing specialist work, prefer foreground execution so the user can watch the agent's progress stream inline. Use run_in_background only when concurrency matters more than live visibility, or when the user explicitly wants background work.
 - Launch multiple agents concurrently whenever possible, to maximize performance; to do that, use a single message with multiple tool uses
 - When the agent is done, it will return a single message back to you. The result returned by the agent is not visible to the user. To show the user the result, you should send a text message back to the user with a concise summary of the result.
@@ -120,6 +131,19 @@ Usage notes:
 - Clearly tell the agent whether you expect it to write code or just to do research (search, file reads, web fetches, etc.), since it is not aware of the user's intent
 - If the agent description mentions that it should be used proactively, then you should try your best to use it without the user having to ask for it first. Use your judgement.
 - If the user specifies that they want you to run agents "in parallel", you MUST send a single message with multiple Task tool use content blocks. For example, if you need to launch both a code-reviewer agent and a test-runner agent in parallel, send a single message with both tool calls.
+
+Valid handoff example:
+{
+  "agent_id": "product-manager",
+  "description": "Plan blog system",
+  "prompt": "Create an MVP development plan for a blog system.",
+  "handoff": {
+    "goal": "Produce the initial development plan.",
+    "deliverable": "A structured plan with scope, phases, and acceptance criteria.",
+    "constraints": ["MVP first", "Frontend/backend separation", "Include database and deployment considerations"],
+    "writeBack": "artifact"
+  }
+}
 
 Example usage:
 
