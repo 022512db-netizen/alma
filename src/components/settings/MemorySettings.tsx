@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { Card } from '@/components/ui/card';
 import { Slider } from '@/components/ui/slider';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -97,13 +96,6 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const [embeddingDownload, setEmbeddingDownload] = useState<LocalEmbeddingProgress | null>(null);
     const wsRef = useRef<WebSocket | null>(null);
     const memoryListRef = useRef<HTMLDivElement>(null);
-
-    const memoryVirtualizer = useVirtualizer({
-        count: totalMemories || memories.length,
-        getScrollElement: () => memoryListRef.current,
-        estimateSize: () => 80,
-        overscan: 5,
-    });
 
     // Confirmation dialog state
     const [showEmbeddingChangeDialog, setShowEmbeddingChangeDialog] = useState(false);
@@ -906,156 +898,131 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                             </div>
                         ) : (
                             <>
-                                <div ref={memoryListRef} className="max-h-[400px] overflow-y-auto">
-                                    <div
-                                        style={{
-                                            height: `${memoryVirtualizer.getTotalSize()}px`,
-                                            width: '100%',
-                                            position: 'relative',
-                                        }}
-                                    >
-                                        {memoryVirtualizer.getVirtualItems().map(virtualRow => {
-                                            const memory = memories[virtualRow.index];
-                                            return (
-                                                <div
-                                                    key={memory.id}
-                                                    data-index={virtualRow.index}
-                                                    ref={memoryVirtualizer.measureElement}
-                                                    style={{
-                                                        position: 'absolute',
-                                                        top: 0,
-                                                        left: 0,
-                                                        width: '100%',
-                                                        transform: `translateY(${virtualRow.start}px)`,
-                                                    }}
-                                                >
-                                                    <div className="p-4 mb-3 bg-gray-50 dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
-                                                        {editingMemoryId === memory.id ? (
-                                                            <div className="space-y-3">
-                                                                <Textarea
-                                                                    value={editingContent}
-                                                                    onChange={e => setEditingContent(e.target.value)}
-                                                                    className="min-h-[80px]"
-                                                                />
-                                                                <div className="flex gap-2 justify-end">
-                                                                    <Button variant="ghost" size="sm" onClick={cancelEditing}>
-                                                                        <X className="w-4 h-4" />
-                                                                    </Button>
-                                                                    <Button size="sm" onClick={() => handleUpdateMemory(memory.id)}>
-                                                                        <Check className="w-4 h-4" />
-                                                                    </Button>
-                                                                </div>
-                                                            </div>
-                                                        ) : (
-                                                            <>
-                                                                <div className="flex justify-between items-start mb-2">
-                                                                    <p className="text-sm flex-1 pr-4">{memory.content}</p>
-                                                                    <div className="flex gap-1">
-                                                                        <Button
-                                                                            variant="ghost"
-                                                                            size="sm"
-                                                                            onClick={() => startEditing(memory)}
-                                                                            className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
-                                                                        >
-                                                                            <Edit2 className="w-4 h-4" />
-                                                                        </Button>
-                                                                        <Button
-                                                                            variant="ghost"
-                                                                            size="sm"
-                                                                            onClick={() => handleDeleteMemory(memory.id)}
-                                                                            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-                                                                        >
-                                                                            <Trash2 className="w-4 h-4" />
-                                                                        </Button>
-                                                                    </div>
-                                                                </div>
-                                                                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                                                    <span className="px-2 py-0.5 rounded border border-border/60 text-muted-foreground">
-                                                                        {memory.metadata.source === 'auto'
-                                                                            ? t('settings.memory.auto')
-                                                                            : t('settings.memory.manual')}
-                                                                    </span>
-                                                                    <Tooltip>
-                                                                        <TooltipTrigger asChild>
-                                                                            <span
-                                                                                className={`flex items-center gap-1 px-2 py-0.5 rounded border cursor-help ${
-                                                                                    memory.metadata.durability === 'temporary'
-                                                                                        ? 'border-stone-200/50 dark:border-stone-700/40 text-stone-400 dark:text-stone-500 bg-stone-50/30 dark:bg-stone-800/20'
-                                                                                        : 'border-slate-200/50 dark:border-slate-700/40 text-slate-400 dark:text-slate-500 bg-slate-50/30 dark:bg-slate-800/20'
-                                                                                }`}
-                                                                            >
-                                                                                {memory.metadata.durability === 'temporary' ? (
-                                                                                    <Clock className="w-3 h-3" />
-                                                                                ) : (
-                                                                                    <Infinity className="w-3 h-3" />
-                                                                                )}
-                                                                                {memory.metadata.durability === 'temporary'
-                                                                                    ? t('settings.memory.temporary')
-                                                                                    : t('settings.memory.permanent')}
-                                                                            </span>
-                                                                        </TooltipTrigger>
-                                                                        <TooltipContent>
-                                                                            {memory.metadata.durability === 'temporary'
-                                                                                ? t('settings.memory.temporaryDesc')
-                                                                                : t('settings.memory.permanentDesc')}
-                                                                        </TooltipContent>
-                                                                    </Tooltip>
-                                                                    <span>{formatDate(memory.createdAt)}</span>
-                                                                    {memory.metadata.accessCount && memory.metadata.accessCount > 0 && (
-                                                                        <span>
-                                                                            {t('settings.memory.accessedTimes', { count: memory.metadata.accessCount })}
-                                                                        </span>
-                                                                    )}
-                                                                    {(memory.threadId || memory.messageId) && (
-                                                                        <Tooltip>
-                                                                            <TooltipTrigger asChild>
-                                                                                <span className="flex items-center gap-1 px-2 py-0.5 rounded border border-border/60 text-muted-foreground cursor-help">
-                                                                                    <MessageSquare className="w-3 h-3" />
-                                                                                    {t('settings.memory.fromChat')}
-                                                                                    {memory.threadId && (
-                                                                                        <span className="font-mono text-[10px] opacity-70">
-                                                                                            #{memory.threadId.slice(-6)}
-                                                                                        </span>
-                                                                                    )}
-                                                                                </span>
-                                                                            </TooltipTrigger>
-                                                                            <TooltipContent>
-                                                                                <div className="space-y-1.5 text-xs">
-                                                                                    {memory.threadId && (
-                                                                                        <div className="flex items-center gap-2">
-                                                                                            <span className="text-muted-foreground">Thread:</span>
-                                                                                            <button
-                                                                                                onClick={() => navigateToThread(memory.threadId!)}
-                                                                                                className="text-foreground hover:underline truncate max-w-[180px]"
-                                                                                            >
-                                                                                                {threadsMap.get(memory.threadId)?.title || memory.threadId}
-                                                                                            </button>
-                                                                                        </div>
-                                                                                    )}
-                                                                                    {memory.messageId && (
-                                                                                        <div className="flex items-center gap-2">
-                                                                                            <span className="text-muted-foreground">Message:</span>
-                                                                                            <button
-                                                                                                onClick={() =>
-                                                                                                    memory.threadId && navigateToThread(memory.threadId)
-                                                                                                }
-                                                                                                className="font-mono text-[10px] text-foreground hover:underline"
-                                                                                            >
-                                                                                                #{memory.messageId.slice(-8)}
-                                                                                            </button>
-                                                                                        </div>
-                                                                                    )}
-                                                                                </div>
-                                                                            </TooltipContent>
-                                                                        </Tooltip>
-                                                                    )}
-                                                                </div>
-                                                            </>
-                                                        )}
+                                <div ref={memoryListRef}>
+                                    <div className="space-y-3">
+                                        {memories.map(memory => (
+                                            <div
+                                                key={memory.id}
+                                                className="p-4 bg-gray-50 dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700"
+                                            >
+                                                {editingMemoryId === memory.id ? (
+                                                    <div className="space-y-3">
+                                                        <Textarea
+                                                            value={editingContent}
+                                                            onChange={e => setEditingContent(e.target.value)}
+                                                            className="min-h-[80px]"
+                                                        />
+                                                        <div className="flex gap-2 justify-end">
+                                                            <Button variant="ghost" size="sm" onClick={cancelEditing}>
+                                                                <X className="w-4 h-4" />
+                                                            </Button>
+                                                            <Button size="sm" onClick={() => handleUpdateMemory(memory.id)}>
+                                                                <Check className="w-4 h-4" />
+                                                            </Button>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            );
-                                        })}
+                                                ) : (
+                                                    <>
+                                                        <div className="flex justify-between items-start mb-2">
+                                                            <p className="text-sm flex-1 pr-4">{memory.content}</p>
+                                                            <div className="flex gap-1">
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    onClick={() => startEditing(memory)}
+                                                                    className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+                                                                >
+                                                                    <Edit2 className="w-4 h-4" />
+                                                                </Button>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    onClick={() => handleDeleteMemory(memory.id)}
+                                                                    className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                                                                >
+                                                                    <Trash2 className="w-4 h-4" />
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                                            <span className="px-2 py-0.5 rounded border border-border/60 text-muted-foreground">
+                                                                {memory.metadata.source === 'auto' ? t('settings.memory.auto') : t('settings.memory.manual')}
+                                                            </span>
+                                                            <Tooltip>
+                                                                <TooltipTrigger asChild>
+                                                                    <span
+                                                                        className={`flex items-center gap-1 px-2 py-0.5 rounded border cursor-help ${
+                                                                            memory.metadata.durability === 'temporary'
+                                                                                ? 'border-stone-200/50 dark:border-stone-700/40 text-stone-400 dark:text-stone-500 bg-stone-50/30 dark:bg-stone-800/20'
+                                                                                : 'border-slate-200/50 dark:border-slate-700/40 text-slate-400 dark:text-slate-500 bg-slate-50/30 dark:bg-slate-800/20'
+                                                                        }`}
+                                                                    >
+                                                                        {memory.metadata.durability === 'temporary' ? (
+                                                                            <Clock className="w-3 h-3" />
+                                                                        ) : (
+                                                                            <Infinity className="w-3 h-3" />
+                                                                        )}
+                                                                        {memory.metadata.durability === 'temporary'
+                                                                            ? t('settings.memory.temporary')
+                                                                            : t('settings.memory.permanent')}
+                                                                    </span>
+                                                                </TooltipTrigger>
+                                                                <TooltipContent>
+                                                                    {memory.metadata.durability === 'temporary'
+                                                                        ? t('settings.memory.temporaryDesc')
+                                                                        : t('settings.memory.permanentDesc')}
+                                                                </TooltipContent>
+                                                            </Tooltip>
+                                                            <span>{formatDate(memory.createdAt)}</span>
+                                                            {memory.metadata.accessCount && memory.metadata.accessCount > 0 && (
+                                                                <span>{t('settings.memory.accessedTimes', { count: memory.metadata.accessCount })}</span>
+                                                            )}
+                                                            {(memory.threadId || memory.messageId) && (
+                                                                <Tooltip>
+                                                                    <TooltipTrigger asChild>
+                                                                        <span className="flex items-center gap-1 px-2 py-0.5 rounded border border-border/60 text-muted-foreground cursor-help">
+                                                                            <MessageSquare className="w-3 h-3" />
+                                                                            {t('settings.memory.fromChat')}
+                                                                            {memory.threadId && (
+                                                                                <span className="font-mono text-[10px] opacity-70">
+                                                                                    #{memory.threadId.slice(-6)}
+                                                                                </span>
+                                                                            )}
+                                                                        </span>
+                                                                    </TooltipTrigger>
+                                                                    <TooltipContent>
+                                                                        <div className="space-y-1.5 text-xs">
+                                                                            {memory.threadId && (
+                                                                                <div className="flex items-center gap-2">
+                                                                                    <span className="text-muted-foreground">Thread:</span>
+                                                                                    <button
+                                                                                        onClick={() => navigateToThread(memory.threadId!)}
+                                                                                        className="text-foreground hover:underline truncate max-w-[180px]"
+                                                                                    >
+                                                                                        {threadsMap.get(memory.threadId)?.title || memory.threadId}
+                                                                                    </button>
+                                                                                </div>
+                                                                            )}
+                                                                            {memory.messageId && (
+                                                                                <div className="flex items-center gap-2">
+                                                                                    <span className="text-muted-foreground">Message:</span>
+                                                                                    <button
+                                                                                        onClick={() => memory.threadId && navigateToThread(memory.threadId)}
+                                                                                        className="font-mono text-[10px] text-foreground hover:underline"
+                                                                                    >
+                                                                                        #{memory.messageId.slice(-8)}
+                                                                                    </button>
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    </TooltipContent>
+                                                                </Tooltip>
+                                                            )}
+                                                        </div>
+                                                    </>
+                                                )}
+                                            </div>
+                                        ))}
                                     </div>
                                 </div>
                                 {totalMemories > PAGE_SIZE && (
