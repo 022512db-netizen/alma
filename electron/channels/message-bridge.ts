@@ -180,6 +180,7 @@ export class MessageBridge {
             onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId) =>
                 this.handleMessage(chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
+            onCallbackQuery: (callbackQueryId, chatId, userId, data, messageId) => this.handleCallbackQuery(callbackQueryId, chatId, userId, data, messageId),
         });
 
         this.connectWebSocket();
@@ -1001,7 +1002,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                             '/threads - List your conversations\n' +
                             '/thread <number> - Switch to a conversation\n' +
                             '/stop - Stop current generation\n' +
-                            '/model - Show current model'
+                            '/model - Show/switch current model'
                     );
                     break;
                 }
@@ -1096,8 +1097,18 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
                     const telegramModel = settings?.telegram?.defaultModel;
                     const chatModel = settings?.chat?.defaultModel;
-                    const model = telegramModel || chatModel || 'Not set';
-                    await this.bot?.sendMessage(chatId, `🤖 Current model: ${model}`);
+                    const currentModel = telegramModel || chatModel || 'Not set';
+
+                    const providerButtons = this.buildProviderKeyboard();
+                    if (providerButtons.length > 0) {
+                        await this.bot?.sendMessageWithInlineKeyboard(
+                            chatId,
+                            `🤖 Current model: ${currentModel}\n\nSelect a provider to browse models:`,
+                            providerButtons
+                        );
+                    } else {
+                        await this.bot?.sendMessage(chatId, `🤖 Current model: ${currentModel}\n\nNo providers configured.`);
+                    }
                     break;
                 }
 
@@ -1107,6 +1118,136 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         } catch (err) {
             console.error('[MessageBridge] handleCommand error:', err);
             if (chatId > 0) await this.bot?.sendMessage(chatId, '❌ 命令执行失败').catch(() => {});
+        }
+    }
+
+    // Temporary model index for callback queries (providerId -> model list)
+    // Avoids 64-byte callback_data limit by using numeric indices
+    private modelSelectCache = new Map<string, string[]>();
+
+    private buildProviderKeyboard(): Array<Array<{ text: string; callback_data: string }>> {
+        const enabledProviders = databaseService.getEnabledProviders();
+        const buttons: Array<Array<{ text: string; callback_data: string }>> = [];
+        for (const provider of enabledProviders) {
+            buttons.push([
+                {
+                    text: `📦 ${provider.name}`,
+                    callback_data: `mp:${provider.id}`,
+                },
+            ]);
+        }
+        return buttons;
+    }
+
+    private async handleCallbackQuery(callbackQueryId: string, chatId: number, _userId: number, data: string, messageId?: number): Promise<void> {
+        try {
+            if (data.startsWith('mp:')) {
+                // User selected a provider — show its enabled models
+                const providerId = data.slice(3);
+                const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+                if (!provider) {
+                    await this.bot?.answerCallbackQuery(callbackQueryId, 'Provider not found');
+                    return;
+                }
+
+                // Get enabled model IDs
+                let enabledModelIds: string[] = [];
+                try {
+                    enabledModelIds = typeof provider.models === 'string' ? JSON.parse(provider.models) : Array.isArray(provider.models) ? provider.models : [];
+                } catch {
+                    enabledModelIds = [];
+                }
+
+                if (enabledModelIds.length === 0) {
+                    await this.bot?.answerCallbackQuery(callbackQueryId, 'No enabled models for this provider');
+                    return;
+                }
+
+                // Cache the model list and use index-based callbacks to stay within 64-byte limit
+                this.modelSelectCache.set(providerId, enabledModelIds);
+
+                const modelButtons: Array<Array<{ text: string; callback_data: string }>> = [];
+                const maxModels = 50;
+                for (let i = 0; i < Math.min(enabledModelIds.length, maxModels); i++) {
+                    modelButtons.push([
+                        {
+                            text: enabledModelIds[i],
+                            callback_data: `ms:${providerId}:${i}`,
+                        },
+                    ]);
+                }
+
+                // Add "Back" button
+                modelButtons.push([{ text: '⬅️ Back to providers', callback_data: 'mb' }]);
+
+                if (messageId) {
+                    await this.bot?.editMessageWithInlineKeyboard(chatId, messageId, `📦 ${provider.name}\n\nSelect a model:`, modelButtons);
+                }
+
+                await this.bot?.answerCallbackQuery(callbackQueryId);
+            } else if (data.startsWith('ms:')) {
+                // User selected a specific model — update settings
+                const rest = data.slice(3);
+                const colonIdx = rest.lastIndexOf(':');
+                if (colonIdx < 0) {
+                    await this.bot?.answerCallbackQuery(callbackQueryId, 'Invalid selection');
+                    return;
+                }
+                const providerId = rest.substring(0, colonIdx);
+                const modelIdx = parseInt(rest.substring(colonIdx + 1), 10);
+
+                const cachedModels = this.modelSelectCache.get(providerId);
+                if (!cachedModels || modelIdx < 0 || modelIdx >= cachedModels.length) {
+                    await this.bot?.answerCallbackQuery(callbackQueryId, 'Session expired, use /model again');
+                    return;
+                }
+                const modelId = cachedModels[modelIdx];
+                const fullModel = `${providerId}:${modelId}`;
+
+                // Update telegram.defaultModel in settings
+                const settingsRow = databaseService.getSettings();
+                const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                if (!settings.telegram) settings.telegram = {};
+                settings.telegram.defaultModel = fullModel;
+                databaseService.saveSettings(JSON.stringify(settings));
+
+                // Update the message to show the new model with provider list for easy re-selection
+                if (messageId) {
+                    const providerButtons = this.buildProviderKeyboard();
+                    await this.bot?.editMessageWithInlineKeyboard(
+                        chatId,
+                        messageId,
+                        `✅ Model switched to: ${fullModel}\n\nSelect a provider to change again:`,
+                        providerButtons
+                    );
+                }
+
+                await this.bot?.answerCallbackQuery(callbackQueryId, `Switched to ${modelId}`);
+            } else if (data === 'mb') {
+                // Back to provider list
+                const settingsRow = databaseService.getSettings();
+                const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                const telegramModel = settings?.telegram?.defaultModel;
+                const chatModel = settings?.chat?.defaultModel;
+                const currentModel = telegramModel || chatModel || 'Not set';
+
+                const providerButtons = this.buildProviderKeyboard();
+                if (messageId && providerButtons.length > 0) {
+                    await this.bot?.editMessageWithInlineKeyboard(
+                        chatId,
+                        messageId,
+                        `🤖 Current model: ${currentModel}\n\nSelect a provider to browse models:`,
+                        providerButtons
+                    );
+                }
+
+                await this.bot?.answerCallbackQuery(callbackQueryId);
+            } else {
+                await this.bot?.answerCallbackQuery(callbackQueryId);
+            }
+        } catch (err) {
+            console.error('[MessageBridge] handleCallbackQuery error:', err);
+            await this.bot?.answerCallbackQuery(callbackQueryId, 'Error processing selection').catch(() => {});
         }
     }
 

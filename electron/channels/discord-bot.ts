@@ -93,6 +93,7 @@ export class DiscordBot {
         avatarUrl?: string
     ) => void;
     private onCommand: (channelId: string, userId: string, command: string, args: string) => void;
+    private onComponentInteraction?: (channelId: string, userId: string, customId: string) => Promise<{ content: string; components?: any[] } | null>;
     private onShouldRespond: (channelId: string, senderName: string, text: string, history: GroupMessage[]) => Promise<boolean>;
 
     /** Get OpenAI API key from providers database for Whisper transcription */
@@ -128,6 +129,7 @@ export class DiscordBot {
                 avatarUrl?: string
             ) => void;
             onCommand: (channelId: string, userId: string, command: string, args: string) => void;
+            onComponentInteraction?: (channelId: string, userId: string, customId: string) => Promise<{ content: string; components?: any[] } | null>;
             onShouldRespond: (channelId: string, senderName: string, text: string, history: GroupMessage[]) => Promise<boolean>;
         }
     ) {
@@ -138,6 +140,7 @@ export class DiscordBot {
         this.ignoreNonMentionMessages = !!opts.ignoreNonMentionMessages;
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
+        this.onComponentInteraction = opts.onComponentInteraction;
         this.onShouldRespond = opts.onShouldRespond;
 
         // discord.js is loaded lazily (via require) so that ws-proxy-patch can
@@ -174,6 +177,37 @@ export class DiscordBot {
                 status: 'online',
                 activities: [{ name: 'Alma', type: djs.ActivityType.Playing }],
             });
+        });
+
+        this.client.on('interactionCreate', async (interaction: any) => {
+            if (!interaction.isButton?.() && !interaction.isStringSelectMenu?.()) return;
+            if (!this.onComponentInteraction) {
+                try {
+                    await interaction.deferUpdate();
+                } catch {
+                    /* */
+                }
+                return;
+            }
+            const channelId = interaction.channelId;
+            const userId = interaction.user?.id || '';
+            // For select menus, pass the selected value; for buttons, pass the customId
+            const actionId = interaction.isStringSelectMenu?.() ? interaction.values?.[0] || interaction.customId : interaction.customId;
+            try {
+                const result = await this.onComponentInteraction(channelId, userId, actionId);
+                if (result) {
+                    await interaction.update(result);
+                } else {
+                    await interaction.deferUpdate();
+                }
+            } catch (err) {
+                console.error('[DiscordBot] interactionCreate error:', err);
+                try {
+                    await interaction.deferUpdate();
+                } catch {
+                    /* */
+                }
+            }
         });
 
         this.client.on('messageCreate', msg => {
@@ -592,6 +626,19 @@ export class DiscordBot {
     }
 
     // ── Send methods ──
+
+    async sendMessageWithComponents(channelId: string, text: string, components: any[]): Promise<string | null> {
+        try {
+            const channel = await this.client.channels.fetch(channelId);
+            if (!channel || !('send' in channel)) return null;
+            const truncated = text.substring(0, 2000);
+            const sent = await (channel as TextChannel).send({ content: truncated, components } as any);
+            return sent.id;
+        } catch (err) {
+            console.error('[DiscordBot] sendMessageWithComponents error:', err);
+            return null;
+        }
+    }
 
     async sendMessage(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {
         try {

@@ -11,9 +11,15 @@ import { WebSocket } from 'ws';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { createRequire } from 'node:module';
 import { DiscordBot, type DiscordSettings } from './discord-bot';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
+
+const require_ = createRequire(import.meta.url);
+function getDiscordJs(): typeof import('discord.js') {
+    return require_('discord.js');
+}
 
 function debugLog(msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
@@ -91,6 +97,7 @@ export class DiscordBridge {
             onMessage: (channelId, userId, text, username, messageId, imagePaths, isGuild, avatarUrl) =>
                 this.handleMessage(channelId, userId, text, username, messageId, imagePaths, isGuild, avatarUrl),
             onCommand: (channelId, userId, command, args) => this.handleCommand(channelId, userId, command, args),
+            onComponentInteraction: (channelId, userId, customId) => this.handleComponentInteraction(channelId, userId, customId),
             onShouldRespond: (channelId, senderName, text, history) => this.checkShouldRespond(channelId, senderName, text, history),
         });
 
@@ -848,7 +855,7 @@ When someone talks to you, check their profile if you need context about them.${
                             '**Commands:**\n' +
                             '`/new [title]` - Start a new conversation\n' +
                             '`/stop` - Stop current generation\n' +
-                            '`/model` - Show current model'
+                            '`/model` - Show/switch current model'
                     );
                     break;
                 }
@@ -885,8 +892,18 @@ When someone talks to you, check their profile if you need context about them.${
                 case 'model': {
                     const settingsRow = databaseService.getSettings();
                     const settings_ = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                    const model = settings_?.discord?.defaultModel || settings_?.chat?.defaultModel || 'Not set';
-                    await this.sendMessageDedup(channelId, `🤖 Current model: ${model}`);
+                    const currentModel = settings_?.discord?.defaultModel || settings_?.chat?.defaultModel || 'Not set';
+
+                    const components = this.buildProviderSelectMenu();
+                    if (components.length > 0) {
+                        await this.bot?.sendMessageWithComponents(
+                            channelId,
+                            `🤖 Current model: ${currentModel}\n\nSelect a provider to browse models:`,
+                            components
+                        );
+                    } else {
+                        await this.sendMessageDedup(channelId, `🤖 Current model: ${currentModel}\n\nNo providers configured.`);
+                    }
                     break;
                 }
                 default:
@@ -896,6 +913,132 @@ When someone talks to you, check their profile if you need context about them.${
         } catch (err) {
             console.error('[DiscordBridge] handleCommand error:', err);
             await this.sendMessageDedup(channelId, '❌ Command failed').catch(() => {});
+        }
+    }
+
+    // ── Model selection via Discord components ──
+
+    // Cache model lists for select menu interactions (providerId -> model list)
+    private modelSelectCache = new Map<string, string[]>();
+
+    private buildProviderSelectMenu(): any[] {
+        try {
+            const djs = getDiscordJs();
+            const enabledProviders = databaseService.getEnabledProviders();
+            if (enabledProviders.length === 0) return [];
+
+            const options = enabledProviders
+                .slice(0, 25)
+                .map(p => new djs.StringSelectMenuOptionBuilder().setLabel(p.name).setValue(`mp:${p.id}`).setDescription(p.type));
+
+            const selectMenu = new djs.StringSelectMenuBuilder()
+                .setCustomId('model_provider_select')
+                .setPlaceholder('Select a provider...')
+                .addOptions(options);
+
+            return [new djs.ActionRowBuilder().addComponents(selectMenu)];
+        } catch (err) {
+            console.error('[DiscordBridge] buildProviderSelectMenu error:', err);
+            return [];
+        }
+    }
+
+    private buildModelSelectMenu(providerId: string, models: string[]): any[] {
+        try {
+            const djs = getDiscordJs();
+
+            // Cache models for later lookup
+            this.modelSelectCache.set(providerId, models);
+
+            const options = models
+                .slice(0, 25)
+                .map((modelId, idx) =>
+                    new djs.StringSelectMenuOptionBuilder()
+                        .setLabel(modelId.length > 100 ? modelId.substring(0, 97) + '...' : modelId)
+                        .setValue(`ms:${providerId}:${idx}`)
+                );
+
+            const selectMenu = new djs.StringSelectMenuBuilder().setCustomId('model_select').setPlaceholder('Select a model...').addOptions(options);
+
+            const backButton = new djs.ButtonBuilder().setCustomId('model_back').setLabel('Back to providers').setStyle(djs.ButtonStyle.Secondary);
+
+            return [new djs.ActionRowBuilder().addComponents(selectMenu), new djs.ActionRowBuilder().addComponents(backButton)];
+        } catch (err) {
+            console.error('[DiscordBridge] buildModelSelectMenu error:', err);
+            return [];
+        }
+    }
+
+    private async handleComponentInteraction(_channelId: string, _userId: string, actionId: string): Promise<{ content: string; components?: any[] } | null> {
+        try {
+            // Provider select: actionId starts with mp: (from select menu value or button)
+            if (actionId.startsWith('mp:')) {
+                const providerId = actionId.slice(3);
+                const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+                if (!provider) return { content: '❌ Provider not found' };
+
+                let enabledModelIds: string[] = [];
+                try {
+                    enabledModelIds = typeof provider.models === 'string' ? JSON.parse(provider.models) : Array.isArray(provider.models) ? provider.models : [];
+                } catch {
+                    enabledModelIds = [];
+                }
+
+                if (enabledModelIds.length === 0) {
+                    return { content: `📦 ${provider.name} has no enabled models.`, components: this.buildProviderSelectMenu() };
+                }
+
+                return {
+                    content: `📦 **${provider.name}** — Select a model:`,
+                    components: this.buildModelSelectMenu(providerId, enabledModelIds),
+                };
+            }
+
+            // Model select: actionId starts with ms:
+            if (actionId.startsWith('ms:')) {
+                const rest = actionId.slice(3);
+                const colonIdx = rest.lastIndexOf(':');
+                if (colonIdx < 0) return { content: '❌ Invalid selection' };
+
+                const providerId = rest.substring(0, colonIdx);
+                const modelIdx = parseInt(rest.substring(colonIdx + 1), 10);
+                const cachedModels = this.modelSelectCache.get(providerId);
+
+                if (!cachedModels || modelIdx < 0 || modelIdx >= cachedModels.length) {
+                    return { content: '❌ Session expired, use /model again' };
+                }
+
+                const modelId = cachedModels[modelIdx];
+                const fullModel = `${providerId}:${modelId}`;
+
+                const settingsRow = databaseService.getSettings();
+                const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                if (!settings.discord) settings.discord = {};
+                settings.discord.defaultModel = fullModel;
+                databaseService.saveSettings(JSON.stringify(settings));
+
+                return {
+                    content: `✅ Model switched to: **${fullModel}**\n\nSelect a provider to change again:`,
+                    components: this.buildProviderSelectMenu(),
+                };
+            }
+
+            // Back button
+            if (actionId === 'model_back') {
+                const settingsRow = databaseService.getSettings();
+                const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                const currentModel = settings?.discord?.defaultModel || settings?.chat?.defaultModel || 'Not set';
+
+                return {
+                    content: `🤖 Current model: ${currentModel}\n\nSelect a provider to browse models:`,
+                    components: this.buildProviderSelectMenu(),
+                };
+            }
+
+            return null;
+        } catch (err) {
+            console.error('[DiscordBridge] handleComponentInteraction error:', err);
+            return { content: '❌ Error processing selection' };
         }
     }
 

@@ -131,6 +131,7 @@ export class TelegramBot {
         topicId?: number
     ) => void;
     private onCommand: (chatId: number, userId: number, command: string, args: string) => void;
+    private onCallbackQuery?: (callbackQueryId: string, chatId: number, userId: number, data: string, messageId?: number) => void;
 
     constructor(
         token: string,
@@ -147,6 +148,7 @@ export class TelegramBot {
                 topicId?: number
             ) => void;
             onCommand: (chatId: number, userId: number, command: string, args: string) => void;
+            onCallbackQuery?: (callbackQueryId: string, chatId: number, userId: number, data: string, messageId?: number) => void;
         }
     ) {
         this.token = token;
@@ -154,6 +156,7 @@ export class TelegramBot {
         this.allowedUserIds = new Set(allowed);
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
+        this.onCallbackQuery = opts.onCallbackQuery;
         this.loadState();
     }
 
@@ -358,6 +361,17 @@ export class TelegramBot {
             const chat = debugMsg.chat as Record<string, unknown>;
             console.log(`[TelegramBot] Update received: chat=${chat.id} type=${chat.type} from=${(debugMsg.from as Record<string, unknown>)?.first_name}`);
         }
+        // Handle callback query (inline keyboard button presses)
+        if (update.callback_query) {
+            const cq = update.callback_query;
+            const cqChatId = cq.message?.chat?.id;
+            const cqMessageId = cq.message?.message_id;
+            if (cqChatId && cq.data && this.onCallbackQuery) {
+                this.onCallbackQuery(cq.id, cqChatId, cq.from.id, cq.data, cqMessageId);
+            }
+            return;
+        }
+
         // Handle reaction updates — follow along when others react
         if ((update as Record<string, unknown>).message_reaction) {
             this.handleReactionUpdate(
@@ -951,6 +965,53 @@ export class TelegramBot {
             return retry.ok && retry.result ? retry.result.message_id : null;
         }
         return null;
+    }
+
+    async sendMessageWithInlineKeyboard(
+        chatId: number,
+        text: string,
+        inlineKeyboard: Array<Array<{ text: string; callback_data: string }>>,
+        parseMode?: string
+    ): Promise<number | null> {
+        const preparedText = this.truncateTelegramText(text);
+        const body: Record<string, unknown> = {
+            chat_id: chatId,
+            text: preparedText,
+            reply_markup: { inline_keyboard: inlineKeyboard },
+        };
+        if (parseMode) body.parse_mode = parseMode;
+        const topicId = this.activeTopicId.get(chatId);
+        if (topicId) body.message_thread_id = topicId;
+
+        const result: TelegramSendResult = await this.apiCall('sendMessage', body);
+        return result.ok && result.result ? result.result.message_id : null;
+    }
+
+    async editMessageWithInlineKeyboard(
+        chatId: number,
+        messageId: number,
+        text: string,
+        inlineKeyboard: Array<Array<{ text: string; callback_data: string }>>,
+        parseMode?: string
+    ): Promise<boolean> {
+        const preparedText = this.truncateTelegramText(text);
+        const body: Record<string, unknown> = {
+            chat_id: chatId,
+            message_id: messageId,
+            text: preparedText,
+            reply_markup: { inline_keyboard: inlineKeyboard },
+        };
+        if (parseMode) body.parse_mode = parseMode;
+
+        const result = await this.apiCall('editMessageText', body);
+        return result.ok;
+    }
+
+    async answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void> {
+        await this.apiCall('answerCallbackQuery', {
+            callback_query_id: callbackQueryId,
+            text: text,
+        });
     }
 
     async editMessage(chatId: number, messageId: number, text: string, parseMode?: string): Promise<boolean> {

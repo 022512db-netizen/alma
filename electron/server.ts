@@ -14908,7 +14908,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
             // Safety net: ensure isGenerating is always reset even if an unexpected error escapes
             // the inner retry/catch handlers. Without this, the thread stays stuck in "generating"
             // state forever if an unhandled error occurs.
-            const thread = databaseService.getThread(threadId);
+            const thread = databaseService.getThreadById(threadId);
             if (thread?.isGenerating) {
                 console.warn(`[Safety] Thread ${threadId} still marked as generating after executeWithRetry — forcing cleanup`);
                 this.activeGenerations.delete(threadId);
