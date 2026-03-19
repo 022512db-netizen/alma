@@ -125,14 +125,16 @@ const htmlToMarkdown = (html: string): string => {
 
 /**
  * Wait for page to be fully loaded by tracking:
- * 1. Network requests via Electron's webRequest API
+ * 1. Network requests via webContents events (avoids session-level handler conflicts)
  * 2. DOM stability (no changes for a period)
+ * 3. Minimum wait time to allow JS frameworks to initialize
  */
-const waitForPageLoad = async (window: BrowserWindow, maxWaitMs: number = 20000): Promise<void> => {
+const waitForPageLoad = async (win: BrowserWindow, maxWaitMs: number = 20000): Promise<void> => {
     return new Promise(resolve => {
         const startTime = Date.now();
         const networkIdleThreshold = 2000; // No network activity for 2 seconds
         const domStableThreshold = 1500; // DOM must be stable for 1.5 seconds
+        const minWaitMs = 2000; // Minimum wait time to let JS frameworks boot
         const checkInterval = 300;
 
         let pendingRequests = 0;
@@ -140,33 +142,22 @@ const waitForPageLoad = async (window: BrowserWindow, maxWaitMs: number = 20000)
         let lastDomSize = 0;
         let domStableSince = 0;
 
-        // Track network requests using Electron's webRequest API
-        const onBeforeRequest = () => {
+        // Track network requests via webContents events (per-window, no session conflict)
+        const wc = win.webContents;
+        const onDidStartNavigation = () => {
             pendingRequests++;
             lastNetworkActivity = Date.now();
         };
-
-        const onCompleted = () => {
-            pendingRequests = Math.max(0, pendingRequests - 1);
+        const onDidFinishLoad = () => {
             lastNetworkActivity = Date.now();
         };
 
-        const onErrorOccurred = () => {
-            pendingRequests = Math.max(0, pendingRequests - 1);
-            lastNetworkActivity = Date.now();
-        };
-
-        // Register listeners
-        const ses = window.webContents.session;
-        ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, onBeforeRequest);
-        ses.webRequest.onCompleted({ urls: ['*://*/*'] }, onCompleted);
-        ses.webRequest.onErrorOccurred({ urls: ['*://*/*'] }, onErrorOccurred);
+        wc.on('did-start-navigation', onDidStartNavigation);
+        wc.on('did-finish-load', onDidFinishLoad);
 
         const cleanup = () => {
-            // Remove listeners by setting null handlers
-            ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, null);
-            ses.webRequest.onCompleted({ urls: ['*://*/*'] }, null);
-            ses.webRequest.onErrorOccurred({ urls: ['*://*/*'] }, null);
+            wc.off('did-start-navigation', onDidStartNavigation);
+            wc.off('did-finish-load', onDidFinishLoad);
         };
 
         const checkStability = async () => {
@@ -179,27 +170,48 @@ const waitForPageLoad = async (window: BrowserWindow, maxWaitMs: number = 20000)
             }
 
             try {
-                // Check DOM size
-                const domSize = await window.webContents.executeJavaScript('document.body ? document.body.innerHTML.length : 0');
+                // Check pending network requests and DOM size via JS
+                const pageState = await wc.executeJavaScript(`
+                    (function() {
+                        const pending = window.performance.getEntriesByType('resource')
+                            .filter(r => r.responseEnd === 0).length;
+                        return {
+                            domSize: document.body ? document.body.innerHTML.length : 0,
+                            pendingResources: pending,
+                        };
+                    })()
+                `);
 
                 const now = Date.now();
+                const elapsed = now - startTime;
+
+                // Update pending requests from in-page resource tracking
+                if (pageState.pendingResources > 0) {
+                    pendingRequests = pageState.pendingResources;
+                    lastNetworkActivity = now;
+                } else if (pendingRequests > 0) {
+                    // Resources finished, reset
+                    pendingRequests = 0;
+                    lastNetworkActivity = now;
+                }
+
                 const networkIdle = pendingRequests === 0 && now - lastNetworkActivity >= networkIdleThreshold;
 
                 // Check DOM stability
-                if (domSize === lastDomSize) {
+                if (pageState.domSize === lastDomSize) {
                     if (domStableSince === 0) {
                         domStableSince = now;
                     }
                 } else {
                     domStableSince = 0;
-                    lastDomSize = domSize;
+                    lastDomSize = pageState.domSize;
                 }
 
                 const domStable = domStableSince > 0 && now - domStableSince >= domStableThreshold;
 
-                // Both network idle and DOM stable
-                if (networkIdle && domStable) {
-                    console.log(`[WebFetch] Page loaded and stable (DOM size: ${domSize}, waited: ${now - startTime}ms)`);
+                // Must wait at least minWaitMs AND both network idle and DOM stable
+                if (elapsed >= minWaitMs && networkIdle && domStable) {
+                    console.log(`[WebFetch] Page loaded and stable (DOM size: ${pageState.domSize}, waited: ${elapsed}ms)`);
                     cleanup();
                     resolve();
                     return;
@@ -410,7 +422,8 @@ export const webFetchTool = tool<z.infer<typeof webFetchInputSchema>, z.infer<ty
             const result = await fetchWithElectron(url);
             html = result.html;
             contentType = result.contentType;
-        } catch {
+        } catch (electronError) {
+            console.error('[WebFetch] Electron fetch failed, falling back to network fetch:', electronError);
             // Fallback to simple fetch if Electron fails
             const response = await networkFetch(url);
             if (!response.ok) {
@@ -423,7 +436,15 @@ export const webFetchTool = tool<z.infer<typeof webFetchInputSchema>, z.infer<ty
             contentType = response.headers.get('content-type');
         }
 
-        const markdown = contentType?.toLowerCase().includes('html') ? htmlToMarkdown(html) : html;
+        let markdown = contentType?.toLowerCase().includes('html') ? htmlToMarkdown(html) : html;
+
+        // Detect empty/useless content (e.g., SPA shell with only script tags)
+        const strippedContent = markdown.replace(/\s+/g, '').trim();
+        if (strippedContent.length < 50) {
+            console.warn(`[WebFetch] Extracted content is too short (${strippedContent.length} chars), page may require JavaScript rendering`);
+            markdown = `[Warning: This page appears to require JavaScript rendering. The extracted content may be incomplete.]\n\n${markdown}`;
+        }
+
         const truncated = markdown.length > MAX_MARKDOWN_CHARS;
         const slicedMarkdown = truncated ? `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n…` : markdown;
         const highlights = extractHighlights(slicedMarkdown, prompt);
