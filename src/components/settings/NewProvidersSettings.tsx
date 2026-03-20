@@ -684,7 +684,7 @@ interface ProxyEndpointsSectionProps {
     providerName: string;
     providerType: string;
     enabledModels?: string[];
-    sdkType?: 'openai' | 'google' | 'anthropic'; // For plugin providers
+    sdkType?: 'openai' | 'openai-compatible' | 'google' | 'anthropic'; // For plugin providers
 }
 
 function ProxyEndpointsSection({ providerId, providerName, providerType, enabledModels, sdkType }: ProxyEndpointsSectionProps) {
@@ -716,8 +716,8 @@ function ProxyEndpointsSection({ providerId, providerName, providerType, enabled
         return null;
     }
 
-    // For plugin providers, only show if SDK type is 'openai' or 'google'
-    if (providerType === 'plugin' && sdkType && sdkType !== 'openai' && sdkType !== 'google') {
+    // For plugin providers, only show if SDK type is 'openai', 'openai-compatible', or 'google'
+    if (providerType === 'plugin' && sdkType && sdkType !== 'openai' && sdkType !== 'openai-compatible' && sdkType !== 'google') {
         return null;
     }
 
@@ -3784,7 +3784,7 @@ export function NewProvidersSettings() {
                                                 </div>
                                             )}
 
-                                            {/* Proxy Endpoints Section for plugin providers (only for OpenAI SDK type) */}
+                                            {/* Proxy Endpoints Section for plugin providers (OpenAI and OpenAI-compatible SDK types) */}
                                             {provider.isAuthenticated && (
                                                 <div className="mt-4">
                                                     <ProxyEndpointsSection

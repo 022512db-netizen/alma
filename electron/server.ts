@@ -7222,7 +7222,7 @@ export class APIServer {
     /**
      * Handle Responses API for plugin providers.
      * Plugin providers use custom fetch functions for OAuth and other auth mechanisms.
-     * Note: Only OpenAI SDK type providers are supported for proxy API.
+     * Note: Only OpenAI and OpenAI-compatible SDK type providers are supported for proxy API.
      */
     private async handleResponsesApiForPluginProvider(req: express.Request, res: express.Response, providerId: string) {
         try {
@@ -7238,9 +7238,9 @@ export class APIServer {
                 });
             }
 
-            // 2. Check SDK type - only 'openai' SDK type supports proxy API
+            // 2. Check SDK type - 'openai' and 'openai-compatible' SDK types support proxy API
             const sdkType = providerRegistry.getSDKType(providerId);
-            if (sdkType !== 'openai') {
+            if (sdkType !== 'openai' && sdkType !== 'openai-compatible') {
                 return res.status(400).json({
                     error: {
                         message: `Plugin provider uses ${sdkType} SDK, which does not support OpenAI Responses API proxy. Only OpenAI-compatible providers are supported.`,
@@ -7304,7 +7304,7 @@ export class APIServer {
     /**
      * Handle Anthropic API for plugin providers.
      * Plugin providers use custom fetch functions for OAuth and other auth mechanisms.
-     * Note: Only OpenAI SDK type providers are supported for proxy API.
+     * Note: OpenAI, OpenAI-compatible, and Google SDK type providers are supported for proxy API.
      */
     private async handleAnthropicApiForPluginProvider(req: express.Request, res: express.Response, providerId: string) {
         try {
@@ -7320,9 +7320,9 @@ export class APIServer {
                 });
             }
 
-            // 2. Check SDK type - 'openai' and 'google' SDK types support proxy API
+            // 2. Check SDK type - 'openai', 'openai-compatible', and 'google' SDK types support proxy API
             const sdkType = providerRegistry.getSDKType(providerId);
-            if (sdkType !== 'openai' && sdkType !== 'google') {
+            if (sdkType !== 'openai' && sdkType !== 'openai-compatible' && sdkType !== 'google') {
                 return res.status(400).json({
                     type: 'error',
                     error: {
