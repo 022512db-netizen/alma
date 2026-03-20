@@ -162,7 +162,16 @@ export class DiscordBridge {
         }
 
         this.recentlySentMessages.set(key, Date.now());
-        return this.bot.sendMessage(channelId, text, replyToMessageId);
+        try {
+            const result = await this.bot.sendMessage(channelId, text, replyToMessageId);
+            if (!result) {
+                debugLog('[DiscordBridge] sendMessageDedup: bot.sendMessage returned null/undefined', { channelId, replyToMessageId });
+            }
+            return result;
+        } catch (err) {
+            debugLog('[DiscordBridge] sendMessageDedup: bot.sendMessage threw error:', err instanceof Error ? err.stack || err.message : err);
+            return null;
+        }
     }
 
     async sendMessage(channelId: string, text: string, replyToMessageId?: string): Promise<string | null> {
@@ -363,7 +372,7 @@ export class DiscordBridge {
                 model: aiModel,
                 system: `You are a classifier that determines if an AI assistant named "Alma" should respond to a group chat message. Alma is a friendly AI participant. She should respond when: someone is asking a question she can help with, someone mentions a topic she has expertise in, the conversation is stalling and she can add value, or the message is clearly seeking engagement. She should NOT respond to: casual banter between humans, messages that are part of an ongoing human-to-human conversation, trivial reactions. Reply with ONLY "yes" or "no".`,
                 prompt: `Recent chat history:\n${recentHistory}\n\nNew message from ${senderName}: ${text}\n\nShould Alma respond?`,
-                maxOutputTokens: 5,
+                maxOutputTokens: 20,
             });
 
             return result.text.trim().toLowerCase().startsWith('yes');
@@ -532,6 +541,7 @@ export class DiscordBridge {
             // Clear dedup guard for this thread so generation_completed won't be skipped
             this.recentlySentThreads.delete(threadId);
 
+            debugLog(`[DiscordBridge] Setting activeGeneration for thread: ${threadId}, channel: ${channelId}`);
             this.activeGenerations.set(threadId, {
                 channelId,
                 threadId,
@@ -1126,10 +1136,22 @@ When someone talks to you, check their profile if you need context about them.${
         const { type, data } = msg;
         const threadId = data?.threadId as string;
 
-        // Only log events for threads we're tracking
-        if (threadId && this.activeGenerations.has(threadId)) {
-            if (type === 'generation_completed' || type === 'generation_error') {
-                debugLog(`[DiscordBridge] WS event: ${type} ${threadId}`);
+        // Log all relevant WS event types with thread tracking status
+        if (threadId && (type === 'generation_completed' || type === 'generation_error' || type === 'message_delta')) {
+            const tracked = this.activeGenerations.has(threadId);
+            if (type === 'message_delta') {
+                // Only log first delta per thread to avoid spam
+                const gen = this.activeGenerations.get(threadId);
+                if (gen && gen.accumulatedText.length === 0) {
+                    debugLog(`[DiscordBridge] WS event: ${type} ${threadId} tracked=${tracked} (first delta)`);
+                }
+            } else {
+                debugLog(
+                    `[DiscordBridge] WS event: ${type} ${threadId} tracked=${tracked} activeKeys=[${Array.from(this.activeGenerations.keys()).join(', ')}]`
+                );
+            }
+            if (!tracked) {
+                debugLog(`[DiscordBridge] WS event ${type} for UNTRACKED thread ${threadId} — event will still be processed`);
             }
         }
 
@@ -1148,7 +1170,10 @@ When someone talks to you, check their profile if you need context about them.${
 
     private handleMessageDelta(data: { threadId: string; deltas: Array<Record<string, unknown>> }): void {
         const gen = this.activeGenerations.get(data.threadId);
-        if (!gen || gen.completed) return;
+        if (!gen || gen.completed) {
+            debugLog(`[DiscordBridge] handleMessageDelta skipped for ${data.threadId}: gen=${!!gen} completed=${gen?.completed}`);
+            return;
+        }
 
         if (gen.generationTimer) gen.lastActivity = Date.now();
 
@@ -1236,9 +1261,18 @@ When someone talks to you, check their profile if you need context about them.${
 
     private async handleGenerationCompleted(data: { threadId: string }): Promise<void> {
         const gen = this.activeGenerations.get(data.threadId);
+        debugLog(
+            `[DiscordBridge] handleGenerationCompleted called for: ${data.threadId} gen exists: ${!!gen} activeKeys: [${Array.from(this.activeGenerations.keys()).join(', ')}] recentlySent: ${this.recentlySentThreads.has(data.threadId)}`
+        );
 
-        if (gen?.responseSent) return;
-        if (this.recentlySentThreads.has(data.threadId)) return;
+        if (gen?.responseSent) {
+            debugLog(`[DiscordBridge] handleGenerationCompleted EARLY RETURN: responseSent=true for ${data.threadId}`);
+            return;
+        }
+        if (this.recentlySentThreads.has(data.threadId)) {
+            debugLog(`[DiscordBridge] handleGenerationCompleted EARLY RETURN: recentlySentThreads has ${data.threadId}`);
+            return;
+        }
 
         // Mark early to prevent any concurrent delivery
         this.recentlySentThreads.add(data.threadId);
@@ -1246,30 +1280,58 @@ When someone talks to you, check their profile if you need context about them.${
 
         if (!gen) {
             // Fallback recovery
+            debugLog(`[DiscordBridge] No active generation for ${data.threadId}, trying fallback recovery`);
             try {
                 const sqlite = databaseService.getSqlite();
-                if (!sqlite) return;
+                if (!sqlite) {
+                    debugLog('[DiscordBridge] Fallback ABORT: no sqlite instance');
+                    return;
+                }
                 const row = sqlite
                     .prepare('SELECT external_chat_id FROM channel_mappings WHERE platform = ? AND thread_id = ? AND is_active = 1 LIMIT 1')
                     .get('discord', data.threadId) as { external_chat_id: string } | undefined;
-                if (!row) return;
+                if (!row) {
+                    debugLog(`[DiscordBridge] Fallback ABORT: no channel mapping for thread ${data.threadId}`);
+                    return;
+                }
+                debugLog(`[DiscordBridge] Fallback: found channel mapping, channelId=${row.external_chat_id}`);
 
                 const messages = databaseService.getMessagesByThreadId(data.threadId);
+                debugLog(`[DiscordBridge] Fallback: fetched ${messages.length} messages from DB for thread ${data.threadId}`);
                 const lastAssistant = [...messages].reverse().find((m: any) => {
                     const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
                     return msg.role === 'assistant';
                 });
+                if (!lastAssistant) {
+                    debugLog(`[DiscordBridge] Fallback ABORT: no assistant message found in thread ${data.threadId}`);
+                    return;
+                }
+                debugLog(`[DiscordBridge] Fallback: found last assistant message`);
                 if (lastAssistant) {
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                     const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                    const text = textParts.join('\n').trim();
+                    let text = textParts.join('\n').trim();
+                    // If no text parts, check AttemptCompletion tool output
+                    if (!text) {
+                        const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
+                        if (completionPart) {
+                            text = completionPart.output.result;
+                            debugLog(`[DiscordBridge] Fallback: extracted text from AttemptCompletion, length=${text.length}`);
+                        }
+                    }
+                    debugLog(`[DiscordBridge] Fallback: extracted text length=${text.length}, first 100 chars: ${text.substring(0, 100)}`);
                     if (text) {
-                        await this.sendMessageDedup(row.external_chat_id, text.substring(0, 2000));
+                        debugLog(`[DiscordBridge] Fallback: sending message to channel ${row.external_chat_id}`);
+                        const sendResult = await this.sendMessageDedup(row.external_chat_id, text.substring(0, 2000));
+                        debugLog(`[DiscordBridge] Fallback: sendMessageDedup returned: ${sendResult}`);
+                    } else {
+                        debugLog(`[DiscordBridge] Fallback: text is empty, skipping send`);
                     }
                     // Send inline base64 image parts in fallback path too
                     const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
                     const imgPart = imgParts.length > 0 ? imgParts[imgParts.length - 1] : null;
                     if (imgPart) {
+                        debugLog(`[DiscordBridge] Fallback: found inline image part, sending`);
                         const b64Match = imgPart.url.match(/^data:[^;]+;base64,(.+)$/s);
                         if (b64Match) {
                             const ext = imgPart.mediaType.includes('png') ? 'png' : 'jpg';
@@ -1287,7 +1349,7 @@ When someone talks to you, check their profile if you need context about them.${
                     }
                 }
             } catch (err) {
-                debugLog('[DiscordBridge] Fallback recovery error:', err);
+                debugLog('[DiscordBridge] Fallback recovery error:', err instanceof Error ? err.stack || err.message : err);
             }
             return;
         }
@@ -1365,19 +1427,39 @@ When someone talks to you, check their profile if you need context about them.${
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                     const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                     finalText = textParts.join('\n').trim();
+                    // If no text parts, check AttemptCompletion tool output as fallback
+                    if (!finalText) {
+                        const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
+                        if (completionPart) {
+                            finalText = completionPart.output.result;
+                            debugLog(`[DiscordBridge] handleGenerationCompleted: DB finalText from AttemptCompletion, length=${finalText.length}`);
+                        }
+                    }
+                    debugLog(
+                        `[DiscordBridge] handleGenerationCompleted: DB finalText length=${finalText.length}, parts=${textParts.length}, first 100: ${finalText.substring(0, 100)}`
+                    );
+                } else {
+                    debugLog(`[DiscordBridge] handleGenerationCompleted: no assistant message found in DB for thread ${data.threadId}`);
                 }
             } catch (err) {
-                debugLog('[DiscordBridge] DB read error in handleGenerationCompleted:', err);
+                debugLog('[DiscordBridge] DB read error in handleGenerationCompleted:', err instanceof Error ? err.message : err);
             }
 
-            if (!finalText) finalText = gen.accumulatedText.trim();
+            if (!finalText) {
+                finalText = gen.accumulatedText.trim();
+                debugLog(`[DiscordBridge] handleGenerationCompleted: using accumulated text, length=${finalText.length}`);
+            }
 
             // Strip early-sent text if it was already sent
             if (gen.earlySentText && finalText.startsWith(gen.earlySentText)) {
+                debugLog(`[DiscordBridge] handleGenerationCompleted: stripping early-sent text (${gen.earlySentText.length} chars)`);
                 finalText = finalText.substring(gen.earlySentText.length).trim();
             }
 
-            if (!finalText) return;
+            if (!finalText) {
+                debugLog(`[DiscordBridge] handleGenerationCompleted EARLY RETURN: finalText is empty for thread ${data.threadId}`);
+                return;
+            }
 
             // Dedup: if AI already sent the same text via `alma discord send` tool, skip it
             try {
@@ -1397,6 +1479,7 @@ When someone talks to you, check their profile if you need context about them.${
                         if (m) sentViaTool.add(m[1]);
                     }
                     if (sentViaTool.size > 0) {
+                        debugLog(`[DiscordBridge] handleGenerationCompleted: checking dedup against ${sentViaTool.size} tool-sent messages`);
                         // Normalize and check if finalText matches any tool-sent message
                         const normalizedFinal = finalText.replace(/[''""]/g, '').trim();
                         for (const sent of sentViaTool) {
@@ -1413,7 +1496,10 @@ When someone talks to you, check their profile if you need context about them.${
                 /* ignore dedup errors */
             }
 
-            if (!finalText) return;
+            if (!finalText) {
+                debugLog(`[DiscordBridge] handleGenerationCompleted EARLY RETURN: finalText empty after dedup check for thread ${data.threadId}`);
+                return;
+            }
 
             // Suppress "(sent)" status — AI outputs this when it already sent content via tool
             {
@@ -1422,6 +1508,7 @@ When someone talks to you, check their profile if you need context about them.${
                     .toLowerCase()
                     .replace(/[()（）.*_~`]/g, '');
                 if (/^(sent|done|已发送|已发|message sent|消息已发送)\.?!?$/i.test(t)) {
+                    debugLog(`[DiscordBridge] handleGenerationCompleted EARLY RETURN: suppressing "(sent)" status text for thread ${data.threadId}`);
                     return;
                 }
             }
@@ -1437,6 +1524,9 @@ When someone talks to you, check their profile if you need context about them.${
 
             // Send text (split if > 2000 chars)
             const cleanedText = finalText.replace(filePathRegex, '').trim();
+            debugLog(
+                `[DiscordBridge] handleGenerationCompleted: cleanedText length=${cleanedText.length}, channelId=${gen.channelId}, filePaths=${filePaths.length}`
+            );
             if (cleanedText) {
                 // Log bot reply
                 this.appendChatLog(gen.channelId, 'Alma', cleanedText.substring(0, 500), true, Date.now());
@@ -1444,8 +1534,12 @@ When someone talks to you, check their profile if you need context about them.${
                 for (let i = 0; i < cleanedText.length; i += 2000) {
                     const chunk = cleanedText.substring(i, i + 2000);
                     const replyTo = i === 0 && gen.isGroupChat ? gen.userMessageId : undefined;
-                    await this.sendMessageDedup(gen.channelId, chunk, replyTo);
+                    debugLog(`[DiscordBridge] handleGenerationCompleted: sending chunk ${i / 2000 + 1}, length=${chunk.length}, replyTo=${replyTo}`);
+                    const sendResult = await this.sendMessageDedup(gen.channelId, chunk, replyTo);
+                    debugLog(`[DiscordBridge] handleGenerationCompleted: sendMessageDedup returned: ${sendResult}`);
                 }
+            } else {
+                debugLog(`[DiscordBridge] handleGenerationCompleted: cleanedText is empty after file path removal`);
             }
 
             // Auto TTS: respect tts.auto setting (always/inbound/smart/off)
@@ -1672,14 +1766,22 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
     private async handleGenerationError(data: { threadId: string; error?: string }): Promise<void> {
         const gen = this.activeGenerations.get(data.threadId);
-        if (!gen) return;
+        debugLog(`[DiscordBridge] handleGenerationError called for: ${data.threadId} gen exists: ${!!gen} error: ${data.error || 'unknown'}`);
+        if (!gen) {
+            debugLog(`[DiscordBridge] handleGenerationError EARLY RETURN: no active generation for ${data.threadId}`);
+            return;
+        }
 
         gen.completed = true;
         gen.stopTyping?.();
         if (gen.generationTimer) clearInterval(gen.generationTimer);
         this.activeGenerations.delete(data.threadId);
 
-        await this.sendMessageDedup(gen.channelId, `❌ Error: ${data.error || 'Generation failed'}`).catch(() => {});
+        const sendResult = await this.sendMessageDedup(gen.channelId, `❌ Error: ${data.error || 'Generation failed'}`).catch(err => {
+            debugLog(`[DiscordBridge] handleGenerationError: failed to send error message:`, err instanceof Error ? err.message : err);
+            return null;
+        });
+        debugLog(`[DiscordBridge] handleGenerationError: sent error message, result=${sendResult}`);
     }
 
     /**

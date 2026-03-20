@@ -115,7 +115,7 @@ export class MessageBridge {
                 model: aiModel,
                 system: "You pick a single emoji reaction that fits the context of what's happening. The AI assistant is about to use a tool to help the user. Pick an emoji that reflects the mood/action — e.g. 🔍 for searching, 🎨 for creating images, 💪 for tackling a hard task, 🫡 for following orders, 😏 for something cheeky, 🚀 for something exciting, 🧠 for thinking/analyzing, etc. Be creative and contextual — DON'T always pick the same emoji. Respond with ONLY a single emoji, nothing else.",
                 prompt: context,
-                maxTokens: 10,
+                maxTokens: 20,
             });
 
             const emoji = result.text.trim();
@@ -2294,7 +2294,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 model: aiModel,
                 system: 'You analyze the emotion/sentiment of a message and respond with ONLY a single emoji reaction, or "none" if no reaction is appropriate. Only react to messages with clear emotion (happiness, sadness, excitement, humor, love, anger, surprise). For neutral/factual messages, respond "none". Examples: "我好开心" → "❤️", "哈哈哈太搞笑了" → "😂", "今天天气怎样" → "none", "谢谢你" → "❤️", "卧槽" → "😮", "好难过" → "😢", "牛逼" → "🔥"',
                 prompt: text,
-                maxTokens: 10,
+                maxTokens: 20,
             });
 
             const emoji = result.text.trim();
@@ -2374,7 +2374,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                     'In group chats, lean slightly towards TEXT unless the reply is clearly better as voice.\n' +
                     'In private chats, be more willing to use voice for casual conversation.',
                 prompt: `${isGroupChat ? 'Group chat' : 'Private chat'}. ${isVoiceInput ? 'User sent VOICE.' : 'User sent text.'}\n${recentLines ? `Recent context:\n${recentLines}\n\n` : ''}Alma's reply: "${replyText.substring(0, 200)}"\n\nVOICE or TEXT?`,
-                maxOutputTokens: 8,
+                maxOutputTokens: 20,
             });
 
             const answer = result.text.trim().toUpperCase();

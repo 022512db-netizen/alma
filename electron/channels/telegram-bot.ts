@@ -2109,7 +2109,7 @@ Reply format: Just the emoji you'd react with. If Alma wouldn't react, reply "SK
 
 Available reactions: 😂 🤣 😆 ❤️ 🥰 💕 👍 💪 🔥 💯 😢 🥺 😔 🎉 🥳 👏 😮 👀 😏 🤔`,
                 prompt: `Recent chat context:\n${recentMessages}\n\n${reaction.user?.first_name || 'Someone'} reacted with ${otherEmoji} on a message.`,
-                maxOutputTokens: 8,
+                maxOutputTokens: 20,
             });
 
             const emoji = result.text.trim();
@@ -2294,7 +2294,7 @@ Good reactions: 😂 for funny, 🔥 for impressive/cool, ❤️ for wholesome/t
 
 Be genuine. Don't force reactions. Real people react to maybe 1 in 5 messages.`,
                 prompt: `[${senderName}]: ${text}`,
-                maxOutputTokens: 8,
+                maxOutputTokens: 20,
             });
 
             const emoji = result.text.trim();

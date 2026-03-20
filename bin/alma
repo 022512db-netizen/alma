@@ -170,8 +170,10 @@ async function getEnabledGoogleProvider() {
     return (providers || []).find(p => p.type === 'google' && p.apiKey && p.enabled !== false);
 }
 
-async function fetchGeminiImageModelIds(apiKey) {
-    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+async function fetchGeminiImageModelIds(provider) {
+    const baseUrl = (provider.baseURL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+    const apiPath = baseUrl.endsWith('/v1beta') ? '' : '/v1beta';
+    const resp = await fetch(`${baseUrl}${apiPath}/models?key=${provider.apiKey}`);
     if (!resp.ok) {
         throw new Error(`Failed to fetch Gemini models: HTTP ${resp.status}`);
     }
@@ -839,7 +841,7 @@ Environment:
             console.error('No enabled Google provider found');
             process.exit(1);
         }
-        const modelIds = await fetchGeminiImageModelIds(googleProvider.apiKey);
+        const modelIds = await fetchGeminiImageModelIds(googleProvider);
         const best = pickBestImageModel(modelIds);
         if (!best) {
             console.error('No image generation model found');
@@ -1319,7 +1321,7 @@ Environment:
             }
             let modelIds = [];
             try {
-                modelIds = await fetchGeminiImageModelIds(googleProvider.apiKey);
+                modelIds = await fetchGeminiImageModelIds(googleProvider);
             } catch (err) {
                 console.error(`❌ Failed to list image models: ${err.message || err}`);
                 process.exit(1);
@@ -1403,7 +1405,7 @@ Environment:
 
             let modelIds = [];
             try {
-                modelIds = await fetchGeminiImageModelIds(googleProvider.apiKey);
+                modelIds = await fetchGeminiImageModelIds(googleProvider);
             } catch (err) {
                 console.error(`❌ Failed to fetch image models: ${err.message || err}`);
                 process.exit(1);
@@ -1502,7 +1504,9 @@ Environment:
             }
 
             console.error(`Generating with ${model}...`);
-            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${googleProvider.apiKey}`, {
+            const baseUrl = (googleProvider.baseURL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+            const apiPath = baseUrl.endsWith('/v1beta') ? '' : '/v1beta';
+            const resp = await fetch(`${baseUrl}${apiPath}/models/${model}:generateContent?key=${googleProvider.apiKey}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -4108,6 +4112,8 @@ Environment:
             process.exit(1);
         }
         const apiKey = googleProvider.apiKey;
+        const baseUrl = (googleProvider.baseURL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+        const apiPath = baseUrl.endsWith('/v1beta') ? '' : '/v1beta';
 
         // Determine MIME type
         const ext = _path.extname(videoPath).toLowerCase();
@@ -4123,7 +4129,7 @@ Environment:
         try {
             // Initiate resumable upload
             const initResp = await fetch(
-                `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${apiKey}`,
+                `${baseUrl}/upload${apiPath}/files?key=${apiKey}`,
                 {
                     method: 'POST',
                     headers: {
@@ -4168,7 +4174,7 @@ Environment:
             let retries = 0;
             while (fileState === 'PROCESSING' && retries < 60) {
                 await new Promise(r => setTimeout(r, 3000));
-                const statusResp = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${apiKey}`);
+                const statusResp = await fetch(`${baseUrl}${apiPath}/${fileName}?key=${apiKey}`);
                 const statusData = await statusResp.json();
                 fileState = statusData.state;
                 retries++;
@@ -4185,7 +4191,7 @@ Environment:
             console.error('Analyzing video with Gemini...');
             const model = 'gemini-2.5-flash';
             const genResp = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+                `${baseUrl}${apiPath}/models/${model}:generateContent?key=${apiKey}`,
                 {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -4209,7 +4215,7 @@ Environment:
             }
 
             // Step 4: Clean up uploaded file
-            fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${apiKey}`, { method: 'DELETE' }).catch(() => {});
+            fetch(`${baseUrl}${apiPath}/${fileName}?key=${apiKey}`, { method: 'DELETE' }).catch(() => {});
         } catch (err) {
             console.error('Video analysis failed:', err instanceof Error ? err.message : err);
             process.exit(1);
