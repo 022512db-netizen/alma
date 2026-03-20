@@ -13552,7 +13552,12 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 // For other providers, setting maxOutputTokens can cause "exceeds model's maximum" errors
                 // when our cached capabilities are out of date or wrong
                 const PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS = ['anthropic', 'claude-subscription'];
-                const shouldSetMaxOutputTokens = provider && PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS.includes(provider.type);
+
+                // Only pass maxOutputTokens if it's a provider that strictly requires it,
+                // OR if the user has explicitly set an override in the model settings (transparent pass-through switch)
+                const shouldSetMaxOutputTokens =
+                    (provider && PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS.includes(provider.type)) ||
+                    enabledModel?.capabilityOverrides?.maxOutputTokens !== undefined;
                 const maxOutputTokens = shouldSetMaxOutputTokens ? mergedModelCapabilities?.maxOutputTokens : undefined;
                 if (provider) {
                     console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (explicit=${shouldSetMaxOutputTokens})`);
