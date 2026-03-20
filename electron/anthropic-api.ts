@@ -245,10 +245,10 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
 
     const body = parseResult.data;
 
-    // Check cached API type for this model
-    const cachedApiType = getModelApiType(options.baseUrl, body.model);
+    // Check cached API type for this model, or use Responses API if explicitly requested
+    const cachedApiType = options.useResponsesAPI ? 'responses' : getModelApiType(options.baseUrl, body.model);
     if (cachedApiType) {
-        console.log(`[Anthropic API] Using cached API type "${cachedApiType}" for model "${body.model}"`);
+        console.log(`[Anthropic API] Using ${options.useResponsesAPI ? 'explicit' : 'cached'} API type "${cachedApiType}" for model "${body.model}"`);
     }
 
     if (body.stream) {

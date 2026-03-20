@@ -24,6 +24,8 @@ export interface ProxyOptions {
     apiKey: string;
     customFetch?: typeof fetch;
     headers?: Record<string, string>;
+    /** When true, skip Chat Completions and use Responses API directly */
+    useResponsesAPI?: boolean;
 }
 
 interface ResponseUsage {
@@ -392,6 +394,70 @@ export async function handleResponsesApiRequest(req: Request, res: ExpressRespon
                 res.json(event.response);
             }
         }
+    }
+}
+
+/**
+ * Passthrough handler for providers that natively support the Responses API.
+ * Instead of converting to Chat Completions, forwards the request as-is
+ * and streams/returns the provider's native Responses API response.
+ */
+export async function handleResponsesApiPassthrough(req: Request, res: ExpressResponse, options: ProxyOptions): Promise<void> {
+    const fetchFn = options.customFetch || fetch;
+    const url = `${options.baseUrl}/responses`;
+    const isStream = req.body?.stream;
+
+    console.log(`[Responses API Passthrough] Forwarding to ${url}, stream: ${isStream}`);
+
+    const response = await fetchFn(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${options.apiKey}`,
+            ...(options.headers || {}),
+        },
+        body: JSON.stringify(req.body),
+    });
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`[Responses API Passthrough] Error ${response.status}: ${errorText.slice(0, 500)}`);
+        res.status(response.status).json({
+            error: {
+                message: `${response.status} ${errorText.slice(0, 1000)}`,
+                type: 'upstream_error',
+                code: 'passthrough_error',
+            },
+        });
+        return;
+    }
+
+    if (isStream) {
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.flushHeaders();
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+            res.end();
+            return;
+        }
+
+        const decoder = new TextDecoder();
+        try {
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                res.write(decoder.decode(value, { stream: true }));
+            }
+        } catch (error) {
+            console.error('[Responses API Passthrough] Stream error:', error);
+        }
+        res.end();
+    } else {
+        const data = await response.json();
+        res.json(data);
     }
 }
 

@@ -7366,9 +7366,12 @@ export class APIServer {
                 apiKey: sdkConfig.apiKey,
                 customFetch: wrapFetchWithProxy(sdkConfig.fetch),
                 headers: sdkConfig.headers,
+                useResponsesAPI: sdkConfig.useResponsesAPI,
             };
 
-            console.log(`[Anthropic API/Plugin] Proxying to plugin provider: ${providerId}, model: ${targetModel}, sdkType: ${sdkType}`);
+            console.log(
+                `[Anthropic API/Plugin] Proxying to plugin provider: ${providerId}, model: ${targetModel}, sdkType: ${sdkType}, useResponsesAPI: ${!!sdkConfig.useResponsesAPI}`
+            );
 
             // 6. Route to appropriate handler based on SDK type
             if (sdkType === 'google') {
