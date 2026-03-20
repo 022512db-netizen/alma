@@ -45,6 +45,7 @@ function simpleHash(s: string): string {
 interface ActiveGeneration {
     channelId: string;
     threadId: string;
+    userId?: string;
     userMessageId?: string;
     accumulatedText: string;
     toolStatus: string[];
@@ -266,6 +267,43 @@ export class DiscordBridge {
 
     private getOwnerDiscordId(): string {
         return this.getOwnerInfo().discordId || 'OWNER_DISCORD_ID';
+    }
+
+    /**
+     * Check if the thread contains selfie-related tool calls (alma selfie take, etc.).
+     * Used to prevent sending selfie images to non-owner chats.
+     */
+    private threadContainsSelfie(threadId: string): boolean {
+        try {
+            const messages = databaseService.getMessagesByThreadId(threadId);
+            const lastAsst = [...messages].reverse().find((m: any) => {
+                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                return msg.role === 'assistant';
+            });
+            if (!lastAsst) return false;
+            const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
+            const parts = parsed.parts || [];
+            for (const part of parts) {
+                const partType = part.type || '';
+                if (!partType.startsWith('tool-')) continue;
+                // Check tool invocation args (bash command containing selfie)
+                const args = part.toolInvocation?.args || part.args || {};
+                const command = args.command || args.input || '';
+                if (/alma\s+selfie/i.test(command)) return true;
+                // Check tool result text for selfie indicators
+                const result = typeof part.result === 'string' ? part.result : part.text || '';
+                if (/alma\s+selfie/i.test(result)) return true;
+            }
+        } catch {
+            // ignore
+        }
+        return false;
+    }
+
+    private isOwnerChat(userId?: string): boolean {
+        if (!userId) return false;
+        const ownerInfo = this.getOwnerInfo();
+        return !!(ownerInfo.discordId && userId === ownerInfo.discordId);
     }
 
     // ── Internal ──
@@ -545,6 +583,7 @@ export class DiscordBridge {
             this.activeGenerations.set(threadId, {
                 channelId,
                 threadId,
+                userId,
                 userMessageId,
                 userMessageText: text,
                 accumulatedText: '',
@@ -1288,8 +1327,8 @@ When someone talks to you, check their profile if you need context about them.${
                     return;
                 }
                 const row = sqlite
-                    .prepare('SELECT external_chat_id FROM channel_mappings WHERE platform = ? AND thread_id = ? AND is_active = 1 LIMIT 1')
-                    .get('discord', data.threadId) as { external_chat_id: string } | undefined;
+                    .prepare('SELECT external_chat_id, external_user_id FROM channel_mappings WHERE platform = ? AND thread_id = ? AND is_active = 1 LIMIT 1')
+                    .get('discord', data.threadId) as { external_chat_id: string; external_user_id: string } | undefined;
                 if (!row) {
                     debugLog(`[DiscordBridge] Fallback ABORT: no channel mapping for thread ${data.threadId}`);
                     return;
@@ -1328,24 +1367,30 @@ When someone talks to you, check their profile if you need context about them.${
                         debugLog(`[DiscordBridge] Fallback: text is empty, skipping send`);
                     }
                     // Send inline base64 image parts in fallback path too
-                    const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
-                    const imgPart = imgParts.length > 0 ? imgParts[imgParts.length - 1] : null;
-                    if (imgPart) {
-                        debugLog(`[DiscordBridge] Fallback: found inline image part, sending`);
-                        const b64Match = imgPart.url.match(/^data:[^;]+;base64,(.+)$/s);
-                        if (b64Match) {
-                            const ext = imgPart.mediaType.includes('png') ? 'png' : 'jpg';
-                            const tmpPath = path.join(os.tmpdir(), `alma-discord-gen-${Date.now()}.${ext}`);
-                            fs.writeFileSync(tmpPath, Buffer.from(b64Match[1], 'base64'));
-                            await this.bot?.sendPhoto(row.external_chat_id, tmpPath);
-                            setTimeout(() => {
-                                try {
-                                    fs.unlinkSync(tmpPath);
-                                } catch {
-                                    // ignore cleanup errors
-                                }
-                            }, 60_000);
+                    // Block selfie images to non-owners
+                    const fallbackSelfieBlocked = !this.isOwnerChat(row.external_user_id) && this.threadContainsSelfie(data.threadId);
+                    if (!fallbackSelfieBlocked) {
+                        const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+                        const imgPart = imgParts.length > 0 ? imgParts[imgParts.length - 1] : null;
+                        if (imgPart) {
+                            debugLog(`[DiscordBridge] Fallback: found inline image part, sending`);
+                            const b64Match = imgPart.url.match(/^data:[^;]+;base64,(.+)$/s);
+                            if (b64Match) {
+                                const ext = imgPart.mediaType.includes('png') ? 'png' : 'jpg';
+                                const tmpPath = path.join(os.tmpdir(), `alma-discord-gen-${Date.now()}.${ext}`);
+                                fs.writeFileSync(tmpPath, Buffer.from(b64Match[1], 'base64'));
+                                await this.bot?.sendPhoto(row.external_chat_id, tmpPath);
+                                setTimeout(() => {
+                                    try {
+                                        fs.unlinkSync(tmpPath);
+                                    } catch {
+                                        // ignore cleanup errors
+                                    }
+                                }, 60_000);
+                            }
                         }
+                    } else {
+                        debugLog(`[DiscordBridge] Fallback: blocked selfie image send to non-owner`);
                     }
                 }
             } catch (err) {
@@ -1570,10 +1615,20 @@ When someone talks to you, check their profile if you need context about them.${
                 }
             }
 
+            // Block selfie images from being sent to non-owner chats
+            const isSelfieBlocked = !this.isOwnerChat(gen.userId) && this.threadContainsSelfie(data.threadId);
+            if (isSelfieBlocked) {
+                debugLog(`[DiscordBridge] Blocking selfie image send to non-owner user ${gen.userId} in channel ${gen.channelId}`);
+            }
+
             // Send file attachments
             for (const fp of filePaths) {
                 const isImage = /\.(jpg|jpeg|png|gif|webp)$/i.test(fp);
                 if (isImage) {
+                    if (isSelfieBlocked) {
+                        debugLog(`[DiscordBridge] Selfie blocked: skipping image file ${fp}`);
+                        continue;
+                    }
                     await this.bot?.sendPhoto(gen.channelId, fp);
                 } else {
                     await this.bot?.sendFile(gen.channelId, fp);
@@ -1581,41 +1636,45 @@ When someone talks to you, check their profile if you need context about them.${
             }
 
             // Send inline base64 image parts (e.g. from selfie/image generation)
-            try {
-                const messages = databaseService.getMessagesByThreadId(data.threadId);
-                const lastAsstForImages = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
-                if (lastAsstForImages) {
-                    const msg = typeof lastAsstForImages.message === 'string' ? JSON.parse(lastAsstForImages.message) : lastAsstForImages.message;
-                    const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
-                    // Pick the last image part (generated output, not reference input)
-                    const imgPart = imgParts.length > 0 ? imgParts[imgParts.length - 1] : null;
-                    if (imgPart) {
-                        const b64Match = imgPart.url.match(/^data:[^;]+;base64,(.+)$/s);
-                        if (b64Match) {
-                            const ext = imgPart.mediaType.includes('png') ? 'png' : imgPart.mediaType.includes('gif') ? 'gif' : 'jpg';
-                            const tmpPath = path.join(os.tmpdir(), `alma-discord-gen-${Date.now()}.${ext}`);
-                            fs.writeFileSync(tmpPath, Buffer.from(b64Match[1], 'base64'));
-                            debugLog(`[DiscordBridge] Sending inline generated image: ${tmpPath}`);
-                            await this.bot?.sendPhoto(gen.channelId, tmpPath);
-                            setTimeout(() => {
-                                try {
-                                    fs.unlinkSync(tmpPath);
-                                } catch {
-                                    // ignore cleanup errors
-                                }
-                            }, 60_000);
+            if (!isSelfieBlocked) {
+                try {
+                    const messages = databaseService.getMessagesByThreadId(data.threadId);
+                    const lastAsstForImages = [...messages].reverse().find((m: any) => {
+                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                        return msg.role === 'assistant';
+                    });
+                    if (lastAsstForImages) {
+                        const msg = typeof lastAsstForImages.message === 'string' ? JSON.parse(lastAsstForImages.message) : lastAsstForImages.message;
+                        const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+                        // Pick the last image part (generated output, not reference input)
+                        const imgPart = imgParts.length > 0 ? imgParts[imgParts.length - 1] : null;
+                        if (imgPart) {
+                            const b64Match = imgPart.url.match(/^data:[^;]+;base64,(.+)$/s);
+                            if (b64Match) {
+                                const ext = imgPart.mediaType.includes('png') ? 'png' : imgPart.mediaType.includes('gif') ? 'gif' : 'jpg';
+                                const tmpPath = path.join(os.tmpdir(), `alma-discord-gen-${Date.now()}.${ext}`);
+                                fs.writeFileSync(tmpPath, Buffer.from(b64Match[1], 'base64'));
+                                debugLog(`[DiscordBridge] Sending inline generated image: ${tmpPath}`);
+                                await this.bot?.sendPhoto(gen.channelId, tmpPath);
+                                setTimeout(() => {
+                                    try {
+                                        fs.unlinkSync(tmpPath);
+                                    } catch {
+                                        // ignore cleanup errors
+                                    }
+                                }, 60_000);
+                            }
                         }
                     }
+                } catch (err) {
+                    debugLog('[DiscordBridge] inline image send error:', err);
                 }
-            } catch (err) {
-                debugLog('[DiscordBridge] inline image send error:', err);
             }
 
             // Also send files found in tool results (like Telegram bridge does)
-            await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths));
+            if (!isSelfieBlocked) {
+                await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths));
+            }
         } catch (err) {
             debugLog('[DiscordBridge] handleGenerationCompleted error:', err);
             // Try to recover: first from accumulatedText, then from DB

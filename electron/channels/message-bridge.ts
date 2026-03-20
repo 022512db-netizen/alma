@@ -37,6 +37,7 @@ import { databaseService } from '../database-sqlite';
 interface ActiveGeneration {
     chatId: number;
     threadId: string;
+    userId?: number;
     userMessageId?: number;
     topicId?: number; // Forum topic thread ID — stored per-generation to avoid cross-topic replies
     accumulatedText: string;
@@ -167,6 +168,42 @@ export class MessageBridge {
             // ignore
         }
         return info;
+    }
+
+    /**
+     * Check if the thread contains selfie-related tool calls.
+     * Used to prevent sending selfie images to non-owner chats.
+     */
+    private threadContainsSelfie(threadId: string): boolean {
+        try {
+            const messages = databaseService.getMessagesByThreadId(threadId);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const lastAsst = [...messages].reverse().find((m: any) => {
+                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                return msg.role === 'assistant';
+            });
+            if (!lastAsst) return false;
+            const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
+            const parts = parsed.parts || [];
+            for (const part of parts) {
+                const partType = part.type || '';
+                if (!partType.startsWith('tool-')) continue;
+                const args = part.toolInvocation?.args || part.args || {};
+                const command = args.command || args.input || '';
+                if (/alma\s+selfie/i.test(command)) return true;
+                const result = typeof part.result === 'string' ? part.result : part.text || '';
+                if (/alma\s+selfie/i.test(result)) return true;
+            }
+        } catch {
+            // ignore
+        }
+        return false;
+    }
+
+    private isOwnerChat(userId?: number): boolean {
+        if (!userId) return false;
+        const ownerInfo = this.getOwnerInfo();
+        return !!(ownerInfo.telegramId && String(userId) === ownerInfo.telegramId);
     }
 
     async start(): Promise<void> {
@@ -521,6 +558,7 @@ export class MessageBridge {
             this.activeGenerations.set(threadId, {
                 chatId,
                 threadId,
+                userId,
                 userMessageId,
                 topicId,
                 userMessageText: text,
@@ -581,14 +619,17 @@ export class MessageBridge {
                     debugLog('[MessageBridge] Timeout recovery error:', err);
                 }
                 // Before giving up, check for generated images (e.g., nano-banana file parts)
-                try {
-                    const sentImages = await this.sendGeneratedImages(chatId, threadId, undefined, topicId);
-                    if (sentImages) {
-                        debugLog('[MessageBridge] Timeout recovery: sent generated images from DB');
-                        return;
+                // Block selfie images to non-owners
+                if (this.isOwnerChat(userId) || !this.threadContainsSelfie(threadId)) {
+                    try {
+                        const sentImages = await this.sendGeneratedImages(chatId, threadId, undefined, topicId);
+                        if (sentImages) {
+                            debugLog('[MessageBridge] Timeout recovery: sent generated images from DB');
+                            return;
+                        }
+                    } catch {
+                        /* ignore */
                     }
-                } catch {
-                    /* ignore */
                 }
                 // If recovery failed or no text/images, send timeout message (only in private chats)
                 if (chatId > 0) {
@@ -1682,11 +1723,21 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         // Shared set to prevent sending the same file multiple times across different extraction methods
         const sentFilePaths = new Set<string>();
 
+        // Block selfie images from being sent to non-owner chats
+        const isSelfieBlocked = !this.isOwnerChat(gen.userId) && this.threadContainsSelfie(threadId);
+        if (isSelfieBlocked) {
+            debugLog(`[MessageBridge] Blocking selfie image send to non-owner user ${gen.userId} in chat ${gen.chatId}`);
+        }
+
         // Always check DB for generated image parts (e.g., nano-banana returns file parts alongside text)
-        await this.sendGeneratedImages(gen.chatId, threadId, sentFilePaths, gen.topicId);
+        if (!isSelfieBlocked) {
+            await this.sendGeneratedImages(gen.chatId, threadId, sentFilePaths, gen.topicId);
+        }
 
         // Also check tool results for image file paths (e.g., `alma image generate` outputs paths in tool results)
-        await this.sendFilesFromToolResults(gen.chatId, threadId, sentFilePaths, gen.topicId);
+        if (!isSelfieBlocked) {
+            await this.sendFilesFromToolResults(gen.chatId, threadId, sentFilePaths, gen.topicId);
+        }
 
         if (gen.accumulatedText) {
             // Check if AI already sent messages to this chat via tool calls (alma group send / alma dm)
@@ -2221,8 +2272,10 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                             await this.bot?.sendMessage(gen.chatId, truncated, undefined, undefined, gen.topicId).catch(() => {});
                         }
                     } else {
-                        // Check for generated images
-                        await this.sendGeneratedImages(gen.chatId, threadId, undefined, gen.topicId);
+                        // Check for generated images (block selfies to non-owners)
+                        if (this.isOwnerChat(gen.userId) || !this.threadContainsSelfie(threadId)) {
+                            await this.sendGeneratedImages(gen.chatId, threadId, undefined, gen.topicId);
+                        }
                     }
                 }
             } catch (err) {
