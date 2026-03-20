@@ -51,6 +51,7 @@ import { handleAnthropicApiRequest } from './anthropic-api';
 import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
+import { textToSpeech } from './channels/tts-utils';
 import {
     memoryService,
     type EmbeddingProvider,
@@ -2920,6 +2921,27 @@ export class APIServer {
                 };
             }
             res.end();
+        });
+
+        // Generate TTS audio using configured provider (respects settings)
+        this.app.post('/api/tts/generate', async (req, res) => {
+            try {
+                const { text } = req.body;
+                if (!text) {
+                    res.status(400).json({ error: 'text is required' });
+                    return;
+                }
+                const audioBuffer = await textToSpeech(text);
+                if (!audioBuffer) {
+                    res.status(500).json({ error: 'TTS generation failed' });
+                    return;
+                }
+                res.set('Content-Type', 'audio/ogg');
+                res.send(audioBuffer);
+            } catch (error: unknown) {
+                const msg = error instanceof Error ? error.message : String(error);
+                res.status(500).json({ error: msg });
+            }
         });
 
         this.app.post('/api/tts/test', async (req, res) => {

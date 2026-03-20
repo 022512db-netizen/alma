@@ -3631,14 +3631,8 @@ Environment:
             process.exit(1);
         }
 
-        const pythonPath = _path.join(ttsDir, '.venv', 'bin', 'python3');
-        const scriptPath = _path.join(ttsDir, 'tts_cli.py');
-        if (!fs.existsSync(scriptPath) || !fs.existsSync(pythonPath)) {
-            console.error('Qwen3-TTS not set up. Run: alma tts setup');
-            process.exit(1);
-        }
         // Parse options
-        let voice = 'vivian',
+        let voice = '',
             emotion = '',
             speed = '1.0',
             output = `/tmp/alma-tts-${Date.now()}.wav`;
@@ -3653,6 +3647,43 @@ Environment:
                 output = args[++i];
             }
         }
+
+        // Try server-side TTS generation (respects configured provider: ElevenLabs/OpenAI/local)
+        try {
+            const settings = await api('GET', '/api/settings');
+            const provider = settings?.tts?.provider;
+            if (provider && provider !== 'local' && provider !== 'qwen') {
+                // Use server API for cloud TTS providers
+                const resp = await fetch(`${BASE_URL}/api/tts/generate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text }),
+                });
+                if (resp.ok) {
+                    const audioBuffer = Buffer.from(await resp.arrayBuffer());
+                    // Server returns OGG/Opus, adjust output extension
+                    if (output.endsWith('.wav')) {
+                        output = output.replace(/\.wav$/, '.ogg');
+                    }
+                    fs.writeFileSync(output, audioBuffer);
+                    console.log(output);
+                    return;
+                }
+                // Fall through to local TTS if server call fails
+                console.error(`Server TTS failed (${resp.status}), falling back to local TTS...`);
+            }
+        } catch {
+            // Server not available, fall through to local TTS
+        }
+
+        // Local Qwen3-TTS fallback
+        const pythonPath = _path.join(ttsDir, '.venv', 'bin', 'python3');
+        const scriptPath = _path.join(ttsDir, 'tts_cli.py');
+        if (!fs.existsSync(scriptPath) || !fs.existsSync(pythonPath)) {
+            console.error('Qwen3-TTS not set up. Run: alma tts setup');
+            process.exit(1);
+        }
+        if (!voice) voice = 'vivian';
         const cmdArgs = [pythonPath, scriptPath, '--text', text, '--voice', voice, '--speed', speed, '--models-dir', modelsDir, '--output', output];
         if (emotion) cmdArgs.push('--emotion', emotion);
         const { execFileSync } = await import('child_process');
