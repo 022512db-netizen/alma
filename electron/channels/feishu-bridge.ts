@@ -693,6 +693,10 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 gen.accumulatedText += delta.text;
             } else if (delta.type === 'text-delta' && delta.textDelta) {
                 gen.accumulatedText += delta.textDelta;
+            } else if (delta.type === 'part_add' && (delta.part as any)?.type === 'text' && (delta.part as any)?.text) {
+                // Accumulate initial text from new text parts (part_add delivers the
+                // first chunk of each text part; subsequent chunks come as text_append)
+                gen.accumulatedText += (delta.part as any).text;
             } else if (delta.type === 'part_add' && ((delta.part as any)?.type === 'tool-invocation' || (delta.part as any)?.type?.startsWith?.('tool-'))) {
                 const toolName = (delta.part as any)?.toolInvocation?.toolName || (delta.part as any)?.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
@@ -800,15 +804,10 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             return;
         }
 
-        // 处理待完成的工具调用
+        // Clear tool status — generation_completed means all tool rounds are done.
+        // Always fall through to the DB read below which reliably gets the final text.
         if (gen.toolStatus.length > 0) {
-            if (gen.accumulatedText.trim()) {
-                gen.toolStatus = [];
-            } else {
-                gen.accumulatedText = '';
-                gen.toolStatus = [];
-                return;
-            }
+            gen.toolStatus = [];
         }
 
         // === Commitment Detection ===

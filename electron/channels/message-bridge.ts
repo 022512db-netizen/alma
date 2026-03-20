@@ -1285,6 +1285,10 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 gen.accumulatedText += delta.text;
             } else if (delta.type === 'text-delta' && delta.textDelta) {
                 gen.accumulatedText += delta.textDelta;
+            } else if (delta.type === 'part_add' && (delta.part?.type === 'text' || delta.part?.type === 'output_text') && delta.part?.text) {
+                // Accumulate initial text from new text parts (part_add delivers the
+                // first chunk of each text part; subsequent chunks come as text_append)
+                gen.accumulatedText += delta.part.text;
             } else if (
                 delta.type === 'part_add' &&
                 (delta.part?.type === 'tool-invocation' || (delta.part?.type?.startsWith?.('tool-') && !delta.part?.type?.includes?.('result')))
@@ -1430,23 +1434,13 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             return;
         }
 
-        // Check if this generation round involved tool calls.
-        // Method 1: delta-based tracking (from message_delta handler)
+        // Clear tool status — generation_completed means all tool rounds are done.
+        // Always fall through to the DB read below which reliably gets the final text.
+        // (accumulatedText may be incomplete because part_add deltas for text parts
+        // are not accumulated — only text_append deltas are.)
         if (gen.toolStatus.length > 0) {
-            // If we have accumulated text AND tool calls, the text is the final response
-            // after tool execution — proceed to send it instead of waiting
-            if (gen.accumulatedText.trim()) {
-                debugLog('[MessageBridge] Tool calls detected but also have text response, sending final text. Tools:', gen.toolStatus.length);
-                gen.toolStatus = [];
-                // Fall through to send the accumulated text
-            } else {
-                debugLog('[MessageBridge] Tool calls detected via deltas, waiting for next completion. Tools:', gen.toolStatus.length);
-                gen.accumulatedText = '';
-                gen.toolStatus = [];
-                // Safety net: if no new generation_completed arrives within 15s, recover from DB
-                this.scheduleToolWaitRecovery(data.threadId, gen, 15_000);
-                return;
-            }
+            debugLog('[MessageBridge] Tool calls detected, clearing toolStatus and proceeding to DB read. Tools:', gen.toolStatus.length);
+            gen.toolStatus = [];
         }
 
         // Method 2: If deltas missed tool calls, check the latest assistant message parts in DB.

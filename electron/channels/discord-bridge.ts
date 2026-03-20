@@ -1079,6 +1079,10 @@ When someone talks to you, check their profile if you need context about them.${
                 gen.accumulatedText += delta.text;
             } else if (delta.type === 'text-delta' && delta.textDelta) {
                 gen.accumulatedText += delta.textDelta;
+            } else if (delta.type === 'part_add' && (delta.part as any)?.type === 'text' && (delta.part as any)?.text) {
+                // Accumulate initial text from new text parts (part_add delivers the
+                // first chunk of each text part; subsequent chunks come as text_append)
+                gen.accumulatedText += (delta.part as any).text;
             } else if (delta.type === 'part_add' && ((delta.part as any)?.type === 'tool-invocation' || (delta.part as any)?.type?.startsWith?.('tool-'))) {
                 const toolName = (delta.part as any)?.toolInvocation?.toolName || (delta.part as any)?.toolName || 'unknown';
                 gen.toolStatus.push(`🔧 Using: ${toolName}`);
@@ -1210,17 +1214,12 @@ When someone talks to you, check their profile if you need context about them.${
             return;
         }
 
-        // Check for pending tool calls
+        // Clear tool status — generation_completed means all tool rounds are done.
+        // Always fall through to the DB read below which reliably gets the final text.
+        // (accumulatedText may be incomplete because part_add deltas for text parts
+        // are not accumulated — only text_append deltas are.)
         if (gen.toolStatus.length > 0) {
-            if (gen.accumulatedText.trim()) {
-                gen.toolStatus = [];
-                // Fall through to send
-            } else {
-                gen.accumulatedText = '';
-                gen.toolStatus = [];
-                this.cleanupGeneration(data.threadId);
-                return;
-            }
+            gen.toolStatus = [];
         }
 
         // === Commitment Detection ===
@@ -1289,8 +1288,8 @@ When someone talks to you, check their profile if you need context about them.${
                     const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                     finalText = textParts.join('\n').trim();
                 }
-            } catch {
-                /* ignore */
+            } catch (err) {
+                debugLog('[DiscordBridge] DB read error in handleGenerationCompleted:', err);
             }
 
             if (!finalText) finalText = gen.accumulatedText.trim();
@@ -1448,8 +1447,32 @@ When someone talks to you, check their profile if you need context about them.${
             await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths));
         } catch (err) {
             debugLog('[DiscordBridge] handleGenerationCompleted error:', err);
-            if (gen.accumulatedText?.trim()) {
-                await this.sendMessageDedup(gen.channelId, gen.accumulatedText.substring(0, 2000)).catch(() => {});
+            // Try to recover: first from accumulatedText, then from DB
+            const fallbackText = gen.accumulatedText?.trim();
+            if (fallbackText) {
+                await this.sendMessageDedup(gen.channelId, fallbackText.substring(0, 2000)).catch(() => {});
+            } else {
+                // Last resort: read from DB (accumulatedText may be incomplete)
+                try {
+                    const msgs = databaseService.getMessagesByThreadId(data.threadId);
+                    const lastAsst = [...msgs].reverse().find((m: any) => {
+                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                        return msg.role === 'assistant';
+                    });
+                    if (lastAsst) {
+                        const msg = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
+                        const text = (msg.parts || [])
+                            .filter((p: any) => p.type === 'text')
+                            .map((p: any) => p.text)
+                            .join('\n')
+                            .trim();
+                        if (text) {
+                            await this.sendMessageDedup(gen.channelId, text.substring(0, 2000)).catch(() => {});
+                        }
+                    }
+                } catch {
+                    debugLog('[DiscordBridge] Last-resort DB recovery also failed');
+                }
             }
         } finally {
             this.activeGenerations.delete(data.threadId);
