@@ -774,6 +774,30 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
             }
         };
 
+        // Normalize rawInput: parse JSON strings, unwrap nested args, ensure it's an object
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const normalizeRawInput = (rawInput: any): Record<string, unknown> | null => {
+            if (rawInput == null) return null;
+            // If it's a JSON string, parse it
+            if (typeof rawInput === 'string') {
+                try {
+                    const parsed = JSON.parse(rawInput);
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                        return parsed;
+                    }
+                } catch {
+                    // Not valid JSON
+                }
+                return null;
+            }
+            if (typeof rawInput !== 'object' || Array.isArray(rawInput)) return null;
+            // ACP may wrap args in {toolCallId, toolName, args} format (see server.ts)
+            if (rawInput.args && typeof rawInput.args === 'object' && !Array.isArray(rawInput.args)) {
+                return rawInput.args;
+            }
+            return rawInput;
+        };
+
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const mapContentBlocksToParts = (content: any[]): UIPart[] => {
             return (
@@ -881,7 +905,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                         type: `tool-${toolName}` as any,
                         toolCallId: update.toolCallId,
                         toolName,
-                        input: update.rawInput || {},
+                        input: normalizeRawInput(update.rawInput) || {},
                         state: 'input-available' as const,
                     });
                     emitStreamUpdate(getAllParts());
@@ -895,8 +919,9 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                         const part = allParts[i] as any;
                         if (part.toolCallId === toolCallId && part.type?.startsWith('tool-')) {
                             // Update input if provided
-                            if (update.rawInput && Object.keys(update.rawInput).length > 0) {
-                                part.input = update.rawInput;
+                            const normalizedInput = normalizeRawInput(update.rawInput);
+                            if (normalizedInput && Object.keys(normalizedInput).length > 0) {
+                                part.input = normalizedInput;
                             }
                             // Update status
                             if (update.status === 'completed') {
@@ -924,6 +949,34 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
                 }
                 // Ignore: usage_update, available_commands_update
             }
+
+            // ACP JSON-RPC: session/request_permission — extract rawInput for tool parts
+            // The tool_call session update may not include rawInput; it often arrives
+            // only in the request_permission message.
+            if (event.method === 'session/request_permission' && event.params?.toolCall) {
+                const toolCall = event.params.toolCall;
+                const rawInput = normalizeRawInput(toolCall.rawInput);
+                if (rawInput && toolCall.toolCallId) {
+                    const allParts = getAllParts();
+                    for (let i = allParts.length - 1; i >= 0; i--) {
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        const part = allParts[i] as any;
+                        if (part.toolCallId === toolCall.toolCallId && part.type?.startsWith('tool-')) {
+                            if (!part.input || Object.keys(part.input).length === 0) {
+                                part.input = rawInput;
+                                if (i < finishedTurnParts.length) {
+                                    finishedTurnParts[i] = part;
+                                } else {
+                                    currentTurnParts[i - finishedTurnParts.length] = part;
+                                }
+                                emitStreamUpdate(getAllParts());
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+
             // ACP JSON-RPC: prompt result (completion)
             if (event.id !== undefined && event.result?.stopReason) {
                 // End of prompt — finalize
