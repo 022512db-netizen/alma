@@ -289,6 +289,18 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
             return anthropic(modelId);
         }
 
+        case 'openai-compatible': {
+            // OpenAI-compatible SDK (more lenient parsing, for custom proxies like Cursor)
+            const compatible = createOpenAICompatible({
+                name: `plugin-${providerId}`,
+                apiKey: sdkConfig.apiKey,
+                baseURL: sdkConfig.baseURL,
+                fetch: wrapFetchWithProxy(sdkConfig.fetch),
+                headers: sdkConfig.headers,
+            });
+            return compatible.chatModel(modelId);
+        }
+
         case 'openai':
         default: {
             // OpenAI SDK (default)

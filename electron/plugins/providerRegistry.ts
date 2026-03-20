@@ -25,7 +25,7 @@ interface ProviderInfoCache {
         pluginId: string;
         supportsMultiAccount: boolean;
         accounts: ProviderAccountInfo[];
-        sdkType: 'openai' | 'google' | 'anthropic';
+        sdkType: 'openai' | 'openai-compatible' | 'google' | 'anthropic';
     };
     cachedAt: number;
 }
@@ -267,7 +267,7 @@ class ProviderRegistry {
      * This determines which AI SDK to use (OpenAI, Google, Anthropic).
      * Defaults to 'openai' if not specified.
      */
-    getSDKType(providerId: string): 'openai' | 'google' | 'anthropic' {
+    getSDKType(providerId: string): 'openai' | 'openai-compatible' | 'google' | 'anthropic' {
         const registered = this.providers.get(providerId);
         if (!registered) {
             throw new Error(`Provider '${providerId}' not found`);
@@ -396,7 +396,7 @@ class ProviderRegistry {
         pluginId: string;
         supportsMultiAccount: boolean;
         accounts: ProviderAccountInfo[];
-        sdkType: 'openai' | 'google' | 'anthropic';
+        sdkType: 'openai' | 'openai-compatible' | 'google' | 'anthropic';
     } | null> {
         // Check cache first
         const now = Date.now();
@@ -469,7 +469,7 @@ class ProviderRegistry {
             pluginId: string;
             supportsMultiAccount: boolean;
             accounts: ProviderAccountInfo[];
-            sdkType: 'openai' | 'google' | 'anthropic';
+            sdkType: 'openai' | 'openai-compatible' | 'google' | 'anthropic';
         }>
     > {
         const providerIds = Array.from(this.providers.keys());
