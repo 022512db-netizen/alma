@@ -465,6 +465,9 @@ export class DiscordBot {
                 `[DiscordBot] Calling onMessage with ${imagePaths.length} images, ${audioPaths.length} audio, ${filePaths.length} files, hasRef: ${!!msg.reference?.messageId}, isGuild: ${isGuild}, isDM: ${isDM}, channelType: ${msg.channel.type}`
             );
             const avatarUrl = msg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
+            // Never pass raw audio files to the AI model — they should be transcribed via STT first.
+            // The transcription text is already in processedText. Passing raw audio causes errors
+            // with models that don't support audio input (e.g. Anthropic: 'media type: audio/wav' not supported).
             this.onMessage(
                 channelId,
                 userId,
@@ -472,7 +475,7 @@ export class DiscordBot {
                 username,
                 msg.id,
                 imagePaths.length > 0 ? imagePaths : undefined,
-                audioPaths.length > 0 ? audioPaths : undefined,
+                undefined,
                 filePaths.length > 0 ? filePaths : undefined,
                 isGuild,
                 avatarUrl

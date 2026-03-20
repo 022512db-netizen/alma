@@ -6426,6 +6426,17 @@ export class APIServer {
                     }
                 }
 
+                // Skip audio file parts — they are not supported by most LLM providers
+                // (e.g. Anthropic rejects audio/wav). Audio should already be transcribed
+                // to text via Whisper/STT before reaching the AI model.
+                const isAudioPart =
+                    (filePart.mediaType && filePart.mediaType.startsWith('audio/')) ||
+                    (typeof filePart.data === 'string' && filePart.data.startsWith('data:audio/'));
+                if (isAudioPart) {
+                    console.log(`[processFilePartsToText] Skipping audio file part: ${filePart.mediaType || 'unknown'}`);
+                    continue;
+                }
+
                 // Keep original part for other file types (images, PDFs, etc.)
                 newContent.push(part);
             }
