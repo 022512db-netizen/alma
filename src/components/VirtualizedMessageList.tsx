@@ -27,7 +27,9 @@ export interface VirtualizedMessageListProps {
     onRetryStart?: (messageId: string) => void;
     onRollbackRequest?: (messageId: string, mode: 'files-only' | 'files-and-messages') => Promise<void> | void;
     onScroll?: (isNearBottom: boolean, scrollTop: number) => void;
+    onUserScrollIntent?: (direction: 'up' | 'down') => void;
     onVisibleMessageChange?: (messageId: string) => void;
+    freezeStreamingMessage?: boolean;
     /** Footer content to render after the message list (e.g., standalone permission requests) */
     footerContent?: ReactNode;
     className?: string;
@@ -40,6 +42,7 @@ export interface VirtualizedMessageListProps {
 export interface VirtualizedMessageListHandle {
     scrollToBottom: (immediate?: boolean) => void;
     scrollToMessage: (messageId: string) => void;
+    scrollToOffset: (offset: number) => void;
     /** Get whether the list is currently scrolled near the bottom */
     isAtBottom: () => boolean;
 }
@@ -70,7 +73,9 @@ export const VirtualizedMessageList = memo(
                 onRetryStart,
                 onRollbackRequest,
                 onScroll,
+                onUserScrollIntent,
                 onVisibleMessageChange,
+                freezeStreamingMessage = false,
                 footerContent,
                 className,
                 scrollKey,
@@ -84,6 +89,8 @@ export const VirtualizedMessageList = memo(
             const isAtBottomRef = useRef(true);
             const lastScrollKeyRef = useRef<string | undefined>(undefined);
             const hasInitialScrolledRef = useRef(false);
+            const lastStreamingMessageRef = useRef<HTMLDivElement>(null);
+            const [frozenStreamingMessageHeight, setFrozenStreamingMessageHeight] = useState<number | null>(null);
 
             // Keep ref in sync with state
             useEffect(() => {
@@ -196,6 +203,29 @@ export const VirtualizedMessageList = memo(
                 messageIndexMap.current = map;
             }, [messages]);
 
+            useLayoutEffect(() => {
+                if (!freezeStreamingMessage || !isLoading) {
+                    if (frozenStreamingMessageHeight != null) {
+                        setFrozenStreamingMessageHeight(null);
+                    }
+                    return;
+                }
+
+                if (frozenStreamingMessageHeight != null) {
+                    return;
+                }
+
+                const element = lastStreamingMessageRef.current;
+                if (!element) {
+                    return;
+                }
+
+                const nextHeight = Math.ceil(element.getBoundingClientRect().height);
+                if (nextHeight > 0) {
+                    setFrozenStreamingMessageHeight(nextHeight);
+                }
+            }, [freezeStreamingMessage, frozenStreamingMessageHeight, isLoading, messages]);
+
             // Expose imperative methods
             useImperativeHandle(
                 ref,
@@ -232,6 +262,9 @@ export const VirtualizedMessageList = memo(
                             setIsAtBottom(false);
                             onVisibleMessageChange?.(messageId);
                         }
+                    },
+                    scrollToOffset: (offset: number) => {
+                        virtuaRef.current?.scrollTo(offset);
                     },
                     isAtBottom: () => isAtBottomRef.current,
                 }),
@@ -276,6 +309,14 @@ export const VirtualizedMessageList = memo(
                 (message: ChatMessage, index: number) => {
                     const isLastMessage = index === messages.length - 1;
                     const isLastAssistant = isLastMessage && message.message.role === 'assistant';
+                    const shouldFreezeStreamingMessage = freezeStreamingMessage && isLoading && isLastAssistant;
+                    const frozenWrapperStyle =
+                        shouldFreezeStreamingMessage && frozenStreamingMessageHeight != null
+                            ? {
+                                  height: frozenStreamingMessageHeight,
+                                  overflow: 'hidden',
+                              }
+                            : undefined;
                     const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
                     const showAutoSkills = isLastAssistant && skillAnalysisSelectedSkills.length > 0;
                     const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
@@ -303,7 +344,13 @@ export const VirtualizedMessageList = memo(
                             : message.metadata?.slotId || message.id;
 
                     return (
-                        <div key={stableKey} data-message-id={message.id} className="pb-4">
+                        <div
+                            key={stableKey}
+                            ref={shouldFreezeStreamingMessage ? lastStreamingMessageRef : null}
+                            data-message-id={message.id}
+                            className="pb-4"
+                            style={frozenWrapperStyle}
+                        >
                             <ChatMessageCard
                                 threadId={threadId}
                                 threadModel={threadModel}
@@ -348,6 +395,8 @@ export const VirtualizedMessageList = memo(
                     onBranchRequest,
                     onRetryStart,
                     onRollbackRequest,
+                    freezeStreamingMessage,
+                    frozenStreamingMessageHeight,
                 ]
             );
 
@@ -362,6 +411,13 @@ export const VirtualizedMessageList = memo(
                         className={className}
                         style={{ height: '100%' }}
                         onScroll={handleScroll}
+                        onWheel={event => {
+                            if (event.deltaY < 0) {
+                                onUserScrollIntent?.('up');
+                            } else if (event.deltaY > 0) {
+                                onUserScrollIntent?.('down');
+                            }
+                        }}
                         // Pre-render content for smooth scrolling (in pixels)
                         bufferSize={typeof window !== 'undefined' ? window.innerHeight : 800}
                     >
