@@ -741,6 +741,7 @@
             "defaultModelForNewChats": "这将是新聊天会话的默认模型",
             "deleteProviderConfirm": "确定要删除此提供商吗？",
             "searchProvidersPlaceholder": "搜索提供商...",
+            "pluginHint": "找不到想要的提供商？请先去插件页面安装对应的插件，然后再回到此页面。",
             "proxyEndpoints": {
                 "title": "API 代理端点",
                 "advanced": "高级",

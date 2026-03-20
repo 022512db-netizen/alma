@@ -663,6 +663,7 @@
             "defaultModelForNewChats": "これは新しいチャットセッションのデフォルトモデルになります",
             "deleteProviderConfirm": "このプロバイダーを削除してよろしいですか？",
             "searchProvidersPlaceholder": "プロバイダーを検索...",
+            "pluginHint": "プロバイダーが見つかりませんか？まずプラグインページで対応するプラグインをインストールしてください。",
             "proxyEndpoints": {
                 "title": "APIプロキシエンドポイント",
                 "advanced": "高度な設定",

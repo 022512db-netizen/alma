@@ -741,6 +741,7 @@
             "defaultModelForNewChats": "This will be the default model for new chat sessions",
             "deleteProviderConfirm": "Are you sure you want to delete this Provider?",
             "searchProvidersPlaceholder": "Search providers...",
+            "pluginHint": "Can't find a provider? Install the plugin from the Plugins page first.",
             "proxyEndpoints": {
                 "title": "API Proxy Endpoints",
                 "advanced": "Advanced",

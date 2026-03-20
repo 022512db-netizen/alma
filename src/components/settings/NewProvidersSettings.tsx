@@ -50,6 +50,7 @@ import {
     User,
     Clock,
     Database,
+    Info,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
@@ -1960,6 +1961,10 @@ export function NewProvidersSettings() {
                                 </TabsTrigger>
                             );
                         })}
+                        <div className="mt-2 px-2 py-2 text-xs text-muted-foreground flex items-start gap-1.5">
+                            <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                            <span>{t('settings.providers.pluginHint', "Can't find a provider? Install the plugin from the Plugins page first.")}</span>
+                        </div>
                     </TabsList>
 
                     {sortedPredefinedProviders.map(predefinedProvider => {
