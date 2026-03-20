@@ -189,6 +189,7 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
     execute: async ({ description, prompt, subagent_type, agent_id, model, resume, run_in_background, handoff }, options) => {
         // Extract toolCallId from AI SDK options for parent-child linking
         const parentToolCallId = (options as { toolCallId?: string })?.toolCallId;
+        const subagentInfo = getSubagentExecutionInfo();
         const managedAgent = agent_id ? resolveManagedAgentProfile(agent_id) : null;
         if (agent_id && !managedAgent) {
             throw new Error(`Managed agent "${agent_id}" is unavailable or disabled.`);
@@ -211,11 +212,12 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
                 agentProfileId: managedAgent?.id,
                 agentProfileName: managedAgent?.name,
                 agentExecutionMode: managedAgent?.executionMode as SubagentType | undefined,
+                parentThreadId: subagentInfo?.threadId,
+                parentMessageId: subagentInfo?.parentMessageId,
+                parentToolCallId,
             });
         }
 
-        // Get streaming context if available (needed for abort signal in both foreground and background)
-        const subagentInfo = getSubagentExecutionInfo();
         const crewContext = registerTaskCrewContext({
             taskId: task.id,
             threadId: subagentInfo?.threadId,
@@ -236,6 +238,9 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
             missionId: crewContext.missionId,
             runId: crewContext.runId,
             handoffId: crewContext.handoffId,
+            parentThreadId: subagentInfo?.threadId || task.parentThreadId,
+            parentMessageId: subagentInfo?.parentMessageId || task.parentMessageId,
+            parentToolCallId: parentToolCallId || task.parentToolCallId,
         });
 
         // If running in background, start the agent and return immediately

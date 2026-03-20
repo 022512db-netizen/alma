@@ -131,6 +131,13 @@
             "sendNow": "待機中のメッセージを今すぐ送信",
             "files": "ファイル"
         },
+        "taskResume": {
+            "resumeAsNewRun": "新しい実行として再開",
+            "resuming": "再開中…",
+            "runLabel": "実行 {{index}}",
+            "resumeHint": "この中断地点から新しい実行をやり直します。",
+            "resumeFailed": "中断されたタスクの再開に失敗しました"
+        },
         "todo": {
             "progress": "{{completed}} / {{total}} タスク完了",
             "clear": "タスクリストをクリア"

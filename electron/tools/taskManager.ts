@@ -29,6 +29,9 @@ export type TaskRecord = {
     model?: string;
     resumeFrom?: string;
     runInBackground?: boolean;
+    parentThreadId?: string;
+    parentMessageId?: string;
+    parentToolCallId?: string;
     status: TaskStatus;
     result?: TaskResult;
     createdAt: string;
@@ -108,6 +111,9 @@ export function createTask(
         missionId?: string;
         runId?: string;
         handoffId?: string;
+        parentThreadId?: string;
+        parentMessageId?: string;
+        parentToolCallId?: string;
     }
 ): TaskRecord {
     const now = new Date().toISOString();
@@ -125,6 +131,9 @@ export function createTask(
         model,
         resumeFrom,
         runInBackground,
+        parentThreadId: metadata?.parentThreadId,
+        parentMessageId: metadata?.parentMessageId,
+        parentToolCallId: metadata?.parentToolCallId,
         status: resumeFrom ? 'resumed' : 'created',
         createdAt: now,
         updatedAt: now,
@@ -152,7 +161,20 @@ export function getTask(taskId: string): TaskRecord | undefined {
 
 export function updateTaskMetadata(
     taskId: string,
-    metadata: Partial<Pick<TaskRecord, 'missionId' | 'runId' | 'handoffId' | 'agentProfileId' | 'agentProfileName' | 'agentExecutionMode'>>
+    metadata: Partial<
+        Pick<
+            TaskRecord,
+            | 'missionId'
+            | 'runId'
+            | 'handoffId'
+            | 'agentProfileId'
+            | 'agentProfileName'
+            | 'agentExecutionMode'
+            | 'parentThreadId'
+            | 'parentMessageId'
+            | 'parentToolCallId'
+        >
+    >
 ): TaskRecord | undefined {
     const existing = tasks.get(taskId);
     if (!existing) return undefined;

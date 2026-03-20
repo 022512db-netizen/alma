@@ -3139,6 +3139,7 @@ export class APIServer {
         // Agent discovery routes
         this.app.get('/api/agents', this.getAgents.bind(this));
         this.app.get('/api/agents/tasks/:taskId', this.getAgentTaskDetail.bind(this));
+        this.app.post('/api/agents/tasks/:taskId/resume', this.resumeAgentTask.bind(this));
 
         // Prompt Apps routes
         this.app.get('/api/prompt-apps', this.getPromptApps.bind(this));
@@ -8372,6 +8373,275 @@ export class APIServer {
         }
     }
 
+    private handleSubagentStreamEvent(
+        threadId: string,
+        eventType: SubagentStreamEventType,
+        payload: SubagentStreamPayload | SubagentMessageAddedPayload
+    ): void {
+        this.broadcastThreadSync(eventType, payload);
+
+        if (eventType === 'subagent_message_added') {
+            const addedPayload = payload as SubagentMessageAddedPayload;
+            if (!addedPayload.context.parentToolCallId) {
+                return;
+            }
+
+            try {
+                const accKey = addedPayload.context.subagentMessageId;
+                this.subagentAccumulators.set(accKey, {
+                    message: {
+                        id: addedPayload.context.subagentMessageId,
+                        role: 'assistant' as const,
+                        parts: structuredClone(addedPayload.message.parts || []),
+                    },
+                    parentToolCallId: addedPayload.context.parentToolCallId,
+                    lastSeq: 0,
+                });
+
+                databaseService.addMessage(
+                    threadId,
+                    {
+                        id: addedPayload.context.subagentMessageId,
+                        role: 'assistant',
+                        parts: addedPayload.message.parts || [],
+                    },
+                    {
+                        parentToolCallId: addedPayload.context.parentToolCallId,
+                        metadata: {
+                            subagentTaskId: addedPayload.context.taskId,
+                            subagentParentMessageId: addedPayload.context.parentMessageId,
+                        },
+                    }
+                );
+            } catch (error) {
+                console.error('[Server] Failed to save initial subagent message:', error);
+            }
+
+            return;
+        }
+
+        if (eventType === 'subagent_message_delta') {
+            const deltaPayload = payload as SubagentStreamPayload;
+            if (!deltaPayload.context.parentToolCallId) {
+                return;
+            }
+
+            const accKey = deltaPayload.context.subagentMessageId;
+            let acc = this.subagentAccumulators.get(accKey);
+
+            if (!acc) {
+                acc = {
+                    message: {
+                        id: deltaPayload.context.subagentMessageId,
+                        role: 'assistant' as const,
+                        parts: [],
+                    },
+                    parentToolCallId: deltaPayload.context.parentToolCallId,
+                    lastSeq: 0,
+                };
+                this.subagentAccumulators.set(accKey, acc);
+            }
+
+            const sorted = [...deltaPayload.deltas].sort((a, b) => a.seq - b.seq);
+            for (const delta of sorted) {
+                if (delta.seq <= acc.lastSeq) continue;
+                if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) continue;
+
+                this.applyDeltaToPartsArray(acc.message.parts as any[], delta);
+                acc.lastSeq = delta.seq;
+            }
+
+            const dbMessageId = `${threadId}--${accKey}`;
+            try {
+                databaseService.updateMessageContent(dbMessageId, truncateMessageForStorage(acc.message));
+            } catch (error) {
+                try {
+                    databaseService.addMessage(threadId, truncateMessageForStorage(acc.message), {
+                        parentToolCallId: acc.parentToolCallId,
+                        metadata: {
+                            subagentTaskId: deltaPayload.context.taskId,
+                            subagentParentMessageId: deltaPayload.context.parentMessageId,
+                        },
+                    });
+                } catch {
+                    console.error('[Server] Failed to backfill subagent message after delta:', error);
+                }
+            }
+
+            return;
+        }
+
+        const completedPayload = payload as SubagentStreamPayload;
+        const subagentMessageId = completedPayload.context.subagentMessageId;
+        const dbMessageId = `${threadId}--${subagentMessageId}`;
+
+        if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
+            try {
+                databaseService.updateMessageContent(dbMessageId, truncateMessageForStorage(completedPayload.finalMessage));
+                console.log('[Server] Saved final subagent message:', dbMessageId);
+            } catch (error) {
+                console.error('[Server] Failed to save final subagent message:', error);
+                try {
+                    databaseService.addMessage(threadId, truncateMessageForStorage(completedPayload.finalMessage), {
+                        parentToolCallId: completedPayload.context.parentToolCallId,
+                        metadata: {
+                            subagentTaskId: completedPayload.context.taskId,
+                            subagentParentMessageId: completedPayload.context.parentMessageId,
+                        },
+                    });
+                } catch {
+                    // Ignore if message already exists
+                }
+            }
+        }
+
+        this.subagentAccumulators.delete(subagentMessageId);
+    }
+
+    private parseTaskIdFromSubagentMessageId(subagentMessageId?: string | null): string | null {
+        if (!subagentMessageId) {
+            return null;
+        }
+
+        const match = /^subagent-(.+)-(\d+)$/.exec(subagentMessageId);
+        return match?.[1] || null;
+    }
+
+    private findTaskToolCallIdForTask(message: UIMessage, taskId: string): string | null {
+        for (const part of message.parts || []) {
+            if (!part || typeof part !== 'object') {
+                continue;
+            }
+
+            const partRecord = part as Record<string, unknown>;
+            const isTaskToolPart =
+                (typeof partRecord.type === 'string' && partRecord.type === 'tool-Task') ||
+                (partRecord.type === 'dynamic-tool' && partRecord.toolName === 'Task');
+            if (!isTaskToolPart) {
+                continue;
+            }
+
+            const output = partRecord.output;
+            const outputRecord = output && typeof output === 'object' ? (output as Record<string, unknown>) : null;
+            if (outputRecord && outputRecord.taskId === taskId && typeof partRecord.toolCallId === 'string') {
+                return partRecord.toolCallId;
+            }
+        }
+
+        return null;
+    }
+
+    private buildResumedTaskPrompt(
+        task: { description: string; prompt: string },
+        messages: Array<{ role: string; content: string; timestamp?: string }>
+    ): string {
+        const transcriptEntries = messages
+            .filter(message => typeof message.content === 'string' && message.content.trim().length > 0)
+            .slice(-40)
+            .map(message => {
+                const role = message.role || 'unknown';
+                const content = message.content.trim();
+                return `[${role}] ${content}`;
+            });
+
+        const transcriptLimit = 20000;
+        let transcriptLength = 0;
+        const truncatedTranscript: string[] = [];
+        for (let i = transcriptEntries.length - 1; i >= 0; i -= 1) {
+            const entry = transcriptEntries[i];
+            const nextLength = transcriptLength + entry.length + (truncatedTranscript.length > 0 ? 2 : 0);
+            if (nextLength > transcriptLimit) {
+                break;
+            }
+            truncatedTranscript.unshift(entry);
+            transcriptLength = nextLength;
+        }
+
+        const transcript = truncatedTranscript.join('\n\n');
+
+        return [
+            'You are resuming a previously interrupted task.',
+            'Continue from the exact interruption point instead of restarting the whole task from scratch.',
+            'Treat completed steps, tool calls, file edits, discoveries, and partial outputs in the transcript below as already done unless you must verify them.',
+            'Inspect the current workspace state before repeating anything with side effects.',
+            `Original task description: ${task.description}`,
+            'Original task prompt:',
+            task.prompt,
+            transcript ? 'Previous execution transcript:' : '',
+            transcript,
+            'Resume instructions:',
+            '- Continue from the last incomplete step.',
+            '- Preserve prior work and avoid repeating completed work.',
+            '- If the prior run left partial state behind, continue from that current state instead of overwriting it.',
+            '- Only redo the minimum work required after the interruption.',
+        ]
+            .filter(Boolean)
+            .join('\n\n');
+    }
+
+    private updateTaskToolPartMessage(
+        parentMessageId: string,
+        parentToolCallId: string,
+        nextState: {
+            state: string;
+            output: Record<string, unknown>;
+            errorText?: string | null;
+        }
+    ): ChatMessage | null {
+        const existingMessage = databaseService.getMessageById(parentMessageId);
+        if (!existingMessage) {
+            return null;
+        }
+
+        let updated = false;
+        const nextParts = (existingMessage.message.parts || []).map(part => {
+            if (!part || typeof part !== 'object') {
+                return part;
+            }
+
+            const partRecord = part as Record<string, unknown>;
+            if (partRecord.toolCallId !== parentToolCallId) {
+                return part;
+            }
+
+            const isTaskToolPart =
+                (typeof partRecord.type === 'string' && partRecord.type === 'tool-Task') ||
+                (partRecord.type === 'dynamic-tool' && partRecord.toolName === 'Task');
+            if (!isTaskToolPart) {
+                return part;
+            }
+
+            updated = true;
+            const nextPart: Record<string, unknown> = {
+                ...partRecord,
+                state: nextState.state,
+                output: nextState.output,
+            };
+
+            delete nextPart.errorText;
+            if (nextState.errorText) {
+                nextPart.errorText = nextState.errorText;
+            }
+
+            return nextPart;
+        });
+
+        if (!updated) {
+            return null;
+        }
+
+        const updatedMessage = databaseService.updateMessageContent(parentMessageId, {
+            ...existingMessage.message,
+            parts: nextParts as UIMessage['parts'],
+        });
+
+        if (updatedMessage) {
+            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessage));
+        }
+
+        return updatedMessage ?? null;
+    }
+
     private async getThreadContextUsage(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
@@ -13596,119 +13866,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                         broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
                             // Reset parent's inactivity timer — the subagent is actively working
                             inactivityTimerResetRef.current?.();
-
-                            this.broadcastThreadSync(eventType, payload);
-
-                            // Persist subagent messages to database in real-time (like main messages)
-                            // Use in-memory accumulator to handle delta ordering and then save to DB
-                            if (eventType === 'subagent_message_added') {
-                                const addedPayload = payload as SubagentMessageAddedPayload;
-                                if (addedPayload.context.parentToolCallId) {
-                                    try {
-                                        // Initialize accumulator state for this subagent
-                                        const accKey = addedPayload.context.subagentMessageId;
-                                        this.subagentAccumulators.set(accKey, {
-                                            message: {
-                                                id: addedPayload.context.subagentMessageId,
-                                                role: 'assistant' as const,
-                                                parts: structuredClone(addedPayload.message.parts || []),
-                                            },
-                                            parentToolCallId: addedPayload.context.parentToolCallId,
-                                            lastSeq: 0,
-                                        });
-
-                                        // Save initial subagent message to database
-                                        databaseService.addMessage(
-                                            threadId,
-                                            {
-                                                id: addedPayload.context.subagentMessageId,
-                                                role: 'assistant',
-                                                parts: addedPayload.message.parts || [],
-                                            },
-                                            {
-                                                parentToolCallId: addedPayload.context.parentToolCallId,
-                                            }
-                                        );
-                                    } catch (error) {
-                                        console.error('[Server] Failed to save initial subagent message:', error);
-                                    }
-                                }
-                            } else if (eventType === 'subagent_message_delta') {
-                                const deltaPayload = payload as SubagentStreamPayload;
-                                if (deltaPayload.context.parentToolCallId) {
-                                    const accKey = deltaPayload.context.subagentMessageId;
-                                    let acc = this.subagentAccumulators.get(accKey);
-
-                                    // If accumulator doesn't exist, create it
-                                    if (!acc) {
-                                        acc = {
-                                            message: {
-                                                id: deltaPayload.context.subagentMessageId,
-                                                role: 'assistant' as const,
-                                                parts: [],
-                                            },
-                                            parentToolCallId: deltaPayload.context.parentToolCallId,
-                                            lastSeq: 0,
-                                        };
-                                        this.subagentAccumulators.set(accKey, acc);
-                                    }
-
-                                    // Sort and apply deltas in order
-                                    const sorted = [...deltaPayload.deltas].sort((a, b) => a.seq - b.seq);
-                                    for (const delta of sorted) {
-                                        // Skip if already applied
-                                        if (delta.seq <= acc.lastSeq) continue;
-                                        // Skip out-of-order deltas (we don't queue them for simplicity)
-                                        if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) continue;
-
-                                        this.applyDeltaToPartsArray(acc.message.parts as any[], delta);
-                                        acc.lastSeq = delta.seq;
-                                    }
-
-                                    // Save accumulated state to database
-                                    // Database ID format is {threadId}--{uiMessage.id}
-                                    const dbMessageId = `${threadId}--${accKey}`;
-                                    try {
-                                        databaseService.updateMessageContent(dbMessageId, truncateMessageForStorage(acc.message));
-                                    } catch (error) {
-                                        // Message might not exist yet, try to create it
-                                        try {
-                                            databaseService.addMessage(threadId, truncateMessageForStorage(acc.message), {
-                                                parentToolCallId: acc.parentToolCallId,
-                                            });
-                                        } catch {
-                                            // Ignore if message already exists
-                                        }
-                                    }
-                                }
-                            } else if (eventType === 'subagent_message_completed') {
-                                // Save final message and clean up accumulator
-                                const completedPayload = payload as SubagentStreamPayload;
-                                const subagentMessageId = completedPayload.context.subagentMessageId;
-                                // Database ID format is {threadId}--{uiMessage.id}
-                                const dbMessageId = `${threadId}--${subagentMessageId}`;
-
-                                // Use finalMessage from payload (it contains the complete message)
-                                if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
-                                    try {
-                                        databaseService.updateMessageContent(dbMessageId, truncateMessageForStorage(completedPayload.finalMessage));
-                                        console.log('[Server] Saved final subagent message:', dbMessageId);
-                                    } catch (error) {
-                                        console.error('[Server] Failed to save final subagent message:', error);
-                                        // Try to create the message if update failed
-                                        try {
-                                            databaseService.addMessage(threadId, truncateMessageForStorage(completedPayload.finalMessage), {
-                                                parentToolCallId: completedPayload.context.parentToolCallId,
-                                            });
-                                        } catch {
-                                            // Ignore if message already exists
-                                        }
-                                    }
-                                }
-
-                                // Clean up accumulator
-                                this.subagentAccumulators.delete(subagentMessageId);
-                            }
+                            this.handleSubagentStreamEvent(threadId, eventType, payload);
                         },
                     };
                     setSubagentContextForThread(threadId, subagentRuntimeContext);
@@ -16438,6 +16596,240 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
         }
     }
 
+    private async resumeAgentTask(req: express.Request, res: express.Response) {
+        let threadId: string | undefined;
+        let parentMessageId: string | undefined;
+        let parentToolCallId: string | undefined;
+        let resumedTaskId: string | undefined;
+
+        try {
+            const { getTask, getTaskMessages, createTask, updateTaskMetadata } = await import('./tools/taskManager');
+            const { registerTaskCrewContext } = await import('./tools/agentCrewService');
+            const { executeAgentWithCurrentModel } = await import('./tools/agentExecutor');
+
+            const taskId = req.params.taskId;
+            const originalTask = getTask(taskId);
+            if (!originalTask) {
+                return res.status(404).json({ error: 'Task not found' });
+            }
+
+            if (originalTask.status === 'running' || originalTask.status === 'created' || originalTask.status === 'resumed') {
+                return res.status(409).json({ error: 'Task is already running' });
+            }
+
+            const mission = originalTask.missionId ? databaseService.getAgentMissionById(originalTask.missionId) : undefined;
+            threadId = originalTask.parentThreadId || mission?.threadId;
+            parentMessageId = originalTask.parentMessageId || mission?.rootMessageId;
+
+            if (!threadId || !parentMessageId) {
+                return res.status(409).json({ error: 'Resume context is missing for this task' });
+            }
+
+            if (this.activeGenerations.has(threadId)) {
+                return res.status(409).json({ error: 'Thread is currently generating. Stop it before resuming a subagent.' });
+            }
+
+            const thread = databaseService.getThreadById(threadId);
+            if (!thread) {
+                return res.status(404).json({ error: 'Parent thread not found' });
+            }
+
+            const parentMessage = databaseService.getMessageById(parentMessageId);
+            if (!parentMessage) {
+                return res.status(404).json({ error: 'Parent message not found' });
+            }
+
+            parentToolCallId = originalTask.parentToolCallId || this.findTaskToolCallIdForTask(parentMessage.message, originalTask.id) || undefined;
+
+            if (!parentToolCallId) {
+                const subagentMessages = databaseService.getSubagentMessagesByThreadId(threadId);
+                const matchingSubagent = subagentMessages.find(message => {
+                    const metadataTaskId = message.metadata?.subagentTaskId;
+                    const inferredTaskId = metadataTaskId || this.parseTaskIdFromSubagentMessageId(message.message.id);
+                    return inferredTaskId === originalTask.id;
+                });
+                parentToolCallId = matchingSubagent?.parentToolCallId || undefined;
+            }
+
+            if (!parentToolCallId) {
+                return res.status(409).json({ error: 'Parent tool call context is missing for this task' });
+            }
+
+            const resumeThreadId = threadId;
+            const resumeParentMessageId = parentMessageId;
+            const resumeParentToolCallId = parentToolCallId;
+
+            const taskLogMessages = getTaskMessages(originalTask.id);
+            const taskMessages =
+                taskLogMessages.length > 0
+                    ? taskLogMessages
+                    : (originalTask.messages || []).map(message => ({
+                          role: message.role,
+                          content: message.content,
+                          timestamp: message.timestamp,
+                      }));
+            const resumedPrompt = this.buildResumedTaskPrompt(originalTask, taskMessages);
+
+            const resumedTask = createTask(originalTask.description, resumedPrompt, originalTask.subagentType, originalTask.model, originalTask.id, false, {
+                agentProfileId: originalTask.agentProfileId,
+                agentProfileName: originalTask.agentProfileName,
+                agentExecutionMode: originalTask.agentExecutionMode,
+                parentThreadId: resumeThreadId,
+                parentMessageId: resumeParentMessageId,
+                parentToolCallId: resumeParentToolCallId,
+            });
+            resumedTaskId = resumedTask.id;
+
+            const crewContext = registerTaskCrewContext({
+                taskId: resumedTask.id,
+                threadId: resumeThreadId,
+                rootMessageId: resumeParentMessageId,
+                description: originalTask.description,
+                prompt: resumedPrompt,
+                agentId: originalTask.agentProfileId || originalTask.subagentType,
+                agentName: originalTask.agentProfileName || originalTask.subagentType,
+                executionMode: originalTask.agentExecutionMode || originalTask.subagentType,
+                model: originalTask.model,
+            });
+
+            updateTaskMetadata(resumedTask.id, {
+                agentProfileId: originalTask.agentProfileId,
+                agentProfileName: originalTask.agentProfileName,
+                agentExecutionMode: originalTask.agentExecutionMode,
+                missionId: crewContext.missionId || originalTask.missionId,
+                runId: crewContext.runId,
+                handoffId: crewContext.handoffId,
+                parentThreadId: resumeThreadId,
+                parentMessageId: resumeParentMessageId,
+                parentToolCallId: resumeParentToolCallId,
+            });
+
+            const runningOutput = {
+                taskId: resumedTask.id,
+                status: 'running',
+                createdAt: resumedTask.createdAt,
+                updatedAt: resumedTask.updatedAt,
+                message: 'Agent resumed from interruption point.',
+            };
+            this.updateTaskToolPartMessage(resumeParentMessageId, resumeParentToolCallId, {
+                state: 'input-available',
+                output: runningOutput,
+                errorText: null,
+            });
+
+            const modelString =
+                (typeof originalTask.model === 'string' && parseModelString(originalTask.model) ? originalTask.model : undefined) || thread.model;
+            if (!modelString) {
+                throw new Error('No model configured for this task resume');
+            }
+
+            const parsedModel = parseModelString(modelString);
+            if (!parsedModel) {
+                throw new Error('Invalid model format for task resume');
+            }
+
+            let aiModel: LanguageModel;
+            if (providerRegistry.isPluginProvider(parsedModel.providerId)) {
+                const pluginModel = await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId);
+                if (!pluginModel) {
+                    throw new Error('Plugin provider not found or not authenticated');
+                }
+                aiModel = pluginModel;
+            } else {
+                const provider = databaseService.getProviderByIdFromDatabaseOnly(parsedModel.providerId);
+                if (!provider) {
+                    throw new Error(`Provider not found: ${parsedModel.providerId}`);
+                }
+                aiModel = await this.getAIModel(provider, parsedModel.modelId, {
+                    threadId: resumeThreadId,
+                    withTools: true,
+                });
+            }
+
+            setCurrentModelContext({
+                model: aiModel,
+                providerId: parsedModel.providerId,
+                modelId: parsedModel.modelId,
+                threadId: resumeThreadId,
+            });
+
+            const subagentRuntimeContext: SubagentRuntimeContext = {
+                threadId: resumeThreadId,
+                currentMessageId: resumeParentMessageId,
+                broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
+                    this.handleSubagentStreamEvent(resumeThreadId, eventType, payload);
+                },
+            };
+            setSubagentContextForThread(resumeThreadId, subagentRuntimeContext);
+
+            let executionResult: { success: boolean; result: string; error?: string };
+            try {
+                executionResult = await executeAgentWithCurrentModel(resumedTask, {
+                    threadId: resumeThreadId,
+                    parentMessageId: resumeParentMessageId,
+                    parentToolCallId: resumeParentToolCallId,
+                    onStreamProgress: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
+                        this.handleSubagentStreamEvent(resumeThreadId, eventType, payload);
+                    },
+                });
+            } finally {
+                clearSubagentContextForThread(resumeThreadId);
+                clearCurrentModelContext(resumeThreadId);
+            }
+
+            const latestTask = getTask(resumedTask.id) || resumedTask;
+            const finalOutput = {
+                taskId: latestTask.id,
+                status: latestTask.status,
+                result: executionResult.result || undefined,
+                error: executionResult.error || undefined,
+                createdAt: latestTask.createdAt,
+                updatedAt: latestTask.updatedAt,
+                message: executionResult.success ? 'Agent completed successfully.' : `Agent failed: ${executionResult.error || 'Unknown error'}`,
+            };
+
+            this.updateTaskToolPartMessage(resumeParentMessageId, resumeParentToolCallId, {
+                state: executionResult.success ? 'output-available' : 'output-error',
+                output: finalOutput,
+                errorText: executionResult.success ? null : executionResult.error || finalOutput.message,
+            });
+
+            res.json({
+                task: {
+                    id: latestTask.id,
+                    description: latestTask.description,
+                    type: latestTask.subagentType,
+                    model: latestTask.model,
+                    status: latestTask.status,
+                    result: latestTask.result,
+                    createdAt: latestTask.createdAt,
+                    updatedAt: latestTask.updatedAt,
+                    resumeFrom: latestTask.resumeFrom,
+                },
+            });
+        } catch (error) {
+            console.error('Error resuming agent task:', error);
+
+            if (threadId && parentMessageId && parentToolCallId && resumedTaskId) {
+                const message = error instanceof Error ? error.message : 'Failed to resume task';
+                this.updateTaskToolPartMessage(parentMessageId, parentToolCallId, {
+                    state: 'output-error',
+                    output: {
+                        taskId: resumedTaskId,
+                        status: 'failed',
+                        error: message,
+                        createdAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString(),
+                        message: `Agent failed: ${message}`,
+                    },
+                    errorText: message,
+                });
+            }
+
+            res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to resume task' });
+        }
+    }
+
     // Agent task detail — get messages/logs for a specific running or completed task
     private async getAgentTaskDetail(req: express.Request, res: express.Response) {
         try {
@@ -16453,22 +16845,15 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
             try {
                 const dbMessages = databaseService.getSubagentMessagesByThreadId(taskId);
                 messages = dbMessages.map(m => {
-                    let content = '';
-                    try {
-                        const parsed = JSON.parse(m.message);
-                        if (Array.isArray(parsed)) {
-                            content = parsed
-                                .filter((p: { type: string; text?: string }) => p.type === 'text' && p.text)
-                                .map((p: { text: string }) => p.text)
-                                .join('\n');
-                        } else if (typeof parsed === 'string') {
-                            content = parsed;
-                        }
-                    } catch {
-                        content = m.message || '';
-                    }
+                    const content = (m.message.parts || [])
+                        .filter(
+                            (part): part is { type: 'text'; text: string } =>
+                                typeof part === 'object' && part !== null && part.type === 'text' && typeof (part as { text?: unknown }).text === 'string'
+                        )
+                        .map(part => part.text)
+                        .join('\n');
                     return {
-                        role: m.role,
+                        role: m.message.role,
                         content: content.substring(0, 2000), // truncate for UI
                         createdAt: m.createdAt,
                     };

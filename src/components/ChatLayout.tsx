@@ -6,6 +6,7 @@ import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, Chat
 import { BroadcastMessage, workspaceApiClient, chatApiClient } from '@/services';
 import { deltaAccumulator } from '@/lib/deltaAccumulator';
 import { subagentAccumulator } from '@/lib/subagentAccumulator';
+import { parseTaskIdFromSubagentMessageId } from '@/lib/subagentMessageUtils';
 import type { MessageDeltaPayload, SubagentMessage, SubagentMessageAddedPayload, SubagentStreamPayload } from '@/types/streaming';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
@@ -399,6 +400,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // Sync SWR thread data to local state (for real-time updates from WebSocket)
     useEffect(() => {
         if (swrThread) {
+            deltaAccumulator.hydrateMessages(swrThread.messages);
             activePathRef.current = swrThread.messages.map(m => m.id);
             setCurrentThread(applyPendingDeletions(swrThread));
             if (swrThread.model) {
@@ -424,12 +426,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 for (const msg of messages) {
                     const parentToolCallId = msg.parentToolCallId;
                     if (!parentToolCallId) continue;
+                    const taskId = msg.metadata?.subagentTaskId || parseTaskIdFromSubagentMessageId(msg.message.id) || msg.id;
 
-                    subagentMap.set(msg.id, {
-                        taskId: msg.id, // Use message ID as taskId for persisted messages
+                    subagentMap.set(taskId, {
+                        taskId,
                         message: msg.message,
                         isStreaming: false,
-                        parentMessageId: '', // Not needed for persisted messages
+                        parentMessageId: msg.metadata?.subagentParentMessageId || '',
                         parentToolCallId,
                     });
                 }

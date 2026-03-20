@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@/services';
+import { chatApiClient, type ChatMessage } from '@/services';
 import isEqual from 'react-fast-compare';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
@@ -69,6 +69,7 @@ import { parseQuoteFromText } from '@/atoms/quote';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { isGenerativeUITool } from '@/components/generative-ui';
 import { GenerativeUIBlock } from '@/components/generative-ui/generative-ui-block';
+import { collectTaskSubagentMessages, getLatestTaskSubagentMessage } from '@/lib/subagentMessageUtils';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -88,6 +89,10 @@ function isReasoningPart(part: unknown): part is ReasoningUIPart {
 
 function isImageFilePart(part: unknown): part is FileUIPart {
     return isFilePart(part) && part.mediaType.includes('image');
+}
+
+function getTaskToolTaskId(output: unknown): string | undefined {
+    return output && typeof output === 'object' && 'taskId' in output && typeof output.taskId === 'string' ? output.taskId : undefined;
 }
 
 // Global cache for Blob URLs to avoid repeated Base64 conversions (for legacy data URL support)
@@ -632,6 +637,7 @@ interface CollapsedToolGroupProps {
     isLastGroup?: boolean;
     messageRole?: string;
     subagentMessages?: Map<string, SubagentMessage>;
+    onResumeInterruptedTask?: (taskId: string) => Promise<void> | void;
 }
 
 const CollapsedToolGroup = memo(function CollapsedToolGroup({
@@ -644,6 +650,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     isLastGroup,
     messageRole,
     subagentMessages,
+    onResumeInterruptedTask,
 }: CollapsedToolGroupProps) {
     const stateKey = `${messageId}-toolgroup-${startIndex}`;
     // Default to collapsed; use persisted state if available
@@ -718,20 +725,14 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
                 const rawToolName = extractRawToolName(toolPart);
                 if (rawToolName === 'Task') {
                     const toolOutput = 'output' in toolPart ? toolPart.output : undefined;
-                    const taskId =
-                        toolOutput && typeof toolOutput === 'object' && 'taskId' in toolOutput ? (toolOutput as { taskId: string }).taskId : undefined;
-                    let subagentMessage = taskId ? subagentMessages?.get(taskId) : undefined;
-                    if (!subagentMessage && subagentMessages) {
-                        for (const msg of subagentMessages.values()) {
-                            if (msg.parentToolCallId === toolPart.toolCallId) {
-                                subagentMessage = msg;
-                                break;
-                            }
-                        }
-                    }
+                    const taskId = getTaskToolTaskId(toolOutput);
+                    const taskSubagentMessages = collectTaskSubagentMessages(subagentMessages, {
+                        taskId,
+                        parentToolCallId: toolPart.toolCallId,
+                    });
                     return (
                         <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                            <TaskToolBlock part={toolPart as ToolUIPart} subagentMessage={subagentMessage} />
+                            <TaskToolBlock part={toolPart as ToolUIPart} subagentMessages={taskSubagentMessages} onResumeTask={onResumeInterruptedTask} />
                         </div>
                     );
                 }
@@ -740,11 +741,11 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
                     const taskInput = 'input' in toolPart ? toolPart.input : undefined;
                     const taskId =
                         taskInput && typeof taskInput === 'object' && 'task_id' in taskInput ? (taskInput as { task_id?: string }).task_id : undefined;
-                    const subagentMessage = taskId ? subagentMessages?.get(taskId) : undefined;
+                    const latestSubagentMessage = getLatestTaskSubagentMessage(subagentMessages, { taskId });
 
                     return (
                         <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                            <TaskOutputToolBlock part={toolPart as ToolUIPart} subagentMessage={subagentMessage} />
+                            <TaskOutputToolBlock part={toolPart as ToolUIPart} subagentMessages={latestSubagentMessage ? [latestSubagentMessage] : undefined} />
                         </div>
                     );
                 }
@@ -1230,6 +1231,7 @@ interface ChatMessageContentProps {
     autoSelectedSkills?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
     subagentMessages?: Map<string, SubagentMessage>;
+    onResumeInterruptedTask?: (taskId: string) => Promise<void> | void;
 }
 
 const ChatMessageContent = memo(function ChatMessageContent({
@@ -1242,6 +1244,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
     autoSelectedSkills: streamingAutoSelectedSkills,
     retrievedMemories: streamingRetrievedMemories,
     subagentMessages,
+    onResumeInterruptedTask,
 }: ChatMessageContentProps) {
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
@@ -1779,6 +1782,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                         isLastGroup={isLastGroup}
                                         messageRole={message.message.role}
                                         subagentMessages={subagentMessages}
+                                        onResumeInterruptedTask={onResumeInterruptedTask}
                                     />
                                 );
                             }
@@ -1794,28 +1798,20 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                 // Check if this is a Task tool
                                 const rawToolName = extractRawToolName(part);
                                 if (rawToolName === 'Task') {
-                                    // Find subagent message by taskId from tool output, or by parentToolCallId during streaming
                                     const toolOutput = 'output' in part ? part.output : undefined;
-                                    const taskId =
-                                        toolOutput && typeof toolOutput === 'object' && 'taskId' in toolOutput
-                                            ? (toolOutput as { taskId: string }).taskId
-                                            : undefined;
-
-                                    // Try to find by taskId first, then search by parentToolCallId
-                                    let subagentMessage = taskId ? subagentMessages?.get(taskId) : undefined;
-                                    if (!subagentMessage && subagentMessages) {
-                                        // Search by parentToolCallId during streaming when taskId isn't available yet
-                                        for (const msg of subagentMessages.values()) {
-                                            if (msg.parentToolCallId === part.toolCallId) {
-                                                subagentMessage = msg;
-                                                break;
-                                            }
-                                        }
-                                    }
+                                    const taskId = getTaskToolTaskId(toolOutput);
+                                    const taskSubagentMessages = collectTaskSubagentMessages(subagentMessages, {
+                                        taskId,
+                                        parentToolCallId: part.toolCallId,
+                                    });
 
                                     return (
                                         <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                            <TaskToolBlock part={part as ToolUIPart} subagentMessage={subagentMessage} />
+                                            <TaskToolBlock
+                                                part={part as ToolUIPart}
+                                                subagentMessages={taskSubagentMessages}
+                                                onResumeTask={onResumeInterruptedTask}
+                                            />
                                         </div>
                                     );
                                 }
@@ -1826,11 +1822,14 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                         taskInput && typeof taskInput === 'object' && 'task_id' in taskInput
                                             ? (taskInput as { task_id?: string }).task_id
                                             : undefined;
-                                    const subagentMessage = taskId ? subagentMessages?.get(taskId) : undefined;
+                                    const latestSubagentMessage = getLatestTaskSubagentMessage(subagentMessages, { taskId });
 
                                     return (
                                         <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                            <TaskOutputToolBlock part={part as ToolUIPart} subagentMessage={subagentMessage} />
+                                            <TaskOutputToolBlock
+                                                part={part as ToolUIPart}
+                                                subagentMessages={latestSubagentMessage ? [latestSubagentMessage] : undefined}
+                                            />
                                         </div>
                                     );
                                 }
@@ -2191,6 +2190,10 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             enabledMCPServerIds: selectedMCPServers,
         });
     }, [threadId, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
+
+    const handleResumeInterruptedTask = useCallback(async (taskId: string) => {
+        await chatApiClient.resumeAgentTask(taskId);
+    }, []);
 
     const markdownText = (message.message.parts || [])
         .map(p => {
@@ -2654,6 +2657,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 autoSelectedSkills={autoSelectedSkills}
                 retrievedMemories={retrievedMemories}
                 subagentMessages={subagentMessages}
+                onResumeInterruptedTask={handleResumeInterruptedTask}
             />
 
             {/* Hover toolbar below the bubble */}

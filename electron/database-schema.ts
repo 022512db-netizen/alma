@@ -169,6 +169,9 @@ export interface ChatMessageMetadata {
     compactionSummary?: string; // Summary text to use instead of compacted messages (stored in indicator message)
     originalTokens?: number; // Token count before compaction
     compactedTokens?: number; // Token count after compaction
+    // Subagent message metadata
+    subagentTaskId?: string;
+    subagentParentMessageId?: string;
 }
 
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh';

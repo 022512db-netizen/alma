@@ -2182,6 +2182,14 @@ export class DatabaseService {
             .get();
     }
 
+    getAgentMissionById(id: string): AgentMission | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db.select().from(agentMissions).where(eq(agentMissions.id, id)).get();
+    }
+
     createAgentMission(data: {
         threadId: string;
         rootMessageId: string;

@@ -205,6 +205,24 @@ class ChatAPIClient {
         return this.request<AgentCrewTimeline>(`/api/threads/${threadId}/agent-crew`);
     }
 
+    async resumeAgentTask(taskId: string): Promise<{
+        task: {
+            id: string;
+            description: string;
+            type: string;
+            model?: string;
+            status: string;
+            result?: unknown;
+            createdAt: string;
+            updatedAt: string;
+            resumeFrom?: string;
+        };
+    }> {
+        return this.request(`/api/agents/tasks/${taskId}/resume`, {
+            method: 'POST',
+        });
+    }
+
     async getThreadFileWrites(threadId: string): Promise<{ fileWrites: ThreadFileChange[] }> {
         return this.request<{ fileWrites: ThreadFileChange[] }>(`/api/threads/${threadId}/file-writes`);
     }

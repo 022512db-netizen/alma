@@ -2,20 +2,25 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
-import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon } from 'lucide-react';
+import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon, RotateCcwIcon } from 'lucide-react';
 import type { SubagentMessage } from '@/types/streaming';
 import { Response } from './response';
 import { useReducedMotion } from 'framer-motion';
 import { formatManagedAgentName } from '@/lib/managedAgents';
+import { isTaskInterruptedByAppRestart } from './task-tool-utils';
+import { useI18n } from '@/hooks';
+import { toast } from 'sonner';
 
 interface TaskToolBlockProps {
     part: ToolUIPart;
-    subagentMessage?: SubagentMessage;
+    subagentMessages?: SubagentMessage[];
     durationLabel?: string;
     descriptionOverride?: string;
+    onResumeTask?: (taskId: string) => Promise<void> | void;
 }
 
 type ToolState = ToolUIPart['state'];
@@ -80,6 +85,17 @@ const getTaskOutputTaskId = (input: unknown): string | null => {
         const inputObj = input as Record<string, unknown>;
         if (typeof inputObj.task_id === 'string' && inputObj.task_id.trim()) {
             return inputObj.task_id.trim();
+        }
+    }
+
+    return null;
+};
+
+const getTaskTaskId = (output: unknown): string | null => {
+    if (typeof output === 'object' && output !== null) {
+        const outputObj = output as Record<string, unknown>;
+        if (typeof outputObj.taskId === 'string' && outputObj.taskId.trim()) {
+            return outputObj.taskId.trim();
         }
     }
 
@@ -245,9 +261,13 @@ const ToolPartInline = memo(function ToolPartInline({
     );
 });
 
-export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage, durationLabel, descriptionOverride }: TaskToolBlockProps) {
-    const isStreaming = subagentMessage?.isStreaming ?? false;
+export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessages, durationLabel, descriptionOverride, onResumeTask }: TaskToolBlockProps) {
+    const latestSubagentMessage = subagentMessages?.[subagentMessages.length - 1];
+    const isStreaming = subagentMessages?.some(message => message.isStreaming) ?? false;
+    const hasSubagentContent = subagentMessages?.some(message => (message.message.parts?.length || 0) > 0) ?? false;
+    const { t } = useI18n();
     const [isOpen, setIsOpen] = useState(false);
+    const [isResuming, setIsResuming] = useState(false);
     // Track whether the user explicitly collapsed — once collapsed, don't auto-expand
     const userCollapsedRef = useRef(false);
     const prefersReducedMotion = useReducedMotion();
@@ -261,10 +281,10 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
     // but only if the user hasn't explicitly collapsed the card
     useEffect(() => {
         if (userCollapsedRef.current) return;
-        if (isStreaming || (subagentMessage?.message?.parts && subagentMessage.message.parts.length > 0)) {
+        if (isStreaming || hasSubagentContent) {
             setIsOpen(true);
         }
-    }, [isStreaming, subagentMessage?.message?.parts]);
+    }, [hasSubagentContent, isStreaming]);
 
     // Reset the user-collapsed flag when streaming ends, so a new
     // streaming session on the same task can auto-expand again
@@ -285,13 +305,35 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
     const agentName = useMemo(() => getTaskAgentName(part.input), [part.input]);
     const result = useMemo(() => getTaskResult(part.output), [part.output]);
     const taskError = useMemo(() => getTaskError(part.output), [part.output]);
+    const taskId = useMemo(() => getTaskTaskId(part.output), [part.output]);
+    const resumeTaskId = latestSubagentMessage?.taskId || taskId;
     const shouldHideResult = result === 'Agent started in background. Use TaskOutput to check results.';
+    const canResumeAsNewRun = useMemo(
+        () => Boolean(onResumeTask && resumeTaskId) && isTaskInterruptedByAppRestart(part.state, part.errorText, taskError),
+        [onResumeTask, part.state, part.errorText, resumeTaskId, taskError]
+    );
 
     // Count tool calls for badge
     const subagentToolCount = useMemo(() => {
-        if (!subagentMessage?.message?.parts) return 0;
-        return subagentMessage.message.parts.filter(p => p.type.startsWith('tool-')).length;
-    }, [subagentMessage?.message?.parts]);
+        if (!subagentMessages || subagentMessages.length === 0) return 0;
+        return subagentMessages.reduce((count, subagentMessage) => {
+            return count + subagentMessage.message.parts.filter(p => p.type.startsWith('tool-')).length;
+        }, 0);
+    }, [subagentMessages]);
+
+    const handleResumeAsNewRun = useCallback(async () => {
+        if (!onResumeTask || !resumeTaskId || isResuming) return;
+
+        setIsResuming(true);
+        try {
+            await onResumeTask(resumeTaskId);
+        } catch (error) {
+            console.error('[TaskToolBlock] Failed to resume interrupted task as new run:', error);
+            toast.error(t('chat.taskResume.resumeFailed'));
+        } finally {
+            setIsResuming(false);
+        }
+    }, [isResuming, onResumeTask, resumeTaskId, t]);
 
     const clearHeightAnimation = useCallback(() => {
         if (animationFrameRef.current !== null) {
@@ -372,9 +414,8 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
         };
     }, [clearHeightAnimation, isOpen, prefersReducedMotion]);
 
-    // Render parts in original order
-    const renderParts = () => {
-        if (!subagentMessage?.message?.parts || subagentMessage.message.parts.length === 0) {
+    const renderParts = (subagentMessage: SubagentMessage) => {
+        if (!subagentMessage.message.parts || subagentMessage.message.parts.length === 0) {
             return null;
         }
 
@@ -394,7 +435,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
             // Tool part
             if (p.type.startsWith('tool-')) {
                 const toolPart = p as { type: string; state?: string; toolCallId?: string; input?: Record<string, unknown> };
-                return <ToolPartInline key={toolPart.toolCallId || `tool-${idx}`} part={toolPart} isStreaming={isStreaming} />;
+                return <ToolPartInline key={toolPart.toolCallId || `tool-${idx}`} part={toolPart} isStreaming={subagentMessage.isStreaming} />;
             }
 
             // Reasoning part (if any)
@@ -450,8 +491,24 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
                     <CollapsibleContent className="border-t">
                         <div ref={measuredContentRef}>
                             <div className="p-4 space-y-2">
-                                {/* Render parts in original order (text and tools interleaved) */}
-                                {renderParts()}
+                                {subagentMessages?.map((subagentMessage, index) => (
+                                    <div
+                                        key={subagentMessage.taskId}
+                                        className={cn('space-y-2', subagentMessages.length > 1 && 'rounded-md border border-border/60 bg-muted/20 p-3')}
+                                    >
+                                        {subagentMessages.length > 1 && (
+                                            <div className="flex items-center gap-2">
+                                                <Badge variant="secondary" className="text-[10px] uppercase tracking-[0.18em]">
+                                                    {t('chat.taskResume.runLabel', { index: index + 1 })}
+                                                </Badge>
+                                                {subagentMessage.isStreaming && (
+                                                    <span className="text-xs text-muted-foreground">{t('chat.taskResume.resuming')}</span>
+                                                )}
+                                            </div>
+                                        )}
+                                        {renderParts(subagentMessage)}
+                                    </div>
+                                ))}
 
                                 {/* Final result */}
                                 {result && part.state === 'output-available' && !taskError && !shouldHideResult && (
@@ -479,6 +536,25 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
                                         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                                             {part.errorText}
                                         </div>
+                                        {canResumeAsNewRun && (
+                                            <div className="flex flex-col items-start gap-2">
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => void handleResumeAsNewRun()}
+                                                    disabled={isResuming}
+                                                >
+                                                    {isResuming ? (
+                                                        <Loader2Icon className="mr-2 size-4 animate-spin" />
+                                                    ) : (
+                                                        <RotateCcwIcon className="mr-2 size-4" />
+                                                    )}
+                                                    {isResuming ? t('chat.taskResume.resuming') : t('chat.taskResume.resumeAsNewRun')}
+                                                </Button>
+                                                <p className="text-xs text-muted-foreground">{t('chat.taskResume.resumeHint')}</p>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -492,13 +568,13 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
 
 export const TaskOutputToolBlock = memo(function TaskOutputToolBlock({
     part,
-    subagentMessage,
+    subagentMessages,
     durationLabel,
 }: Omit<TaskToolBlockProps, 'descriptionOverride'>) {
     const taskId = useMemo(() => getTaskOutputTaskId(part.input), [part.input]);
     const description = taskId ? `TaskOutput ${taskId.slice(0, 8)}` : 'TaskOutput';
 
-    return <TaskToolBlock part={part} subagentMessage={subagentMessage} durationLabel={durationLabel} descriptionOverride={description} />;
+    return <TaskToolBlock part={part} subagentMessages={subagentMessages} durationLabel={durationLabel} descriptionOverride={description} />;
 });
 
 export default TaskToolBlock;

@@ -42,6 +42,20 @@ class DeltaAccumulatorClass {
     }
 
     /**
+     * Hydrate accumulators from persisted thread messages after a page reload or refetch.
+     * Without this, subsequent message_delta events have no base message to apply onto.
+     */
+    hydrateMessages(messages: ChatMessage[]): void {
+        for (const message of messages) {
+            if (this.accumulators.has(message.id)) {
+                this.syncMessage(message);
+            } else {
+                this.initMessage(message);
+            }
+        }
+    }
+
+    /**
      * Check if a message is being accumulated
      */
     hasMessage(messageId: string): boolean {

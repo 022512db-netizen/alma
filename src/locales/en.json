@@ -131,6 +131,13 @@
             "sendNow": "Send queued messages now",
             "files": "file(s)"
         },
+        "taskResume": {
+            "resumeAsNewRun": "Resume as New Run",
+            "resuming": "Resuming…",
+            "runLabel": "Run {{index}}",
+            "resumeHint": "Starts a fresh retry from this interruption point.",
+            "resumeFailed": "Failed to resume the interrupted task"
+        },
         "todo": {
             "progress": "{{completed}} out of {{total}} tasks completed",
             "clear": "Clear todo list"

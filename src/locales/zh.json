@@ -131,6 +131,13 @@
             "sendNow": "立即发送待发送消息",
             "files": "个文件"
         },
+        "taskResume": {
+            "resumeAsNewRun": "从中断处重试",
+            "resuming": "正在重试…",
+            "runLabel": "运行 {{index}}",
+            "resumeHint": "会从当前中断点重新启动一轮新的运行。",
+            "resumeFailed": "恢复中断任务失败"
+        },
         "todo": {
             "progress": "已完成 {{completed}} / {{total}} 个任务",
             "clear": "清除任务列表"
