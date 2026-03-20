@@ -596,8 +596,8 @@ export default _default;
                 moduleUrl = `file://${compiledPath}`;
             }
 
-            // Import the plugin module
-            const pluginModule: PluginModule = await import(moduleUrl);
+            // Import the plugin module (cache-bust to pick up updated files)
+            const pluginModule: PluginModule = await import(`${moduleUrl}?t=${Date.now()}`);
 
             // Call activate function
             const activate = pluginModule.activate || pluginModule.default;
