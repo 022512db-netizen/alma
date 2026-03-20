@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { DiscordBot, type DiscordSettings } from './discord-bot';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
+import { shouldSendVoiceReply, shouldSendVoiceSmart, textToSpeech } from './tts-utils';
 
 const require_ = createRequire(import.meta.url);
 function getDiscordJs(): typeof import('discord.js') {
@@ -94,8 +95,8 @@ export class DiscordBridge {
             allowedChannelIds: this.settings.allowedChannelIds,
             replyToMentions: this.settings.replyToMentions,
             ignoreNonMentionMessages: this.settings.ignoreNonMentionMessages,
-            onMessage: (channelId, userId, text, username, messageId, imagePaths, isGuild, avatarUrl) =>
-                this.handleMessage(channelId, userId, text, username, messageId, imagePaths, isGuild, avatarUrl),
+            onMessage: (channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl) =>
+                this.handleMessage(channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl),
             onCommand: (channelId, userId, command, args) => this.handleCommand(channelId, userId, command, args),
             onComponentInteraction: (channelId, userId, customId) => this.handleComponentInteraction(channelId, userId, customId),
             onShouldRespond: (channelId, senderName, text, history) => this.checkShouldRespond(channelId, senderName, text, history),
@@ -379,6 +380,8 @@ export class DiscordBridge {
         username?: string,
         userMessageId?: string,
         imagePaths?: string[],
+        audioPaths?: string[],
+        filePaths?: { url: string; name: string; contentType?: string }[],
         isGuild?: boolean,
         avatarUrl?: string
     ): Promise<void> {
@@ -806,6 +809,81 @@ When someone talks to you, check their profile if you need context about them.${
                                 type: 'file',
                                 url: `data:${mimeType};base64,${base64}`,
                                 mediaType: mimeType,
+                            });
+                        } catch {
+                            /* ignore */
+                        }
+                    }
+                }
+
+                // Add audio files so the AI model can process them directly
+                debugLog(`[DiscordBridge] handleMessage audioPaths: ${audioPaths?.length ?? 0}`);
+                if (audioPaths && audioPaths.length > 0) {
+                    const audioMimeTypes: Record<string, string> = {
+                        ogg: 'audio/ogg',
+                        mp3: 'audio/mpeg',
+                        wav: 'audio/wav',
+                        m4a: 'audio/mp4',
+                        opus: 'audio/opus',
+                        flac: 'audio/flac',
+                        aac: 'audio/aac',
+                        weba: 'audio/webm',
+                    };
+                    for (const audioPath of audioPaths) {
+                        try {
+                            const audioBuffer = fs.readFileSync(audioPath);
+                            const base64 = audioBuffer.toString('base64');
+                            const ext = audioPath.split('.').pop()?.toLowerCase() || 'ogg';
+                            const mimeType = audioMimeTypes[ext] || 'audio/ogg';
+                            parts.push({
+                                type: 'file',
+                                url: `data:${mimeType};base64,${base64}`,
+                                mediaType: mimeType,
+                            });
+                        } catch {
+                            /* ignore */
+                        }
+                    }
+                }
+
+                // Add other file attachments (PDF, Word, text, etc.)
+                debugLog(`[DiscordBridge] handleMessage filePaths: ${filePaths?.length ?? 0}`);
+                if (filePaths && filePaths.length > 0) {
+                    const fileMimeTypes: Record<string, string> = {
+                        pdf: 'application/pdf',
+                        doc: 'application/msword',
+                        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                        xls: 'application/vnd.ms-excel',
+                        xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                        ppt: 'application/vnd.ms-powerpoint',
+                        pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                        txt: 'text/plain',
+                        md: 'text/markdown',
+                        csv: 'text/csv',
+                        json: 'application/json',
+                        xml: 'application/xml',
+                        html: 'text/html',
+                        htm: 'text/html',
+                        yaml: 'text/yaml',
+                        yml: 'text/yaml',
+                        zip: 'application/zip',
+                        tar: 'application/x-tar',
+                        gz: 'application/gzip',
+                    };
+                    for (const file of filePaths) {
+                        try {
+                            // Download from Discord CDN URL directly into memory (no disk I/O)
+                            const resp = await fetch(file.url, { signal: AbortSignal.timeout(30000) });
+                            if (!resp.ok) continue;
+                            const fileBuffer = Buffer.from(await resp.arrayBuffer());
+                            const base64 = fileBuffer.toString('base64');
+                            const ext = file.name.split('.').pop()?.toLowerCase() || '';
+                            const mimeType = file.contentType || fileMimeTypes[ext] || 'application/octet-stream';
+                            parts.push({
+                                type: 'file',
+                                url: `data:${mimeType};base64,${base64}`,
+                                mediaType: mimeType,
+                                filename: file.name,
                             });
                         } catch {
                             /* ignore */
@@ -1370,32 +1448,31 @@ When someone talks to you, check their profile if you need context about them.${
                 }
             }
 
-            // Auto TTS: if user sent a voice message, also reply with voice
-            if (gen.isVoiceMessage && cleanedText && cleanedText.length < 500) {
-                try {
-                    const ttsOutputPath = `/tmp/alma-tts-${Date.now()}.wav`;
-                    // eslint-disable-next-line @typescript-eslint/no-var-requires
-                    const { execSync } = require('child_process');
-                    execSync(`alma tts "${cleanedText.replace(/"/g, '\\"')}" --output "${ttsOutputPath}"`, {
-                        timeout: 30000,
-                        encoding: 'utf-8',
-                    });
-                    if (fs.existsSync(ttsOutputPath)) {
-                        // Convert to ogg for smaller size
-                        const oggPath = ttsOutputPath.replace('.wav', '.ogg');
-                        try {
-                            execSync(`ffmpeg -y -i "${ttsOutputPath}" -c:a libopus "${oggPath}" 2>/dev/null`, { timeout: 10000 });
-                            if (fs.existsSync(oggPath)) {
-                                await this.bot?.sendFile(gen.channelId, oggPath);
-                                fs.unlinkSync(oggPath);
+            // Auto TTS: respect tts.auto setting (always/inbound/smart/off)
+            if (cleanedText) {
+                const voiceDecision = shouldSendVoiceReply(gen.isVoiceMessage);
+                let shouldVoice = voiceDecision === true;
+                if (voiceDecision === 'smart') {
+                    const history = this.bot?.getRecentGroupMessages(gen.channelId, 5) || [];
+                    const recentLines = history.map(m => `[${m.from}]: ${m.text.substring(0, 100)}`).join('\n');
+                    shouldVoice = await shouldSendVoiceSmart(cleanedText, !!gen.isVoiceMessage, !!gen.isGroupChat, recentLines);
+                }
+                if (shouldVoice) {
+                    try {
+                        const audioBuffer = await textToSpeech(cleanedText);
+                        if (audioBuffer) {
+                            const tmpPath = path.join(os.tmpdir(), `alma-discord-tts-${Date.now()}.ogg`);
+                            fs.writeFileSync(tmpPath, audioBuffer);
+                            await this.bot?.sendFile(gen.channelId, tmpPath);
+                            try {
+                                fs.unlinkSync(tmpPath);
+                            } catch {
+                                /* */
                             }
-                        } catch {
-                            await this.bot?.sendFile(gen.channelId, ttsOutputPath);
                         }
-                        fs.unlinkSync(ttsOutputPath);
+                    } catch (err) {
+                        debugLog('[DiscordBridge] Auto TTS failed:', err);
                     }
-                } catch (err) {
-                    debugLog('[DiscordBridge] Auto TTS failed:', err);
                 }
             }
 

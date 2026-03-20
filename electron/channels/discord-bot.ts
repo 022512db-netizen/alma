@@ -89,6 +89,8 @@ export class DiscordBot {
         username?: string,
         messageId?: string,
         imagePaths?: string[],
+        audioPaths?: string[],
+        filePaths?: { url: string; name: string; contentType?: string }[],
         isGuild?: boolean,
         avatarUrl?: string
     ) => void;
@@ -125,6 +127,8 @@ export class DiscordBot {
                 username?: string,
                 messageId?: string,
                 imagePaths?: string[],
+                audioPaths?: string[],
+                filePaths?: { url: string; name: string; contentType?: string }[],
                 isGuild?: boolean,
                 avatarUrl?: string
             ) => void;
@@ -280,22 +284,30 @@ export class DiscordBot {
         // Download attachments
         const imagePaths: string[] = [];
         const audioPaths: string[] = [];
+        const filePaths: { url: string; name: string; contentType?: string }[] = [];
         const mediaDir = path.join(os.homedir(), '.config', 'alma', 'groups', 'media');
         if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
 
         for (const attachment of Array.from(msg.attachments.values())) {
             try {
-                const resp = await networkFetch(attachment.url);
-                const buffer = Buffer.from(await resp.arrayBuffer());
                 const ext = path.extname(attachment.name || 'file') || '.bin';
                 const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(ext);
                 const isAudio = /\.(ogg|mp3|wav|m4a|opus|flac|aac|weba)$/i.test(ext) || (attachment.contentType && attachment.contentType.startsWith('audio/'));
-                const localPath = path.join(mediaDir, `discord_${channelId}_${Date.now()}${ext}`);
-                fs.writeFileSync(localPath, buffer);
-                if (isImage) {
-                    imagePaths.push(localPath);
-                } else if (isAudio) {
-                    audioPaths.push(localPath);
+
+                if (isImage || isAudio) {
+                    // Images and audio need local files (audio for whisper transcription)
+                    const resp = await networkFetch(attachment.url);
+                    const buffer = Buffer.from(await resp.arrayBuffer());
+                    const localPath = path.join(mediaDir, `discord_${channelId}_${Date.now()}${ext}`);
+                    fs.writeFileSync(localPath, buffer);
+                    if (isImage) {
+                        imagePaths.push(localPath);
+                    } else {
+                        audioPaths.push(localPath);
+                    }
+                } else {
+                    // Other files: just pass URL metadata, no need to download to disk
+                    filePaths.push({ url: attachment.url, name: attachment.name || `file${ext}`, contentType: attachment.contentType || undefined });
                 }
             } catch {
                 // ignore download errors
@@ -342,9 +354,13 @@ export class DiscordBot {
             }
         }
 
-        // Track in group history
+        // Track in group history (include transcription for audio-only messages)
         if (isGuild) {
-            this.addToGroupHistory(channelId, senderName, text || '[media]', msg.author.bot, username, userId, msg.id);
+            let historyText = text;
+            if (!historyText && transcriptions.length > 0) {
+                historyText = `[Voice message]: ${transcriptions.join(' ')}`;
+            }
+            this.addToGroupHistory(channelId, senderName, historyText || '[media]', msg.author.bot, username, userId, msg.id);
         }
 
         // Check if bot is mentioned, replied to, or DM
@@ -386,13 +402,25 @@ export class DiscordBot {
                         try {
                             const ext = path.extname(attachment.name || 'file') || '.bin';
                             const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(ext);
-                            if (isImage) {
+                            const isAudio =
+                                /\.(ogg|mp3|wav|m4a|opus|flac|aac|weba)$/i.test(ext) || (attachment.contentType && attachment.contentType.startsWith('audio/'));
+                            if (isImage || isAudio) {
                                 const resp = await networkFetch(attachment.url);
                                 const buffer = Buffer.from(await resp.arrayBuffer());
                                 const localPath = path.join(mediaDir, `discord_ref_${channelId}_${Date.now()}${ext}`);
                                 fs.writeFileSync(localPath, buffer);
-                                imagePaths.push(localPath);
-                                botDebugLog(`[DiscordBot] Downloaded ref image: ${localPath} (${buffer.length} bytes)`);
+                                if (isImage) {
+                                    imagePaths.push(localPath);
+                                } else {
+                                    audioPaths.push(localPath);
+                                }
+                                botDebugLog(`[DiscordBot] Downloaded ref ${isImage ? 'image' : 'audio'}: ${localPath} (${buffer.length} bytes)`);
+                            } else {
+                                filePaths.push({
+                                    url: attachment.url,
+                                    name: attachment.name || `file${ext}`,
+                                    contentType: attachment.contentType || undefined,
+                                });
                             }
                         } catch {
                             // ignore download errors
@@ -434,10 +462,21 @@ export class DiscordBot {
             }
 
             botDebugLog(
-                `[DiscordBot] Calling onMessage with ${imagePaths.length} images, ${audioPaths.length} audio, hasRef: ${!!msg.reference?.messageId}, isGuild: ${isGuild}, isDM: ${isDM}, channelType: ${msg.channel.type}`
+                `[DiscordBot] Calling onMessage with ${imagePaths.length} images, ${audioPaths.length} audio, ${filePaths.length} files, hasRef: ${!!msg.reference?.messageId}, isGuild: ${isGuild}, isDM: ${isDM}, channelType: ${msg.channel.type}`
             );
             const avatarUrl = msg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
-            this.onMessage(channelId, userId, processedText, username, msg.id, imagePaths.length > 0 ? imagePaths : undefined, isGuild, avatarUrl);
+            this.onMessage(
+                channelId,
+                userId,
+                processedText,
+                username,
+                msg.id,
+                imagePaths.length > 0 ? imagePaths : undefined,
+                audioPaths.length > 0 ? audioPaths : undefined,
+                filePaths.length > 0 ? filePaths : undefined,
+                isGuild,
+                avatarUrl
+            );
         } else if (isGuild) {
             if (this.ignoreNonMentionMessages || this.replyToMentions) {
                 if (!this.skippedMessages.has(channelId)) this.skippedMessages.set(channelId, []);
@@ -509,7 +548,7 @@ export class DiscordBot {
                             .join('\n');
 
                         const avatarUrl = lastMsg.author.displayAvatarURL({ extension: 'jpg', size: 256 });
-                        this.onMessage(channelId, userId, processedText, username, lastMsg.id, undefined, !!lastMsg.guild, avatarUrl);
+                        this.onMessage(channelId, userId, processedText, username, lastMsg.id, undefined, undefined, undefined, !!lastMsg.guild, avatarUrl);
                     }
                 } catch (err) {
                     console.error('[DiscordBot] Detection error:', err);
