@@ -78,6 +78,8 @@ export interface AppSettings {
         projectSidebarSections?: Record<string, boolean>; // Workspace ID -> collapsed state
         // Project sidebar custom order (Workspace IDs, and optional '__uncategorized__')
         projectSidebarOrder?: string[];
+        // Tool card default expand behavior: 'auto' = Edit/Write/Bash expanded, others collapsed; 'always' = all expanded; 'never' = all collapsed (SubAgent always auto-expands regardless)
+        toolCardDefaultExpand?: 'auto' | 'always' | 'never';
     };
 
     // Network settings

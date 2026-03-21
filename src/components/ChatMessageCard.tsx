@@ -1,4 +1,5 @@
 import { chatApiClient, type ChatMessage } from '@/services';
+import { useSettings } from '@/hooks/useSettings';
 import isEqual from 'react-fast-compare';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
@@ -809,8 +810,12 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
         metadata.push({ label: 'Duration', value: formattedDuration });
     }
 
+    const { settings } = useSettings();
+    const toolCardDefaultExpand = settings?.ui?.toolCardDefaultExpand ?? 'auto';
     const isBashTool = toolName === 'Bash';
-    const shouldAutoExpand = toolName === 'Edit' || toolName === 'Write' || isBashTool;
+    const isAutoExpandTool = toolName === 'Edit' || toolName === 'Write' || isBashTool;
+    const shouldAutoExpand =
+        toolCardDefaultExpand === 'always' ? true : toolCardDefaultExpand === 'never' ? false : isAutoExpandTool;
     const isDangerApproval = approval?.type === 'danger';
     const [isRespondingApproval, setIsRespondingApproval] = useState(false);
     const [showDenyReasonInput, setShowDenyReasonInput] = useState(false);

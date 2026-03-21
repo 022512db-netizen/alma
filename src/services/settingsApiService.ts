@@ -73,6 +73,7 @@ const defaultSettings: AppSettings = {
         },
         projectSidebarSections: {},
         projectSidebarOrder: [],
+        toolCardDefaultExpand: 'auto',
     },
     network: {
         proxy: {

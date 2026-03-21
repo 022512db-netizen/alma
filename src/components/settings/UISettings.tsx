@@ -433,6 +433,31 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                         <span className="text-sm font-medium">{t('settings.ui.useSystemCaret')}</span>
                     </label>
                     <p className="text-xs text-muted-foreground ml-7">{t('settings.ui.useSystemCaretDesc')}</p>
+
+                    <div className="pt-2">
+                        <label className="block text-sm font-medium mb-2">{t('settings.ui.toolCardDefaultExpand')}</label>
+                        <div className="grid grid-cols-3 gap-3">
+                            {([
+                                { value: 'auto', label: t('settings.ui.toolCardExpandAuto'), desc: t('settings.ui.toolCardExpandAutoDesc') },
+                                { value: 'always', label: t('settings.ui.toolCardExpandAlways'), desc: t('settings.ui.toolCardExpandAlwaysDesc') },
+                                { value: 'never', label: t('settings.ui.toolCardExpandNever'), desc: t('settings.ui.toolCardExpandNeverDesc') },
+                            ] as const).map(option => (
+                                <button
+                                    key={option.value}
+                                    onClick={() => handleUIUpdate('toolCardDefaultExpand', option.value)}
+                                    className={`p-3 border rounded-lg text-center transition-all ${
+                                        (settings.ui.toolCardDefaultExpand ?? 'auto') === option.value
+                                            ? 'border-primary bg-primary/10 text-primary dark:border-primary dark:bg-primary/20 dark:text-primary'
+                                            : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
+                                    }`}
+                                >
+                                    <div className="font-medium">{option.label}</div>
+                                    <div className="text-xs text-muted-foreground mt-1">{option.desc}</div>
+                                </button>
+                            ))}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-2">{t('settings.ui.toolCardDefaultExpandDesc')}</p>
+                    </div>
                 </div>
             </Card>
 
