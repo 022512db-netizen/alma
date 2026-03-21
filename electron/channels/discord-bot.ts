@@ -363,12 +363,22 @@ export class DiscordBot {
             this.addToGroupHistory(channelId, senderName, historyText || '[media]', msg.author.bot, username, userId, msg.id);
         }
 
+        // Include transcriptions in routing text so voice messages without @mention
+        // can be routed through shouldRespond detection (not silently dropped)
+        let routingText = text;
+        if (transcriptions.length > 0) {
+            const transcriptText = transcriptions.join('\n');
+            routingText = routingText
+                ? `${routingText}\n\n[Voice message transcription]: ${transcriptText}`
+                : `[Voice message transcription]: ${transcriptText}`;
+        }
+
         // Check if bot is mentioned, replied to, or DM
         const isMentioned = msg.mentions.has(this.client.user!);
         const isReplyToBot = msg.reference?.messageId
             ? (await msg.channel.messages.fetch(msg.reference.messageId).catch(() => null))?.author?.id === this.botId
             : false;
-        const isNameMentioned = text.toLowerCase().includes('alma');
+        const isNameMentioned = routingText.toLowerCase().includes('alma');
         const isCommand = text.startsWith('!') || text.startsWith('/');
 
         if (isDM || isMentioned || isReplyToBot || isNameMentioned || isCommand) {
@@ -481,12 +491,13 @@ export class DiscordBot {
                 avatarUrl
             );
         } else if (isGuild) {
-            if (this.ignoreNonMentionMessages || this.replyToMentions) {
+            const hasVoiceTranscription = transcriptions.length > 0;
+            if ((this.ignoreNonMentionMessages || this.replyToMentions) && !hasVoiceTranscription) {
                 if (!this.skippedMessages.has(channelId)) this.skippedMessages.set(channelId, []);
                 const skipped = this.skippedMessages.get(channelId)!;
                 skipped.push({
                     from: senderName,
-                    text: text || '[media]',
+                    text: routingText || '[media]',
                     isBot: msg.author.bot,
                     timestamp: Date.now(),
                     messageId: msg.id,
@@ -497,7 +508,8 @@ export class DiscordBot {
                 return;
             }
             // Debounced detection for undirected group messages
-            this.queueForDetection(channelId, senderName, text, msg);
+            // Voice messages always go through detection so bots can hear each other
+            this.queueForDetection(channelId, senderName, routingText, msg);
         }
     }
 
@@ -773,6 +785,27 @@ export class DiscordBot {
             return sent.id;
         } catch (err) {
             console.error('[DiscordBot] sendFile error:', err);
+            return null;
+        }
+    }
+
+    async sendVoice(channelId: string, audioBuffer: Buffer, caption?: string): Promise<string | null> {
+        try {
+            const channel = await this.client.channels.fetch(channelId);
+            if (!channel || !('send' in channel)) return null;
+
+            // Discord bots cannot use IsVoiceMessage flag (user-only feature).
+            // Send as a named .ogg file which Discord embeds as an audio player.
+            const djs = getDiscordJs();
+            const attachment = new djs.AttachmentBuilder(audioBuffer, { name: 'alma-voice.ogg' });
+            const sent = await (channel as TextChannel).send({
+                content: caption || undefined,
+                files: [attachment],
+            });
+            this.addToGroupHistory(channelId, 'Alma', caption || '[voice]', true);
+            return sent.id;
+        } catch (err) {
+            console.error('[DiscordBot] sendVoice error:', err);
             return null;
         }
     }

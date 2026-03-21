@@ -1282,7 +1282,22 @@ When someone talks to you, check their profile if you need context about them.${
                     try {
                         if (IMAGE_EXTS.has(ext)) {
                             await this.bot?.sendPhoto(channelId, fp);
-                        } else if (VIDEO_EXTS.has(ext) || AUDIO_EXTS.has(ext)) {
+                        } else if (AUDIO_EXTS.has(ext)) {
+                            // Send audio as OGG/Opus for proper Discord embed player
+                            try {
+                                if (ext === 'ogg' || ext === 'opus') {
+                                    const buf = fs.readFileSync(fp);
+                                    await this.bot?.sendVoice(channelId, buf);
+                                } else {
+                                    const { convertToOpus } = await import('./tts-utils');
+                                    const rawBuf = fs.readFileSync(fp);
+                                    const oggBuf = await convertToOpus(rawBuf);
+                                    await this.bot?.sendVoice(channelId, oggBuf);
+                                }
+                            } catch {
+                                await this.bot?.sendFile(channelId, fp);
+                            }
+                        } else if (VIDEO_EXTS.has(ext)) {
                             await this.bot?.sendFile(channelId, fp);
                         } else {
                             await this.bot?.sendFile(channelId, fp);
@@ -1558,6 +1573,30 @@ When someone talks to you, check their profile if you need context about them.${
                 }
             }
 
+            // Check if AI already sent voice/audio via Bash tool (alma tts, etc.)
+            // If so, skip auto TTS to avoid sending duplicate voice messages
+            let voiceSentByTool = false;
+            try {
+                const messages = databaseService.getMessagesByThreadId(data.threadId);
+                const lastAsst = [...messages].reverse().find((m: any) => {
+                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
+                    return msg.role === 'assistant';
+                });
+                if (lastAsst) {
+                    const msg = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
+                    voiceSentByTool = ((msg.parts || []) as any[]).some((p: any) => {
+                        if (!p.input?.command) return false;
+                        const cmd = p.input.command as string;
+                        return cmd.includes('alma tts') || cmd.includes('alma msg voice') || (cmd.includes('alma send') && /\.(wav|ogg|mp3|opus)/.test(cmd));
+                    });
+                    if (voiceSentByTool) {
+                        debugLog('[DiscordBridge] AI already sent voice via Bash tool call, marking voiceSentByTool');
+                    }
+                }
+            } catch {
+                /* ignore */
+            }
+
             // Extract file paths and send as attachments
             const filePathRegex = /([/~](?:[^\s`"'<>()[\]{}])+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|ogg|opus|aac|pdf|zip|csv|xlsx))/gi;
             const filePaths: string[] = [];
@@ -1588,7 +1627,8 @@ When someone talks to you, check their profile if you need context about them.${
             }
 
             // Auto TTS: respect tts.auto setting (always/inbound/smart/off)
-            if (cleanedText) {
+            // Skip if AI already sent voice via tool (alma tts) to avoid duplicate voice messages
+            if (cleanedText && !voiceSentByTool) {
                 const voiceDecision = shouldSendVoiceReply(gen.isVoiceMessage);
                 let shouldVoice = voiceDecision === true;
                 if (voiceDecision === 'smart') {
@@ -1600,19 +1640,14 @@ When someone talks to you, check their profile if you need context about them.${
                     try {
                         const audioBuffer = await textToSpeech(cleanedText);
                         if (audioBuffer) {
-                            const tmpPath = path.join(os.tmpdir(), `alma-discord-tts-${Date.now()}.ogg`);
-                            fs.writeFileSync(tmpPath, audioBuffer);
-                            await this.bot?.sendFile(gen.channelId, tmpPath);
-                            try {
-                                fs.unlinkSync(tmpPath);
-                            } catch {
-                                /* */
-                            }
+                            await this.bot?.sendVoice(gen.channelId, audioBuffer);
                         }
                     } catch (err) {
                         debugLog('[DiscordBridge] Auto TTS failed:', err);
                     }
                 }
+            } else if (voiceSentByTool) {
+                debugLog('[DiscordBridge] Skipping auto TTS — voice already sent by tool');
             }
 
             // Block selfie images from being sent to non-owner chats
@@ -1622,14 +1657,33 @@ When someone talks to you, check their profile if you need context about them.${
             }
 
             // Send file attachments
+            const AUDIO_EXTS_SET = new Set(['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'opus']);
             for (const fp of filePaths) {
                 const isImage = /\.(jpg|jpeg|png|gif|webp)$/i.test(fp);
+                const ext = path.extname(fp).replace('.', '').toLowerCase();
+                const isAudio = AUDIO_EXTS_SET.has(ext);
                 if (isImage) {
                     if (isSelfieBlocked) {
                         debugLog(`[DiscordBridge] Selfie blocked: skipping image file ${fp}`);
                         continue;
                     }
                     await this.bot?.sendPhoto(gen.channelId, fp);
+                } else if (isAudio) {
+                    // Send audio as OGG/Opus for proper Discord embed player
+                    try {
+                        if (ext === 'ogg' || ext === 'opus') {
+                            const buf = fs.readFileSync(fp);
+                            await this.bot?.sendVoice(gen.channelId, buf);
+                        } else {
+                            const { convertToOpus } = await import('./tts-utils');
+                            const rawBuf = fs.readFileSync(fp);
+                            const oggBuf = await convertToOpus(rawBuf);
+                            await this.bot?.sendVoice(gen.channelId, oggBuf);
+                        }
+                    } catch (err) {
+                        debugLog(`[DiscordBridge] sendVoice/convert failed for ${fp}, falling back to sendFile:`, err);
+                        await this.bot?.sendFile(gen.channelId, fp);
+                    }
                 } else {
                     await this.bot?.sendFile(gen.channelId, fp);
                 }
