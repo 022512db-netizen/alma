@@ -297,6 +297,15 @@ Usage:
   alma browser back <tabId>             Go back in history
   alma browser forward <tabId>          Go forward in history
 
+  alma run [options] [prompt]           AI completion via full chat pipeline (memory, tools, SOUL, plugins)
+    -m, --model <provider:model>        Override default model (provider can be name, type, or ID)
+    -s, --system <prompt>               Prepend a system instruction to message
+    -t, --temperature <n>               Set temperature (0-2)
+    --raw                               Strip markdown from output
+    --no-stream                         Buffer output, print at end
+    -l, --list-models                   List available models and exit
+    -v, --verbose                       Show thinking and tool calls (auto-enabled in TTY)
+
   alma help                            Show this help
 
 Environment:
@@ -4668,6 +4677,513 @@ Environment:
 
         console.error(`Unknown comms subcommand: ${subcmd}. Commands: send, dm, read, inbox, broadcast`);
         process.exit(1);
+    }
+
+    // ── Run (pipe-friendly AI completion via full chat pipeline) ────
+    if (cmd === 'run') {
+        // Handle SIGPIPE gracefully (downstream pipe closed early, e.g. `alma run '...' | head -5`)
+        process.on('SIGPIPE', () => process.exit(0));
+        process.stdout.on('error', (err) => {
+            if (err.code === 'EPIPE') process.exit(0);
+            throw err;
+        });
+
+        // Parse options
+        let model = null;
+        let systemPrompt = null;
+        let temperature = null;
+        let raw = false;
+        let noStream = false;
+        let listModels = false;
+        let verbose = false;
+        const promptParts = [];
+
+        for (let i = 1; i < args.length; i++) {
+            if ((args[i] === '-m' || args[i] === '--model') && args[i + 1]) {
+                model = args[++i];
+            } else if ((args[i] === '-s' || args[i] === '--system') && args[i + 1]) {
+                systemPrompt = args[++i];
+            } else if ((args[i] === '-t' || args[i] === '--temperature') && args[i + 1]) {
+                temperature = parseFloat(args[++i]);
+                if (isNaN(temperature) || temperature < 0 || temperature > 2) {
+                    console.error('Error: temperature must be between 0 and 2');
+                    process.exit(1);
+                }
+            } else if (args[i] === '--raw') {
+                raw = true;
+            } else if (args[i] === '--no-stream') {
+                noStream = true;
+            } else if (args[i] === '-l' || args[i] === '--list-models') {
+                listModels = true;
+            } else if (args[i] === '-v' || args[i] === '--verbose') {
+                verbose = true;
+            } else if (!args[i].startsWith('-')) {
+                promptParts.push(args[i]);
+            }
+        }
+
+        // Handle --list-models: fetch and display available models, then exit
+        if (listModels) {
+            try {
+                const modelsResp = await api('GET', '/api/models');
+                const models = modelsResp?.data || modelsResp || [];
+                if (!models.length) {
+                    console.error('No models available. Check your provider configuration.');
+                    process.exit(1);
+                }
+                // Group models by provider
+                const byProvider = {};
+                for (const m of models) {
+                    const key = m.providerId || 'unknown';
+                    if (!byProvider[key]) {
+                        byProvider[key] = { name: m.providerName || key, models: [] };
+                    }
+                    byProvider[key].models.push(m);
+                }
+                for (const [providerId, group] of Object.entries(byProvider)) {
+                    console.log(`\nProvider: ${group.name} (${providerId})`);
+                    for (const m of group.models) {
+                        const displayId = m.id || m.name;
+                        console.log(`  ${providerId}:${displayId}`);
+                    }
+                }
+                console.log('');
+            } catch (err) {
+                console.error('Error: Failed to fetch models.');
+                process.exit(1);
+            }
+            return;
+        }
+
+        const promptArg = promptParts.join(' ');
+
+        // Read stdin if piped (non-TTY), with timeout to avoid hanging
+        let stdinContent = '';
+        if (!process.stdin.isTTY) {
+            stdinContent = await new Promise((resolve, reject) => {
+                const chunks = [];
+                const timer = setTimeout(() => {
+                    process.stdin.destroy();
+                    resolve(chunks.join(''));
+                }, 10000); // 10s timeout
+                process.stdin.setEncoding('utf-8');
+                process.stdin.on('data', (chunk) => chunks.push(chunk));
+                process.stdin.on('end', () => { clearTimeout(timer); resolve(chunks.join('')); });
+                process.stdin.on('error', (err) => { clearTimeout(timer); reject(err); });
+            });
+        }
+
+        // Must have at least one of stdin or prompt
+        if (!stdinContent.trim() && !promptArg.trim()) {
+            console.error(`Usage: alma run [options] [prompt]
+
+Pipe-friendly AI completion. Uses the full Alma chat pipeline (memory, tools, SOUL, plugins).
+
+Examples:
+  cat log.txt | alma run '分析这个日志中的错误'
+  alma run '写一个 hello world Python 脚本'
+  git diff | alma run '写一个 commit message' > commit_msg.txt
+  cat code.py | alma run -s '你是代码审查专家' '审查这段代码'
+
+Options:
+  -m, --model <provider:model>   Override default model
+  -s, --system <prompt>          Prepend a system instruction to message
+  -t, --temperature <n>          Set temperature (0-2, via settings)
+  --raw                          Strip markdown from output
+  --no-stream                    Buffer output, print at end
+  -l, --list-models              List available models and exit
+  -v, --verbose                  Show thinking and tool calls (auto-enabled in TTY)`);
+            process.exit(1);
+        }
+
+        // Build user message text
+        let userText;
+        if (stdinContent.trim() && promptArg.trim()) {
+            userText = `<context>\n${stdinContent.trim()}\n</context>\n\n${promptArg}`;
+        } else if (stdinContent.trim()) {
+            userText = stdinContent.trim();
+        } else {
+            userText = promptArg;
+        }
+
+        // If system prompt provided via -s, prepend it to user message
+        // (the backend's generateChatResponse builds its own system prompt from SOUL.md etc.)
+        if (systemPrompt) {
+            userText = `[System instruction: ${systemPrompt}]\n\n${userText}`;
+        }
+
+        // Get default model from settings if not specified
+        if (!model) {
+            try {
+                const settings = await api('GET', '/api/settings');
+                model = settings?.chat?.defaultModel;
+            } catch {
+                // api() already exits on failure
+            }
+        }
+        if (!model) {
+            console.error('Error: No model specified and no default model configured.');
+            console.error('Use -m <provider:model> or set a default: alma model set <provider:model>');
+            process.exit(1);
+        }
+
+        // ── Resolve human-readable provider name to provider ID ──
+        // Supports: 'anthropic:claude-sonnet-4-20250514', 'Ollama:qwen3:8b', 'Antigravity:gpt-4o'
+        // Instead of requiring: 'mk496vlh6capo8m9exa:gpt-4o'
+        {
+            const colonIdx = model.indexOf(':');
+            if (colonIdx > 0) {
+                const providerPart = model.substring(0, colonIdx);
+                const modelPart = model.substring(colonIdx + 1);
+
+                try {
+                    const providers = await api('GET', '/api/providers');
+                    const providerList = Array.isArray(providers) ? providers : (providers?.data || []);
+
+                    // Check if providerPart already matches a provider ID directly
+                    const directMatch = providerList.find(p => p.id === providerPart);
+
+                    if (!directMatch) {
+                        // Try to resolve by name or type (case-insensitive)
+                        const lowerPart = providerPart.toLowerCase();
+                        const candidates = providerList.filter(p =>
+                            p.enabled !== false && (
+                                p.type?.toLowerCase() === lowerPart ||
+                                p.id?.toLowerCase() === lowerPart ||
+                                p.name?.toLowerCase() === lowerPart ||
+                                p.name?.toLowerCase().includes(lowerPart)
+                            )
+                        );
+
+                        if (candidates.length === 1) {
+                            model = `${candidates[0].id}:${modelPart}`;
+                        } else if (candidates.length > 1) {
+                            console.error(`Multiple providers match "${providerPart}":`);
+                            for (const c of candidates) {
+                                console.error(`  ${c.id}  ${c.name} (${c.type})`);
+                            }
+                            console.error(`\nUse a more specific name, or the full ID: alma run -m '${candidates[0].id}:${modelPart}'`);
+                            process.exit(1);
+                        }
+                        // If no candidates found, proceed with original string (backend will error)
+                    }
+                } catch {
+                    // If provider fetch fails, proceed with original model string
+                }
+            }
+        }
+
+        // Strip basic markdown formatting from text
+        function stripMarkdown(text) {
+            return text
+                .replace(/^#{1,6}\s+/gm, '')       // headings
+                .replace(/\*\*(.+?)\*\*/g, '$1')    // bold
+                .replace(/\*(.+?)\*/g, '$1')        // italic
+                .replace(/__(.+?)__/g, '$1')         // bold alt
+                .replace(/_(.+?)_/g, '$1')           // italic alt
+                .replace(/~~(.+?)~~/g, '$1')         // strikethrough
+                .replace(/`{3}[\s\S]*?`{3}/g, (m) => m.replace(/^```\w*\n?/, '').replace(/\n?```$/, ''))  // code blocks
+                .replace(/`(.+?)`/g, '$1')           // inline code
+                .replace(/^\s*[-*+]\s+/gm, '  - ')   // list items (normalize)
+                .replace(/^\s*>\s+/gm, '');           // blockquotes
+        }
+
+        // Step 1: Create a temporary thread for the pipeline
+        let threadId;
+        try {
+            const title = (promptArg || stdinContent).slice(0, 50).replace(/\n/g, ' ') || 'alma run';
+            const thread = await api('POST', '/api/threads', { title: `[run] ${title}` });
+            threadId = thread.id;
+        } catch (err) {
+            console.error(`Error: Failed to create thread: ${err.message}`);
+            process.exit(1);
+        }
+
+        // Step 2: Connect to WebSocket and run generation via the full chat pipeline
+        let WS;
+        try {
+            WS = (await import('ws')).default;
+        } catch {
+            if (typeof WebSocket !== 'undefined') {
+                WS = WebSocket; // Node 22+ built-in
+            } else {
+                console.error('Error: WebSocket support not available');
+                process.exit(1);
+            }
+        }
+
+        const wsUrl = BASE_URL.replace(/^http/, 'ws') + '/ws/threads';
+
+        let ws;
+        try {
+            ws = new WS(wsUrl);
+        } catch (err) {
+            console.error(`Error: Cannot connect to Alma WebSocket at ${wsUrl}`);
+            console.error('Is Alma running? Start it with: npm run dev (in the alma directory)');
+            // Clean up thread
+            try { await api('DELETE', `/api/threads/${threadId}`); } catch { }
+            process.exit(1);
+        }
+
+        // Track state
+        let fullText = '';
+        let hadError = false;
+        let inThinking = false;        // tracks if we're inside a <think> block
+        let inNativeReasoning = false; // tracks if we're in a reasoning part
+        const showVerbose = verbose || process.stderr.isTTY;
+        const useColor = process.stderr.isTTY;
+        const dim = useColor ? '\x1b[2m' : '';
+        const cyan = useColor ? '\x1b[36m' : '';
+        const red = useColor ? '\x1b[31m' : '';
+        const green = useColor ? '\x1b[32m' : '';
+        const yellow = useColor ? '\x1b[33m' : '';
+        const reset = useColor ? '\x1b[0m' : '';
+        const seenProgress = new Set();  // deduplicate analysis progress events
+        let lastOutputWasText = false;   // track if we need newline before tool indicator
+        const toolNames = {};   // partIndex → tool name
+        const toolInputs = {};  // partIndex → accumulated input
+
+        const done = new Promise((resolve, reject) => {
+            // Timeout: 5 minutes max
+            const timeout = setTimeout(() => {
+                console.error('Error: Generation timed out (5 min)');
+                ws.close();
+                resolve();
+            }, 5 * 60 * 1000);
+
+            ws.on('error', (err) => {
+                console.error(`Error: WebSocket connection failed: ${err.message}`);
+                clearTimeout(timeout);
+                reject(err);
+            });
+
+            ws.on('close', () => {
+                clearTimeout(timeout);
+                resolve();
+            });
+
+            ws.on('open', () => {
+                // Send generate_response — this triggers the same pipeline as the GUI
+                ws.send(JSON.stringify({
+                    type: 'generate_response',
+                    data: {
+                        threadId,
+                        model,
+                        userMessage: {
+                            role: 'user',
+                            parts: [{ type: 'text', text: userText }],
+                        },
+                    },
+                }));
+            });
+
+            ws.on('message', (data) => {
+                try {
+                    const msg = JSON.parse(data.toString());
+                    const { type, data: payload } = msg;
+
+                    if (type === 'message_delta' && payload?.threadId === threadId) {
+                        // Streaming text deltas
+                        if (Array.isArray(payload.deltas)) {
+                            for (const delta of payload.deltas) {
+                                // ── Regular text (may contain <think> tags) ──
+                                if (delta.type === 'text_append' && delta.partType === 'text') {
+                                    let text = delta.text;
+
+                                    // Parse <think>...</think> within text stream
+                                    while (text.length > 0) {
+                                        if (inThinking) {
+                                            // Look for </think> end tag
+                                            const endIdx = text.indexOf('</think>');
+                                            if (endIdx >= 0) {
+                                                // Output thinking portion
+                                                const thinkPart = text.slice(0, endIdx);
+                                                if (showVerbose && thinkPart) {
+                                                    process.stderr.write(`${dim}${thinkPart}${reset}`);
+                                                }
+                                                process.stderr.write(`${reset}\n`);
+                                                inThinking = false;
+                                                text = text.slice(endIdx + '</think>'.length);
+                                                // Skip leading whitespace/newlines after </think>
+                                                text = text.replace(/^\n+/, '');
+                                            } else {
+                                                // Still inside thinking, output all remaining to stderr
+                                                if (showVerbose && text) {
+                                                    process.stderr.write(`${dim}${text}${reset}`);
+                                                }
+                                                text = '';
+                                            }
+                                        } else {
+                                            // Look for <think> start tag
+                                            const startIdx = text.indexOf('<think>');
+                                            if (startIdx >= 0) {
+                                                // Output normal text before <think>
+                                                const normalPart = text.slice(0, startIdx);
+                                                if (normalPart) {
+                                                    if (noStream) {
+                                                        fullText += normalPart; lastOutputWasText = true;
+                                                    } else {
+                                                        try {
+                                                            process.stdout.write(raw ? stripMarkdown(normalPart) : normalPart); lastOutputWasText = true;
+                                                        } catch (e) {
+                                                            if (e.code === 'EPIPE') { ws.close(); return; }
+                                                            throw e;
+                                                        }
+                                                    }
+                                                }
+                                                // Enter thinking mode
+                                                inThinking = true;
+                                                if (showVerbose) {
+                                                    process.stderr.write(`${dim}▸ `);
+                                                }
+                                                text = text.slice(startIdx + '<think>'.length);
+                                                // Skip leading newline after <think>
+                                                text = text.replace(/^\n/, '');
+                                            } else {
+                                                // No <think> tag, output as normal text
+                                                if (noStream) {
+                                                    fullText += text; lastOutputWasText = true;
+                                                } else {
+                                                    try {
+                                                        process.stdout.write(raw ? stripMarkdown(text) : text); lastOutputWasText = true;
+                                                    } catch (e) {
+                                                        if (e.code === 'EPIPE') { ws.close(); return; }
+                                                        throw e;
+                                                    }
+                                                }
+                                                text = '';
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // ── Native reasoning (Claude, etc.) ──
+                                if (delta.type === 'text_append' && delta.partType === 'reasoning' && showVerbose) {
+                                    if (!inNativeReasoning) {
+                                        process.stderr.write(`${dim}▸ `);
+                                        inNativeReasoning = true;
+                                    }
+                                    process.stderr.write(`${dim}${delta.text}${reset}`);
+                                }
+                                if (delta.type === 'text_done' && delta.partType === 'reasoning' && inNativeReasoning) {
+                                    process.stderr.write(`${reset}\n`);
+                                    inNativeReasoning = false;
+                                }
+
+                                // ── Tool invocation ──
+                                if (delta.type === 'part_add' && showVerbose) {
+                                    const part = delta.part;
+                                    if (part?.type?.startsWith('tool-')) {
+                                        const toolName = part.type.slice(5); // Remove "tool-" prefix
+                                        if (typeof delta.partIndex !== 'undefined') {
+                                            toolNames[delta.partIndex] = toolName;
+                                        }
+                                        if (lastOutputWasText) { process.stderr.write(`\n`); lastOutputWasText = false; } process.stderr.write(`${cyan}▸ ${toolName}${reset}\n`);
+                                    } else if (part?.type === 'tool-invocation') {
+                                        const toolName = part.toolName || 'unknown';
+                                        if (typeof delta.partIndex !== 'undefined') {
+                                            toolNames[delta.partIndex] = toolName;
+                                        }
+                                        if (lastOutputWasText) { process.stderr.write(`\n`); lastOutputWasText = false; } process.stderr.write(`${cyan}▸ ${toolName}${reset}\n`);
+                                    }
+                                }
+
+                                // ── Tool output ──
+                                if (delta.type === 'tool_output_set' && showVerbose) {
+                                    const output = delta.output;
+                                    if (delta.state === 'output-available' && output) {
+                                        if (output.file_path) {
+                                            // Write tool
+                                            const filePath = output.file_path.replace(/^(\.\.\/)+/, '/');
+                                            process.stderr.write(`${dim}  ✓ Wrote ${filePath} (${output.bytes_written} bytes)${reset}\n`);
+                                        } else if ('exitCode' in output) {
+                                            // Bash tool
+                                            const status = output.exitCode === 0 ? `${green}✓ exit 0` : `${red}✗ exit ${output.exitCode}`;
+                                            const dur = output.durationMs ? ` (${output.durationMs}ms)` : '';
+                                            process.stderr.write(`${dim}  ${status}${dur}${reset}\n`);
+                                        } else if (output.result !== undefined) {
+                                            // AttemptCompletion — output result text to STDOUT
+                                            process.stderr.write(`${dim}  ✓ Done${reset}\n`);
+                                            if (output.result) {
+                                                try {
+                                                    process.stdout.write('\n' + output.result + '\n');
+                                                } catch (e) {
+                                                    if (e.code === 'EPIPE') { ws.close(); return; }
+                                                }
+                                            }
+                                        } else {
+                                            // Generic tool output
+                                            const brief = JSON.stringify(output).slice(0, 100);
+                                            process.stderr.write(`${dim}  ✓ ${brief}${reset}\n`);
+                                        }
+                                    } else if (delta.state === 'output-error') {
+                                        process.stderr.write(`${red}  ✗ ${delta.errorText || 'Tool error'}${reset}\n`);
+                                    }
+                                }
+
+                                // ── Tool streaming output (bash stdout/stderr) ──
+                                if (delta.type === 'tool_output_streaming' && showVerbose) {
+                                    if (delta.stream?.stdout) {
+                                        const lines = delta.stream.stdout;
+                                        process.stderr.write(`${dim}${lines}${reset}`);
+                                    }
+                                    if (delta.stream?.stderr) {
+                                        process.stderr.write(`${red}${delta.stream.stderr}${reset}`);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Show analysis progress
+                    if (showVerbose) {
+                        if (type === 'tool_analysis_progress' && payload?.threadId === threadId) {
+                            if (!seenProgress.has("tools")) { seenProgress.add("tools"); process.stderr.write(`${dim}• Analyzing tools...${reset}\n`); }
+                        }
+                        if (type === 'memory_retrieval_progress' && payload?.threadId === threadId) {
+                            if (!seenProgress.has("memory")) { seenProgress.add("memory"); process.stderr.write(`${dim}• Retrieving memories...${reset}\n`); }
+                        }
+                        if (type === 'skill_analysis_progress' && payload?.threadId === threadId) {
+                            if (!seenProgress.has("skills")) { seenProgress.add("skills"); process.stderr.write(`${dim}• Analyzing skills...${reset}\n`); }
+                        }
+                    }
+
+                    if (type === 'generation_error' && payload?.threadId === threadId) {
+                        const errMsg = payload?.error || 'Unknown generation error';
+                        console.error(`Error: ${errMsg}`);
+                        hadError = true;
+                    }
+
+                    if (type === 'thread_generating' && payload?.id === threadId && payload?.isGenerating === false) {
+                        // Generation is fully done
+                        clearTimeout(timeout);
+                        ws.close();
+                    }
+                } catch { }
+            });
+        });
+
+        try {
+            await done;
+        } catch {
+            // WebSocket error already logged
+        }
+
+        // Output buffered text if --no-stream
+        if (noStream && fullText) {
+            let output = raw ? stripMarkdown(fullText) : fullText;
+            process.stdout.write(output);
+        }
+
+        // Print trailing newline for clean terminal output
+        if (process.stdout.isTTY || noStream) {
+            process.stdout.write('\n');
+        }
+
+        // Clean up: delete temporary thread (fire and forget)
+        try { await api('DELETE', `/api/threads/${threadId}`); } catch { }
+
+        process.exit(hadError ? 1 : 0);
     }
 
     console.error(`Unknown command: ${cmd}. Run 'alma help' for usage.`);
