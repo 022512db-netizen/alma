@@ -226,6 +226,41 @@ export const VirtualizedMessageList = memo(
                 }
             }, [freezeStreamingMessage, frozenStreamingMessageHeight, isLoading, messages]);
 
+            // Sticky-bottom: continuously follow the bottom while streaming and
+            // the user hasn't scrolled away (`freezeStreamingMessage` becomes
+            // true when followBottom is disabled). This catches height changes
+            // from tool-call cards, subagent cards, collapsible animations, etc.
+            // that don't necessarily change the messages array reference.
+            useEffect(() => {
+                // Only run when streaming AND following bottom (not frozen)
+                if (!isLoading || freezeStreamingMessage) return;
+
+                let lastScrollSize = virtuaRef.current?.scrollSize ?? 0;
+                let rafId: number | null = null;
+
+                const tick = () => {
+                    const vlist = virtuaRef.current;
+                    if (!vlist) {
+                        rafId = requestAnimationFrame(tick);
+                        return;
+                    }
+
+                    const currentScrollSize = vlist.scrollSize;
+                    if (currentScrollSize > lastScrollSize) {
+                        // Content grew — scroll to the new bottom
+                        vlist.scrollTo(currentScrollSize);
+                    }
+                    lastScrollSize = currentScrollSize;
+
+                    rafId = requestAnimationFrame(tick);
+                };
+
+                rafId = requestAnimationFrame(tick);
+                return () => {
+                    if (rafId !== null) cancelAnimationFrame(rafId);
+                };
+            }, [isLoading, freezeStreamingMessage]);
+
             // Expose imperative methods
             useImperativeHandle(
                 ref,
