@@ -731,10 +731,12 @@ export function QuickChat() {
     return (
         <div
             className={`h-screen w-screen bg-transparent border border-border overflow-hidden flex flex-col relative ${isMac ? 'rounded-[26px] shadow-2xl' : ''}`}
-            style={{ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}
         >
             {/* Background layer for transparent windows */}
-            <div className={`absolute inset-0 bg-background/80 ${isMac ? 'rounded-[26px]' : ''}`} />
+            <div
+                className={`absolute inset-0 bg-background/80 ${isMac ? 'rounded-[26px]' : ''}`}
+                style={{ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}
+            />
 
             {/* Header with controls - Fixed at top */}
             <div

@@ -1081,7 +1081,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                             p: ({ children }) => <span className="inline">{children}</span>,
                             strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
                             em: ({ children }) => <em>{children}</em>,
-                            code: ({ children }) => <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>,
+                            code: ({ children }) => <code className="rounded bg-muted text-foreground px-1.5 py-0.5 font-mono text-sm">{children}</code>,
                             a: ({ href, children }) => (
                                 <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline hover:no-underline">
                                     {children}
@@ -1137,7 +1137,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                             p: ({ children }) => <span className="inline">{children}</span>,
                             strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
                             em: ({ children }) => <em>{children}</em>,
-                            code: ({ children }) => <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>,
+                            code: ({ children }) => <code className="rounded bg-muted text-foreground px-1.5 py-0.5 font-mono text-sm">{children}</code>,
                             a: ({ href, children }) => (
                                 <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline hover:no-underline">
                                     {children}

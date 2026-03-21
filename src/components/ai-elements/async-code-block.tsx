@@ -348,7 +348,7 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, is
 
     if (isInline) {
         return (
-            <code className={cn('rounded bg-muted px-1.5 py-0.5 font-mono text-sm', className)} data-streamdown="inline-code" {...props}>
+            <code className={cn('rounded bg-muted text-foreground px-1.5 py-0.5 font-mono text-sm', className)} data-streamdown="inline-code" {...props}>
                 {children}
             </code>
         );
