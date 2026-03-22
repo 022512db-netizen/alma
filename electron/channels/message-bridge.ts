@@ -1496,14 +1496,25 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 const parsed = typeof lastAsstMsg.message === 'string' ? JSON.parse(lastAsstMsg.message as string) : lastAsstMsg.message;
                 const parts = (parsed as Record<string, unknown>).parts as Array<Record<string, unknown>> | undefined;
                 // Check if the last part is a tool invocation (meaning tools are still pending)
+                // BUT exclude AttemptCompletion — it's a terminal tool that contains the final reply text
                 const lastPart = parts?.[parts.length - 1];
-                if (lastPart?.type === 'tool-invocation' || (lastPart?.type as string)?.startsWith?.('tool-')) {
+                const lastPartType = (lastPart?.type as string) || '';
+                if ((lastPartType === 'tool-invocation' || lastPartType.startsWith('tool-')) && lastPartType !== 'tool-AttemptCompletion') {
                     debugLog('[MessageBridge] Tool calls detected via DB check, waiting for next completion');
                     gen.accumulatedText = '';
                     gen.toolStatus = [];
                     // Safety net: if no new generation_completed arrives within 15s, recover from DB
                     this.scheduleToolWaitRecovery(data.threadId, gen, 15_000);
                     return;
+                }
+
+                // If last part is AttemptCompletion with result, extract it as the response text
+                if (lastPartType === 'tool-AttemptCompletion') {
+                    const completionResult = (lastPart as Record<string, unknown>)?.output as Record<string, unknown> | undefined;
+                    if (completionResult?.result && typeof completionResult.result === 'string') {
+                        gen.accumulatedText = completionResult.result;
+                        debugLog(`[MessageBridge] Extracted text from AttemptCompletion, length=${gen.accumulatedText.length}`);
+                    }
                 }
             }
         } catch {
@@ -2264,7 +2275,17 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                         .filter((p: any) => p.type === 'text')
                         // eslint-disable-next-line @typescript-eslint/no-explicit-any
                         .map((p: any) => p.text);
-                    const recovered = textParts.join('\n').trim();
+                    let recovered = textParts.join('\n').trim();
+                    // Fallback: if no text parts, check AttemptCompletion tool output
+                    if (!recovered) {
+                        const completionPart = (((msg as Record<string, unknown>).parts as Array<Record<string, unknown>>) || []).find(
+                            (p: Record<string, unknown>) => p.type === 'tool-AttemptCompletion' && (p.output as Record<string, unknown>)?.result
+                        );
+                        if (completionPart) {
+                            recovered = ((completionPart as Record<string, unknown>).output as Record<string, unknown>).result as string;
+                            debugLog(`[MessageBridge] Tool-wait recovery: extracted text from AttemptCompletion, length=${recovered.length}`);
+                        }
+                    }
                     if (recovered) {
                         const cleanedText = recovered;
                         if (cleanedText) {

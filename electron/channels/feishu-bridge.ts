@@ -404,7 +404,15 @@ export class FeishuBridge {
                     if (lastAssistant) {
                         const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                         const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                        const recovered = textParts.join('\n').trim();
+                        let recovered = textParts.join('\n').trim();
+                        // Fallback: check AttemptCompletion tool output
+                        if (!recovered) {
+                            const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
+                            if (completionPart) {
+                                recovered = completionPart.output.result;
+                                debugLog(`[FeishuBridge] Idle timeout recovery: extracted text from AttemptCompletion, length=${recovered.length}`);
+                            }
+                        }
                         if (recovered) {
                             const sent = await this.bot?.sendMessage(channelId, recovered);
                             if (!sent) {
@@ -790,7 +798,15 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 if (lastAssistant) {
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                     const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                    const text = textParts.join('\n').trim();
+                    let text = textParts.join('\n').trim();
+                    // Fallback: check AttemptCompletion tool output
+                    if (!text) {
+                        const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
+                        if (completionPart) {
+                            text = completionPart.output.result;
+                            debugLog(`[FeishuBridge] Fallback recovery: extracted text from AttemptCompletion, length=${text.length}`);
+                        }
+                    }
                     if (text) {
                         const sent = await this.bot?.sendMessage(row.external_chat_id, text);
                         if (!sent) {
@@ -840,6 +856,14 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                     const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
                     finalText = textParts.join('\n').trim();
+                    // If no text parts, check AttemptCompletion tool output as fallback
+                    if (!finalText) {
+                        const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
+                        if (completionPart) {
+                            finalText = completionPart.output.result;
+                            debugLog(`[FeishuBridge] handleGenerationCompleted: DB finalText from AttemptCompletion, length=${finalText.length}`);
+                        }
+                    }
                 }
             } catch {
                 /* ignore */
