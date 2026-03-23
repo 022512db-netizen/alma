@@ -419,6 +419,16 @@ const HARDCODED_CAPABILITIES: Array<{ pattern: RegExp; capabilities: ModelCapabi
             functionCalling: false,
         },
     },
+    {
+        // Azure model-router: a smart routing model that picks the best model for the task
+        // Supports function calling, vision, and agentic scenarios
+        pattern: /^model-router$/i,
+        capabilities: {
+            vision: true,
+            functionCalling: true,
+            streaming: true,
+        },
+    },
 ];
 
 /**

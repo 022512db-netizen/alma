@@ -392,7 +392,7 @@ const PREDEFINED_PROVIDERS = [
         type: 'azure' as const,
         description: 'Microsoft Azure OpenAI Service with enterprise features',
         baseURL: '', // User needs to provide their Azure resource endpoint
-        models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4', 'gpt-4-turbo', 'gpt-35-turbo'],
+        models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4', 'gpt-4-turbo', 'gpt-35-turbo', 'model-router'],
         requiresBaseURL: true, // Azure requires the resource endpoint URL
     },
     {
