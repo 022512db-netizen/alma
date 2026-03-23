@@ -73,12 +73,6 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [isLoadingFileContent, setIsLoadingFileContent] = useState(false);
     // Track current file request to handle race conditions
     const currentFileRequestRef = useRef<string | null>(null);
-    const selectedFilePathRef = useRef<string | null>(null);
-    const refreshFileTreeRef = useRef<(() => Promise<void>) | null>(null);
-    const selectFileRef = useRef<((path: string) => void) | null>(null);
-    useEffect(() => {
-        selectedFilePathRef.current = selectedFilePath;
-    }, [selectedFilePath]);
 
     // Streaming files state (files being written by Write tool)
     const [streamingFiles, setStreamingFiles] = useState<StreamingFile[]>([]);
@@ -281,45 +275,14 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         });
     }, []);
 
-    useEffect(() => {
-        refreshFileTreeRef.current = refreshFileTree;
-    }, [refreshFileTree]);
-
-    useEffect(() => {
-        selectFileRef.current = selectFile;
-    }, [selectFile]);
-
     // Remove a streaming file (when tool completes and file is written)
     const removeStreamingFile = useCallback((toolCallId: string) => {
-        setStreamingFiles(prev => {
-            const fileToRemove = prev.find(f => f.toolCallId === toolCallId);
-            if (fileToRemove) {
-                // Refresh the file tree to show the newly created/modified file, and if it was selected, refresh its content
-                setTimeout(() => {
-                    refreshFileTreeRef.current?.();
-                    if (selectedFilePathRef.current === fileToRemove.filePath) {
-                        selectFileRef.current?.(fileToRemove.filePath);
-                    }
-                }, 0);
-            }
-            return prev.filter(f => f.toolCallId !== toolCallId);
-        });
+        setStreamingFiles(prev => prev.filter(f => f.toolCallId !== toolCallId));
     }, []);
 
     // Clear all streaming files
     const clearStreamingFiles = useCallback(() => {
-        setStreamingFiles(prev => {
-            if (prev.length > 0) {
-                // If we are clearing active streaming files, we need to refresh the tree and re-select the currently active file
-                setTimeout(() => {
-                    refreshFileTreeRef.current?.();
-                    if (selectedFilePathRef.current) {
-                        selectFileRef.current?.(selectedFilePathRef.current);
-                    }
-                }, 0);
-            }
-            return [];
-        });
+        setStreamingFiles([]);
     }, []);
 
     // Get HTML files for preview

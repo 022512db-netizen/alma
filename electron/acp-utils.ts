@@ -5,68 +5,8 @@
  */
 
 import { execSync } from 'node:child_process';
-import { existsSync, openSync, readSync, closeSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
-
-/**
- * Result of resolving an ACP command for spawning.
- * When the resolved file is a script with a shebang (e.g. #!/usr/bin/env node),
- * `command` will be set to the interpreter and `prependArgs` will contain the script path.
- * This avoids ENOEXEC errors when using child_process.spawn() without shell: true.
- */
-export interface ResolvedAcpCommand {
-    command: string;
-    prependArgs: string[];
-}
-
-/**
- * Parse a shebang line from a file to extract the interpreter command and its arguments.
- * Returns null if the file is not a script or the shebang cannot be parsed.
- *
- * Handles common shebang forms:
- * - #!/usr/bin/env node        → { interpreter: 'node', args: [] }
- * - #!/usr/bin/env -S node -x  → { interpreter: 'node', args: ['-x'] }
- * - #!/usr/bin/node             → { interpreter: '/usr/bin/node', args: [] }
- */
-function parseShebang(filePath: string): { interpreter: string; args: string[] } | null {
-    try {
-        // Read just the first 256 bytes - enough for any shebang line
-        const fd = openSync(filePath, 'r');
-        const buf = Buffer.alloc(256);
-        const bytesRead = readSync(fd, buf, 0, 256, 0);
-        closeSync(fd);
-
-        if (bytesRead < 2) return null;
-
-        // Check for #! magic bytes
-        if (buf[0] !== 0x23 || buf[1] !== 0x21) return null;
-
-        // Extract the first line
-        const header = buf.toString('utf-8', 0, bytesRead);
-        const newlineIdx = header.indexOf('\n');
-        const shebangLine = (newlineIdx >= 0 ? header.slice(2, newlineIdx) : header.slice(2)).trim();
-
-        if (!shebangLine) return null;
-
-        const parts = shebangLine.split(/\s+/);
-        if (parts.length === 0) return null;
-
-        // Handle /usr/bin/env style shebangs
-        if (parts[0] === '/usr/bin/env' || parts[0]?.endsWith('/env')) {
-            // Skip -S flag if present (e.g. #!/usr/bin/env -S node --flag)
-            let idx = 1;
-            if (parts[idx] === '-S') idx++;
-            const interpreter = parts[idx];
-            if (!interpreter) return null;
-            return { interpreter, args: parts.slice(idx + 1) };
-        }
-
-        // Direct interpreter path (e.g. #!/usr/bin/node)
-        return { interpreter: parts[0], args: parts.slice(1) };
-    } catch {
-        return null;
-    }
-}
 
 /**
  * Resolve the actual executable path for an ACP command using `which` (Unix) or `where` (Windows).
@@ -172,50 +112,3 @@ export function resolveAcpCommand(command: string): string {
  * @deprecated Use resolveAcpCommand instead. This alias exists for backward compatibility.
  */
 export const resolveWindowsAcpCommand = resolveAcpCommand;
-
-/**
- * Resolve an ACP command for use with child_process.spawn() (without shell: true).
- *
- * On Unix, npm `.bin/` stubs and many CLI tools are script files with shebangs
- * (e.g. `#!/usr/bin/env node`). Node's native `spawn()` calls `execve()` directly,
- * which can fail with ENOEXEC if the kernel cannot handle the script format.
- * Libraries like `cross-spawn` solve this, but third-party code (e.g. acp-ai-provider)
- * uses native `spawn()` internally.
- *
- * This function resolves the command path AND detects shebangs, returning the
- * interpreter as the command and the script path as a prepended argument.
- * Callers should use:
- *   spawn(resolved.command, [...resolved.prependArgs, ...originalArgs], ...)
- * or pass to createACPProvider({ command: resolved.command, args: [...resolved.prependArgs, ...originalArgs] })
- *
- * @param command - The command name (e.g., 'gemini', 'codex-acp', 'claude-code-acp')
- * @returns An object with `command` (the executable) and `prependArgs` (args to prepend)
- */
-export function resolveAcpCommandForSpawn(command: string): ResolvedAcpCommand {
-    const resolvedPath = resolveAcpCommand(command);
-
-    // On Windows, shebang handling is not needed (cross-spawn or .cmd wrappers handle it)
-    if (process.platform === 'win32') {
-        return { command: resolvedPath, prependArgs: [] };
-    }
-
-    // Check if the resolved file is a script with a shebang
-    try {
-        if (!existsSync(resolvedPath)) {
-            return { command: resolvedPath, prependArgs: [] };
-        }
-
-        const shebang = parseShebang(resolvedPath);
-        if (shebang) {
-            console.log(`[ACP] Detected shebang in '${resolvedPath}': ${shebang.interpreter} ${shebang.args.join(' ')}`);
-            return {
-                command: shebang.interpreter,
-                prependArgs: [...shebang.args, resolvedPath],
-            };
-        }
-    } catch (error) {
-        console.log(`[ACP] Could not check shebang for '${resolvedPath}':`, error instanceof Error ? error.message : error);
-    }
-
-    return { command: resolvedPath, prependArgs: [] };
-}
