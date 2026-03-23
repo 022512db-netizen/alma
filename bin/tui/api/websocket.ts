@@ -14,9 +14,65 @@
  *   - generate_response: { threadId, model?, userMessage: { role, parts } }
  *   - stop_generation: { threadId }
  */
-import WebSocket from 'ws';
 import { EventEmitter } from 'events';
 import { api } from './client.js';
+
+// ── Bun-compatible WebSocket layer ──
+// Bun has a bug (https://github.com/oven-sh/bun/issues/5951) where the `ws`
+// npm package fails because `http.request()` fires "response" instead of
+// "upgrade" for 101 status codes.  Bun ships a working native WebSocket, so
+// we use that when running under Bun, wrapped in a thin adapter that exposes
+// the same `.on()` / `.send()` / `.close()` / `.readyState` interface that
+// the rest of this file expects (matching the `ws` npm package API).
+
+const isBun = typeof globalThis.Bun !== 'undefined';
+
+/** Minimal interface matching what this file needs from both `ws` and native WebSocket. */
+interface WsLike {
+  readyState: number;
+  send(data: string): void;
+  close(): void;
+  on(event: string, listener: (...args: unknown[]) => void): void;
+}
+
+/** readyState constant — identical across `ws` and native WebSocket (1 = OPEN). */
+const WS_OPEN = 1;
+
+/**
+ * Wrap a native browser-style WebSocket so it behaves like the `ws` package:
+ *   - `.on("open", cb)`      → `ws.onopen`
+ *   - `.on("message", cb)`   → `ws.onmessage`, unwrapping `event.data`
+ *   - `.on("close", cb)`     → `ws.onclose`
+ *   - `.on("error", cb)`     → `ws.onerror`
+ */
+function wrapNativeWs(url: string): WsLike {
+  const native = new WebSocket(url);
+  const emitter = new EventEmitter();
+
+  native.onopen = () => emitter.emit('open');
+  native.onmessage = (event: MessageEvent) => emitter.emit('message', event.data);
+  native.onclose = () => emitter.emit('close');
+  native.onerror = (err: Event) => emitter.emit('error', err);
+
+  return {
+    get readyState() { return native.readyState; },
+    send: (data: string) => native.send(data),
+    close: () => native.close(),
+    on: (event: string, listener: (...args: unknown[]) => void) => {
+      emitter.on(event, listener);
+    },
+  };
+}
+
+/** Create a WsLike instance using native WebSocket (Bun) or the `ws` package (Node). */
+async function createWs(url: string): Promise<WsLike> {
+  if (isBun) {
+    return wrapNativeWs(url);
+  }
+  // Lazy-import `ws` only under Node so Bun never loads it.
+  const { default: NodeWebSocket } = await import('ws');
+  return new NodeWebSocket(url) as unknown as WsLike;
+}
 
 // ── Delta types (matching Alma's streaming.ts) ──
 
@@ -118,7 +174,7 @@ export interface ProgressData {
 // ── WebSocket client ──
 
 export class AlmaWebSocket extends EventEmitter {
-  private ws: WebSocket | null = null;
+  private ws: WsLike | null = null;
   private activeThreadId: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private intentionalClose = false;
@@ -126,32 +182,45 @@ export class AlmaWebSocket extends EventEmitter {
   connect(): void {
     if (this.ws) return;
     const url = api.getWsUrl();
-    this.ws = new WebSocket(url);
     this.intentionalClose = false;
 
-    this.ws.on('open', () => {
-      this.emit('stream', { type: 'connected' } as StreamEvent);
-    });
+    createWs(url).then((ws) => {
+      // Guard against connect() being called again, or disconnect() while awaiting.
+      if (this.intentionalClose) { ws.close(); return; }
+      if (this.ws) { ws.close(); return; }
+      this.ws = ws;
 
-    this.ws.on('message', (raw: Buffer) => {
-      try {
-        const msg = JSON.parse(raw.toString());
-        this.handleMessage(msg);
-      } catch {
-        // ignore parse errors
-      }
-    });
+      ws.on('open', () => {
+        this.emit('stream', { type: 'connected' } as StreamEvent);
+      });
 
-    this.ws.on('close', () => {
-      this.ws = null;
-      this.emit('stream', { type: 'disconnected' } as StreamEvent);
+      ws.on('message', (raw: unknown) => {
+        try {
+          // `ws` package delivers Buffer; native WebSocket delivers a string.
+          const text = typeof raw === 'string' ? raw : String(raw);
+          const msg = JSON.parse(text);
+          this.handleMessage(msg);
+        } catch {
+          // ignore parse errors
+        }
+      });
+
+      ws.on('close', () => {
+        this.ws = null;
+        this.emit('stream', { type: 'disconnected' } as StreamEvent);
+        if (!this.intentionalClose) {
+          this.reconnectTimer = setTimeout(() => this.connect(), 2000);
+        }
+      });
+
+      ws.on('error', () => {
+        // handled in close
+      });
+    }).catch(() => {
+      // Failed to create WebSocket — schedule reconnect
       if (!this.intentionalClose) {
         this.reconnectTimer = setTimeout(() => this.connect(), 2000);
       }
-    });
-
-    this.ws.on('error', () => {
-      // handled in close
     });
   }
 
