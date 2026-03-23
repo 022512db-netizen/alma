@@ -8,7 +8,6 @@ import {
     CircleX,
     Cog,
     FolderPlus,
-    GitMerge,
     ImageIcon,
     MoreHorizontal,
     Music,
@@ -121,9 +120,9 @@ function useWorkspacePRMergedStates(workspaceIds: string[]) {
             return results;
         },
         {
-            revalidateOnFocus: false,
-            dedupingInterval: 120000, // 2 minutes deduping
-            refreshInterval: 180000, // Refresh every 3 minutes
+            revalidateOnFocus: true,
+            dedupingInterval: 30000, // 30 seconds deduping
+            refreshInterval: 60000, // Refresh every 60 seconds
         }
     );
 
@@ -150,15 +149,14 @@ const DiffStatsBadge = React.memo(function DiffStatsBadge({ threadId }: { thread
 
 const MergedThreadBadge = React.memo(function MergedThreadBadge({ title }: { title: string }) {
     return (
-        <span
-            className={cn(
-                'inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border flex-shrink-0',
-                'border-emerald-500/22 bg-emerald-500/[0.08] text-emerald-700/55',
-                'dark:border-emerald-300/25 dark:bg-emerald-300/[0.12] dark:text-emerald-200/65'
-            )}
-            title={title}
-        >
-            <GitMerge size={8.5} strokeWidth={2.1} />
+        <span className="inline-flex flex-shrink-0" title={title}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" className="text-violet-500/60 dark:text-violet-400/55">
+                <circle cx="8" cy="3.5" r="1.6" stroke="currentColor" strokeWidth="1.3" />
+                <circle cx="8" cy="12.5" r="1.6" stroke="currentColor" strokeWidth="1.3" />
+                <path d="M8 5.1V10.9" stroke="currentColor" strokeWidth="1.3" />
+                <path d="M12.5 5.1C12.5 7.5 10 8 8 8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                <circle cx="12.5" cy="3.5" r="1.6" stroke="currentColor" strokeWidth="1.3" />
+            </svg>
         </span>
     );
 });

@@ -1,5 +1,5 @@
 import { memo, useState, useCallback, useEffect, useRef } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { GitPullRequest, RefreshCw, GitMerge, Loader2, ExternalLink, AlertTriangle, Check, GitCommitHorizontal, Wrench, ArrowUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +20,7 @@ interface GitPRSectionProps {
 
 export const GitPRSection = memo(function GitPRSection({ workspaceId, branchName, githubStatus, hasChanges, ahead, onRefresh }: GitPRSectionProps) {
     const { sendMessage, isGenerating } = useArtifactWorkspaceContext();
+    const { mutate: globalMutate } = useSWRConfig();
     const [isCreatingPR, setIsCreatingPR] = useState(false);
     const [isFixingCI, setIsFixingCI] = useState(false);
     const [isCommittingAndPushing, setIsCommittingAndPushing] = useState(false);
@@ -51,6 +52,15 @@ export const GitPRSection = memo(function GitPRSection({ workspaceId, branchName
             },
         }
     );
+
+    // When PR state changes to MERGED (e.g., merged externally on GitHub), update sidebar badge
+    const prevStateRef = useRef(prInfo?.state);
+    useEffect(() => {
+        if (prevStateRef.current !== 'MERGED' && prInfo?.state === 'MERGED') {
+            globalMutate(key => Array.isArray(key) && key[0] === 'workspace-pr-merged-batch');
+        }
+        prevStateRef.current = prInfo?.state;
+    }, [prInfo, globalMutate]);
 
     // Auto-poll git status when PR is open and ahead > 0 (waiting for push to be reflected)
     useEffect(() => {
@@ -99,7 +109,7 @@ export const GitPRSection = memo(function GitPRSection({ workspaceId, branchName
             stopPolling();
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
-    }, [prInfo?.state, ahead, hasChanges, onRefresh]);
+    }, [prInfo, ahead, hasChanges, onRefresh]);
 
     const handleCreatePR = useCallback(() => {
         if (sendMessage) {
@@ -235,6 +245,8 @@ Please read this file to understand the CI failures, then make the necessary cod
                 // Show post-merge dialog
                 setIsPostMergeDialogOpen(true);
                 await refreshPR();
+                // Invalidate sidebar's merged badge cache so it updates immediately
+                globalMutate(key => Array.isArray(key) && key[0] === 'workspace-pr-merged-batch');
             } else {
                 setError(result.error || 'Failed to merge PR');
             }
@@ -243,7 +255,7 @@ Please read this file to understand the CI failures, then make the necessary cod
         } finally {
             setIsMerging(false);
         }
-    }, [workspaceId, prInfo, refreshPR]);
+    }, [workspaceId, prInfo, refreshPR, globalMutate]);
 
     const handleUpdateFromMain = useCallback(async () => {
         setIsUpdating(true);
