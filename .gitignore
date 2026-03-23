@@ -47,3 +47,6 @@ vendor/
 website/docs/
 .alma-snapshots
 .worktrees/
+
+# TUI build artifact
+bin/tui.mjs

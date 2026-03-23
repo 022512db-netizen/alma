@@ -297,6 +297,7 @@ Usage:
   alma browser back <tabId>             Go back in history
   alma browser forward <tabId>          Go forward in history
 
+  alma tui                              Launch interactive TUI (Terminal UI)
   alma run [options] [prompt]           AI completion via full chat pipeline (memory, tools, SOUL, plugins)
     -m, --model <provider:model>        Override default model (provider can be name, type, or ID)
     -s, --system <prompt>               Prepend a system instruction to message
@@ -4679,7 +4680,40 @@ Environment:
         process.exit(1);
     }
 
-    // ── Run (pipe-friendly AI completion via full chat pipeline) ────
+    // ── TUI (Terminal User Interface) ────
+    if (cmd === 'tui') {
+        const { execFileSync } = await import('child_process');
+        const _fs = await import('fs');
+        const tuiEnv = { ...process.env, ALMA_API_URL: BASE_URL };
+
+        // Try bundled single-file version first (production)
+        const tuiBundled = _path.join(__alma_dirname, 'tui.mjs');
+        if (_fs.existsSync(tuiBundled)) {
+            try {
+                execFileSync(process.execPath, [tuiBundled], {
+                    stdio: 'inherit',
+                    env: tuiEnv,
+                });
+            } catch (e) {
+                if (e.status) process.exit(e.status);
+            }
+            process.exit(0);
+        }
+
+        // Fall back to dev mode (source with tsx)
+        const tuiDev = _path.join(__alma_dirname, 'tui', 'index.tsx');
+        try {
+            execFileSync('node', ['--import', 'tsx', tuiDev], {
+                stdio: 'inherit',
+                env: tuiEnv,
+            });
+        } catch (e) {
+            if (e.status) process.exit(e.status);
+        }
+        process.exit(0);
+    }
+
+        // ── Run (pipe-friendly AI completion via full chat pipeline) ────
     if (cmd === 'run') {
         // Handle SIGPIPE gracefully (downstream pipe closed early, e.g. `alma run '...' | head -5`)
         process.on('SIGPIPE', () => process.exit(0));

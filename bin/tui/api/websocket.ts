@@ -1,0 +1,416 @@
+/**
+ * Alma WebSocket Client — matches real Alma server protocol
+ *
+ * Server sends:
+ *   - message_delta: { messageId, threadId, deltas: MessageDelta[] }
+ *   - message_added: { id, message: UIMessage, ... }
+ *   - thread_generating: { id: threadId, isGenerating: boolean, model?: string }
+ *   - generation_error: { threadId, error: string }
+ *   - memory_retrieval_progress: { threadId, stage, message, retrievedMemories? }
+ *   - skill_analysis_progress: { threadId, stage, message, selectedSkills? }
+ *   - tool_analysis_progress: { threadId, stage, message }
+ *
+ * Client sends:
+ *   - generate_response: { threadId, model?, userMessage: { role, parts } }
+ *   - stop_generation: { threadId }
+ */
+import WebSocket from 'ws';
+import { EventEmitter } from 'events';
+import { api } from './client.js';
+
+// ── Delta types (matching Alma's streaming.ts) ──
+
+interface BaseDelta {
+  type: string;
+  messageId: string;
+  threadId: string;
+  seq: number;
+}
+
+interface TextAppendDelta extends BaseDelta {
+  type: 'text_append';
+  partIndex: number;
+  partType: 'text' | 'reasoning';
+  text: string;
+}
+
+interface PartAddDelta extends BaseDelta {
+  type: 'part_add';
+  part: {
+    type: string;
+    toolName?: string;
+    toolCallId?: string;
+    args?: Record<string, unknown>;
+    [key: string]: unknown;
+  };
+}
+
+interface PartUpdateDelta extends BaseDelta {
+  type: 'part_update';
+  partIndex: number;
+  toolCallId?: string;
+  updates: Record<string, unknown>;
+}
+
+interface ToolOutputSetDelta extends BaseDelta {
+  type: 'tool_output_set';
+  partIndex: number;
+  output: unknown;
+  state: string;
+  errorText?: string;
+}
+
+interface ToolOutputStreamingDelta extends BaseDelta {
+  type: 'tool_output_streaming';
+  partIndex: number;
+  toolCallId: string;
+  stream: { stdout?: string; stderr?: string };
+}
+
+interface ToolInputAppendDelta extends BaseDelta {
+  type: 'tool_input_append';
+  partIndex: number;
+  inputKey: string;
+  text: string;
+}
+
+type MessageDelta =
+  | TextAppendDelta
+  | PartAddDelta
+  | PartUpdateDelta
+  | ToolOutputSetDelta
+  | ToolOutputStreamingDelta
+  | ToolInputAppendDelta
+  | (BaseDelta & Record<string, unknown>);
+
+// ── Stream event types emitted to the TUI ──
+
+export type StreamEventType =
+  | 'connected'
+  | 'text_delta'
+  | 'reasoning_delta'
+  | 'tool_start'
+  | 'tool_output'
+  | 'tool_streaming'
+  | 'tool_update'
+  | 'tool_input_append'
+  | 'progress'
+  | 'generating'
+  | 'done'
+  | 'error'
+  | 'message_added'
+  | 'disconnected';
+
+export interface StreamEvent {
+  type: StreamEventType;
+  data?: unknown;
+}
+
+/** Progress event data — for memory retrieval, skill analysis, etc. */
+export interface ProgressData {
+  category: 'memory' | 'skill' | 'tool_analysis';
+  stage: string;
+  message: string;
+  retrievedMemories?: unknown[];
+  selectedSkills?: unknown[];
+}
+
+// ── WebSocket client ──
+
+export class AlmaWebSocket extends EventEmitter {
+  private ws: WebSocket | null = null;
+  private activeThreadId: string | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private intentionalClose = false;
+
+  connect(): void {
+    if (this.ws) return;
+    const url = api.getWsUrl();
+    this.ws = new WebSocket(url);
+    this.intentionalClose = false;
+
+    this.ws.on('open', () => {
+      this.emit('stream', { type: 'connected' } as StreamEvent);
+    });
+
+    this.ws.on('message', (raw: Buffer) => {
+      try {
+        const msg = JSON.parse(raw.toString());
+        this.handleMessage(msg);
+      } catch {
+        // ignore parse errors
+      }
+    });
+
+    this.ws.on('close', () => {
+      this.ws = null;
+      this.emit('stream', { type: 'disconnected' } as StreamEvent);
+      if (!this.intentionalClose) {
+        this.reconnectTimer = setTimeout(() => this.connect(), 2000);
+      }
+    });
+
+    this.ws.on('error', () => {
+      // handled in close
+    });
+  }
+
+  disconnect(): void {
+    this.intentionalClose = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      this.ws.close();
+      this.ws = null;
+    }
+  }
+
+  /**
+   * Send a user message to generate a response.
+   * Format matches Alma's chatApiClient.generateResponse()
+   */
+  sendMessage(threadId: string, text: string, model?: string): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.activeThreadId = threadId;
+
+    this.ws.send(
+      JSON.stringify({
+        type: 'generate_response',
+        data: {
+          threadId,
+          model: model || undefined,
+          userMessage: {
+            role: 'user',
+            parts: [{ type: 'text', text }],
+          },
+        },
+      }),
+    );
+  }
+
+  cancelGeneration(threadId: string): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(
+      JSON.stringify({
+        type: 'stop_generation',
+        data: { threadId },
+      }),
+    );
+  }
+
+  /** Set the active thread for event filtering. Events from other threads are ignored. */
+  setActiveThread(threadId: string | null): void {
+    this.activeThreadId = threadId;
+  }
+
+  isConnected(): boolean {
+    return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
+  }
+
+  // ── Handle incoming messages ──
+
+  /** Check if an event belongs to the active thread. Reject if no active thread or mismatch. */
+  private isActiveThread(threadId: string | undefined): boolean {
+    if (!this.activeThreadId) return false;
+    if (!threadId) return false;
+    return threadId === this.activeThreadId;
+  }
+
+  private handleMessage(msg: { type: string; data?: Record<string, unknown> }): void {
+    const { type, data } = msg;
+    if (!data) return;
+
+    switch (type) {
+      case 'message_delta':
+        this.handleMessageDelta(data);
+        break;
+
+      case 'thread_generating': {
+        // thread_generating uses `data.id` not `data.threadId`
+        if (!this.isActiveThread(data.id as string)) return;
+        const isGenerating = data.isGenerating as boolean;
+
+        this.emit('stream', {
+          type: 'generating',
+          data: { isGenerating, model: data.model },
+        } as StreamEvent);
+
+        if (!isGenerating) {
+          this.emit('stream', { type: 'done' } as StreamEvent);
+        }
+        break;
+      }
+
+      case 'generation_error': {
+        if (!this.isActiveThread(data.threadId as string)) return;
+        this.emit('stream', {
+          type: 'error',
+          data: { error: data.error || 'Unknown error' },
+        } as StreamEvent);
+        break;
+      }
+
+      case 'message_added': {
+        // Strict filtering: extract threadId from multiple possible locations
+        const addedThreadId = (
+          data.threadId
+          || (data as any).message?.threadId
+          || (typeof data.id === 'string' ? (data.id as string).split('--')[0] : undefined)
+        ) as string | undefined;
+        // Reject if we can't determine threadId or it doesn't match
+        if (!addedThreadId || !this.isActiveThread(addedThreadId)) return;
+        this.emit('stream', {
+          type: 'message_added',
+          data,
+        } as StreamEvent);
+        break;
+      }
+
+      // -- Progress events --
+      case 'memory_retrieval_progress': {
+        if (!this.isActiveThread(data.threadId as string)) return;
+        this.emit('stream', {
+          type: 'progress',
+          data: {
+            category: 'memory',
+            stage: data.stage,
+            message: data.message,
+            retrievedMemories: data.retrievedMemories,
+          } as ProgressData,
+        } as StreamEvent);
+        break;
+      }
+
+      case 'skill_analysis_progress': {
+        if (!this.isActiveThread(data.threadId as string)) return;
+        this.emit('stream', {
+          type: 'progress',
+          data: {
+            category: 'skill',
+            stage: data.stage,
+            message: data.message,
+            selectedSkills: data.selectedSkills,
+          } as ProgressData,
+        } as StreamEvent);
+        break;
+      }
+
+      case 'tool_analysis_progress': {
+        if (!this.isActiveThread(data.threadId as string)) return;
+        this.emit('stream', {
+          type: 'progress',
+          data: {
+            category: 'tool_analysis',
+            stage: data.stage,
+            message: data.message,
+          } as ProgressData,
+        } as StreamEvent);
+        break;
+      }
+
+      default:
+        break;
+    }
+  }
+
+  private handleMessageDelta(data: Record<string, unknown>): void {
+    if (!this.isActiveThread(data.threadId as string)) return;
+
+    const deltas = data.deltas as MessageDelta[];
+    if (!Array.isArray(deltas)) return;
+
+    for (const delta of deltas) {
+      switch (delta.type) {
+        case 'text_append': {
+          const d = delta as TextAppendDelta;
+          if (d.partType === 'reasoning') {
+            this.emit('stream', {
+              type: 'reasoning_delta',
+              data: d.text,
+            } as StreamEvent);
+          } else {
+            this.emit('stream', {
+              type: 'text_delta',
+              data: d.text,
+            } as StreamEvent);
+          }
+          break;
+        }
+
+        case 'part_add': {
+          const d = delta as PartAddDelta;
+          // Tool invocations — the type may be 'tool-invocation' or
+          // something like 'tool-plugin--nowledge-mem--nowledge_mem_query'
+          if (d.part.type.startsWith('tool')) {
+            this.emit('stream', {
+              type: 'tool_start',
+              data: {
+                toolName: d.part.toolName || d.part.type.replace(/^tool-/, ''),
+                toolCallId: d.part.toolCallId || `tool-${Date.now()}`,
+                args: d.part.args,
+              },
+            } as StreamEvent);
+          }
+          break;
+        }
+
+        case 'tool_output_set': {
+          const d = delta as ToolOutputSetDelta;
+          this.emit('stream', {
+            type: 'tool_output',
+            data: {
+              partIndex: d.partIndex,
+              state: d.state,
+              output: d.output,
+              errorText: d.errorText,
+            },
+          } as StreamEvent);
+          break;
+        }
+
+        case 'tool_output_streaming': {
+          const d = delta as ToolOutputStreamingDelta;
+          this.emit('stream', {
+            type: 'tool_streaming',
+            data: {
+              toolCallId: d.toolCallId,
+              stream: d.stream,
+            },
+          } as StreamEvent);
+          break;
+        }
+
+        case 'part_update': {
+          const d = delta as PartUpdateDelta;
+          this.emit('stream', {
+            type: 'tool_update',
+            data: {
+              partIndex: d.partIndex,
+              toolCallId: d.toolCallId,
+              updates: d.updates,
+            },
+          } as StreamEvent);
+          break;
+        }
+
+        case 'tool_input_append': {
+          const d = delta as ToolInputAppendDelta;
+          this.emit('stream', {
+            type: 'tool_input_append',
+            data: {
+              partIndex: d.partIndex,
+              inputKey: d.inputKey,
+              text: d.text,
+            },
+          } as StreamEvent);
+          break;
+        }
+
+        default:
+          break;
+      }
+    }
+  }
+}
