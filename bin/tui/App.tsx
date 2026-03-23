@@ -89,6 +89,7 @@ export const App: React.FC = () => {
     getInputHistory,
     loadThread,
     clearMessages,
+    setModel,
     isConnected,
   } = useChat();
   const { models, defaultModel } = useModels();
@@ -395,7 +396,9 @@ export const App: React.FC = () => {
           theme={theme}
           width={width - 2}
           onSelect={(model) => {
-            setCurrentModel(`${model.providerId}:${model.id}`);
+            const modelId = `${model.providerId}:${model.id}`;
+            setCurrentModel(modelId);
+            setModel(modelId);
             setOverlay('none');
           }}
           onClose={() => setOverlay('none')}

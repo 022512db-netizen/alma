@@ -123,6 +123,10 @@ export function useChat() {
     threadIdRef.current = currentThreadId;
   }, [currentThreadId]);
 
+  const setModel = useCallback((model: string) => {
+    defaultModelRef.current = model;
+  }, []);
+
   const processPendingQueue = useCallback(() => {
     setPendingMessages((queue) => {
       if (queue.length === 0) return queue;
@@ -637,6 +641,7 @@ export function useChat() {
     getInputHistory,
     loadThread,
     clearMessages,
+    setModel,
     isConnected: wsRef.current?.isConnected() ?? false,
   };
 }
