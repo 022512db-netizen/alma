@@ -11525,6 +11525,14 @@ ${memoryList}`;
                 }
                 const { providerId, modelId } = parsedModel;
 
+                // Force disable all tools and skills for image generation models (e.g., nano-banana)
+                // These models generate images and should not have access to tools or skills
+                const imageGenModelPatterns = ['nano-banana', 'imagen', 'image-generation', 'dall-e', 'stable-diffusion'];
+                const forceNoTools = imageGenModelPatterns.some(p => modelId.toLowerCase().includes(p));
+                if (forceNoTools) {
+                    console.log(`[Tools] Force-disabling all tools and skills for image generation model: ${modelId}`);
+                }
+
                 // Check if this is a plugin-registered provider
                 const isPluginProvider = providerRegistry.isPluginProvider(providerId);
 
@@ -11886,7 +11894,7 @@ ${memoryList}`;
                 // For other providers (including plugin providers), load ALL tools and use activeTools for filtering
                 let selectedTools: Record<string, any> | undefined;
                 let initialActiveTools: string[] | undefined;
-                if (opts?.noTools) {
+                if (opts?.noTools || forceNoTools) {
                     // Explicitly no tools (e.g., image generation models that shouldn't use tools)
                     console.log('[Tools] noTools flag set, skipping all tools');
                     selectedTools = undefined;
@@ -12677,6 +12685,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     console.log('[Skills] Always-inject skills:', alwaysInjectSkills.map(s => s.name).join(', '));
                 }
 
+                // Force clear skills for image generation models
+                if (forceNoTools) {
+                    effectiveSkillIds = [];
+                    console.log('[Skills] Force-cleared all skills for image generation model');
+                }
+
                 // Add Skills context if any skills are selected (either manually or via auto-selection)
                 if (effectiveSkillIds.length > 0) {
                     const skillsContext = skillsManager.buildSkillsContext(effectiveSkillIds);
@@ -12691,7 +12705,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     // Bash + Skill as baseline. Each skill can also declare allowedTools for
                     // additional tools it requires.
                     // Skip if noTools flag is set (e.g., image generation mode)
-                    if (!opts?.noTools && (!provider || provider.type !== 'acp')) {
+                    if (!(opts?.noTools || forceNoTools) && (!provider || provider.type !== 'acp')) {
                         const skillRequiredTools = new Set(['Bash', 'Skill']);
                         // Collect allowedTools from each selected skill
                         for (const skillId of effectiveSkillIds) {
