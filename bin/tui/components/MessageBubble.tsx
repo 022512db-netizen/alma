@@ -107,7 +107,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, theme, wi
         const prefix = nextPrefix();
         return (
           <Text>
-            {prefix}<ThinkingBlock text={message.thinking} theme={theme} isStreaming={message.isStreaming} />
+            {prefix}<ThinkingBlock text={message.thinking} theme={theme} isStreaming={message.isStreaming} width={contentWidth} />
           </Text>
         );
       })()}
