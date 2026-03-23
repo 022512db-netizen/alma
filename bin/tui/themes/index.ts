@@ -20,18 +20,35 @@ export function stripAnsi(s: string): string {
 /** Check if a character code occupies two columns (CJK, fullwidth, etc.) */
 function isWide(code: number): boolean {
   return (
+    // Hangul Jamo
     (code >= 0x1100 && code <= 0x115f) ||
+    // CJK Radicals Supplement .. CJK Symbols and Punctuation
     (code >= 0x2e80 && code <= 0x303f) ||
+    // Hiragana
     (code >= 0x3040 && code <= 0x309f) ||
+    // Katakana
     (code >= 0x30a0 && code <= 0x30ff) ||
+    // Hangul Compatibility Jamo
     (code >= 0x3130 && code <= 0x318f) ||
+    // Enclosed CJK .. CJK Unified Ideographs
     (code >= 0x3200 && code <= 0x9fff) ||
+    // Hangul Syllables
     (code >= 0xac00 && code <= 0xd7af) ||
+    // CJK Compatibility Ideographs
     (code >= 0xf900 && code <= 0xfaff) ||
+    // CJK Compatibility Forms
     (code >= 0xfe30 && code <= 0xfe6f) ||
+    // Fullwidth Forms
     (code >= 0xff01 && code <= 0xff60) ||
     (code >= 0xffe0 && code <= 0xffe6) ||
-    (code >= 0x20000 && code <= 0x2fa1f)
+    // CJK Unified Ideographs Extension B+
+    (code >= 0x20000 && code <= 0x2fa1f) ||
+    // Emoji — most emoji render as 2 columns in terminals
+    (code >= 0x1f000 && code <= 0x1fbff) ||
+    // Supplemental Symbols and Pictographs, Symbols Extended-A
+    (code >= 0x1fa00 && code <= 0x1faff) ||
+    // Regional Indicator Symbols (flags)
+    (code >= 0x1f1e0 && code <= 0x1f1ff)
   );
 }
 

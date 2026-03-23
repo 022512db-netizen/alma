@@ -525,22 +525,20 @@ const CardTool: React.FC<CardProps> = ({
 
   const prefix = bar || '';
 
+  // Build the top border as a single string to avoid JSX whitespace insertion
+  // between fragments (which would push ┐ to the right).
+  const topStatic = prefix + frameChalk('┌') + frameAccent(label) + frameChalk('─'.repeat(dashCount));
+  const topEnd = frameChalk('┐');
+
   return (
     <Box flexDirection="column">
-      <Text>
-        {prefix}{frameChalk('┌')}
-        {frameAccent(label)}
-        {frameChalk('─'.repeat(dashCount))}
-        {tool.state === 'running' ? (
-          <Text>
-            {' '}<Pulse color={accent} style="orbit" />
-            {' '}{dimChalk(`${activityVerb}…`)}
-          </Text>
-        ) : (
-          <>{statusStr}</>
-        )}
-        {frameChalk('┐')}
-      </Text>
+      {tool.state === 'running' ? (
+        <Text>
+          {topStatic}{' '}<Pulse color={accent} style="orbit" />{' '}{dimChalk(`${activityVerb}…`)}{topEnd}
+        </Text>
+      ) : (
+        <Text>{topStatic}{statusStr}{topEnd}</Text>
+      )}
       {lines.map((line, i) => (
         <Text key={i}>{prefix}{line}</Text>
       ))}

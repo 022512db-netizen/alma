@@ -32,6 +32,13 @@ export type MessageContent =
     }
   | { type: 'reasoning'; text: string };
 
+export interface Workspace {
+  id: string;
+  path: string;
+  name: string;
+  isTemporary?: boolean;
+}
+
 export interface Model {
   id: string;
   name: string;
@@ -78,12 +85,30 @@ export const api = {
     return request('GET', `/api/threads?limit=${limit}`);
   },
 
-  async createThread(title: string): Promise<Thread> {
-    return request('POST', '/api/threads', { title });
+  async createThread(title: string, workspaceId?: string): Promise<Thread> {
+    return request('POST', '/api/threads', { title, workspaceId });
   },
 
   async deleteThread(id: string): Promise<void> {
     await request('DELETE', `/api/threads/${id}`);
+  },
+
+  // Workspaces
+  async ensureWorkspace(dirPath: string): Promise<Workspace> {
+    const name = dirPath.split('/').pop() || dirPath;
+    const resp = await fetch(`${BASE_URL}/api/workspaces`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: dirPath, name, isTemporary: false }),
+    });
+    if (resp.status === 409) {
+      const data = await resp.json();
+      return data.workspace as Workspace;
+    }
+    if (!resp.ok) {
+      throw new Error(`Failed to create workspace: ${resp.status}`);
+    }
+    return (await resp.json()) as Workspace;
   },
 
   // Messages

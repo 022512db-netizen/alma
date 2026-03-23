@@ -53,8 +53,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   useInput((input, key) => {
     if (key.escape) { onClose(); return; }
     if (key.return && filtered.length > 0) { onSelect(filtered[selectedIndex]); return; }
-    if (key.upArrow) { setSelectedIndex((i) => Math.max(0, i - 1)); return; }
-    if (key.downArrow) { setSelectedIndex((i) => Math.min(filtered.length - 1, i + 1)); return; }
+    if (key.upArrow || (key.ctrl && input === 'p')) { setSelectedIndex((i) => Math.max(0, i - 1)); return; }
+    if (key.downArrow || (key.ctrl && input === 'n')) { setSelectedIndex((i) => Math.min(filtered.length - 1, i + 1)); return; }
     if (key.backspace || key.delete) { setFilter((f) => f.slice(0, -1)); return; }
     if (input && !key.ctrl && !key.meta) { setFilter((f) => f + input); }
   });

@@ -141,7 +141,9 @@ export function useChat() {
     if (!threadId) {
       try {
         const title = text.slice(0, 50).replace(/\n/g, ' ') || 'New Chat';
-        const thread = await api.createThread(title);
+        // Ensure CWD workspace exists, then create thread with it
+        const workspace = await api.ensureWorkspace(process.cwd());
+        const thread = await api.createThread(title, workspace.id);
         threadId = thread.id;
         threadIdRef.current = threadId;
         setCurrentThreadId(threadId);
@@ -291,9 +293,14 @@ export function useChat() {
                 if (m.id !== msgId) return m;
                 const updater = (t: ToolCallData): ToolCallData => {
                   const newState = updates.state as string | undefined;
+                  const resolvedState = (
+                    newState === 'result' || newState === 'output-available' ? 'done'
+                    : newState === 'error' || newState === 'output-error' ? 'error'
+                    : t.state
+                  ) as ToolCallData['state'];
                   return {
                     ...t,
-                    state: (newState === 'result' ? 'done' : newState === 'error' ? 'error' : t.state) as ToolCallData['state'],
+                    state: resolvedState,
                     args: updates.args ? JSON.stringify(updates.args) : t.args,
                     output: updates.output ? formatOutput(updates.output) : t.output,
                   };

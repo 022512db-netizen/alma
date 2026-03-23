@@ -86,14 +86,31 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, theme, wi
     (p) => (p.type === 'text' && p.text.length > 0) || p.type === 'tool',
   );
 
+  // For assistant messages, only show the bar (▎) on the very first visible
+  // line. All subsequent lines use spaces to maintain indentation alignment.
+  // User messages keep the bar on every line (unchanged behaviour).
+  let firstBarRendered = false;
+  const barPrefix = `${bar} `;
+  const spacePrefix = ''; // no padding — keeps copied text clean
+
+  /** Return barPrefix for the first visible line, spacePrefix thereafter. */
+  const nextPrefix = (): string => {
+    if (isUser) return barPrefix;
+    if (!firstBarRendered) { firstBarRendered = true; return barPrefix; }
+    return spacePrefix;
+  };
+
   return (
     <Box flexDirection="column">
       {/* Thinking (always first) */}
-      {message.thinking && (
-        <Text>
-          {bar} <ThinkingBlock text={message.thinking} theme={theme} isStreaming={message.isStreaming} />
-        </Text>
-      )}
+      {message.thinking && (() => {
+        const prefix = nextPrefix();
+        return (
+          <Text>
+            {prefix}<ThinkingBlock text={message.thinking} theme={theme} isStreaming={message.isStreaming} />
+          </Text>
+        );
+      })()}
 
       {/* Parts in streaming order */}
       {(() => { let firstText = true; return message.parts.map((part, i) => {
@@ -103,10 +120,17 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, theme, wi
           if (!isUser && firstText) { displayText = displayText.replace(/^\n+/, ''); firstText = false; }
           if (!displayText) return null;
 
-          // Render markdown to string and prepend bar to every line
-          // so the purple gutter is continuous across wrapped text
+          // Render markdown to string and prepend bar/spaces to each line.
+          // For user messages the bar appears on every line; for assistant
+          // messages the bar only appears on the very first line of the
+          // entire message — subsequent lines get spaces for alignment.
           const rendered = isPending ? displayText : renderMarkdown(displayText, theme, contentWidth);
-          const prefixed = rendered.split('\n').map((line) => `${bar} ${line}`).join('\n');
+          const prefixed = isUser
+            ? rendered.split('\n').map((line) => `${bar} ${line}`).join('\n')
+            : rendered.split('\n').map((line) => {
+                if (!firstBarRendered) { firstBarRendered = true; return `${bar} ${line}`; }
+                return line;
+              }).join('\n');
 
           return (
             <Box key={i} width={contentWidth + 3}>
@@ -115,9 +139,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, theme, wi
           );
         }
         if (part.type === 'tool') {
+          // For assistant messages, tool calls always use space indentation
+          // (they have their own card/compact borders). For user messages
+          // keep the continuous bar.
+          const toolBarStr = isUser ? barPrefix : spacePrefix;
           return (
             <Box key={i}>
-              <ToolCall tool={part.tool} theme={theme} width={contentWidth - 2} bar={`${bar} `} />
+              <ToolCall tool={part.tool} theme={theme} width={contentWidth - 2} bar={toolBarStr} />
             </Box>
           );
         }
@@ -127,23 +155,26 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, theme, wi
       {/* Pending label */}
       {isPending && hasContent && (
         <Text>
-          {bar}{' '}
+          {isUser ? barPrefix : spacePrefix}
           <Text dimColor>{chalk.hex(theme.yellow)('queued')}</Text>
         </Text>
       )}
 
       {/* Pulse when streaming but no content yet */}
-      {message.isStreaming && !hasContent && !message.thinking && (
-        <Text>
-          {bar}{' '}
-          <Pulse color={[theme.mauve, theme.lavender, theme.blue]} style="breathe" label={chalk.hex(theme.overlay)(`${thinkingVerb}…`)} />
-        </Text>
-      )}
+      {message.isStreaming && !hasContent && !message.thinking && (() => {
+        const prefix = nextPrefix();
+        return (
+          <Text>
+            {prefix}
+            <Pulse color={[theme.mauve, theme.lavender, theme.blue]} style="breathe" label={chalk.hex(theme.overlay)(`${thinkingVerb}…`)} />
+          </Text>
+        );
+      })()}
 
       {/* Streaming pulse at bottom */}
       {message.isStreaming && hasContent && (
         <Text>
-          {bar}{' '}
+          {isUser ? barPrefix : spacePrefix}
           <Pulse color={[theme.mauve, theme.lavender, theme.blue]} style="breathe" label={chalk.hex(theme.overlay)(`${thinkingVerb}…`)} />
         </Text>
       )}

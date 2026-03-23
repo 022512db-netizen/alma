@@ -166,6 +166,13 @@ export const App: React.FC = () => {
     }
     if (overlay !== 'none') return;
 
+    // Ctrl+M arrives as key.return + key.ctrl — handle return BEFORE ctrl block
+    if (key.return) {
+      if (inputValue.trim()) handleSubmit(inputValue);
+      setHistoryIndex(-1);
+      return;
+    }
+
     if (key.ctrl) {
       switch (input) {
         case 'c':
@@ -182,7 +189,36 @@ export const App: React.FC = () => {
             }, 2000);
           }
           return;
-        case 'n': clearMessages(); refreshThreads(); return;
+        case 'n': { // Emacs: Ctrl+N = down (same as downArrow history navigation)
+          if (historyIndex > 0) {
+            const history = getInputHistory();
+            const newIdx = historyIndex - 1;
+            const entry = history[history.length - 1 - newIdx];
+            setHistoryIndex(newIdx);
+            setInputAndCursorEnd(entry);
+          } else if (historyIndex === 0) {
+            setHistoryIndex(-1);
+            setInputAndCursorEnd(historyDraftRef.current);
+          }
+          return;
+        }
+        case 'p': { // Emacs: Ctrl+P = up (same as upArrow history navigation)
+          const history = getInputHistory();
+          if (history.length === 0) return;
+          if (historyIndex === -1) {
+            historyDraftRef.current = inputValue;
+            const newIdx = 0;
+            const entry = history[history.length - 1 - newIdx];
+            setHistoryIndex(newIdx);
+            setInputAndCursorEnd(entry);
+          } else if (historyIndex < history.length - 1) {
+            const newIdx = historyIndex + 1;
+            const entry = history[history.length - 1 - newIdx];
+            setHistoryIndex(newIdx);
+            setInputAndCursorEnd(entry);
+          }
+          return;
+        }
         case 's': refreshThreads(); setOverlay('session'); return;
         case 'o': setOverlay('model'); return;
         case 't': setThemeIndex((i) => (i + 1) % themeNames.length); return;
@@ -213,13 +249,6 @@ export const App: React.FC = () => {
           }
           return;
       }
-      return;
-    }
-
-    // Always allow typing, even while generating.
-    if (key.return) {
-      if (inputValue.trim()) handleSubmit(inputValue);
-      setHistoryIndex(-1);
       return;
     }
     if (key.backspace || key.delete) {

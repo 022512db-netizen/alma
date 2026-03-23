@@ -50,11 +50,11 @@ export const SessionPicker: React.FC<SessionPickerProps> = ({
     }
   }, [threads.length, selectedIndex]);
 
-  useInput((_input, key) => {
+  useInput((input, key) => {
     if (key.escape) { onClose(); return; }
     if (key.return && threads.length > 0) { onSelect(threads[selectedIndex]); return; }
-    if (key.upArrow) { setSelectedIndex((i) => Math.max(0, i - 1)); return; }
-    if (key.downArrow) { setSelectedIndex((i) => Math.min(threads.length - 1, i + 1)); return; }
+    if (key.upArrow || (key.ctrl && input === 'p')) { setSelectedIndex((i) => Math.max(0, i - 1)); return; }
+    if (key.downArrow || (key.ctrl && input === 'n')) { setSelectedIndex((i) => Math.min(threads.length - 1, i + 1)); return; }
   });
 
   const boxW = Math.min(62, width - 4);
