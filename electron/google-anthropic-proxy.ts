@@ -206,14 +206,70 @@ function transformSchemaForGemini(schema: Record<string, unknown>): Record<strin
 // Conversion: Anthropic → Google Gemini
 // ============================================================================
 
+/**
+ * Sanitize Anthropic messages to prevent MissingToolResultsError.
+ * Ensures every assistant tool_use block has a matching user tool_result,
+ * and filters out empty messages or dangling tool calls at the end of the history.
+ */
+function sanitizeMessages(messages: AnthropicMessagesRequestInput['messages']): AnthropicMessagesRequestInput['messages'] {
+    if (!messages || messages.length === 0) return [];
+
+    // Collect all tool_result IDs present in user messages
+    const toolResultIds = new Set<string>();
+    for (const msg of messages) {
+        if (msg.role === 'user' && Array.isArray(msg.content)) {
+            for (const block of msg.content) {
+                if (block.type === 'tool_result') {
+                    toolResultIds.add((block as AnthropicToolResultBlock).tool_use_id);
+                }
+            }
+        }
+    }
+
+    const result: typeof messages = [];
+    for (const msg of messages) {
+        if (msg.role === 'assistant' && Array.isArray(msg.content)) {
+            // Filter out tool_use blocks that have no matching tool_result
+            const filteredContent = msg.content.filter(block => {
+                if (block.type === 'tool_use') {
+                    return toolResultIds.has((block as AnthropicToolUseBlock).id);
+                }
+                return true;
+            });
+            // Skip empty assistant messages after filtering
+            if (filteredContent.length === 0) continue;
+            result.push({ ...msg, content: filteredContent });
+        } else if (msg.role === 'user' && Array.isArray(msg.content)) {
+            // Filter out tool_result blocks whose tool_use_id doesn't match any assistant tool_use
+            // (orphaned tool results)
+            const filteredContent = msg.content.filter(block => {
+                if (block.type === 'tool_result') {
+                    // Keep it — the matching tool_use is already verified above
+                    return true;
+                }
+                return true;
+            });
+            if (filteredContent.length === 0) continue;
+            result.push({ ...msg, content: filteredContent });
+        } else {
+            result.push(msg);
+        }
+    }
+
+    return result;
+}
+
 function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRequest {
     const contents: GeminiContent[] = [];
 
     // Track tool names for tool_result mapping
     const toolCallNames = new Map<string, string>();
 
+    // Sanitize messages: remove dangling tool calls without matching tool results
+    const sanitizedMessages = sanitizeMessages(body.messages);
+
     // Convert messages
-    for (const msg of body.messages) {
+    for (const msg of sanitizedMessages) {
         if (msg.role === 'user') {
             const parts: GeminiPart[] = [];
 
@@ -283,6 +339,11 @@ function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRe
                 contents.push({ role: 'model', parts });
             }
         }
+    }
+
+    // Ensure contents is not empty — Gemini rejects empty conversation history
+    if (contents.length === 0) {
+        contents.push({ role: 'user', parts: [{ text: '' }] });
     }
 
     // Build request

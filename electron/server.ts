@@ -77,7 +77,7 @@ import { killAllForegroundProcesses } from './tools/shellManager';
 import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, ToolOutputStreamingDelta } from './streaming-delta-types';
 import { runWithWorkspaceAsync, setHashlineEnabled } from './tools/utils';
 import { getSnapshotService } from './snapshotService';
-import { resolveWindowsAcpCommand } from './acp-utils';
+import { resolveAcpCommandForSpawn } from './acp-utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
 import fontList from 'font-list';
@@ -3959,11 +3959,11 @@ export class APIServer {
             // ACP providers need special handling - test by initializing a session
             if (provider.type === 'acp') {
                 try {
-                    const resolvedCommand = resolveWindowsAcpCommand(provider.acpCommand!);
-                    console.log(`[TestProvider] ACP - Testing provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedCommand})`);
+                    const resolved = resolveAcpCommandForSpawn(provider.acpCommand!);
+                    console.log(`[TestProvider] ACP - Testing provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolved.command})`);
                     const acpOptions: Parameters<typeof createACPProvider>[0] = {
-                        command: resolvedCommand,
-                        args: provider.acpArgs || [],
+                        command: resolved.command,
+                        args: [...resolved.prependArgs, ...(provider.acpArgs || [])],
                         session: { cwd: process.cwd(), mcpServers: [] },
                     };
 
@@ -4371,9 +4371,10 @@ export class APIServer {
 
                 // Claude Code ACP handles auth externally via `claude /login` - don't pass authMethodId
                 const shouldSkipAuth = provider.acpCommand === 'claude-code-acp';
+                const resolvedSlashCmd = resolveAcpCommandForSpawn(provider.acpCommand);
                 const acpConfig: ACPSessionConfig = {
-                    command: resolveWindowsAcpCommand(provider.acpCommand),
-                    args: provider.acpArgs || [],
+                    command: resolvedSlashCmd.command,
+                    args: [...resolvedSlashCmd.prependArgs, ...(provider.acpArgs || [])],
                     cwd: workspacePath || process.cwd(),
                     mcpServers,
                     authMethodId: shouldSkipAuth ? undefined : provider.acpAuthMethodId || undefined,
@@ -5036,6 +5037,7 @@ export class APIServer {
                         { id: 'gpt-35-turbo', name: 'GPT-3.5 Turbo' },
                         { id: 'o1-preview', name: 'o1 Preview' },
                         { id: 'o1-mini', name: 'o1 Mini' },
+                        { id: 'model-router', name: 'Model Router' },
                     ];
                     modelsWithCapabilities = await Promise.all(
                         azureModels.map(async model => ({
@@ -5398,12 +5400,14 @@ export class APIServer {
                     }
 
                     try {
-                        const resolvedCommand = resolveWindowsAcpCommand(provider.acpCommand);
-                        console.log(`[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedCommand})`);
+                        const resolvedDiscover = resolveAcpCommandForSpawn(provider.acpCommand);
+                        console.log(
+                            `[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedDiscover.command})`
+                        );
                         // Create a temporary provider to discover models
                         const acpDiscoverOptions: Parameters<typeof createACPProvider>[0] = {
-                            command: resolvedCommand,
-                            args: provider.acpArgs || [],
+                            command: resolvedDiscover.command,
+                            args: [...resolvedDiscover.prependArgs, ...(provider.acpArgs || [])],
                             session: { cwd: process.cwd(), mcpServers: [] },
                         };
 
@@ -6099,8 +6103,9 @@ export class APIServer {
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
                         fetch: customFetch,
+                        headers: customHeadersObj,
                     });
-                    (customHeadersObj, (model = openai(modelId)));
+                    model = openai(modelId);
                 }
                 break;
             }
@@ -6280,9 +6285,10 @@ export class APIServer {
                     }
                 }
 
+                const resolvedAcpCmd = resolveAcpCommandForSpawn(provider.acpCommand);
                 const acpConfig: ACPSessionConfig = {
-                    command: resolveWindowsAcpCommand(provider.acpCommand),
-                    args: provider.acpArgs || [],
+                    command: resolvedAcpCmd.command,
+                    args: [...resolvedAcpCmd.prependArgs, ...(provider.acpArgs || [])],
                     cwd: options.workspacePath || process.cwd(),
                     mcpServers,
                     authMethodId,
@@ -14601,6 +14607,24 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                         toolCallsCount: toolTimingTracker.durations.size,
                         durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
                     });
+
+                    // Fallback title generation: if the thread is still "New Chat"
+                    // (e.g. the first response was a tool call like Web Search with no text),
+                    // generate a title now using the accumulated messages.
+                    try {
+                        const threadForTitle = databaseService.getThreadById(threadId);
+                        if (threadForTitle && threadForTitle.title === 'New Chat') {
+                            const allMsgs = databaseService.getMessagesByThreadId(threadId);
+                            const uiMessages = allMsgs.map(m => m.message);
+                            if (uiMessages.length > 0) {
+                                this.generateThreadTitle(threadId, uiMessages).catch(err => {
+                                    console.error('[TitleGen] Fallback title generation failed:', err);
+                                });
+                            }
+                        }
+                    } catch (titleErr) {
+                        console.error('[TitleGen] Error checking for fallback title generation:', titleErr);
+                    }
 
                     // Archive the thread after generation completes
                     if (this.threadArchiver) {

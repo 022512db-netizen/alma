@@ -225,6 +225,10 @@ Usage:
   alma thread compact <id>             Compact a thread's context
   alma thread messages <id> [limit]    Show messages in a thread
   alma thread switch <id>              Switch current chat to a different thread
+  alma thread archive <id>             Archive a thread (set GTD status to archived)
+  alma thread unarchive <id>           Unarchive a thread (set GTD status to inbox)
+  alma thread label <id> <labelId>     Assign a label to a thread
+  alma thread status <id> <status>     Set GTD status (inbox|todo|in_progress|done|archived)
 
   alma memory list                     List all memories
   alma memory search <query>           Search memories
@@ -706,7 +710,75 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma thread <create|delete|search|compact|messages|switch>');
+        if (subcmd === 'archive') {
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma thread archive <id>');
+                process.exit(1);
+            }
+            const thread = await api('GET', `/api/threads/${id}`);
+            const metadata = thread.metadata || {};
+            metadata.gtdStatus = 'archived';
+            await api('PUT', `/api/threads/${id}`, { metadata });
+            console.log(`✅ Archived thread: ${id}`);
+            return;
+        }
+
+        if (subcmd === 'unarchive') {
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma thread unarchive <id>');
+                process.exit(1);
+            }
+            const thread = await api('GET', `/api/threads/${id}`);
+            const metadata = thread.metadata || {};
+            metadata.gtdStatus = 'inbox';
+            await api('PUT', `/api/threads/${id}`, { metadata });
+            console.log(`✅ Unarchived thread: ${id}`);
+            return;
+        }
+
+        if (subcmd === 'label') {
+            const id = args[2];
+            const labelId = args[3];
+            if (!id || !labelId) {
+                console.error('Usage: alma thread label <id> <labelId>');
+                process.exit(1);
+            }
+            const thread = await api('GET', `/api/threads/${id}`);
+            const metadata = thread.metadata || {};
+            const labelIds = metadata.labelIds || [];
+            if (!labelIds.includes(labelId)) {
+                labelIds.push(labelId);
+            }
+            metadata.labelIds = labelIds;
+            await api('PUT', `/api/threads/${id}`, { metadata });
+            console.log(`✅ Added label ${labelId} to thread: ${id}`);
+            return;
+        }
+
+        if (subcmd === 'status') {
+            const id = args[2];
+            const status = args[3];
+            const validStatuses = ['inbox', 'todo', 'in_progress', 'done', 'archived'];
+            if (!id || !status) {
+                console.error('Usage: alma thread status <id> <status>');
+                console.error(`  Valid statuses: ${validStatuses.join(', ')}`);
+                process.exit(1);
+            }
+            if (!validStatuses.includes(status)) {
+                console.error(`Invalid status: "${status}". Valid statuses: ${validStatuses.join(', ')}`);
+                process.exit(1);
+            }
+            const thread = await api('GET', `/api/threads/${id}`);
+            const metadata = thread.metadata || {};
+            metadata.gtdStatus = status;
+            await api('PUT', `/api/threads/${id}`, { metadata });
+            console.log(`✅ Set thread ${id} status to: ${status}`);
+            return;
+        }
+
+        console.error('Usage: alma thread <create|delete|search|compact|messages|switch|archive|unarchive|label|status>');
         process.exit(1);
     }
 

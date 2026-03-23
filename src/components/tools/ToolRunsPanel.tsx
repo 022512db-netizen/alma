@@ -5,6 +5,7 @@ import { isToolUIPart } from 'ai';
 import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 
+import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { newChatThreadManager as chatThreadManager, type ChatThreadWithMessages } from '@/lib/newChatThreads';
 import type { BroadcastMessage } from '@/types/chat';
@@ -88,7 +89,7 @@ const fetchThread = async (id: string): Promise<ChatThreadWithMessages | null> =
     return thread ?? null;
 };
 
-export const ToolRunsPanel = memo(function ToolRunsPanel({ className }: { className?: string }) {
+export const ToolRunsPanel = memo(function ToolRunsPanel({ className, onClose }: { className?: string; onClose?: () => void }) {
     const { threadId } = useParams<{ threadId: string }>();
 
     const { data: currentThread, mutate } = useSWR(threadId ? `thread-tools-${threadId}` : null, () => fetchThread(threadId!), {
@@ -190,9 +191,19 @@ export const ToolRunsPanel = memo(function ToolRunsPanel({ className }: { classN
 
     return (
         <div className={cn('h-full w-full flex flex-col', className)}>
-            <div className="px-3 py-2 border-b border-border">
-                <div className="text-sm font-medium">Tool Runs</div>
-                <div className="text-xs text-muted-foreground">Per-call status from message parts (state/error/duration).</div>
+            <div className="px-3 py-2 border-b border-border flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                    <div className="text-sm font-medium">Tool Runs</div>
+                    <div className="text-xs text-muted-foreground">Per-call status from message parts (state/error/duration).</div>
+                </div>
+                {onClose && (
+                    <button
+                        className="flex-shrink-0 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                        onClick={onClose}
+                    >
+                        <X className="size-4" />
+                    </button>
+                )}
             </div>
 
             <div className="flex-1 overflow-auto p-3">

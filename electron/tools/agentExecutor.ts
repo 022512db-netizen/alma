@@ -10,7 +10,7 @@ import { toolHooksContext } from './toolHooks';
 import { skillsManager } from '../skills/skillsManager';
 import { databaseService, type MCPServer, type Provider } from '../database-sqlite';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
-import { resolveWindowsAcpCommand } from '../acp-utils';
+import { resolveAcpCommandForSpawn } from '../acp-utils';
 import { copilotService } from '../copilot-service';
 import { spawn, execSync } from 'child_process';
 import * as path from 'path';
@@ -205,9 +205,10 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
 
     const authMethodId = apiProviderEnv ? (provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined) : provider.acpAuthMethodId || undefined;
 
+    const resolved = resolveAcpCommandForSpawn(provider.acpCommand);
     return {
-        command: resolveWindowsAcpCommand(provider.acpCommand),
-        args: provider.acpArgs || [],
+        command: resolved.command,
+        args: [...resolved.prependArgs, ...(provider.acpArgs || [])],
         cwd: getWorkspaceRoot(),
         mcpServers,
         requestThreadId,
@@ -716,11 +717,16 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         ];
         cleanEnv.PATH = [...extraPaths, cleanEnv.PATH || ''].join(':');
 
-        console.log(`[Agent] Spawning: ${execPath} ${args.join(' ')}`);
+        // Resolve shebang to avoid ENOEXEC when spawning script files
+        const resolvedExec = resolveAcpCommandForSpawn(execPath);
+        const spawnCommand = resolvedExec.command;
+        const spawnArgs = [...resolvedExec.prependArgs, ...args];
+
+        console.log(`[Agent] Spawning: ${spawnCommand} ${spawnArgs.join(' ')}`);
         console.log(`[Agent] CWD: ${getWorkspaceRoot()}`);
         console.log(`[Agent] Prompt length: ${taskPrompt.length} chars`);
 
-        const proc = spawn(execPath, args, {
+        const proc = spawn(spawnCommand, spawnArgs, {
             env: cleanEnv,
             cwd: getWorkspaceRoot(),
             stdio: ['pipe', 'pipe', 'pipe'],

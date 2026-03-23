@@ -532,10 +532,12 @@ async function* runCreateResponseStream(body: CreateResponseParams, options: Pro
         return;
     }
 
-    // Response completed event
-    responseObject.status = 'completed';
+    // Response completed/incomplete event
+    if (responseObject.status === 'in_progress') {
+        responseObject.status = 'completed';
+    }
     yield {
-        type: 'response.completed',
+        type: responseObject.status === 'incomplete' ? 'response.incomplete' : 'response.completed',
         response: responseObject,
         sequence_number: sequenceNumber++,
     };
@@ -763,6 +765,11 @@ async function* handleOneTurnStream(
         }
 
         const delta = chunk.choices[0].delta as DeltaWithReasoning;
+        const finishReason = chunk.choices[0].finish_reason;
+        if (finishReason === 'length') {
+            responseObject.status = 'incomplete';
+            responseObject.status_details = { type: 'incomplete', reason: 'max_output_tokens' };
+        }
         const reasoningText = delta.reasoning ?? delta.reasoning_content;
 
         if (delta.content || reasoningText) {
@@ -956,7 +963,7 @@ async function* closeLastOutputItem(responseObject: ResponseObject): AsyncGenera
             };
         }
 
-        lastOutputItem.status = 'completed';
+        lastOutputItem.status = responseObject.status === 'incomplete' ? 'incomplete' : 'completed';
         yield {
             type: 'response.output_item.done',
             output_index: responseObject.output.length - 1,
@@ -985,7 +992,7 @@ async function* closeLastOutputItem(responseObject: ResponseObject): AsyncGenera
             };
         }
 
-        lastOutputItem.status = 'completed';
+        lastOutputItem.status = responseObject.status === 'incomplete' ? 'incomplete' : 'completed';
         yield {
             type: 'response.output_item.done',
             output_index: responseObject.output.length - 1,
@@ -1001,7 +1008,7 @@ async function* closeLastOutputItem(responseObject: ResponseObject): AsyncGenera
             sequence_number: SEQUENCE_NUMBER_PLACEHOLDER,
         };
 
-        lastOutputItem.status = 'completed';
+        lastOutputItem.status = responseObject.status === 'incomplete' ? 'incomplete' : 'completed';
         yield {
             type: 'response.output_item.done',
             output_index: responseObject.output.length - 1,

@@ -411,7 +411,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
 
                             {activeTab === 'preview' && <PreviewContainer />}
 
-                            {activeTab === 'tools' && <ToolRunsPanel />}
+                            {activeTab === 'tools' && <ToolRunsPanel onClose={() => setIsOpen(false)} />}
                         </div>
                     </div>
                 )}
