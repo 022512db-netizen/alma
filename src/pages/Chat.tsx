@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -344,13 +344,8 @@ export function Chat({
     const followBottomRef = useRef(followBottom);
     followBottomRef.current = followBottom;
     const lastVirtualizedScrollTopRef = useRef(0);
-    const anchoredScrollTopRef = useRef<number | null>(null);
-    const userScrollIntentRef = useRef<{ until: number; direction: 'up' | 'down' | null }>({ until: 0, direction: null });
     const updateFollowBottom = useCallback((next: boolean) => {
         followBottomRef.current = next;
-        if (next) {
-            anchoredScrollTopRef.current = null;
-        }
         setFollowBottom(next);
     }, []);
 
@@ -383,7 +378,6 @@ export function Chat({
         setThreadContentReady(false);
         hasScrolledRef.current = false;
         lastVirtualizedScrollTopRef.current = 0;
-        anchoredScrollTopRef.current = null;
         // Clear tool/skill analysis and memory retrieval state
         setToolAnalysisStage(null);
         setToolAnalysisMessage(null);
@@ -1662,46 +1656,6 @@ export function Chat({
         virtualizedListRef.current?.scrollToBottom();
     }, []);
 
-    // Keep following the bottom during streaming, but stop immediately once the user scrolls up.
-    const prevVisibleMessagesRef = useRef(visibleMessages);
-    const prevIsLoadingRef2 = useRef(localIsLoading);
-    useEffect(() => {
-        const prevMessages = prevVisibleMessagesRef.current;
-        const prevLoading = prevIsLoadingRef2.current;
-        prevVisibleMessagesRef.current = visibleMessages;
-        prevIsLoadingRef2.current = localIsLoading;
-
-        const messagesAdded = visibleMessages.length > prevMessages.length;
-        const loadingStarted = localIsLoading && !prevLoading;
-        const streamingContentChanged = localIsLoading && visibleMessages !== prevMessages;
-
-        if (followBottomRef.current && (messagesAdded || loadingStarted || streamingContentChanged)) {
-            requestAnimationFrame(() => {
-                if (followBottomRef.current) {
-                    virtualizedListRef.current?.scrollToBottom(true);
-                }
-            });
-        }
-    }, [visibleMessages, localIsLoading]);
-
-    useLayoutEffect(() => {
-        if (!localIsLoading || followBottomRef.current) {
-            return;
-        }
-
-        const anchoredScrollTop = anchoredScrollTopRef.current;
-        if (anchoredScrollTop == null) {
-            return;
-        }
-
-        if (Math.abs(lastVirtualizedScrollTopRef.current - anchoredScrollTop) <= 1) {
-            return;
-        }
-
-        virtualizedListRef.current?.scrollToOffset(anchoredScrollTop);
-        lastVirtualizedScrollTopRef.current = anchoredScrollTop;
-    }, [visibleMessages, localIsLoading]);
-
     // Scroll to a specific message (used by ConversationTimeline)
     const scrollToMessage = useCallback(
         (messageId: string) => {
@@ -1712,58 +1666,27 @@ export function Chat({
         [updateFollowBottom]
     );
 
-    const handleUserScrollIntent = useCallback((direction: 'up' | 'down') => {
-        userScrollIntentRef.current = {
-            direction,
-            until: performance.now() + 250,
-        };
-    }, []);
-
-    // Handle virtualized list scroll events
+    // Handle virtualized list scroll events — simplified, auto-scroll is now
+    // handled inside VirtualizedMessageList (LobeHub-style event-driven approach).
     const handleVirtualizedScroll = useCallback(
         (isNearBottom: boolean, scrollTop: number) => {
             const previousScrollTop = lastVirtualizedScrollTopRef.current;
-            const scrolledUp = scrollTop + 1 < previousScrollTop;
-            const now = performance.now();
-            const recentUserScrollIntent = userScrollIntentRef.current.until > now ? userScrollIntentRef.current.direction : null;
-            const anchoredScrollTop = anchoredScrollTopRef.current;
-
-            if (
-                !followBottomRef.current &&
-                localIsLoading &&
-                anchoredScrollTop != null &&
-                recentUserScrollIntent !== 'down' &&
-                scrollTop > anchoredScrollTop + 1
-            ) {
-                lastVirtualizedScrollTopRef.current = anchoredScrollTop;
-                virtualizedListRef.current?.scrollToOffset(anchoredScrollTop);
-                onShowShadowChange?.(anchoredScrollTop > 10);
-                return;
-            }
-
             lastVirtualizedScrollTopRef.current = scrollTop;
 
-            let nextFollowBottom = followBottomRef.current;
-            if (scrolledUp) {
-                nextFollowBottom = false;
-            } else if (recentUserScrollIntent === 'down' && isNearBottom && !scrolledUp) {
-                nextFollowBottom = true;
+            if (isNearBottom && !followBottomRef.current) {
+                // Reached bottom → re-enable follow
+                updateFollowBottom(true);
+            } else if (!isNearBottom && followBottomRef.current) {
+                // Only disable follow when user explicitly scrolled up
+                const scrolledUp = scrollTop + 1 < previousScrollTop;
+                if (scrolledUp) {
+                    updateFollowBottom(false);
+                }
             }
 
-            if (nextFollowBottom !== followBottomRef.current) {
-                updateFollowBottom(nextFollowBottom);
-            }
-
-            if (nextFollowBottom) {
-                anchoredScrollTopRef.current = null;
-            } else if (scrolledUp || recentUserScrollIntent === 'down' || anchoredScrollTopRef.current == null) {
-                anchoredScrollTopRef.current = scrollTop;
-            }
-
-            const shouldShowShadow = scrollTop > 10;
-            onShowShadowChange?.(shouldShowShadow);
+            onShowShadowChange?.(scrollTop > 10);
         },
-        [localIsLoading, onShowShadowChange, updateFollowBottom]
+        [onShowShadowChange, updateFollowBottom]
     );
 
     // Handle visible message change from virtualized list
@@ -2355,9 +2278,7 @@ export function Chat({
                     onRetryStart={handleRetryStart}
                     onRollbackRequest={handleRollbackRequest}
                     onScroll={handleVirtualizedScroll}
-                    onUserScrollIntent={handleUserScrollIntent}
                     onVisibleMessageChange={handleVisibleMessageChange}
-                    freezeStreamingMessage={localIsLoading && !followBottom}
                     scrollKey={threadId}
                     onInitialScrollComplete={() => setThreadContentReady(true)}
                     footerContent={

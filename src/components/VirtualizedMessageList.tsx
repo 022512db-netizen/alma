@@ -27,9 +27,7 @@ export interface VirtualizedMessageListProps {
     onRetryStart?: (messageId: string) => void;
     onRollbackRequest?: (messageId: string, mode: 'files-only' | 'files-and-messages') => Promise<void> | void;
     onScroll?: (isNearBottom: boolean, scrollTop: number) => void;
-    onUserScrollIntent?: (direction: 'up' | 'down') => void;
     onVisibleMessageChange?: (messageId: string) => void;
-    freezeStreamingMessage?: boolean;
     /** Footer content to render after the message list (e.g., standalone permission requests) */
     footerContent?: ReactNode;
     className?: string;
@@ -47,8 +45,72 @@ export interface VirtualizedMessageListHandle {
     isAtBottom: () => boolean;
 }
 
-// Threshold for considering the user is "at bottom"
-const AT_BOTTOM_THRESHOLD = 50;
+// Threshold for considering the user is "at bottom" (matches LobeHub's AT_BOTTOM_THRESHOLD)
+const AT_BOTTOM_THRESHOLD = 100;
+
+/**
+ * AutoScroll component — handles auto-scrolling logic during AI generation.
+ * Rendered as a VList child near the bottom of the list, so VList's virtualization
+ * controls when it mounts/unmounts. It only mounts when the bottom region is
+ * within the buffer zone, matching LobeHub's pattern of placing AutoScroll
+ * inside the last VList item.
+ *
+ * This component has no visual output — it only contains the auto-scroll logic.
+ *
+ * Key difference from LobeHub: shouldAutoScroll is used as a guard (via ref),
+ * NOT as an effect dependency. In LobeHub this works as a dep because Zustand's
+ * synchronous store updates batch differently than React useState. With useState,
+ * isScrolling oscillates (true→false) across render cycles after each scrollTo,
+ * which makes shouldAutoScroll oscillate (false→true), re-triggering the effect
+ * in an infinite loop. Using a ref breaks this cycle: the effect only fires on
+ * actual content changes, and checks the latest scroll state at execution time.
+ */
+const AutoScroll = memo(
+    ({
+        atBottom,
+        isScrolling,
+        isGenerating,
+        scrollToBottom,
+        messagesLength,
+        lastMessageContentLength,
+    }: {
+        atBottom: boolean;
+        isScrolling: boolean;
+        isGenerating: boolean;
+        scrollToBottom: () => void;
+        messagesLength: number;
+        lastMessageContentLength: number;
+    }) => {
+        // Use ref to avoid shouldAutoScroll oscillation causing infinite scroll loops.
+        // The ref is always up-to-date (synced on every render) but doesn't trigger the effect.
+        const shouldAutoScrollRef = useRef(false);
+        shouldAutoScrollRef.current = atBottom && isGenerating && !isScrolling;
+
+        // Fire on content changes; check latest scroll state via ref
+        useEffect(() => {
+            if (shouldAutoScrollRef.current) {
+                scrollToBottom();
+            }
+        }, [scrollToBottom, messagesLength, lastMessageContentLength]);
+
+        // When user scrolls back to bottom during generation, resume immediately
+        // without waiting for the next content change. Only react to atBottom
+        // becoming true — do NOT include isScrolling (that causes the oscillation).
+        const prevAtBottomRef = useRef(atBottom);
+        useEffect(() => {
+            const wasAtBottom = prevAtBottomRef.current;
+            prevAtBottomRef.current = atBottom;
+
+            if (atBottom && !wasAtBottom && isGenerating) {
+                scrollToBottom();
+            }
+        }, [atBottom, isGenerating, scrollToBottom]);
+
+        // No visual output — this component only handles auto-scroll logic
+        return null;
+    }
+);
+AutoScroll.displayName = 'AutoScroll';
 
 export const VirtualizedMessageList = memo(
     forwardRef<VirtualizedMessageListHandle, VirtualizedMessageListProps>(
@@ -73,9 +135,7 @@ export const VirtualizedMessageList = memo(
                 onRetryStart,
                 onRollbackRequest,
                 onScroll,
-                onUserScrollIntent,
                 onVisibleMessageChange,
-                freezeStreamingMessage = false,
                 footerContent,
                 className,
                 scrollKey,
@@ -89,8 +149,8 @@ export const VirtualizedMessageList = memo(
             const isAtBottomRef = useRef(true);
             const lastScrollKeyRef = useRef<string | undefined>(undefined);
             const hasInitialScrolledRef = useRef(false);
-            const lastStreamingMessageRef = useRef<HTMLDivElement>(null);
-            const [frozenStreamingMessageHeight, setFrozenStreamingMessageHeight] = useState<number | null>(null);
+            const [isScrolling, setIsScrolling] = useState(false);
+            const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
             // Keep ref in sync with state
             useEffect(() => {
@@ -203,55 +263,57 @@ export const VirtualizedMessageList = memo(
                 messageIndexMap.current = map;
             }, [messages]);
 
-            useLayoutEffect(() => {
-                if (!freezeStreamingMessage || !isLoading) {
-                    if (frozenStreamingMessageHeight != null) {
-                        setFrozenStreamingMessageHeight(null);
+            // Content-length signal for the last message (matches LobeHub's lastMessageContentLength).
+            // In LobeHub: typeof lastMessage?.content === 'string' ? lastMessage.content.length : 0
+            // In Alma: UIMessage uses parts instead of a top-level content string, so we sum text part lengths.
+            const lastMessageContentLength = (() => {
+                const lastMsg = messages.at(-1);
+                if (!lastMsg?.message?.parts) return 0;
+                let len = 0;
+                for (const part of lastMsg.message.parts) {
+                    if (part.type === 'text' && 'text' in part) {
+                        len += (part as { text: string }).text.length;
                     }
-                    return;
                 }
+                return len;
+            })();
 
-                if (frozenStreamingMessageHeight != null) {
-                    return;
-                }
+            // Scroll to the absolute bottom of the list (instant jump).
+            // Uses scrollTo(scrollSize) instead of scrollToIndex because Alma renders
+            // AutoScroll + footer as separate VList children after messages.
+            // scrollToIndex(messages.length-1) would only reach the last message,
+            // leaving footer content (typing indicator) below the viewport.
+            const autoScrollToBottom = useCallback(() => {
+                const vlist = virtuaRef.current;
+                if (!vlist) return;
+                vlist.scrollTo(vlist.scrollSize);
+            }, []);
 
-                const element = lastStreamingMessageRef.current;
-                if (!element) {
-                    return;
-                }
-
-                const nextHeight = Math.ceil(element.getBoundingClientRect().height);
-                if (nextHeight > 0) {
-                    setFrozenStreamingMessageHeight(nextHeight);
-                }
-            }, [freezeStreamingMessage, frozenStreamingMessageHeight, isLoading, messages]);
-
-            // Sticky-bottom: continuously follow the bottom while streaming and
-            // the user hasn't scrolled away (`freezeStreamingMessage` becomes
-            // true when followBottom is disabled). This catches height changes
-            // from tool-call cards, subagent cards, collapsible animations, etc.
-            // that don't necessarily change the messages array reference.
+            // Follow scrollSize growth during streaming.
+            // This catches CSS height transitions on tool/subagent cards (260ms ease)
+            // that don't change message content — so AutoScroll's content-driven deps
+            // miss them. Uses isAtBottomRef (not state) to avoid oscillation issues.
+            // This is safe now because the old anchor/freeze mechanisms that used to
+            // fight with the RAF loop have been removed.
             useEffect(() => {
-                // Only run when streaming AND following bottom (not frozen)
-                if (!isLoading || freezeStreamingMessage) return;
+                if (!isLoading) return;
 
                 let lastScrollSize = virtuaRef.current?.scrollSize ?? 0;
                 let rafId: number | null = null;
 
                 const tick = () => {
                     const vlist = virtuaRef.current;
-                    if (!vlist) {
-                        rafId = requestAnimationFrame(tick);
-                        return;
+                    if (vlist && isAtBottomRef.current) {
+                        const currentScrollSize = vlist.scrollSize;
+                        if (currentScrollSize > lastScrollSize) {
+                            vlist.scrollTo(currentScrollSize);
+                        }
+                        lastScrollSize = currentScrollSize;
+                    } else if (vlist) {
+                        // Not at bottom — just track the size so we don't
+                        // trigger a stale jump when user scrolls back down
+                        lastScrollSize = vlist.scrollSize;
                     }
-
-                    const currentScrollSize = vlist.scrollSize;
-                    if (currentScrollSize > lastScrollSize) {
-                        // Content grew — scroll to the new bottom
-                        vlist.scrollTo(currentScrollSize);
-                    }
-                    lastScrollSize = currentScrollSize;
-
                     rafId = requestAnimationFrame(tick);
                 };
 
@@ -259,7 +321,16 @@ export const VirtualizedMessageList = memo(
                 return () => {
                     if (rafId !== null) cancelAnimationFrame(rafId);
                 };
-            }, [isLoading, freezeStreamingMessage]);
+            }, [isLoading]);
+
+            // Cleanup scroll-end timer on unmount
+            useEffect(() => {
+                return () => {
+                    if (scrollEndTimerRef.current) {
+                        clearTimeout(scrollEndTimerRef.current);
+                    }
+                };
+            }, []);
 
             // Expose imperative methods
             useImperativeHandle(
@@ -322,6 +393,15 @@ export const VirtualizedMessageList = memo(
                     setIsAtBottom(nearBottom);
                     onScroll?.(nearBottom, offset);
 
+                    // Track scrolling state with debounce (matches LobeHub's 150ms timer)
+                    setIsScrolling(true);
+                    if (scrollEndTimerRef.current) {
+                        clearTimeout(scrollEndTimerRef.current);
+                    }
+                    scrollEndTimerRef.current = setTimeout(() => {
+                        setIsScrolling(false);
+                    }, 150);
+
                     // Track visible message for timeline (at ~25% of viewport)
                     if (onVisibleMessageChange && messages.length > 0) {
                         // Use findItemIndex to find the item at 25% of viewport
@@ -339,19 +419,20 @@ export const VirtualizedMessageList = memo(
                 [onScroll, onVisibleMessageChange, messages]
             );
 
+            // Clear scrolling state when scroll animation/momentum ends (matches LobeHub's handleScrollEnd)
+            const handleScrollEnd = useCallback(() => {
+                setIsScrolling(false);
+                if (scrollEndTimerRef.current) {
+                    clearTimeout(scrollEndTimerRef.current);
+                    scrollEndTimerRef.current = null;
+                }
+            }, []);
+
             // Render a single message item
             const renderMessage = useCallback(
                 (message: ChatMessage, index: number) => {
                     const isLastMessage = index === messages.length - 1;
                     const isLastAssistant = isLastMessage && message.message.role === 'assistant';
-                    const shouldFreezeStreamingMessage = freezeStreamingMessage && isLoading && isLastAssistant;
-                    const frozenWrapperStyle =
-                        shouldFreezeStreamingMessage && frozenStreamingMessageHeight != null
-                            ? {
-                                  height: frozenStreamingMessageHeight,
-                                  overflow: 'hidden',
-                              }
-                            : undefined;
                     const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
                     const showAutoSkills = isLastAssistant && skillAnalysisSelectedSkills.length > 0;
                     const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
@@ -379,13 +460,7 @@ export const VirtualizedMessageList = memo(
                             : message.metadata?.slotId || message.id;
 
                     return (
-                        <div
-                            key={stableKey}
-                            ref={shouldFreezeStreamingMessage ? lastStreamingMessageRef : null}
-                            data-message-id={message.id}
-                            className="pb-4"
-                            style={frozenWrapperStyle}
-                        >
+                        <div key={stableKey} data-message-id={message.id} className="pb-4">
                             <ChatMessageCard
                                 threadId={threadId}
                                 threadModel={threadModel}
@@ -430,8 +505,6 @@ export const VirtualizedMessageList = memo(
                     onBranchRequest,
                     onRetryStart,
                     onRollbackRequest,
-                    freezeStreamingMessage,
-                    frozenStreamingMessageHeight,
                 ]
             );
 
@@ -446,17 +519,26 @@ export const VirtualizedMessageList = memo(
                         className={className}
                         style={{ height: '100%' }}
                         onScroll={handleScroll}
-                        onWheel={event => {
-                            if (event.deltaY < 0) {
-                                onUserScrollIntent?.('up');
-                            } else if (event.deltaY > 0) {
-                                onUserScrollIntent?.('down');
-                            }
-                        }}
+                        onScrollEnd={handleScrollEnd}
                         // Pre-render content for smooth scrolling (in pixels)
                         bufferSize={typeof window !== 'undefined' ? window.innerHeight : 800}
                     >
                         {messages.map((message, index) => renderMessage(message, index))}
+                        {/* AutoScroll is a separate VList child placed after all messages.
+                            VList's virtualization ensures it only mounts when the bottom
+                            region is within the buffer zone — matching LobeHub's pattern
+                            of placing <AutoScroll /> inside the last VList item. */}
+                        {messages.length > 0 && (
+                            <AutoScroll
+                                key="__autoscroll__"
+                                atBottom={isAtBottom}
+                                isScrolling={isScrolling}
+                                isGenerating={isLoading}
+                                scrollToBottom={autoScrollToBottom}
+                                messagesLength={messages.length}
+                                lastMessageContentLength={lastMessageContentLength}
+                            />
+                        )}
                         {/* Footer content rendered as part of the virtualized list */}
                         {footerContent && (
                             <div key="__footer__" className="pb-4">
