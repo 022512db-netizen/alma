@@ -581,12 +581,15 @@ export class CronService {
                             return;
                         }
                         console.log(`[CronService] One-shot job "${job.name}" is in the past, executing now`);
-                        this.executeJob(job);
-                        this.toggleJob(job.id, false);
+                        this.executeJob(job).finally(() => this.toggleJob(job.id, false));
                         return;
                     }
-                    const timer = setTimeout(() => {
-                        this.executeJob(job);
+                    const timer = setTimeout(async () => {
+                        try {
+                            await this.executeJob(job);
+                        } catch (err) {
+                            console.error(`[CronService] One-shot job "${job.name}" error:`, err);
+                        }
                         // Auto-delete one-shot jobs
                         this.removeJob(job.id);
                     }, delay);
@@ -602,7 +605,21 @@ export class CronService {
                         return;
                     }
                     const intervalMs = parseInterval(everyStr);
-                    const timer = setInterval(() => this.executeJob(job), intervalMs);
+                    let isRunning = false;
+                    const timer = setInterval(async () => {
+                        if (isRunning) {
+                            console.warn(`[CronService] Interval job "${job.name}" is still running, skipping tick.`);
+                            return;
+                        }
+                        isRunning = true;
+                        try {
+                            await this.executeJob(job);
+                        } catch (err) {
+                            console.error(`[CronService] Interval job "${job.name}" error:`, err);
+                        } finally {
+                            isRunning = false;
+                        }
+                    }, intervalMs);
                     this.activeJobs.set(job.id, timer);
                     console.log(`[CronService] Scheduled interval "${job.name}" every ${job.schedule}`);
                     break;
@@ -611,7 +628,13 @@ export class CronService {
                     // Normalize: schedule can be string or object { cron: "..." }
                     const cronStr =
                         typeof job.schedule === 'string' ? job.schedule : ((job.schedule as Record<string, unknown>)?.cron as string) || String(job.schedule);
-                    const cronJob = new Cron(cronStr, () => this.executeJob(job));
+                    const cronJob = new Cron(cronStr, { protect: true }, async () => {
+                        try {
+                            await this.executeJob(job);
+                        } catch (err) {
+                            console.error(`[CronService] Cron job "${job.name}" error:`, err);
+                        }
+                    });
                     this.activeJobs.set(job.id, cronJob);
                     console.log(`[CronService] Scheduled cron "${job.name}" with pattern ${cronStr}`);
                     break;
