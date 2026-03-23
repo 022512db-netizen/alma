@@ -8,7 +8,7 @@ import { toolHooksContext } from './toolHooks';
  */
 export interface SubagentRuntimeContext {
     threadId: string;
-    currentMessageId: string; // The assistant message being streamed (database ID)
+    currentMessageId: string; // Default assistant message ID for this thread (database ID)
     abortSignal?: AbortSignal; // Signal to abort subagent execution when main generation is stopped
     broadcastSubagentEvent: (
         eventType: 'subagent_message_added' | 'subagent_message_delta' | 'subagent_message_completed',
@@ -80,9 +80,15 @@ export function getSubagentExecutionInfo(): SubagentExecutionInfo | null {
         threadContext.broadcastSubagentEvent(eventType, payload);
     };
 
+    const parentMessageId = hooksContext?.messageId || threadContext.currentMessageId;
+    if (!parentMessageId) {
+        console.warn('[SubagentContext] No current message ID set for thread:', threadId);
+        return null;
+    }
+
     return {
         threadId,
-        parentMessageId: threadContext.currentMessageId,
+        parentMessageId,
         abortSignal: threadContext.abortSignal,
         onStreamProgress,
     };

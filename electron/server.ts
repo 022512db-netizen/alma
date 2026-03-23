@@ -13918,7 +13918,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     const bashStreamingContext: BashStreamingContext = {
                         threadId,
                         messageId: messageStorageId,
-                        broadcastBashStream: (toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => {
+                        broadcastBashStream: (targetMessageId: string, toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => {
                             // Reset parent's inactivity timer — the bash tool is actively producing output
                             inactivityTimerResetRef.current?.();
 
@@ -13926,7 +13926,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             // This avoids race conditions where the tool part isn't in the database yet
                             const delta: ToolOutputStreamingDelta = {
                                 type: 'tool_output_streaming',
-                                messageId: messageStorageId,
+                                messageId: targetMessageId,
                                 threadId,
                                 seq: ++bashDeltaSeq,
                                 partIndex, // -1 means frontend should resolve by toolCallId
@@ -13935,12 +13935,12 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             };
 
                             this.broadcastThreadSync('message_delta', {
-                                messageId: messageStorageId,
+                                messageId: targetMessageId,
                                 threadId,
                                 deltas: [delta],
                             });
                         },
-                        broadcastBashPartUpdate: (toolCallId: string, partIndex: number, updates: Record<string, unknown>) => {
+                        broadcastBashPartUpdate: (targetMessageId: string, toolCallId: string, partIndex: number, updates: Record<string, unknown>) => {
                             // Reset parent's inactivity timer — interactive approval still means active flow
                             inactivityTimerResetRef.current?.();
 
@@ -13948,7 +13948,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             if (approvalDecision && typeof approvalDecision === 'object') {
                                 bashApprovalDecisionsByToolCallId.set(toolCallId, structuredClone(approvalDecision as Record<string, unknown>));
 
-                                const currentMessage = databaseService.getMessageById(messageStorageId);
+                                const currentMessage = databaseService.getMessageById(targetMessageId);
                                 if (currentMessage?.message?.parts) {
                                     const nextParts = structuredClone(currentMessage.message.parts) as UIPart[];
                                     const targetIndex = nextParts.findIndex(
@@ -13966,14 +13966,14 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                                             ...currentMessage.message,
                                             parts: nextParts,
                                         };
-                                        databaseService.updateMessageContent(messageStorageId, updatedMessage);
+                                        databaseService.updateMessageContent(targetMessageId, updatedMessage);
                                     }
                                 }
                             }
 
                             const delta: MessageDelta = {
                                 type: 'part_update',
-                                messageId: messageStorageId,
+                                messageId: targetMessageId,
                                 threadId,
                                 seq: ++bashDeltaSeq,
                                 partIndex, // -1 means frontend should resolve by toolCallId
@@ -13982,7 +13982,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             };
 
                             this.broadcastThreadSync('message_delta', {
-                                messageId: messageStorageId,
+                                messageId: targetMessageId,
                                 threadId,
                                 deltas: [delta],
                             });

@@ -1378,15 +1378,15 @@ export async function executeAgent(
     // Save parent tool hooks context and replace it with an isolated subagent context.
     // sessionId carries a stable marker so downstream tools (e.g. Bash approvals) can detect subagent execution.
     const savedContext = toolHooksContext.getContext();
+    const context = threadId && parentMessageId && onStreamProgress ? createSubagentContext(task.id, threadId, parentMessageId, parentToolCallId) : null;
     toolHooksContext.setContext({
         threadId: threadId ?? savedContext?.threadId ?? '',
-        messageId: parentMessageId ?? savedContext?.messageId ?? '',
+        messageId: context?.subagentMessageId ?? parentMessageId ?? savedContext?.messageId ?? '',
         sessionId: `subagent:${task.id}`,
         source: savedContext?.source,
     });
 
     // Declare these outside try so the catch block can access them for cleanup
-    let context: SubagentStreamContext | null = null;
     let lastMessage: UIMessage | null = null;
 
     try {
@@ -1422,12 +1422,7 @@ export async function executeAgent(
             }
         }
 
-        // Create streaming context if we have all the required info
-        if (threadId && parentMessageId && onStreamProgress) {
-            context = createSubagentContext(task.id, threadId, parentMessageId, parentToolCallId);
-        }
-
-        // Execute the agent using streamText
+        // Execute the agent using streamText.
         const result = streamText({
             model,
             system: systemPrompt,
@@ -1442,7 +1437,6 @@ export async function executeAgent(
             abortSignal,
         });
 
-        // If we have streaming context, process the stream
         if (context && onStreamProgress) {
             const deltaTracker = new SubagentDeltaTracker();
             let firstMessage = true;
@@ -1456,21 +1450,18 @@ export async function executeAgent(
             });
 
             for await (const uiMessage of messageStream) {
-                lastMessage = uiMessage; // Track the latest message for persistence
+                lastMessage = uiMessage;
 
                 if (firstMessage) {
-                    // Send initial message_added event
                     onStreamProgress('subagent_message_added', {
                         context,
                         message: uiMessage,
                     });
-                    // Initialize delta tracker with the first message's parts to avoid duplicate part_add
                     deltaTracker.initializeWithParts(uiMessage.parts || []);
                     firstMessage = false;
-                    continue; // Skip delta computation for first message since parts are already in message_added
+                    continue;
                 }
 
-                // Compute and send deltas
                 const deltas = deltaTracker.computeDeltas(context.threadId, context.subagentMessageId, uiMessage.parts || []);
 
                 if (deltas.length > 0) {
@@ -1481,11 +1472,10 @@ export async function executeAgent(
                 }
             }
 
-            // Send completion event with final message for persistence
             onStreamProgress('subagent_message_completed', {
                 context,
                 deltas: [],
-                finalMessage: lastMessage ?? undefined, // Include final message for database persistence
+                finalMessage: lastMessage ?? undefined,
             });
         }
 

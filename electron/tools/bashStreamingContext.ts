@@ -10,17 +10,17 @@ export interface BashStreamingContext {
     messageId: string;
     /**
      * Broadcast bash streaming output.
-     * threadId and messageId are captured in the closure when context is created.
+     * The target message ID is provided by the current execution context.
      * @param toolCallId - The tool call ID from bash.ts
      * @param partIndex - The part index in the message parts array
      * @param chunk - The streaming output chunk
      */
-    broadcastBashStream: (toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => void;
+    broadcastBashStream: (messageId: string, toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => void;
     /**
      * Broadcast updates for bash tool part metadata/state.
      * Supports partIndex=-1 and toolCallId fallback matching on the frontend.
      */
-    broadcastBashPartUpdate: (toolCallId: string, partIndex: number, updates: Record<string, unknown>) => void;
+    broadcastBashPartUpdate: (messageId: string, toolCallId: string, partIndex: number, updates: Record<string, unknown>) => void;
 }
 
 // Map of threadId to context (for concurrent generations)
@@ -84,10 +84,16 @@ export function getBashStreamingInfo(): BashStreamingInfo | null {
         return null;
     }
 
+    const messageId = hooksContext?.messageId || threadContext.messageId;
+    if (!messageId) {
+        console.warn('[BashStreamingContext] No current message ID set for thread:', threadId);
+        return null;
+    }
+
     return {
         threadId,
-        messageId: threadContext.messageId,
-        onStream: threadContext.broadcastBashStream,
-        onPartUpdate: threadContext.broadcastBashPartUpdate,
+        messageId,
+        onStream: (toolCallId, partIndex, chunk) => threadContext.broadcastBashStream(messageId, toolCallId, partIndex, chunk),
+        onPartUpdate: (toolCallId, partIndex, updates) => threadContext.broadcastBashPartUpdate(messageId, toolCallId, partIndex, updates),
     };
 }
