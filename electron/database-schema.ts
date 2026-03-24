@@ -136,6 +136,7 @@ export interface ChatMessageMemoryInfo {
 export interface ChatMessageMetadata {
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;
+    turnEndReason?: string; // Why the LLM turn ended (e.g. "stop", "length", "error", "abort", etc.)
     // Snapshot ID for file rollback - created before assistant message generation
     snapshotId?: string;
     // Versioning/UI metadata (computed when reading)

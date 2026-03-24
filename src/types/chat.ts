@@ -17,6 +17,7 @@ export interface GenerationCompletedData {
     toolCallsCount: number;
     durationMs: number;
     fromQuickChat?: boolean;
+    turnEndReason?: string; // Why the LLM turn ended (e.g. "stop", "length", "error", "abort", etc.)
 }
 
 export type ToolAnalysisStage = 'analyzing' | 'selecting' | 'ready';

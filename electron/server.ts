@@ -14312,6 +14312,9 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             // The last step's inputTokens already includes all previous content (messages, tool calls, tool results)
                             // So it represents the actual context size, not the cumulative API cost
                             totalUsage = steps[steps.length - 1].usage;
+                            console.log(
+                                `[Stream] Last step rawFinishReason: ${steps[steps.length - 1].rawFinishReason}, finishReason: ${steps[steps.length - 1].finishReason}, total steps: ${steps.length}`
+                            );
                         }
                     } catch (stepUsageError) {
                         console.warn('Failed to capture step usage metrics:', stepUsageError);
@@ -14570,6 +14573,16 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                         postGenMetadata.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
                     }
 
+                    // 1:1 report the raw finish reason from the LLM API — no normalization, no fabrication
+                    // rawFinishReason is the exact string the provider API returned (e.g. "end_turn", "stop", "MAX_TOKENS")
+                    // If rawFinishReason is not available (provider doesn't expose it), leave undefined — don't guess
+                    const lastStep = allSteps.length > 0 ? allSteps[allSteps.length - 1] : null;
+                    const turnEndReason: string | undefined = lastStep?.rawFinishReason ?? undefined;
+                    if (turnEndReason !== undefined) {
+                        postGenMetadata.turnEndReason = turnEndReason;
+                    }
+                    console.log(`[Stream] Turn end reason for thread ${threadId}: rawFinishReason=${turnEndReason}, finishReason=${lastStep?.finishReason}`);
+
                     // Apply consolidated metadata update (single message_updated event)
                     if (Object.keys(postGenMetadata).length > 0) {
                         const updatedMessage = databaseService.updateMessageMetadata(messageStorageId, postGenMetadata);
@@ -14614,6 +14627,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             : undefined,
                         toolCallsCount: toolTimingTracker.durations.size,
                         durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
+                        turnEndReason,
                     });
 
                     // Archive the thread after generation completes

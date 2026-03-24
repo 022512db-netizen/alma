@@ -173,6 +173,7 @@
             "totalTokens": "Total tokens",
             "timeToFirstToken": "Time to first token",
             "tokensPerSecond": "Tokens / second",
+            "turnEndReason": "Turn end reason",
             "previousVersion": "Previous version",
             "nextVersion": "Next version",
             "branchCreated": "Branch Created",

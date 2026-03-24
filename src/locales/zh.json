@@ -173,6 +173,7 @@
             "totalTokens": "总 Token",
             "timeToFirstToken": "首个 Token 时间",
             "tokensPerSecond": "Token/秒",
+            "turnEndReason": "Turn 结束原因",
             "previousVersion": "上一版本",
             "nextVersion": "下一版本",
             "branchCreated": "分支已创建",

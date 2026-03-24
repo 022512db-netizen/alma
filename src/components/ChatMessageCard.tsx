@@ -814,8 +814,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
     const toolCardDefaultExpand = settings?.ui?.toolCardDefaultExpand ?? 'auto';
     const isBashTool = toolName === 'Bash';
     const isAutoExpandTool = toolName === 'Edit' || toolName === 'Write' || isBashTool;
-    const shouldAutoExpand =
-        toolCardDefaultExpand === 'always' ? true : toolCardDefaultExpand === 'never' ? false : isAutoExpandTool;
+    const shouldAutoExpand = toolCardDefaultExpand === 'always' ? true : toolCardDefaultExpand === 'never' ? false : isAutoExpandTool;
     const isDangerApproval = approval?.type === 'danger';
     const [isRespondingApproval, setIsRespondingApproval] = useState(false);
     const [showDenyReasonInput, setShowDenyReasonInput] = useState(false);
@@ -2249,6 +2248,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         return value >= 10 ? value.toFixed(1) : value.toFixed(2);
     };
 
+    const turnEndReason = !isUser ? message.metadata?.turnEndReason : undefined;
+
     const usageRows = usageStats
         ? [
               { key: 'inputTokens', label: t('chat.messageMenu.inputTokens'), value: formatTokenValue(usageStats.inputTokens) },
@@ -2866,25 +2867,57 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     }`}
                                     onClick={e => e.stopPropagation()}
                                 >
-                                    {usageRows.length > 0 && (
+                                    {(usageRows.length > 0 || turnEndReason) && (
                                         <>
-                                            <button
-                                                ref={usageButtonRef}
-                                                role="menuitem"
-                                                type="button"
-                                                className="w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 text-muted-foreground"
-                                                onMouseEnter={handleUsageMouseEnter}
-                                                onMouseLeave={handleUsageMouseLeave}
-                                                onFocus={handleUsageMouseEnter}
-                                                onBlur={handleUsageMouseLeave}
-                                                onClick={e => {
-                                                    e.preventDefault();
-                                                    e.stopPropagation();
-                                                }}
-                                            >
-                                                <Info className="w-3.5 h-3.5 flex-shrink-0" />
-                                                {t('chat.messageMenu.usage')}
-                                            </button>
+                                            {usageRows.length > 0 && (
+                                                <button
+                                                    ref={usageButtonRef}
+                                                    role="menuitem"
+                                                    type="button"
+                                                    className="w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 text-muted-foreground"
+                                                    onMouseEnter={handleUsageMouseEnter}
+                                                    onMouseLeave={handleUsageMouseLeave}
+                                                    onFocus={handleUsageMouseEnter}
+                                                    onBlur={handleUsageMouseLeave}
+                                                    onClick={e => {
+                                                        e.preventDefault();
+                                                        e.stopPropagation();
+                                                    }}
+                                                >
+                                                    <Info className="w-3.5 h-3.5 flex-shrink-0" />
+                                                    {t('chat.messageMenu.usage')}
+                                                </button>
+                                            )}
+                                            {turnEndReason && (
+                                                <div
+                                                    role="menuitem"
+                                                    className="w-full text-left px-3 h-8 leading-8 flex items-center gap-2 text-muted-foreground"
+                                                >
+                                                    <span
+                                                        className={`inline-block h-2 w-2 rounded-full flex-shrink-0 ${
+                                                            // Map raw provider finish reasons to indicator colors
+                                                            // Green: normal stop (OpenAI: stop, Anthropic: end_turn, Google: STOP, stop_sequence)
+                                                            // Amber: token limit (OpenAI: length, Anthropic: max_tokens, Google: MAX_TOKENS)
+                                                            // Blue: tool use (OpenAI: tool_calls, Anthropic: tool_use)
+                                                            // Orange: content filter (OpenAI: content_filter, Google: SAFETY, RECITATION)
+                                                            // Red: error
+                                                            /^(stop|end_turn|STOP|stop_sequence)$/.test(turnEndReason)
+                                                                ? 'bg-emerald-500'
+                                                                : /^(length|max_tokens|MAX_TOKENS)$/.test(turnEndReason)
+                                                                  ? 'bg-amber-500'
+                                                                  : /^(tool_calls|tool_use|function_call)$/.test(turnEndReason)
+                                                                    ? 'bg-sky-500'
+                                                                    : /^(content_filter|SAFETY|RECITATION)$/.test(turnEndReason)
+                                                                      ? 'bg-orange-500'
+                                                                      : /^error$/.test(turnEndReason)
+                                                                        ? 'bg-destructive'
+                                                                        : 'bg-muted-foreground/50'
+                                                        }`}
+                                                    />
+                                                    <span className="text-muted-foreground/70">{t('chat.messageMenu.turnEndReason')}</span>
+                                                    <span className="ml-auto font-mono text-xs text-foreground">{turnEndReason}</span>
+                                                </div>
+                                            )}
                                             <div className="my-1 h-px bg-border" />
                                         </>
                                     )}

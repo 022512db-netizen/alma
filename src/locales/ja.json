@@ -157,6 +157,7 @@
             "totalTokens": "トークン合計",
             "timeToFirstToken": "最初のトークンまでの時間",
             "tokensPerSecond": "トークン/秒",
+            "turnEndReason": "Turn終了理由",
             "previousVersion": "前のバージョン",
             "nextVersion": "次のバージョン",
             "branchCreated": "ブランチを作成しました",
