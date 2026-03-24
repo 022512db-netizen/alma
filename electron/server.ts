@@ -147,6 +147,7 @@ const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
 // Stream resilience constants
 const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no LLM streaming data → abort (paused during tool execution)
+const TOOL_EXECUTION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes max for a single tool execution with no output
 const MAX_GENERATION_TIME_MS = 4 * 60 * 60 * 1000; // 4 hours max generation time (watchdog for runaway generations)
 const GENERATION_RETRY_MAX = 3;
 const GENERATION_RETRY_BASE_DELAY_MS = 1000;
@@ -164,9 +165,18 @@ interface InactivityTimeoutOptions<T> {
     externalResetRef?: InactivityTimerResetRef;
     /**
      * Return true when the timer should be paused (e.g. during tool execution).
-     * The inactivity timeout only applies to LLM streaming — tools can take as long as they need.
+     * During tool execution, the timer switches to a longer tool-execution timeout
+     * instead of the normal streaming timeout. This prevents hung tools from blocking
+     * the generation indefinitely while still allowing tools reasonable execution time.
      */
     shouldPauseTimer?: (item: T) => boolean;
+    /**
+     * Timeout (ms) used during tool execution. Defaults to TOOL_EXECUTION_TIMEOUT_MS (5 min).
+     * If a tool produces no output (no stream items, no externalResetRef resets) for this
+     * duration, the stream is aborted. Tools that produce streaming output (bash, subagents)
+     * reset the timer via externalResetRef, so only truly hung tools trigger this.
+     */
+    toolTimeoutMs?: number;
 }
 
 /**
@@ -174,9 +184,10 @@ interface InactivityTimeoutOptions<T> {
  * If no item is yielded within `timeoutMs`, the provided AbortController is aborted
  * and a timeout error is thrown.
  *
- * The timer is automatically paused when `shouldPauseTimer` returns true (e.g. during tool
- * execution) and resumed when it returns false. This means tools can run for hours without
- * triggering the timeout — only genuine LLM streaming stalls are detected.
+ * When `shouldPauseTimer` returns true (tool executing), the timer switches to
+ * `toolTimeoutMs` (default 5 min) instead of the normal `timeoutMs`. This ensures
+ * hung tools are still caught, while tools that produce output (via externalResetRef
+ * resets) can run longer.
  */
 async function* withInactivityTimeout<T>(
     source: AsyncIterable<T>,
@@ -187,7 +198,8 @@ async function* withInactivityTimeout<T>(
 ): AsyncGenerator<T> {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let timedOut = false;
-    let paused = false;
+    let inToolExecution = false;
+    const toolTimeout = options?.toolTimeoutMs ?? TOOL_EXECUTION_TIMEOUT_MS;
 
     const clearTimer = () => {
         if (timer) {
@@ -196,31 +208,43 @@ async function* withInactivityTimeout<T>(
         }
     };
 
-    const resetTimer = () => {
+    const startTimer = (ms: number, reason: string) => {
         clearTimer();
-        if (paused) return; // Don't start timer while paused (tools executing)
         timer = setTimeout(() => {
             timedOut = true;
-            console.error(`[StreamTimeout] ${label}: No data received for ${timeoutMs}ms, aborting stream`);
+            console.error(`[StreamTimeout] ${label}: ${reason} (${ms}ms), aborting stream`);
             abortController.abort();
-        }, timeoutMs);
+        }, ms);
     };
 
-    const pauseTimer = () => {
-        paused = true;
-        clearTimer();
+    const resetTimer = () => {
+        // Use the appropriate timeout based on whether a tool is executing
+        const activeTimeout = inToolExecution ? toolTimeout : timeoutMs;
+        const reason = inToolExecution ? `Tool execution produced no output for ${toolTimeout}ms` : `No LLM streaming data for ${timeoutMs}ms`;
+        startTimer(activeTimeout, reason);
     };
 
-    const resumeTimer = () => {
-        paused = false;
-        resetTimer();
+    const enterToolExecution = () => {
+        if (!inToolExecution) {
+            inToolExecution = true;
+            // Switch to the longer tool-execution timeout
+            resetTimer();
+        }
+    };
+
+    const exitToolExecution = () => {
+        if (inToolExecution) {
+            inToolExecution = false;
+            // Switch back to the normal streaming timeout
+            resetTimer();
+        }
     };
 
     // Expose a force-resume function to external callers (e.g. subagent/bash streaming,
     // or permission denial that should unpause the timer).
     if (options?.externalResetRef) {
         options.externalResetRef.current = () => {
-            paused = false;
+            // Reset the timer — the tool is still active and producing output
             resetTimer();
         };
     }
@@ -230,11 +254,11 @@ async function* withInactivityTimeout<T>(
         for await (const item of source) {
             if (timedOut) break;
 
-            // Pause timer during tool execution, resume when tools finish
+            // Switch between streaming timeout and tool-execution timeout
             if (options?.shouldPauseTimer?.(item)) {
-                pauseTimer();
+                enterToolExecution();
             } else {
-                resumeTimer();
+                exitToolExecution();
             }
 
             yield item;
@@ -14081,11 +14105,16 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                         : isImageGenModel
                           ? STREAM_INACTIVITY_TIMEOUT_MS * 3
                           : STREAM_INACTIVITY_TIMEOUT_MS; // 300s cron, 180s image gen, 60s text
+                    // Tool execution timeout: if a tool produces no output for this duration, abort.
+                    // Cron jobs get a longer tool timeout since they may run heavy tasks.
+                    const toolTimeout = isCronJob ? TOOL_EXECUTION_TIMEOUT_MS * 2 : TOOL_EXECUTION_TIMEOUT_MS;
                     const timeoutWrappedStream = withInactivityTimeout(messageStream, streamTimeout, abortController, `thread:${threadId}`, {
                         externalResetRef: inactivityTimerResetRef,
-                        // Pause inactivity timer while tools are executing.
+                        toolTimeoutMs: toolTimeout,
+                        // Switch to tool-execution timeout while tools are executing.
                         // Tool parts with state 'input-available' means the tool is running.
-                        // The timeout should only fire during LLM streaming stalls, not tool execution.
+                        // Tools that produce streaming output (bash, subagents) reset the timer
+                        // via externalResetRef, so only truly hung tools trigger the timeout.
                         // Skip denied tools — their state stays 'input-available' in the stream's local state
                         // because the ACP SDK doesn't emit tool-result for denied tools. Without this check,
                         // the timer would be immediately re-paused after externalResetRef resumes it.
