@@ -1334,7 +1334,7 @@ export async function executeAgent(
     result: string;
     error?: string;
 }> {
-    const { maxSteps = 10, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
+    const { maxSteps = 50, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
 
     if (task.subagentType === 'coder') {
         const strategy = await resolveCoderExecutionStrategy(task);
