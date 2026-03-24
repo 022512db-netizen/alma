@@ -70,11 +70,23 @@ export interface BashStreamingInfo {
 export function getBashStreamingInfo(): BashStreamingInfo | null {
     // Prefer AsyncLocalStorage-based context for proper isolation during concurrent requests
     const hooksContext = toolHooksContext.getContext();
-    const threadId = hooksContext?.threadId ?? getCurrentThreadId();
+    let threadId = hooksContext?.threadId ?? getCurrentThreadId();
 
     if (!threadId) {
-        console.warn('[BashStreamingContext] No current thread ID set');
-        return null;
+        // AsyncLocalStorage context was lost (can happen when AI SDK calls tool execute
+        // across async boundaries). Fall back to the only active streaming context if
+        // there is exactly one — this is the common case (single active generation).
+        if (threadContextMap.size === 1) {
+            threadId = threadContextMap.keys().next().value!;
+            console.warn(`[BashStreamingContext] AsyncLocalStorage context lost, falling back to single active thread: ${threadId}`);
+        } else if (threadContextMap.size > 1) {
+            console.warn(
+                `[BashStreamingContext] AsyncLocalStorage context lost and ${threadContextMap.size} active threads — cannot determine which thread this tool belongs to`
+            );
+            return null;
+        } else {
+            return null;
+        }
     }
 
     const threadContext = getBashStreamingContextForThread(threadId);

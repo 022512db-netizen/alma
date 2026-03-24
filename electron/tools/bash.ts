@@ -136,10 +136,16 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         console.log('[Bash] cwd:', cwd, 'command:', command.substring(0, 200));
 
         const streamingInfo = getBashStreamingInfo();
+        if (!streamingInfo) {
+            console.warn(`[Bash] No streaming context available for toolCallId=${toolCallId} — stdout/stderr will not be streamed to frontend`);
+        }
         const context = toolHooksContext.getContext();
         const isSubagentExecution = context?.sessionId?.startsWith('subagent:') === true;
 
+        console.log(`[Bash] Execute started: toolCallId=${toolCallId}, hasStreamingInfo=${!!streamingInfo}, hasContext=${!!context}, timeout=${timeout}`);
+
         const bashAnalysis = await analyzeBashCommand(command, cwd);
+        console.log(`[Bash] Analysis complete: needsPermission=${bashAnalysis.needsPermission}, riskLevel=${bashAnalysis.riskLevel}`);
         if (bashAnalysis.needsPermission) {
             streamingInfo?.onPartUpdate(toolCallId, -1, {
                 state: 'approval-requested',
@@ -264,7 +270,11 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
             if (isRtkPrefixed(effectiveCommand)) {
                 envExtra.RTK_DB_PATH = getRtkDbPath();
             }
+            console.log(`[Bash] Starting foreground command: toolCallId=${toolCallId}, hasOnStream=${!!onStream}, timeout=${timeout}`);
             const result = await runForegroundCommand(effectiveCommand, timeout, onStream, { env: envExtra, autoPromoteMs: AUTO_PROMOTE_MS });
+            const exitInfo = 'exitCode' in result ? `exitCode=${result.exitCode}` : 'promoted';
+            const durInfo = 'durationMs' in result ? `${result.durationMs}ms` : 'N/A';
+            console.log(`[Bash] Command completed: toolCallId=${toolCallId}, ${exitInfo}, duration=${durInfo}`);
 
             // Flush any remaining buffered output
             if (throttleTimeout) {
