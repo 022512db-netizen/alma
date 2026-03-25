@@ -24,6 +24,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Box, Text } from 'ink';
 import chalk from 'chalk';
 import { highlight } from 'cli-highlight';
+import { diffLines } from 'diff';
 import { Pulse } from './Pulse.js';
 import type { Theme } from '../themes/index.js';
 import { visibleWidth } from '../themes/index.js';
@@ -358,44 +359,77 @@ function parseEditArgs(args: string | undefined): {
     return null;
 }
 
-/** Render a colored diff for the Edit tool.
- *  Returns an array of pre-formatted lines (already colored). */
+/** Render a real line-level diff for the Edit tool.
+ *  Uses the `diff` package to compute actual changes, showing
+ *  unchanged context lines, removed lines (-), and added lines (+). */
 function renderEditDiff(oldStr: string, newStr: string, filePath: string, theme: Theme, maxWidth: number, startLine?: number): string[] {
     const lang = langFromPath(filePath);
-    const oldLines = oldStr.split('\n');
-    const newLines = newStr.split('\n');
+
+    // Compute real diff
+    const changes = diffLines(oldStr, newStr);
 
     const removedBg = chalk.bgHex('#3d1f1f');
     const addedBg = chalk.bgHex('#1f3d1f');
     const removedFg = chalk.hex(theme.red);
     const addedFg = chalk.hex(theme.green);
+    const ctxFg = chalk.hex(theme.overlay);
     const dimGutter = chalk.hex(theme.overlay);
-    const lineNumW = Math.max(String((startLine || 1) + Math.max(oldLines.length, newLines.length)).length, 3);
+
+    // Pre-calculate total line count for gutter width
+    const totalLines = (startLine || 1) + oldStr.split('\n').length + newStr.split('\n').length;
+    const lineNumW = Math.max(String(totalLines).length, 3);
+    const maxContentW = maxWidth - lineNumW - 4;
 
     const result: string[] = [];
-    const maxContentW = maxWidth - lineNumW - 4; // gutter + prefix + space + margin
-
-    const formatLine = (prefix: string, line: string, lineNum: string, prefixColor: chalk.Chalk, bgColor: chalk.Chalk): string => {
-        let display = line;
-        if (display.length > maxContentW) display = display.slice(0, maxContentW - 1) + '…';
-        const highlighted = highlightLine(display, lang);
-        const numStr = dimGutter(lineNum.padStart(lineNumW));
-        return numStr + ' ' + prefixColor(prefix) + ' ' + bgColor(highlighted);
-    };
-
     let oldLineNum = startLine || 1;
     let newLineNum = startLine || 1;
 
-    // Show removed lines
-    for (const line of oldLines) {
-        result.push(formatLine('-', line, String(oldLineNum), removedFg, removedBg));
-        oldLineNum++;
-    }
+    const fmtLine = (prefix: string, line: string, num: string, pfxColor: chalk.Chalk, bg: chalk.Chalk): string => {
+        let display = line;
+        if (display.length > maxContentW) display = display.slice(0, maxContentW - 1) + '…';
+        const highlighted = highlightLine(display, lang);
+        return dimGutter(num.padStart(lineNumW)) + ' ' + pfxColor(prefix) + ' ' + bg(highlighted);
+    };
 
-    // Show added lines
-    for (const line of newLines) {
-        result.push(formatLine('+', line, String(newLineNum), addedFg, addedBg));
-        newLineNum++;
+    for (const change of changes) {
+        const lines = change.value.replace(/\n$/, '').split('\n');
+
+        if (change.removed) {
+            for (const line of lines) {
+                result.push(fmtLine('-', line, String(oldLineNum), removedFg, removedBg));
+                oldLineNum++;
+            }
+        } else if (change.added) {
+            for (const line of lines) {
+                result.push(fmtLine('+', line, String(newLineNum), addedFg, addedBg));
+                newLineNum++;
+            }
+        } else {
+            // Context (unchanged) — show up to 2 lines for context, collapse the rest
+            if (lines.length <= 4) {
+                for (const line of lines) {
+                    result.push(fmtLine(' ', line, String(oldLineNum), ctxFg, ctxFg));
+                    oldLineNum++;
+                    newLineNum++;
+                }
+            } else {
+                // Show first 2 and last 2 context lines, collapse middle
+                for (let j = 0; j < 2; j++) {
+                    result.push(fmtLine(' ', lines[j], String(oldLineNum), ctxFg, ctxFg));
+                    oldLineNum++;
+                    newLineNum++;
+                }
+                const skipped = lines.length - 4;
+                result.push(dimGutter(' '.repeat(lineNumW) + '   ⋮ ' + `${skipped} unchanged lines`));
+                oldLineNum += skipped;
+                newLineNum += skipped;
+                for (let j = lines.length - 2; j < lines.length; j++) {
+                    result.push(fmtLine(' ', lines[j], String(oldLineNum), ctxFg, ctxFg));
+                    oldLineNum++;
+                    newLineNum++;
+                }
+            }
+        }
     }
 
     return result;
