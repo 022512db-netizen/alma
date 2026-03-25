@@ -1,4 +1,8 @@
 import { streamText, stepCountIs, readUIMessageStream, type LanguageModel, type UIMessage } from 'ai';
+
+// Must match the value in server.ts — duplicated here to avoid circular imports
+const MAX_AUTONOMOUS_TOOL_STEPS = 100;
+
 import type { SubagentType, TaskRecord } from './taskManager';
 import { updateTaskResult, updateTaskStatus, appendTaskMessage, updateLastTaskMessage, flushLastTaskMessage } from './taskManager';
 import { builtInTools } from './builtInTools';
@@ -1334,7 +1338,7 @@ export async function executeAgent(
     result: string;
     error?: string;
 }> {
-    const { maxSteps = 50, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
+    const { maxSteps = MAX_AUTONOMOUS_TOOL_STEPS, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
 
     if (task.subagentType === 'coder') {
         const strategy = await resolveCoderExecutionStrategy(task);
