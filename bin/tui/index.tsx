@@ -27,11 +27,10 @@ declare const __APP_VERSION__: string;
 const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0-dev';
 
 /**
- * Spawn the headless server as a background child process.
- * Does NOT block — the TUI renders immediately while the server boots.
- * The TUI's WebSocket reconnect logic will connect once the server is ready.
+ * Spawn the headless server and wait for it to be ready.
+ * Resolves once the server sends IPC with the actual port.
  */
-function startServerProcess(): ChildProcess {
+async function startServer(): Promise<ChildProcess> {
     const __filename = fileURLToPath(import.meta.url);
     const __dirname = path.dirname(__filename);
     const serverPath = path.join(__dirname, 'server.mjs');
@@ -40,33 +39,49 @@ function startServerProcess(): ChildProcess {
         throw new Error(`server.mjs not found at ${serverPath}\n` + '  Run "pnpm build:server" first to build the headless server.');
     }
 
-    // Server requires Node.js (better-sqlite3 doesn't support Bun),
-    // so always fork with 'node' regardless of current runtime.
-    const child = fork(serverPath, [], {
-        execPath: 'node',
-        stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-        env: { ...process.env, ALMA_HEADLESS: '1' },
-    });
+    return new Promise<ChildProcess>((resolve, reject) => {
+        const child = fork(serverPath, [], {
+            execPath: 'node',
+            stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+            env: { ...process.env, ALMA_HEADLESS: '1' },
+        });
 
-    // If server sends its port, update the API URL for the TUI
-    child.on('message', (msg: { type?: string; port?: number }) => {
-        if (msg?.type === 'server-ready' && msg.port) {
-            process.env.ALMA_API_URL = `http://localhost:${msg.port}`;
-        }
-    });
+        const timeout = setTimeout(() => {
+            child.kill();
+            reject(new Error('Server startup timed out after 15s'));
+        }, 15_000);
 
-    // Log fatal errors to stderr (only on crash)
-    let stderrBuf = '';
-    child.stderr?.on('data', (data: Buffer) => {
-        stderrBuf += data.toString();
-    });
-    child.on('exit', code => {
-        if (code !== null && code !== 0 && stderrBuf) {
-            process.stderr.write(chalk.red(stderrBuf));
-        }
-    });
+        child.on('message', (msg: { type?: string; port?: number }) => {
+            if (msg?.type === 'server-ready' && msg.port) {
+                clearTimeout(timeout);
+                process.env.ALMA_API_URL = `http://localhost:${msg.port}`;
+                resolve(child);
+            }
+        });
 
-    return child;
+        child.on('error', err => {
+            clearTimeout(timeout);
+            reject(err);
+        });
+
+        child.on('exit', code => {
+            clearTimeout(timeout);
+            if (code !== null && code !== 0) {
+                reject(new Error(`Server exited with code ${code}`));
+            }
+        });
+
+        // Capture stderr for error reporting on crash
+        let stderrBuf = '';
+        child.stderr?.on('data', (data: Buffer) => {
+            stderrBuf += data.toString();
+        });
+        child.on('exit', code => {
+            if (code !== null && code !== 0 && stderrBuf) {
+                process.stderr.write(chalk.red(stderrBuf));
+            }
+        });
+    });
 }
 
 async function main() {
@@ -84,13 +99,15 @@ async function main() {
     const backendAvailable = await api.ping();
 
     if (!backendAvailable && !noServe) {
-        // No backend found — start headless server in background (don't block TUI)
+        // No backend found — start headless server and wait until it's listening
+        process.stderr.write(chalk.dim('  Starting server...\n'));
         try {
-            serverChild = startServerProcess();
+            serverChild = await startServer();
+            process.stderr.write(chalk.green('✓') + chalk.dim(` Server ready at ${process.env.ALMA_API_URL}\n`));
         } catch (err: unknown) {
-            // Non-fatal: TUI will show "connecting..." state and retry
             const message = err instanceof Error ? err.message : String(err);
-            process.stderr.write(chalk.red('x') + chalk.dim(` Failed to start server: ${message}\n`));
+            console.error(chalk.red('x') + chalk.dim(` Failed to start server: ${message}`));
+            process.exit(1);
         }
     } else if (!backendAvailable && noServe) {
         // User explicitly disabled auto-start

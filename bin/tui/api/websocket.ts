@@ -221,7 +221,7 @@ export class AlmaWebSocket extends EventEmitter {
                     this.ws = null;
                     this.emit('stream', { type: 'disconnected' } as StreamEvent);
                     if (!this.intentionalClose) {
-                        this.reconnectTimer = setTimeout(() => this.connect(), 2000);
+                        this.reconnectTimer = setTimeout(() => this.connect(), 500);
                     }
                 });
 
@@ -232,7 +232,7 @@ export class AlmaWebSocket extends EventEmitter {
             .catch(() => {
                 // Failed to create WebSocket — schedule reconnect
                 if (!this.intentionalClose) {
-                    this.reconnectTimer = setTimeout(() => this.connect(), 2000);
+                    this.reconnectTimer = setTimeout(() => this.connect(), 500);
                 }
             });
     }

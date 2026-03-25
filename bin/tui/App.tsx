@@ -100,7 +100,7 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
         setModel,
         isConnected,
     } = useChat();
-    const { models, defaultModel } = useModels();
+    const { models, defaultModel } = useModels(isConnected);
     const { threads, refresh: refreshThreads } = useThreads();
 
     // Terminal resize
