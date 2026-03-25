@@ -14056,6 +14056,13 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     let firstTokenTimestamp: number | null = null;
                     let lastStreamTimestamp: number | null = null;
 
+                    // Throttle DB writes during streaming to avoid blocking the event loop.
+                    // Delta broadcasts happen immediately; DB persistence is deferred.
+                    const STREAMING_DB_WRITE_INTERVAL_MS = 300;
+                    let lastStreamingDbWriteTime = 0;
+                    let pendingStreamingDbWrite: (() => void) | null = null;
+                    let streamingDbWriteTimer: ReturnType<typeof setTimeout> | null = null;
+
                     // Cache active path to avoid repeated database queries during streaming
                     // Refresh periodically to detect version switches
                     let cachedActivePath: string[] = [];
@@ -14245,29 +14252,18 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             // DEBUG: Check for duplicate toolCallIds before storing (only logs if duplicates found)
                             debugCheckDuplicateToolCallIds('STREAM_UPDATE_BEFORE_STORE', uiMessage);
 
-                            // STREAMING UPDATE: Write to DB first, then send delta
-                            // Truncate tool outputs to prevent OOM when loading thread later
-                            databaseService.addMessage(threadId, truncateMessageForStorage(uiMessage), insertOptions);
-
-                            // Update reasoning duration if needed
+                            // Track reasoning state (doesn't need DB)
                             const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
-                            if (!isReasoning && prevIsReasoning) {
-                                const dbMsgId = `${threadId}--${uiMessageId}`;
-                                const msg = databaseService.getMessageById(dbMsgId);
-                                if (msg) {
-                                    const createdAt = new Date(msg.timestamp);
-                                    databaseService.updateMessageMetadata(msg.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 });
-                                }
-                            }
+                            const reasoningJustEnded = !isReasoning && prevIsReasoning;
                             prevIsReasoning = isReasoning;
 
-                            // Check if message is still in active path (user may have switched versions)
-                            // Use cached activePath with 500ms refresh to reduce DB queries
+                            // STREAMING UPDATE: Compute and broadcast deltas FIRST (non-blocking)
+                            // This decouples the UI update from the synchronous SQLite write,
+                            // eliminating the biggest source of streaming jank.
                             const currentActivePath = refreshActivePath();
                             const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
 
                             if (isInActivePath) {
-                                // Compute and send deltas
                                 const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
 
                                 if (deltas.length > 0) {
@@ -14277,6 +14273,46 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                                         deltas,
                                     };
                                     this.broadcastThreadSync('message_delta', deltaPayload);
+                                }
+                            }
+
+                            // Throttle DB writes: persist at most once per STREAMING_DB_WRITE_INTERVAL_MS.
+                            // The latest uiMessage is always captured so the final state is never lost.
+                            const now = Date.now();
+                            const doDbWrite = () => {
+                                databaseService.addMessage(threadId, truncateMessageForStorage(uiMessage), insertOptions);
+                                lastStreamingDbWriteTime = Date.now();
+                                pendingStreamingDbWrite = null;
+
+                                // Update reasoning duration if reasoning just ended
+                                if (reasoningJustEnded) {
+                                    const dbMsgId = `${threadId}--${uiMessageId}`;
+                                    const msg = databaseService.getMessageById(dbMsgId);
+                                    if (msg) {
+                                        const createdAt = new Date(msg.timestamp);
+                                        databaseService.updateMessageMetadata(msg.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 });
+                                    }
+                                }
+                            };
+
+                            if (reasoningJustEnded || now - lastStreamingDbWriteTime >= STREAMING_DB_WRITE_INTERVAL_MS) {
+                                // Write immediately: either interval elapsed or reasoning state transition needs DB
+                                if (streamingDbWriteTimer) {
+                                    clearTimeout(streamingDbWriteTimer);
+                                    streamingDbWriteTimer = null;
+                                }
+                                doDbWrite();
+                            } else {
+                                // Defer write — schedule if not already scheduled
+                                pendingStreamingDbWrite = doDbWrite;
+                                if (!streamingDbWriteTimer) {
+                                    const remaining = STREAMING_DB_WRITE_INTERVAL_MS - (now - lastStreamingDbWriteTime);
+                                    streamingDbWriteTimer = setTimeout(() => {
+                                        streamingDbWriteTimer = null;
+                                        if (pendingStreamingDbWrite) {
+                                            pendingStreamingDbWrite();
+                                        }
+                                    }, remaining);
                                 }
                             }
                         } else {
@@ -14320,6 +14356,16 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                         }
                     }
 
+                    // Flush any pending throttled DB write so the final message state is persisted
+                    if (streamingDbWriteTimer) {
+                        clearTimeout(streamingDbWriteTimer);
+                        streamingDbWriteTimer = null;
+                    }
+                    if (pendingStreamingDbWrite) {
+                        pendingStreamingDbWrite();
+                        pendingStreamingDbWrite = null;
+                    }
+
                     // Clear watchdog timer now that stream is complete
                     clearTimeout(watchdogTimer);
                     console.log(`[Stream] Generation stream completed for thread: ${threadId}, iterations: ${streamLoopIterationCount}`);
@@ -14333,6 +14379,11 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     // Skip post-generation processing if aborted
                     if (abortController.signal.aborted) {
                         console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
+                        // Clean up streaming DB write timer
+                        if (streamingDbWriteTimer) {
+                            clearTimeout(streamingDbWriteTimer);
+                            streamingDbWriteTimer = null;
+                        }
                         // Clean up delta tracking (use uiMessageId for consistency)
                         streamingDeltaTracker.cleanup(uiMessageId);
                         // Clean up is already done in stopGeneration(), just return
