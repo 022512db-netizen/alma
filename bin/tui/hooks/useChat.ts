@@ -11,7 +11,7 @@ import { homedir } from 'os';
 import { AlmaWebSocket, type StreamEvent, type ProgressData } from '../api/websocket.js';
 import { api } from '../api/client.js';
 import type { ChatMessage, MessagePart } from '../components/MessageBubble.js';
-import type { ToolCallData } from '../components/ToolCall.js';
+import type { ToolCallData, SubagentToolPart } from '../components/ToolCall.js';
 
 const HISTORY_FILE = join(homedir(), '.config', 'alma', 'input-history.txt');
 const MAX_HISTORY = 100;
@@ -104,6 +104,120 @@ function updateLastActiveTool(parts: MessagePart[], updater: (t: ToolCallData) =
     return parts;
 }
 
+// ── Subagent accumulator ─────────────────────────────────────────
+
+interface SubagentRawPart {
+    type: string;
+    text?: string;
+    toolName?: string;
+    toolCallId?: string;
+    state?: string;
+    input?: Record<string, string>;
+}
+
+interface SubagentAcc {
+    parentToolCallId?: string;
+    parts: SubagentRawPart[];
+    isStreaming: boolean;
+}
+
+/** Apply a single delta to the subagent accumulator's parts array */
+function applySubagentDelta(acc: SubagentAcc, delta: Record<string, unknown>): void {
+    const type = delta.type as string;
+    switch (type) {
+        case 'part_add': {
+            const part = delta.part as Record<string, unknown>;
+            if (!part) break;
+            acc.parts.push({
+                type: (part.type as string) || 'text',
+                text: (part.text as string) || '',
+                toolName: part.toolName as string | undefined,
+                toolCallId: part.toolCallId as string | undefined,
+                state: part.state as string | undefined,
+                input: part.args ? { ...(part.args as Record<string, string>) } : undefined,
+            });
+            break;
+        }
+        case 'text_append': {
+            const idx = delta.partIndex as number;
+            const part = acc.parts[idx];
+            if (part && (part.type === 'text' || part.type === 'reasoning')) {
+                part.text = (part.text || '') + (delta.text as string);
+            }
+            break;
+        }
+        case 'tool_input_append': {
+            const idx = delta.partIndex as number;
+            const part = acc.parts[idx];
+            if (part) {
+                if (!part.input) part.input = {};
+                const key = delta.inputKey as string;
+                part.input[key] = (part.input[key] || '') + (delta.text as string);
+            }
+            break;
+        }
+        case 'tool_output_set': {
+            const idx = delta.partIndex as number;
+            const part = acc.parts[idx];
+            if (part) {
+                part.state = delta.state as string;
+            }
+            break;
+        }
+        case 'part_update': {
+            let idx = delta.partIndex as number;
+            if (idx === -1 && delta.toolCallId) {
+                idx = acc.parts.findIndex(p => p.toolCallId === (delta.toolCallId as string));
+            }
+            if (idx >= 0 && idx < acc.parts.length) {
+                const part = acc.parts[idx];
+                const updates = delta.updates as Record<string, unknown>;
+                if (updates) {
+                    if (updates.state) part.state = updates.state as string;
+                    if (updates.toolName) part.toolName = updates.toolName as string;
+                }
+            }
+            break;
+        }
+    }
+}
+
+/** Convert accumulated subagent parts to ToolCallData fields */
+function subagentAccToToolData(acc: SubagentAcc): {
+    subagentText?: string;
+    subagentTools?: SubagentToolPart[];
+    subagentStreaming: boolean;
+} {
+    const tools: SubagentToolPart[] = [];
+    let text = '';
+
+    for (const part of acc.parts) {
+        if (part.type === 'text' || part.type === 'reasoning') {
+            if (part.text) text += part.text;
+        } else if (part.type.startsWith('tool')) {
+            const rawState = part.state || '';
+            const state: ToolCallData['state'] =
+                rawState === 'done' || rawState === 'result' || rawState === 'output-available'
+                    ? 'done'
+                    : rawState === 'error' || rawState === 'output-error' || rawState === 'output-denied'
+                      ? 'error'
+                      : 'running';
+            tools.push({
+                toolName: part.toolName || part.type.replace(/^tool-/, ''),
+                toolCallId: part.toolCallId || '',
+                state,
+                args: part.input ? JSON.stringify(part.input) : undefined,
+            });
+        }
+    }
+
+    return {
+        subagentText: text || undefined,
+        subagentTools: tools.length > 0 ? tools : undefined,
+        subagentStreaming: acc.isStreaming,
+    };
+}
+
 export function useChat() {
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [isGenerating, setIsGenerating] = useState(false);
@@ -111,10 +225,47 @@ export function useChat() {
     const [tokenCount, setTokenCount] = useState(0);
     const [progress, setProgress] = useState<ProgressStatus>({});
     const [pendingMessages, setPendingMessages] = useState<PendingMessage[]>([]);
+    const [connected, setConnected] = useState(false);
     const wsRef = useRef<AlmaWebSocket | null>(null);
     const streamingMsgRef = useRef<string | null>(null);
     const defaultModelRef = useRef<string>('');
     const threadIdRef = useRef<string | null>(null);
+    const subagentMapRef = useRef<Map<string, SubagentAcc>>(new Map());
+
+    // ── Streaming throttle ──────────────────────────────────────
+    // Buffer high-frequency deltas and flush at ~20fps to reduce terminal flickering.
+    // Without this, every token (10-50/sec) triggers a full React tree re-render.
+    const STREAM_FLUSH_MS = 50;
+    const textBuf = useRef('');
+    const reasoningBuf = useRef('');
+    const tokenBuf = useRef(0);
+    const flushTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+    const flushDeltas = useCallback(() => {
+        const text = textBuf.current;
+        const reasoning = reasoningBuf.current;
+        const tokens = tokenBuf.current;
+        if (!text && !reasoning && tokens === 0) return;
+
+        textBuf.current = '';
+        reasoningBuf.current = '';
+        tokenBuf.current = 0;
+
+        const msgId = streamingMsgRef.current;
+        if (!msgId) return;
+
+        setMessages(prev =>
+            prev.map(m => {
+                if (m.id !== msgId) return m;
+                let updated = m;
+                if (text) updated = { ...updated, parts: appendText(updated.parts, text) };
+                if (reasoning) updated = { ...updated, thinking: (updated.thinking || '') + reasoning };
+                return updated;
+            })
+        );
+
+        if (tokens > 0) setTokenCount(c => c + tokens);
+    }, []);
 
     useEffect(() => {
         threadIdRef.current = currentThreadId;
@@ -189,27 +340,60 @@ export function useChat() {
         wsRef.current = ws;
         ws.connect();
 
+        // Start throttle timer for buffered streaming deltas
+        flushTimer.current = setInterval(flushDeltas, STREAM_FLUSH_MS);
+
         api.getDefaultModel().then(m => {
             if (m) defaultModelRef.current = m;
         });
 
+        /** Sync subagent content to the parent Task tool in messages state */
+        const syncSubagent = (taskId: string) => {
+            const acc = subagentMapRef.current.get(taskId);
+            if (!acc) return;
+            const msgId = streamingMsgRef.current;
+            if (!msgId) return;
+
+            const data = subagentAccToToolData(acc);
+
+            setMessages(prev =>
+                prev.map(m => {
+                    if (m.id !== msgId) return m;
+                    let matched = false;
+                    const newParts = m.parts.map(p => {
+                        if (matched || p.type !== 'tool' || p.tool.toolName !== 'Task') return p;
+                        // Match by parentToolCallId if available, otherwise match any running Task
+                        if (acc.parentToolCallId && p.tool.toolCallId !== acc.parentToolCallId) return p;
+                        if (!acc.parentToolCallId && p.tool.state !== 'running' && p.tool.state !== 'pending') return p;
+                        matched = true;
+                        return { ...p, tool: { ...p.tool, ...data } };
+                    });
+                    return matched ? { ...m, parts: newParts } : m;
+                })
+            );
+        };
+
         ws.on('stream', (event: StreamEvent) => {
             switch (event.type) {
+                case 'connected':
+                    setConnected(true);
+                    break;
+                case 'disconnected':
+                    setConnected(false);
+                    break;
                 case 'text_delta': {
                     const delta = event.data as string;
-                    const msgId = streamingMsgRef.current;
-                    if (msgId) {
-                        setMessages(prev => prev.map(m => (m.id === msgId ? { ...m, parts: appendText(m.parts, delta) } : m)));
-                        setTokenCount(c => c + 1);
+                    if (streamingMsgRef.current) {
+                        textBuf.current += delta;
+                        tokenBuf.current += 1;
                     }
                     break;
                 }
 
                 case 'reasoning_delta': {
                     const delta = event.data as string;
-                    const msgId = streamingMsgRef.current;
-                    if (msgId) {
-                        setMessages(prev => prev.map(m => (m.id === msgId ? { ...m, thinking: (m.thinking || '') + delta } : m)));
+                    if (streamingMsgRef.current) {
+                        reasoningBuf.current += delta;
                     }
                     break;
                 }
@@ -373,6 +557,79 @@ export function useChat() {
                     break;
                 }
 
+                // ── Subagent streaming events ──
+
+                case 'subagent_added': {
+                    const payload = event.data as {
+                        context: { taskId: string; parentToolCallId?: string };
+                        message?: { parts?: unknown[] };
+                    };
+                    const { context, message } = payload;
+                    const parts: SubagentRawPart[] = [];
+                    if (message?.parts && Array.isArray(message.parts)) {
+                        for (const rp of message.parts) {
+                            const p = rp as Record<string, unknown>;
+                            parts.push({
+                                type: (p.type as string) || 'text',
+                                text: (p.text as string) || '',
+                                toolName: p.toolName as string | undefined,
+                                toolCallId: p.toolCallId as string | undefined,
+                                state: p.state as string | undefined,
+                                input: p.args ? { ...(p.args as Record<string, string>) } : undefined,
+                            });
+                        }
+                    }
+                    subagentMapRef.current.set(context.taskId, {
+                        parentToolCallId: context.parentToolCallId,
+                        parts,
+                        isStreaming: true,
+                    });
+                    syncSubagent(context.taskId);
+                    break;
+                }
+
+                case 'subagent_delta': {
+                    const payload = event.data as {
+                        context: { taskId: string; parentToolCallId?: string };
+                        deltas: Record<string, unknown>[];
+                    };
+                    const { context, deltas } = payload;
+                    let acc = subagentMapRef.current.get(context.taskId);
+                    if (!acc) {
+                        acc = { parentToolCallId: context.parentToolCallId, parts: [], isStreaming: true };
+                        subagentMapRef.current.set(context.taskId, acc);
+                    }
+                    if (context.parentToolCallId && !acc.parentToolCallId) {
+                        acc.parentToolCallId = context.parentToolCallId;
+                    }
+                    if (Array.isArray(deltas)) {
+                        for (const delta of deltas) {
+                            applySubagentDelta(acc, delta);
+                        }
+                    }
+                    syncSubagent(context.taskId);
+                    break;
+                }
+
+                case 'subagent_completed': {
+                    const payload = event.data as {
+                        context: { taskId: string; parentToolCallId?: string };
+                        deltas?: Record<string, unknown>[];
+                    };
+                    const { context, deltas } = payload;
+                    const acc = subagentMapRef.current.get(context.taskId);
+                    if (acc) {
+                        if (Array.isArray(deltas)) {
+                            for (const delta of deltas) {
+                                applySubagentDelta(acc, delta);
+                            }
+                        }
+                        acc.isStreaming = false;
+                        syncSubagent(context.taskId);
+                    }
+                    break;
+                }
+
                 case 'progress': {
                     const d = event.data as ProgressData;
                     setProgress(prev => {
@@ -412,6 +669,7 @@ export function useChat() {
                 }
 
                 case 'done': {
+                    flushDeltas(); // flush remaining buffered text before finalizing
                     const msgId = streamingMsgRef.current;
                     if (msgId) {
                         setMessages(prev => prev.map(m => (m.id === msgId ? { ...m, isStreaming: false } : m)));
@@ -419,11 +677,13 @@ export function useChat() {
                     streamingMsgRef.current = null;
                     setIsGenerating(false);
                     setProgress({});
+                    subagentMapRef.current.clear();
                     processPendingQueue();
                     break;
                 }
 
                 case 'error': {
+                    flushDeltas(); // flush remaining buffered text before error handling
                     const { error } = event.data as { error: string };
                     const msgId = streamingMsgRef.current;
                     if (msgId) {
@@ -450,8 +710,12 @@ export function useChat() {
 
         return () => {
             ws.disconnect();
+            if (flushTimer.current) {
+                clearInterval(flushTimer.current);
+                flushTimer.current = null;
+            }
         };
-    }, [processPendingQueue]);
+    }, [processPendingQueue, flushDeltas]);
 
     const sendMessage = useCallback(
         async (text: string) => {
@@ -548,6 +812,7 @@ export function useChat() {
         setProgress({});
         setPendingMessages([]);
         streamingMsgRef.current = null;
+        subagentMapRef.current.clear();
         wsRef.current?.setActiveThread(null);
     }, []);
 
@@ -619,7 +884,7 @@ export function useChat() {
         loadThread,
         clearMessages,
         setModel,
-        isConnected: wsRef.current?.isConnected() ?? false,
+        isConnected: connected,
     };
 }
 

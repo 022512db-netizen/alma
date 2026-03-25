@@ -171,25 +171,30 @@ export class DatabaseService {
             this.createTables();
             this.ensureGalleryCacheReady();
 
-            // Initialize memory service with the same SQLite connection
-            // Don't let memory service failure block the main database
+            // Initialize memory service and embedding service in background
+            // — don't block server startup, these are not needed to serve requests
+            this.initializeMemoryAndEmbeddings(sqlite);
+        } catch (err) {
+            console.error('Error opening database:', err);
+            throw err;
+        }
+    }
+
+    private initializeMemoryAndEmbeddings(sqlite: Database.Database): void {
+        // Run in background — don't block server startup
+        (async () => {
             try {
                 await memoryService.initialize(sqlite);
             } catch (memoryErr) {
                 console.error('Failed to initialize memory service (sqlite-vec). Memory features will be disabled:', memoryErr);
             }
-
-            // Initialize local embedding service (model download/inference)
             try {
                 const { localEmbeddingService } = await import('./local-embedding-service');
                 localEmbeddingService.initialize();
             } catch (err) {
                 console.error('Failed to initialize local embedding service:', err);
             }
-        } catch (err) {
-            console.error('Error opening database:', err);
-            throw err;
-        }
+        })();
     }
 
     getSqlite(): Database.Database | null {

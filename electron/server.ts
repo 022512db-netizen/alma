@@ -1508,6 +1508,16 @@ export class APIServer {
         this.setupThreadToolBroadcasts();
     }
 
+    /** Get the underlying Express app (for mounting on an external HTTP server). */
+    getExpressApp(): express.Application {
+        return this.app;
+    }
+
+    /** Get the underlying HTTP server (for WebSocket upgrade forwarding). */
+    getHttpServer(): import('http').Server | null {
+        return this.server;
+    }
+
     /**
      * Acquire a lock for settings operations to prevent race conditions.
      * Returns a release function that must be called when done.
@@ -16272,71 +16282,76 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 console.log(`API server started on http://localhost:${this.port}`);
                 this.setupWebSocket();
 
-                // Generate API spec for alma-operator agent (after port is determined)
-                try {
-                    const specPath = generateApiSpec(this.port);
-                    console.log(`[APISpec] Generated at: ${specPath}`);
-                } catch (error) {
-                    console.error('[APISpec] Failed to generate API spec:', error);
-                }
-
-                // Cleanup stale tool states from previous crashes/restarts
-                this.cleanupStaleToolStates();
-
-                // Startup recovery: detect interrupted tasks and resume them
-                // Must run AFTER cleanupStaleToolStates so we can detect "Interrupted (app restarted)" markers
-                this.resetStuckGenerations();
-
-                // Load hashline edit mode setting
-                try {
-                    const hlSettings = databaseService.getSettings();
-                    if (hlSettings?.settingsData) {
-                        const parsed = JSON.parse(hlSettings.settingsData);
-                        const enabled = parsed?.tools?.hashlineEdit === true;
-                        setHashlineEnabled(enabled);
-                        if (enabled) console.log('[Tools] Hashline edit mode enabled');
-                    }
-                } catch (e) {
-                    console.error('[Tools] Failed to load hashline setting:', e);
-                }
-
-                // Start background usage data migration if needed
-                this.startBackgroundUsageMigrationIfNeeded();
-
-                // Start heartbeat self-check
-                this.startHeartbeat();
-
-                // Start Telegram bot if enabled
-                this.initializeTelegramBot();
-
-                // Start Discord bot if enabled
-                this.initializeDiscordBot();
-
-                // Start Feishu bot if enabled
-                this.initializeFeishuBot();
-
-                // Start heartbeat agent service
-                try {
-                    this.initializeHeartbeatService();
-                } catch (e) {
-                    console.error('[HeartbeatService] Init failed:', e);
-                }
-
-                // Start cron job service
-                try {
-                    this.initializeCronService();
-                } catch (e) {
-                    console.error('[CronService] Init failed:', e);
-                }
-
-                // Start thread archiver
-                try {
-                    this.initializeThreadArchiver();
-                } catch (e) {
-                    console.error('[ThreadArchiver] Init failed:', e);
-                }
-
+                // Server is ready to accept requests — resolve immediately.
+                // Post-startup tasks run in the next tick so the resolve
+                // microtask (and IPC 'server-ready') fires without delay.
                 resolve(this.port);
+
+                setImmediate(() => {
+                    // Generate API spec for alma-operator agent (after port is determined)
+                    try {
+                        const specPath = generateApiSpec(this.port);
+                        console.log(`[APISpec] Generated at: ${specPath}`);
+                    } catch (error) {
+                        console.error('[APISpec] Failed to generate API spec:', error);
+                    }
+
+                    // Cleanup stale tool states from previous crashes/restarts
+                    this.cleanupStaleToolStates();
+
+                    // Startup recovery: detect interrupted tasks and resume them
+                    // Must run AFTER cleanupStaleToolStates so we can detect "Interrupted (app restarted)" markers
+                    this.resetStuckGenerations();
+
+                    // Load hashline edit mode setting
+                    try {
+                        const hlSettings = databaseService.getSettings();
+                        if (hlSettings?.settingsData) {
+                            const parsed = JSON.parse(hlSettings.settingsData);
+                            const enabled = parsed?.tools?.hashlineEdit === true;
+                            setHashlineEnabled(enabled);
+                            if (enabled) console.log('[Tools] Hashline edit mode enabled');
+                        }
+                    } catch (e) {
+                        console.error('[Tools] Failed to load hashline setting:', e);
+                    }
+
+                    // Start background usage data migration if needed
+                    this.startBackgroundUsageMigrationIfNeeded();
+
+                    // Start heartbeat self-check
+                    this.startHeartbeat();
+
+                    // Start Telegram bot if enabled
+                    this.initializeTelegramBot();
+
+                    // Start Discord bot if enabled
+                    this.initializeDiscordBot();
+
+                    // Start Feishu bot if enabled
+                    this.initializeFeishuBot();
+
+                    // Start heartbeat agent service
+                    try {
+                        this.initializeHeartbeatService();
+                    } catch (e) {
+                        console.error('[HeartbeatService] Init failed:', e);
+                    }
+
+                    // Start cron job service
+                    try {
+                        this.initializeCronService();
+                    } catch (e) {
+                        console.error('[CronService] Init failed:', e);
+                    }
+
+                    // Start thread archiver
+                    try {
+                        this.initializeThreadArchiver();
+                    } catch (e) {
+                        console.error('[ThreadArchiver] Init failed:', e);
+                    }
+                });
             });
 
             this.server.on('error', (error: NodeJS.ErrnoException) => {

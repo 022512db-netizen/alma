@@ -79,7 +79,7 @@ interface MessageBubbleProps {
 
 const BAR = '\u258E';
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, theme, width }) => {
+export const MessageBubble = React.memo<MessageBubbleProps>(({ message, theme, width }) => {
     const isUser = message.role === 'user';
     const isPending = message.isPending;
     const contentWidth = Math.max(width - 4, 20);
@@ -211,4 +211,4 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, theme, wi
             <Text> </Text>
         </Box>
     );
-};
+});

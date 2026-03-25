@@ -152,6 +152,10 @@ class BrowserManager {
     private window: BrowserWindow | null = null;
 
     async ensureWindow(): Promise<BrowserWindow> {
+        if (process.env.ALMA_HEADLESS === '1') {
+            throw new Error('Browser tools require Electron desktop mode. ' + 'They are not available in headless server mode.');
+        }
+
         await app.whenReady();
 
         if (this.window && !this.window.isDestroyed()) {

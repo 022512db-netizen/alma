@@ -20,6 +20,11 @@ import { useModels } from './hooks/useModels.js';
 import { useThreads } from './hooks/useThreads.js';
 import { themes, themeNames, type Theme } from './themes/index.js';
 
+interface AppProps {
+    version?: string;
+    iconData?: Buffer | null;
+}
+
 type Overlay = 'none' | 'model' | 'session' | 'help';
 
 /** Render progress indicators inline */
@@ -57,7 +62,7 @@ function renderProgress(progress: ProgressStatus, theme: Theme): string | null {
     return parts.join(chalk.hex(theme.overlay)('  |  '));
 }
 
-export const App: React.FC = () => {
+export const App: React.FC<AppProps> = ({ version, iconData }) => {
     const { exit } = useApp();
     const { stdout } = useStdout();
     const [termWidth, setTermWidth] = useState(stdout?.columns || 80);
@@ -497,7 +502,17 @@ export const App: React.FC = () => {
                     {renderOverlay()}
                 </Box>
             ) : (
-                <ChatView messages={chatMessages} theme={theme} width={width} height={chatHeight} scrollOffset={scrollOffset} />
+                <ChatView
+                    messages={chatMessages}
+                    theme={theme}
+                    width={width}
+                    height={chatHeight}
+                    scrollOffset={scrollOffset}
+                    version={version}
+                    modelName={modelDisplay}
+                    isConnected={isConnected}
+                    iconData={iconData}
+                />
             )}
 
             {/* Progress indicators (memory, skills, tools) */}

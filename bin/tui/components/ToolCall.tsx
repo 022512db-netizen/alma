@@ -77,6 +77,13 @@ const useActivityVerb = (toolName: string, active: boolean): string => {
     return verbs[idx % verbs.length];
 };
 
+export interface SubagentToolPart {
+    toolName: string;
+    toolCallId: string;
+    state: ToolCallData['state'];
+    args?: string;
+}
+
 export interface ToolCallData {
     toolName: string;
     toolCallId: string;
@@ -84,6 +91,10 @@ export interface ToolCallData {
     args?: string;
     output?: string;
     expanded?: boolean;
+    // Subagent content (Task tool only)
+    subagentText?: string;
+    subagentTools?: SubagentToolPart[];
+    subagentStreaming?: boolean;
 }
 
 interface ToolCallProps {
@@ -181,6 +192,7 @@ function summariseArgs(toolName: string, args: string | undefined, maxLen: numbe
             else if (parsed.file_path) s = parsed.file_path;
             else if (parsed.pattern) s = `/${parsed.pattern}/` + (parsed.path ? ` ${parsed.path}` : '');
             else if (parsed.query) s = parsed.query;
+            else if (parsed.description) s = parsed.description;
             else if (parsed.path) s = parsed.path;
             else if (parsed.url) s = parsed.url;
             else s = JSON.stringify(parsed);
@@ -435,6 +447,27 @@ function renderEditDiff(oldStr: string, newStr: string, filePath: string, theme:
     return result;
 }
 
+// ── Subagent tool line formatter ─────────────────────────────────
+
+/** Format a subagent tool as a compact one-liner for Task card */
+function formatSubagentToolLine(st: SubagentToolPart, theme: Theme, maxWidth: number): string {
+    const icon =
+        st.state === 'done'
+            ? chalk.hex(theme.green)(STATUS_ICONS.done)
+            : st.state === 'error'
+              ? chalk.hex(theme.red)(STATUS_ICONS.error)
+              : chalk.hex(theme.overlay)(STATUS_ICONS.pending);
+
+    const colorKey = TOOL_COLORS[st.toolName] || 'teal';
+    const nameColor = chalk.hex(theme[colorKey] as string);
+    const nameStr = nameColor.bold(st.toolName);
+
+    const summary = summariseArgs(st.toolName, st.args, Math.floor(maxWidth * 0.5));
+    const summaryStr = summary ? chalk.hex(theme.overlay)(summary) : '';
+
+    return summaryStr ? ` ${icon}  ${nameStr}  ${summaryStr}` : ` ${icon}  ${nameStr}`;
+}
+
 // ── Main Component ──────────────────────────────────────────────
 
 export const ToolCall: React.FC<ToolCallProps> = ({ tool, theme, width = 60, bar }) => {
@@ -533,7 +566,12 @@ const CompactTool: React.FC<CompactProps> = ({ tool, theme, width, accentChalk, 
 
     // Right side: smart result summary
     const maxResultLen = Math.max(12, Math.floor(width * 0.35));
-    const summary = resultSummary(tool.toolName, tool.output, maxResultLen);
+    let summary = resultSummary(tool.toolName, tool.output, maxResultLen);
+    // Override for Task tools: show subagent tool count
+    if (tool.toolName === 'Task' && tool.subagentTools && tool.subagentTools.length > 0) {
+        const count = tool.subagentTools.length;
+        summary = `${count} tool${count !== 1 ? 's' : ''}`;
+    }
     const rightStr = summary ? (isError ? chalk.hex(theme.red)(summary) : dimChalk(summary)) : '';
 
     // Build the line — extra space between icon and name for breathing room
@@ -654,6 +692,79 @@ const CardTool: React.FC<CardProps> = ({ tool, theme, width, accent, accentChalk
         }
         if (hidden > 0) {
             lines.push(row(' ' + dimChalk(`… ${hidden} more lines`)));
+        }
+    } else if (tool.toolName === 'Task' && (tool.subagentTools?.length || tool.subagentText)) {
+        // ── Task tool with subagent content ──
+        // Description
+        if (argsSummary) {
+            lines.push(row(' ' + chalk.hex(theme.text)(argsSummary)));
+        }
+
+        if (tool.subagentTools && tool.subagentTools.length > 0) {
+            if (argsSummary) {
+                lines.push(frameChalk('├' + '╌'.repeat(innerW) + '┤'));
+            }
+
+            const MAX_TOOL_LINES = 6;
+            const tools = tool.subagentTools;
+            const hiddenTools = Math.max(0, tools.length - MAX_TOOL_LINES);
+
+            if (hiddenTools > 0) {
+                lines.push(row(' ' + dimChalk(`… ${hiddenTools} earlier tool${hiddenTools !== 1 ? 's' : ''}`)));
+            }
+
+            const visibleTools = tools.slice(-MAX_TOOL_LINES);
+            for (const st of visibleTools) {
+                lines.push(row(formatSubagentToolLine(st, theme, innerW - 2)));
+            }
+
+            // Last line of streaming text as status hint
+            if (tool.subagentText) {
+                const lastLine = tool.subagentText
+                    .trim()
+                    .split('\n')
+                    .filter(l => l.trim())
+                    .pop();
+                if (lastLine) {
+                    const maxTW = innerW - 4;
+                    const truncated = lastLine.length > maxTW ? lastLine.slice(0, maxTW - 1) + '…' : lastLine;
+                    lines.push(row(' ' + dimChalk(truncated)));
+                }
+            }
+        } else if (tool.subagentText) {
+            // Only text, no tools yet
+            if (argsSummary) {
+                lines.push(frameChalk('├' + '╌'.repeat(innerW) + '┤'));
+            }
+            const textLines = tool.subagentText
+                .trim()
+                .split('\n')
+                .filter(l => l.trim());
+            const lastLines = textLines.slice(-3);
+            const maxTW = innerW - 4;
+            for (const tl of lastLines) {
+                const truncated = tl.length > maxTW ? tl.slice(0, maxTW - 1) + '…' : tl;
+                lines.push(row(' ' + dimChalk(truncated)));
+            }
+        }
+
+        // Output (if completed)
+        if (outputText && (tool.state === 'done' || tool.state === 'error')) {
+            lines.push(frameChalk('├' + '╌'.repeat(innerW) + '┤'));
+            const allOLines = outputText.split('\n');
+            while (allOLines.length > 0 && allOLines[allOLines.length - 1].trim() === '') allOLines.pop();
+            const maxLineWidth = innerW - 2;
+            const oVisible = allOLines.slice(0, 4);
+            for (const ln of oVisible) {
+                let displayLine = ln;
+                if (displayLine.length > maxLineWidth) {
+                    displayLine = displayLine.slice(0, maxLineWidth - 1) + '…';
+                }
+                lines.push(row(' ' + highlightOutputLine(displayLine, theme)));
+            }
+            if (allOLines.length > oVisible.length) {
+                lines.push(row(' ' + dimChalk(`… ${allOLines.length - oVisible.length} more lines`)));
+            }
         }
     } else {
         // ── Default rendering for non-Edit tools ──

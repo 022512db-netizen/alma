@@ -1275,6 +1275,12 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
     inputSchema: zodSchema(webSearchInputSchema),
     outputSchema: zodSchema(webSearchOutputSchema),
     execute: async ({ query, allowed_domains, blocked_domains, max_results = 5, include_markdown = false }, options) => {
+        if (process.env.ALMA_HEADLESS === '1') {
+            throw new Error(
+                'WebSearch requires Electron desktop mode (uses a browser engine for SERP scraping). ' +
+                    'In headless mode, consider using an MCP-based search tool or API-based search provider instead.'
+            );
+        }
         if (!query.trim()) {
             throw new Error('Search query cannot be empty.');
         }

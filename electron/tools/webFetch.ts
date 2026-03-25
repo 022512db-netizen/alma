@@ -417,14 +417,8 @@ export const webFetchTool = tool<z.infer<typeof webFetchInputSchema>, z.infer<ty
         let html: string;
         let contentType: string | null;
 
-        try {
-            // Try Electron BrowserWindow first to get JS-rendered content
-            const result = await fetchWithElectron(url);
-            html = result.html;
-            contentType = result.contentType;
-        } catch (electronError) {
-            console.error('[WebFetch] Electron fetch failed, falling back to network fetch:', electronError);
-            // Fallback to simple fetch if Electron fails
+        if (process.env.ALMA_HEADLESS === '1') {
+            // Headless mode: skip Electron BrowserWindow, use HTTP fetch directly
             const response = await networkFetch(url);
             if (!response.ok) {
                 throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
@@ -434,6 +428,25 @@ export const webFetchTool = tool<z.infer<typeof webFetchInputSchema>, z.infer<ty
             const limited = truncatedBuffer ? buffer.slice(0, max_bytes) : buffer;
             html = new TextDecoder('utf8').decode(limited);
             contentType = response.headers.get('content-type');
+        } else {
+            try {
+                // Try Electron BrowserWindow first to get JS-rendered content
+                const result = await fetchWithElectron(url);
+                html = result.html;
+                contentType = result.contentType;
+            } catch (electronError) {
+                console.error('[WebFetch] Electron fetch failed, falling back to network fetch:', electronError);
+                // Fallback to simple fetch if Electron fails
+                const response = await networkFetch(url);
+                if (!response.ok) {
+                    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
+                }
+                const buffer = await response.arrayBuffer();
+                const truncatedBuffer = buffer.byteLength > max_bytes;
+                const limited = truncatedBuffer ? buffer.slice(0, max_bytes) : buffer;
+                html = new TextDecoder('utf8').decode(limited);
+                contentType = response.headers.get('content-type');
+            }
         }
 
         let markdown = contentType?.toLowerCase().includes('html') ? htmlToMarkdown(html) : html;

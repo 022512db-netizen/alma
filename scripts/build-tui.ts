@@ -8,11 +8,16 @@
  */
 
 import * as esbuild from 'esbuild';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
+
+// Read version from package.json to inject at build time
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const appVersion = pkg.version || '0.0.0';
 
 const result = await esbuild.build({
     entryPoints: [path.join(root, 'bin/tui/index.tsx')],
@@ -24,10 +29,7 @@ const result = await esbuild.build({
     outfile: path.join(root, 'bin/tui.mjs'),
     // Shim require() for CJS deps bundled into ESM (e.g. signal-exit)
     banner: {
-        js: [
-            'import { createRequire as __tui_createRequire } from "module";',
-            'const require = __tui_createRequire(import.meta.url);',
-        ].join('\n'),
+        js: ['import { createRequire as __tui_createRequire } from "module";', 'const require = __tui_createRequire(import.meta.url);'].join('\n'),
     },
     // react-devtools-core is only used when DEV=true, but esbuild
     // statically analyzes the dynamic import and tries to resolve it.
@@ -47,6 +49,10 @@ const result = await esbuild.build({
             },
         },
     ],
+    // Inject constants at build time so we don't need runtime require for package.json
+    define: {
+        __APP_VERSION__: JSON.stringify(appVersion),
+    },
     minify: false, // keep readable for debugging; ~3.5MB is fine
     sourcemap: false,
     logLevel: 'info',

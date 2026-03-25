@@ -347,6 +347,18 @@ function shouldSkipApprovalGlobally(): boolean {
 }
 
 export async function requestToolApproval(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
+    // In headless mode, use ALMA_TOOL_APPROVAL env var to auto-decide
+    if (process.env.ALMA_HEADLESS === '1') {
+        const policy = process.env.ALMA_TOOL_APPROVAL || 'auto';
+        const approved = policy !== 'deny';
+        return {
+            requestId: createRequestId(),
+            approved,
+            reason: approved ? 'approved' : 'rejected',
+            action: approved ? 'allow_once' : 'deny',
+        };
+    }
+
     ensureToolApprovalHandler();
 
     if (shouldSkipApprovalGlobally()) {

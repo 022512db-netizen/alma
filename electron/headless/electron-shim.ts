@@ -1,0 +1,392 @@
+/* eslint-disable @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any, @typescript-eslint/ban-types, prettier/prettier */
+/**
+ * Electron API shim for headless (non-Electron) environments.
+ *
+ * When bundled with esbuild, this module replaces `import { ... } from 'electron'`
+ * so the server can run under plain Node.js without Electron installed.
+ *
+ * Only the APIs actually used by the server dependency tree are shimmed.
+ */
+
+import os from 'node:os';
+import path from 'node:path';
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function getDefaultUserDataPath(): string {
+    if (process.env.ALMA_DATA_DIR) return process.env.ALMA_DATA_DIR;
+    switch (process.platform) {
+        case 'darwin':
+            return path.join(os.homedir(), 'Library', 'Application Support', 'alma');
+        case 'win32':
+            return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'alma');
+        default:
+            // Linux / FreeBSD — follow XDG
+            return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'alma');
+    }
+}
+
+// ---------------------------------------------------------------------------
+// app
+// ---------------------------------------------------------------------------
+
+export const app = {
+    getPath(name: string): string {
+        switch (name) {
+            case 'userData':
+                return getDefaultUserDataPath();
+            case 'home':
+                return os.homedir();
+            case 'appData':
+                return process.env.APPDATA || path.join(os.homedir(), '.config');
+            case 'exe':
+                return process.execPath;
+            case 'temp':
+                return os.tmpdir();
+            case 'documents':
+                return path.join(os.homedir(), 'Documents');
+            case 'downloads':
+                return path.join(os.homedir(), 'Downloads');
+            default:
+                return process.cwd();
+        }
+    },
+    getAppPath(): string {
+        return process.env.ALMA_APP_PATH || process.cwd();
+    },
+    getName(): string {
+        return 'alma';
+    },
+    getVersion(): string {
+        return process.env.ALMA_VERSION || '0.0.0-headless';
+    },
+    isPackaged: false,
+    isReady(): boolean {
+        return true;
+    },
+    whenReady(): Promise<void> {
+        return Promise.resolve();
+    },
+    quit(): void {
+        process.exit(0);
+    },
+    on(_event: string, _handler: (...args: any[]) => void) {
+        return app;
+    },
+    once(_event: string, _handler: (...args: any[]) => void) {
+        return app;
+    },
+    removeListener(_event: string, _handler: (...args: any[]) => void) {
+        return app;
+    },
+    requestSingleInstanceLock(): boolean {
+        return true;
+    },
+    setLoginItemSettings(): void {},
+    getLoginItemSettings() {
+        return { openAtLogin: false };
+    },
+    commandLine: {
+        appendSwitch(_key: string, _value?: string) {},
+    },
+};
+
+// ---------------------------------------------------------------------------
+// BrowserWindow
+// ---------------------------------------------------------------------------
+
+class BrowserWindowShim {
+    static _instances: BrowserWindowShim[] = [];
+    id = 0;
+    webContents = {
+        send(_channel: string, ..._args: any[]) {},
+        on(_event: string, _handler: (...args: any[]) => void) { return this; },
+        session: {
+            webRequest: {
+                onBeforeSendHeaders(_filter: any, _handler: any) {},
+                onHeadersReceived(_filter: any, _handler: any) {},
+            },
+            setProxy: async () => {},
+        },
+    };
+
+    constructor(_opts?: any) {
+        // Don't throw — some code paths construct BrowserWindow defensively
+        console.warn('[headless] BrowserWindow created in headless mode — no GUI available');
+    }
+
+    static getAllWindows(): BrowserWindowShim[] {
+        return [];
+    }
+
+    static getFocusedWindow(): BrowserWindowShim | null {
+        return null;
+    }
+
+    static fromWebContents(_wc: any): BrowserWindowShim | null {
+        return null;
+    }
+
+    loadURL(_url: string) { return Promise.resolve(); }
+    loadFile(_path: string) { return Promise.resolve(); }
+    show() {}
+    hide() {}
+    close() {}
+    destroy() {}
+    isDestroyed() { return true; }
+    isVisible() { return false; }
+    setTitle(_t: string) {}
+    getTitle() { return ''; }
+    getBounds() { return { x: 0, y: 0, width: 0, height: 0 }; }
+    setBounds(_b: any) {}
+    on(_event: string, _handler: (...args: any[]) => void) { return this; }
+    once(_event: string, _handler: (...args: any[]) => void) { return this; }
+    removeListener(_event: string, _handler: (...args: any[]) => void) { return this; }
+}
+
+export const BrowserWindow = BrowserWindowShim as any;
+
+// ---------------------------------------------------------------------------
+// ipcMain
+// ---------------------------------------------------------------------------
+
+const ipcHandlers = new Map<string, Function>();
+
+export const ipcMain = {
+    handle(channel: string, handler: Function) {
+        ipcHandlers.set(channel, handler);
+    },
+    handleOnce(channel: string, handler: Function) {
+        ipcHandlers.set(channel, handler);
+    },
+    removeHandler(channel: string) {
+        ipcHandlers.delete(channel);
+    },
+    on(_channel: string, _handler: Function) {
+        return ipcMain;
+    },
+    once(_channel: string, _handler: Function) {
+        return ipcMain;
+    },
+    removeListener(_channel: string, _handler: Function) {
+        return ipcMain;
+    },
+    removeAllListeners(_channel?: string) {
+        return ipcMain;
+    },
+};
+
+// ---------------------------------------------------------------------------
+// safeStorage
+// ---------------------------------------------------------------------------
+
+export const safeStorage = {
+    isEncryptionAvailable(): boolean {
+        return false;
+    },
+    encryptString(plainText: string): Buffer {
+        // Fallback: base64 encode (NOT secure — used only when safeStorage unavailable)
+        return Buffer.from(plainText, 'utf-8');
+    },
+    decryptString(encrypted: Buffer): string {
+        return encrypted.toString('utf-8');
+    },
+};
+
+// ---------------------------------------------------------------------------
+// shell
+// ---------------------------------------------------------------------------
+
+export const shell = {
+    async openExternal(url: string): Promise<void> {
+        console.log(`[headless] openExternal: ${url}`);
+    },
+    async openPath(path: string): Promise<string> {
+        console.log(`[headless] openPath: ${path}`);
+        return '';
+    },
+    showItemInFolder(fullPath: string): void {
+        console.log(`[headless] showItemInFolder: ${fullPath}`);
+    },
+    async trashItem(path: string): Promise<void> {
+        console.log(`[headless] trashItem: ${path}`);
+    },
+};
+
+// ---------------------------------------------------------------------------
+// net
+// ---------------------------------------------------------------------------
+
+export const net = {
+    fetch: globalThis.fetch.bind(globalThis),
+    isOnline(): boolean {
+        return true;
+    },
+};
+
+// ---------------------------------------------------------------------------
+// session
+// ---------------------------------------------------------------------------
+
+const noopWebRequest = {
+    onBeforeSendHeaders(_filter: any, _handler?: any) {},
+    onHeadersReceived(_filter: any, _handler?: any) {},
+    onBeforeRequest(_filter: any, _handler?: any) {},
+};
+
+export const session = {
+    defaultSession: {
+        webRequest: noopWebRequest,
+        setProxy: async (_config: any) => {},
+        resolveProxy: async (_url: string) => 'DIRECT',
+        clearCache: async () => {},
+        clearStorageData: async () => {},
+        cookies: {
+            get: async () => [],
+            set: async () => {},
+            remove: async () => {},
+        },
+    },
+    fromPartition(_partition: string) {
+        return session.defaultSession;
+    },
+};
+
+// ---------------------------------------------------------------------------
+// clipboard
+// ---------------------------------------------------------------------------
+
+export const clipboard = {
+    readText(): string { return ''; },
+    writeText(_text: string): void {},
+    readHTML(): string { return ''; },
+    writeHTML(_html: string): void {},
+    readImage(): any { return null; },
+    writeImage(_image: any): void {},
+    clear(): void {},
+};
+
+// ---------------------------------------------------------------------------
+// dialog
+// ---------------------------------------------------------------------------
+
+export const dialog = {
+    async showOpenDialog(_opts?: any): Promise<{ canceled: boolean; filePaths: string[] }> {
+        return { canceled: true, filePaths: [] };
+    },
+    async showSaveDialog(_opts?: any): Promise<{ canceled: boolean; filePath?: string }> {
+        return { canceled: true };
+    },
+    async showMessageBox(_opts?: any): Promise<{ response: number }> {
+        return { response: 0 };
+    },
+    showErrorBox(title: string, content: string): void {
+        console.error(`[headless] Error: ${title}\n${content}`);
+    },
+};
+
+// ---------------------------------------------------------------------------
+// nativeImage
+// ---------------------------------------------------------------------------
+
+export const nativeImage = {
+    createEmpty() {
+        return { isEmpty: () => true, toDataURL: () => '', toPNG: () => Buffer.alloc(0) };
+    },
+    createFromPath(_path: string) {
+        return nativeImage.createEmpty();
+    },
+    createFromBuffer(_buffer: Buffer) {
+        return nativeImage.createEmpty();
+    },
+};
+
+// ---------------------------------------------------------------------------
+// Other no-op exports
+// ---------------------------------------------------------------------------
+
+export const globalShortcut = {
+    register(_accelerator: string, _callback: () => void): boolean { return false; },
+    unregister(_accelerator: string): void {},
+    unregisterAll(): void {},
+    isRegistered(_accelerator: string): boolean { return false; },
+};
+
+export const systemPreferences = {
+    getMediaAccessStatus(_mediaType: string): string { return 'granted'; },
+    askForMediaAccess: async (_mediaType: string): Promise<boolean> => true,
+    getColor(_color: string): string { return '#000000'; },
+    getAccentColor(): string { return '0000ff'; },
+};
+
+export const Menu = {
+    buildFromTemplate(_template: any[]): any { return {}; },
+    setApplicationMenu(_menu: any): void {},
+    getApplicationMenu(): any { return null; },
+};
+
+export const Tray = class {
+    constructor(_image: any) {}
+    setToolTip(_tooltip: string) {}
+    setContextMenu(_menu: any) {}
+    on(_event: string, _handler: (...args: any[]) => void) { return this; }
+    destroy() {}
+};
+
+export const screen = {
+    getPrimaryDisplay() {
+        return { workAreaSize: { width: 1920, height: 1080 }, scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
+    },
+    getAllDisplays() {
+        return [screen.getPrimaryDisplay()];
+    },
+};
+
+export const powerMonitor = {
+    on(_event: string, _handler: () => void) { return powerMonitor; },
+    removeListener(_event: string, _handler: () => void) { return powerMonitor; },
+    getSystemIdleTime(): number { return 0; },
+    getSystemIdleState(_threshold: number): string { return 'active'; },
+};
+
+export const ipcRenderer = {
+    on(_channel: string, _handler: Function) { return ipcRenderer; },
+    once(_channel: string, _handler: Function) { return ipcRenderer; },
+    send(_channel: string, ..._args: any[]) {},
+    invoke: async (_channel: string, ..._args: any[]): Promise<any> => undefined,
+    removeListener(_channel: string, _handler: Function) { return ipcRenderer; },
+    removeAllListeners(_channel: string) { return ipcRenderer; },
+};
+
+export const contextBridge = {
+    exposeInMainWorld(_apiKey: string, _api: any) {},
+};
+
+export const webUtils = {
+    getPathForFile(_file: File): string { return ''; },
+};
+
+// Default export for `import electron from 'electron'` style
+export default {
+    app,
+    BrowserWindow,
+    ipcMain,
+    ipcRenderer,
+    safeStorage,
+    shell,
+    net,
+    session,
+    clipboard,
+    dialog,
+    nativeImage,
+    globalShortcut,
+    systemPreferences,
+    Menu,
+    Tray,
+    screen,
+    powerMonitor,
+    contextBridge,
+    webUtils,
+};

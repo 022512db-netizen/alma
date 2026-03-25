@@ -1,0 +1,110 @@
+#!/usr/bin/env tsx
+/**
+ * Build the headless server into a single bundled ESM file (bin/server.mjs)
+ * so Alma can run without Electron on headless Linux servers.
+ *
+ * Usage: pnpm build:server
+ *
+ * The bundle replaces `import { ... } from 'electron'` with a lightweight
+ * shim that provides mock/fallback implementations for all Electron APIs
+ * used by the server. Native modules (better-sqlite3, node-pty, etc.) are
+ * kept external and loaded at runtime from node_modules.
+ */
+
+import * as esbuild from 'esbuild';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(__dirname, '..');
+
+const result = await esbuild.build({
+    entryPoints: [path.join(root, 'electron/headless/server-entry.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node18',
+    outfile: path.join(root, 'bin/server.mjs'),
+
+    // Shim require(), __dirname, __filename for CJS deps bundled into ESM
+    banner: {
+        js: [
+            'import { createRequire as __server_createRequire } from "module";',
+            'import { fileURLToPath as __server_fileURLToPath } from "url";',
+            'import { dirname as __server_dirname } from "path";',
+            'const require = __server_createRequire(import.meta.url);',
+            'var __filename = __server_fileURLToPath(import.meta.url);',
+            'var __dirname = __server_dirname(__filename);',
+        ].join('\n'),
+    },
+
+    // Replace electron and sentry with our headless shims
+    alias: {
+        electron: path.join(root, 'electron/headless/electron-shim.ts'),
+        '@sentry/electron/main': path.join(root, 'electron/headless/sentry-shim.ts'),
+    },
+
+    // Native modules and heavy optional deps must stay external —
+    // they're loaded from node_modules at runtime
+    external: [
+        // Native modules (compiled C++ addons)
+        'better-sqlite3',
+        'node-pty',
+        'bufferutil',
+        'utf-8-validate',
+        '@fugood/whisper.node',
+        'jieba-wasm',
+
+        // sqlite-vec platform-specific packages
+        'sqlite-vec-darwin-arm64',
+        'sqlite-vec-darwin-x64',
+        'sqlite-vec-linux-x64',
+        'sqlite-vec-linux-arm64',
+        'sqlite-vec-windows-x64',
+
+        // Heavy optional dependencies
+        'font-list',
+        '@huggingface/transformers',
+        'playwright',
+        'playwright-core',
+
+        // esbuild itself (used by server for skill bundling)
+        'esbuild',
+        'esbuild-wasm',
+
+        // Electron-specific packages (will never be available in headless)
+        'electron-updater',
+        'electron-liquid-glass',
+    ],
+
+    plugins: [
+        {
+            name: 'stub-devtools',
+            setup(build) {
+                // Stub react-devtools-core (dev only)
+                build.onResolve({ filter: /^react-devtools-core$/ }, () => ({
+                    path: 'react-devtools-core',
+                    namespace: 'stub',
+                }));
+                build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+                    contents: 'export default {};',
+                    loader: 'js',
+                }));
+            },
+        },
+    ],
+
+    minify: true, // reduce bundle size for faster Node.js parse time
+    sourcemap: false,
+    logLevel: 'info',
+
+    // Allow tree-shaking of dead code paths
+    treeShaking: true,
+});
+
+if (result.errors.length > 0) {
+    console.error('Build failed');
+    process.exit(1);
+}
+
+console.log('✅ Server bundled → bin/server.mjs');
