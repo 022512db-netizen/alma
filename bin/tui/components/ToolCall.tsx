@@ -256,6 +256,18 @@ function resultSummary(toolName: string, output: unknown, maxLen: number): strin
     return summary;
 }
 
+/** Extract result text from AttemptCompletion args */
+function extractAttemptCompletionResult(args: string | undefined): string | null {
+    if (!args) return null;
+    try {
+        const parsed = JSON.parse(args);
+        if (parsed && typeof parsed.result === 'string') return parsed.result;
+    } catch {
+        /* not JSON */
+    }
+    return null;
+}
+
 /** Detect if a string fragment looks like a file path */
 function looksLikePath(s: string): boolean {
     return /^[.~/]/.test(s) || /\.[a-z]{1,5}$/i.test(s) || s.includes('/');
@@ -396,6 +408,18 @@ export const ToolCall: React.FC<ToolCallProps> = ({ tool, theme, width = 60, bar
     const accent = theme[colorKey] as string;
     const accentChalk = chalk.hex(accent);
     const dimChalk = chalk.hex(theme.overlay);
+
+    // AttemptCompletion: render just the result text, no card chrome
+    if (tool.toolName === 'AttemptCompletion') {
+        const resultText = extractAttemptCompletionResult(tool.args);
+        if (!resultText) return null;
+        return (
+            <Text>
+                {bar || ''}
+                {chalk.hex(theme.text)(resultText)}
+            </Text>
+        );
+    }
 
     const { text: outputText, exitCode } = parseToolOutput(tool.output);
     const outputLineCount = outputText ? outputText.split('\n').length : 0;
