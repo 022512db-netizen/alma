@@ -1125,7 +1125,6 @@ async function* processACPFullStream(
 import type {
     MessageDelta,
     MessageDeltaPayload,
-    StreamingState,
     TextAppendDelta,
     TextDoneDelta,
     PartAddDelta,
@@ -1133,12 +1132,32 @@ import type {
     ToolOutputSetDelta,
 } from './streaming-delta-types';
 
+/** Lightweight snapshot of a part — only the fields needed for delta comparison */
+interface PartSnapshot {
+    type: string;
+    text: string;
+    state?: string;
+    input: Record<string, string>;
+    output?: unknown;
+}
+
+/** Internal tracking state (replacing StreamingState to avoid lastPartsJson) */
+interface DeltaTrackerState {
+    messageId: string;
+    threadId: string;
+    lastSeq: number;
+    lastParts: PartSnapshot[];
+}
+
 /**
  * StreamingDeltaTracker computes deltas between consecutive streaming updates.
  * Instead of sending full messages, we send only the changes (deltas).
+ *
+ * Optimized: uses field-level comparison (text length, state identity) instead
+ * of JSON.stringify per part. This keeps per-token cost O(parts) not O(totalTextSize).
  */
 class StreamingDeltaTracker {
-    private states = new Map<string, StreamingState>();
+    private states = new Map<string, DeltaTrackerState>();
     private syncInterval: number;
 
     constructor(syncInterval = 20) {
@@ -1154,7 +1173,6 @@ class StreamingDeltaTracker {
             threadId,
             lastSeq: 0,
             lastParts: [],
-            lastPartsJson: [],
         });
     }
 
@@ -1194,17 +1212,15 @@ class StreamingDeltaTracker {
             // Not tracking this message, init and return empty (will send full message)
             this.initMessage(messageId, threadId);
             const newState = this.states.get(messageId)!;
-            newState.lastParts = this.cloneParts(currentParts);
-            newState.lastPartsJson = currentParts.map(p => JSON.stringify(p));
+            newState.lastParts = this.snapshotParts(currentParts);
             return [];
         }
 
         const deltas: MessageDelta[] = [];
-        const prevParts = state.lastParts;
-        const prevPartsJson = state.lastPartsJson;
+        const prev = state.lastParts;
 
         // Detect new parts added
-        for (let i = prevParts.length; i < currentParts.length; i++) {
+        for (let i = prev.length; i < currentParts.length; i++) {
             state.lastSeq++;
             deltas.push({
                 type: 'part_add',
@@ -1215,23 +1231,18 @@ class StreamingDeltaTracker {
             } as PartAddDelta);
         }
 
-        // Detect changes in existing parts
-        const minLen = Math.min(prevParts.length, currentParts.length);
+        // Detect changes in existing parts — O(1) fast-path for text, no JSON.stringify
+        const minLen = Math.min(prev.length, currentParts.length);
         for (let i = 0; i < minLen; i++) {
-            const prev = prevParts[i] as any;
-            const curr = currentParts[i] as any;
-            const currJson = JSON.stringify(curr);
+            const p = prev[i];
+            const c = currentParts[i] as any;
 
-            // Skip if unchanged
-            if (prevPartsJson[i] === currJson) continue;
-
-            // Text or reasoning append
-            if ((curr.type === 'text' || curr.type === 'reasoning') && prev.type === curr.type) {
-                const prevText = prev.text || '';
-                const currText = curr.text || '';
+            // Text / reasoning: compare text length + state (cheapest possible check)
+            if ((c.type === 'text' || c.type === 'reasoning') && p.type === c.type) {
+                const prevText: string = p.text;
+                const currText: string = c.text || '';
 
                 if (currText.length > prevText.length) {
-                    const appendedText = currText.slice(prevText.length);
                     state.lastSeq++;
                     deltas.push({
                         type: 'text_append',
@@ -1239,13 +1250,12 @@ class StreamingDeltaTracker {
                         threadId,
                         seq: state.lastSeq,
                         partIndex: i,
-                        partType: curr.type,
-                        text: appendedText,
+                        partType: c.type,
+                        text: currText.slice(prevText.length),
                     } as TextAppendDelta);
                 }
 
-                // Check for state transition (streaming -> done)
-                if (prev.state === 'streaming' && curr.state !== 'streaming') {
+                if (p.state === 'streaming' && c.state !== 'streaming') {
                     state.lastSeq++;
                     deltas.push({
                         type: 'text_done',
@@ -1253,23 +1263,22 @@ class StreamingDeltaTracker {
                         threadId,
                         seq: state.lastSeq,
                         partIndex: i,
-                        partType: curr.type,
+                        partType: c.type,
                     } as TextDoneDelta);
                 }
+                continue;
             }
 
-            // Tool input streaming
-            if (curr.type?.startsWith?.('tool-') && prev.type === curr.type) {
-                const prevInput = prev.input || {};
-                const currInput = curr.input || {};
+            // Tool parts: compare input strings by length, state by identity
+            if (c.type?.startsWith?.('tool-') && p.type === c.type) {
+                const prevInput = p.input;
+                const currInput = c.input || {};
 
-                // Check each input key for appended content
                 for (const key of Object.keys(currInput)) {
-                    const prevVal = typeof prevInput[key] === 'string' ? prevInput[key] : '';
-                    const currVal = typeof currInput[key] === 'string' ? currInput[key] : '';
+                    const prevVal: string = prevInput?.[key] ?? '';
+                    const currVal: string = typeof currInput[key] === 'string' ? currInput[key] : '';
 
                     if (currVal.length > prevVal.length) {
-                        const appendedText = currVal.slice(prevVal.length);
                         state.lastSeq++;
                         deltas.push({
                             type: 'tool_input_append',
@@ -1278,17 +1287,13 @@ class StreamingDeltaTracker {
                             seq: state.lastSeq,
                             partIndex: i,
                             inputKey: key,
-                            text: appendedText,
+                            text: currVal.slice(prevVal.length),
                         } as ToolInputAppendDelta);
                     }
                 }
 
-                // Tool output/state changes
-                const prevOutput = JSON.stringify(prev.output);
-                const currOutput = JSON.stringify(curr.output);
-                // Send delta when output changes OR when state changes (even without output)
-                // This ensures tool state transitions (input-streaming -> input-available -> output-available) are captured
-                if (prev.state !== curr.state || (prevOutput !== currOutput && curr.output !== undefined)) {
+                // Tool output/state: compare by reference/identity instead of JSON.stringify
+                if (p.state !== c.state || p.output !== c.output) {
                     state.lastSeq++;
                     deltas.push({
                         type: 'tool_output_set',
@@ -1296,17 +1301,17 @@ class StreamingDeltaTracker {
                         threadId,
                         seq: state.lastSeq,
                         partIndex: i,
-                        output: curr.output,
-                        state: curr.state,
-                        errorText: curr.errorText,
+                        output: c.output,
+                        state: c.state,
+                        errorText: c.errorText,
                     } as ToolOutputSetDelta);
                 }
+                continue;
             }
         }
 
-        // Update state
-        state.lastParts = this.cloneParts(currentParts);
-        state.lastPartsJson = currentParts.map(p => JSON.stringify(p));
+        // Update snapshot — lightweight: just copy the fields we actually compare
+        state.lastParts = this.snapshotParts(currentParts);
 
         return deltas;
     }
@@ -1318,8 +1323,18 @@ class StreamingDeltaTracker {
         this.states.delete(messageId);
     }
 
-    private cloneParts(parts: UIPart[]): UIPart[] {
-        return parts.map(p => JSON.parse(JSON.stringify(p)));
+    /**
+     * Snapshot only the fields we need for delta comparison.
+     * Avoids JSON.parse(JSON.stringify()) deep clone — O(parts) not O(totalSize).
+     */
+    private snapshotParts(parts: UIPart[]): PartSnapshot[] {
+        return parts.map((p: any) => ({
+            type: p.type,
+            text: p.text ?? '',
+            state: p.state,
+            input: p.input ? { ...p.input } : {},
+            output: p.output,
+        }));
     }
 }
 
@@ -14074,7 +14089,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
                     // Throttle DB writes during streaming to avoid blocking the event loop.
                     // Delta broadcasts happen immediately; DB persistence is deferred.
-                    const STREAMING_DB_WRITE_INTERVAL_MS = 300;
+                    const STREAMING_DB_WRITE_INTERVAL_MS = 1000;
                     let lastStreamingDbWriteTime = 0;
                     let pendingStreamingDbWrite: (() => void) | null = null;
                     let streamingDbWriteTimer: ReturnType<typeof setTimeout> | null = null;
@@ -14083,7 +14098,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     // Refresh periodically to detect version switches
                     let cachedActivePath: string[] = [];
                     let lastActivePathRefresh = 0;
-                    const ACTIVE_PATH_REFRESH_INTERVAL = 500; // Refresh every 500ms
+                    const ACTIVE_PATH_REFRESH_INTERVAL = 2000; // Refresh every 2s (was 500ms — sync DB read blocks event loop)
 
                     const refreshActivePath = () => {
                         const now = Date.now();
@@ -14176,7 +14191,13 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
                     console.log(`[Stream] Generation started for thread: ${threadId}`);
 
+                    // Streaming latency profiler — logs every 20th iteration to avoid log spam
+                    let _streamPerfPrevYieldTs = performance.now();
+                    let _streamPerfLogCounter = 0;
+
                     for await (const uiMessage of timeoutWrappedStream) {
+                        const _loopStartTs = performance.now();
+                        const _yieldGapMs = _loopStartTs - _streamPerfPrevYieldTs;
                         streamLoopIterationCount++;
 
                         // Check if generation was aborted
@@ -14185,7 +14206,47 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             break;
                         }
 
-                        // Extract memories from Recall tool results and add to usedMemories
+                        // === FAST PATH: Broadcast delta to frontend FIRST ===
+                        uiMessage.id = uiMessageId;
+                        const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
+
+                        if (isStreamingUpdate) {
+                            const currentActivePath = refreshActivePath();
+                            const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
+
+                            if (isInActivePath) {
+                                const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
+                                if (deltas.length > 0) {
+                                    this.broadcastThreadSync('message_delta', {
+                                        messageId: messageStorageId,
+                                        threadId,
+                                        deltas,
+                                    } as MessageDeltaPayload);
+                                }
+                            }
+                        }
+
+                        const _broadcastDoneTs = performance.now();
+
+                        // Log timing every 20 iterations
+                        _streamPerfLogCounter++;
+                        if (_streamPerfLogCounter % 20 === 0) {
+                            console.log(
+                                `[StreamPerf] iter=${streamLoopIterationCount} yieldGap=${_yieldGapMs.toFixed(1)}ms fastPath=${(_broadcastDoneTs - _loopStartTs).toFixed(1)}ms parts=${uiMessage.parts?.length ?? 0}`
+                            );
+                        }
+
+                        // === SLOW PATH: Everything else — runs AFTER the delta is already sent ===
+
+                        const nowTimestamp = performance.now();
+                        if (uiMessage.role === 'assistant') {
+                            if (firstTokenTimestamp === null && messageHasRenderableText(uiMessage)) {
+                                firstTokenTimestamp = nowTimestamp;
+                            }
+                        }
+                        lastStreamTimestamp = nowTimestamp;
+
+                        // Extract memories from Recall tool results
                         if (uiMessage.parts) {
                             for (const part of uiMessage.parts) {
                                 if (
@@ -14195,48 +14256,30 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                                 ) {
                                     const recallOutput = (part as { output: { memories: Array<{ id: string; content: string }> } }).output;
                                     for (const memory of recallOutput.memories) {
-                                        // Avoid duplicates
                                         if (!usedMemories.some(m => m.id === memory.id)) {
                                             usedMemories.push({ id: memory.id, content: memory.content });
                                         }
                                     }
                                 }
 
-                                // Create empty file when Write tool's file_path is stable
-                                // We track file_path stability across consecutive streaming updates to avoid
-                                // creating files with partial paths (e.g., "i", "in", "int", "inter"...)
-                                // Only create the file when file_path has been the same value for REQUIRED_STABLE_COUNT updates
-                                // Skip for ACP providers - they execute their own tools internally
+                                // Write tool file_path tracking
                                 const writeInput = (part as { input?: { file_path?: string; content?: string } }).input;
-                                if (
-                                    !isAcpProvider &&
-                                    part.type === 'tool-Write' &&
-                                    workspacePath &&
-                                    writeInput?.file_path &&
-                                    writeInput.content // content has actual value
-                                ) {
+                                if (!isAcpProvider && part.type === 'tool-Write' && workspacePath && writeInput?.file_path && writeInput.content) {
                                     const filePath = writeInput.file_path;
-                                    // Use toolCallId if available, otherwise use part index as fallback
                                     const toolCallId = (part as { toolCallId?: string }).toolCallId;
                                     const trackerKey = toolCallId ?? `idx-${uiMessage.parts!.indexOf(part)}`;
                                     const tracker = writeToolPathTracker.get(trackerKey);
 
                                     if (!tracker || tracker.path !== filePath) {
-                                        // Path changed or first time seeing this tool call - reset counter
                                         writeToolPathTracker.set(trackerKey, { path: filePath, stableCount: 1 });
                                     } else {
-                                        // Same path as before - increment counter
                                         tracker.stableCount++;
-
-                                        // Only touch file if path has been stable for enough updates and not already touched
                                         if (tracker.stableCount >= REQUIRED_STABLE_COUNT && !touchedFilesThisGeneration.has(filePath)) {
                                             touchedFilesThisGeneration.add(filePath);
-                                            // Convert absolute path to relative if needed
                                             let relativePath = filePath;
                                             if (filePath.startsWith(workspacePath)) {
                                                 relativePath = filePath.slice(workspacePath.length).replace(/^\//, '');
                                             }
-                                            // Fire-and-forget: create empty file if it doesn't exist
                                             touchFile(workspacePath, relativePath).catch(err => {
                                                 console.error('[Streaming] Failed to touch file:', err);
                                             });
@@ -14248,24 +14291,8 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
                         applyBashApprovalDecisions(uiMessage.parts as UIPart[] | undefined);
                         this.annotateToolCallDurations(uiMessage, toolTimingTracker);
-                        // Always use our generated ID to ensure consistency across retry iterations
-                        // AI SDK may generate different IDs for each streamText call, but we want
-                        // all iterations to update the same message
-                        uiMessage.id = uiMessageId;
-
-                        const nowTimestamp = performance.now();
-                        if (uiMessage.role === 'assistant') {
-                            if (firstTokenTimestamp === null && messageHasRenderableText(uiMessage)) {
-                                firstTokenTimestamp = nowTimestamp;
-                            }
-                        }
-                        lastStreamTimestamp = nowTimestamp;
-
-                        // Check if delta tracker already has this message (indicates it's an update, not first message)
-                        const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
 
                         if (isStreamingUpdate) {
-                            // DEBUG: Check for duplicate toolCallIds before storing (only logs if duplicates found)
                             debugCheckDuplicateToolCallIds('STREAM_UPDATE_BEFORE_STORE', uiMessage);
 
                             // Track reasoning state (doesn't need DB)
@@ -14273,25 +14300,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             const reasoningJustEnded = !isReasoning && prevIsReasoning;
                             prevIsReasoning = isReasoning;
 
-                            // STREAMING UPDATE: Compute and broadcast deltas FIRST (non-blocking)
-                            // This decouples the UI update from the synchronous SQLite write,
-                            // eliminating the biggest source of streaming jank.
-                            const currentActivePath = refreshActivePath();
-                            const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
-
-                            if (isInActivePath) {
-                                const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
-
-                                if (deltas.length > 0) {
-                                    const deltaPayload: MessageDeltaPayload = {
-                                        messageId: messageStorageId,
-                                        threadId,
-                                        deltas,
-                                    };
-                                    this.broadcastThreadSync('message_delta', deltaPayload);
-                                }
-                            }
-
+                            // Delta was already broadcast in the fast path above.
                             // Throttle DB writes: persist at most once per STREAMING_DB_WRITE_INTERVAL_MS.
                             // The latest uiMessage is always captured so the final state is never lost.
                             const now = Date.now();
@@ -14370,6 +14379,11 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                                 streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
                             }
                         }
+
+                        // Update prev-yield timestamp at the END of iteration so yieldGap
+                        // measures the gap between when we finished processing and when the
+                        // next token arrives (= actual waiting time for the next token).
+                        _streamPerfPrevYieldTs = performance.now();
                     }
 
                     // Flush any pending throttled DB write so the final message state is persisted

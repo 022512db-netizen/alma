@@ -2,6 +2,7 @@
 
 import { cn } from '@/lib/utils';
 import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -12,6 +13,7 @@ import { StreamingContext } from './streaming-context';
 import { visit } from 'unist-util-visit';
 import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
+import { useSmoothStreamContent, type StreamDebugInfo } from '@/hooks/useSmoothStreamContent';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -205,13 +207,121 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
     );
 };
 
+// Debug overlay showing streaming buffer state with actual text and sliding window
+const StreamDebugOverlay = memo(({ debug }: { debug: StreamDebugInfo }) => {
+    const { targetText, displayedPoint, totalChars, bufferChars, currentCps, arrivalCps, streaming, phase, renderStalls, apiStalls } = debug;
+
+    // Show a window of text around the display cursor
+    const windowSize = 150;
+    const windowStart = Math.max(0, displayedPoint - 30);
+    const windowEnd = Math.min(totalChars, windowStart + windowSize);
+    const targetChars = [...targetText];
+    const windowChars = targetChars.slice(windowStart, windowEnd);
+
+    const phaseColors: Record<string, string> = {
+        rendering: '#4ade80',
+        waiting: '#facc15',
+        flushing: '#60a5fa',
+        idle: '#6b7280',
+    };
+
+    return createPortal(
+        <div
+            style={{
+                position: 'fixed',
+                bottom: 12,
+                left: 12,
+                width: 560,
+                zIndex: 99999,
+                background: 'rgba(0,0,0,0.9)',
+                color: '#e5e5e5',
+                fontFamily: 'ui-monospace, "SF Mono", Monaco, monospace',
+                fontSize: 11,
+                lineHeight: 1.5,
+                borderRadius: 8,
+                padding: '8px 12px',
+                pointerEvents: 'none',
+                maxHeight: 200,
+                overflow: 'hidden',
+            }}
+        >
+            {/* Stats bar */}
+            <div style={{ display: 'flex', gap: 14, marginBottom: 6, flexWrap: 'wrap' }}>
+                <span>
+                    Phase: <b style={{ color: phaseColors[phase] || '#fff' }}>{phase}</b>
+                </span>
+                <span>
+                    CPS: <b>{currentCps}</b> (arrival: {arrivalCps})
+                </span>
+                <span>
+                    Displayed: <b>{displayedPoint}</b> / Total: <b>{totalChars}</b>
+                </span>
+                <span>
+                    Buffer: <b style={{ color: bufferChars > 20 ? '#4ade80' : '#facc15' }}>{bufferChars}</b>
+                </span>
+                <span>{streaming ? '🔴 Streaming' : '⚪ Ended'}</span>
+                <span>
+                    Render stalls: <b style={{ color: renderStalls === 0 ? '#4ade80' : renderStalls <= 2 ? '#facc15' : '#ef4444' }}>{renderStalls}</b>
+                </span>
+                <span style={{ color: '#888' }}>API stalls: {apiStalls}</span>
+            </div>
+            {/* Text window: gray=displayed, GREEN cursor, yellow=buffered */}
+            <div
+                style={{
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-all',
+                    lineHeight: 1.6,
+                    maxHeight: 110,
+                    overflow: 'hidden',
+                }}
+            >
+                {windowStart > 0 && <span style={{ color: '#555' }}>…</span>}
+                {windowChars.map((char, i) => {
+                    const globalIdx = windowStart + i;
+                    let bg = 'transparent';
+                    let color: string;
+                    if (globalIdx < displayedPoint) {
+                        color = '#6b7280'; // already displayed
+                    } else {
+                        color = '#facc15'; // buffered, not yet displayed
+                        bg = 'rgba(250,204,21,0.1)';
+                    }
+                    if (globalIdx === displayedPoint) {
+                        bg = '#4ade80';
+                        color = '#000';
+                    }
+                    return (
+                        <span key={i} style={{ color, backgroundColor: bg }}>
+                            {char === '\n' ? '↵\n' : char}
+                        </span>
+                    );
+                })}
+                {windowEnd < totalChars && <span style={{ color: '#555' }}>…</span>}
+            </div>
+            <div style={{ display: 'flex', gap: 12, marginTop: 4, fontSize: 10, color: '#888' }}>
+                <span>
+                    <span style={{ backgroundColor: '#4ade80', color: '#000', padding: '0 3px', borderRadius: 2 }}>█</span> cursor
+                </span>
+                <span style={{ color: '#facc15' }}>■ buffered</span>
+                <span style={{ color: '#6b7280' }}>■ displayed</span>
+            </div>
+        </div>,
+        document.body
+    );
+});
+StreamDebugOverlay.displayName = 'StreamDebugOverlay';
+
 export const Response = memo(
     ({ className, isStreaming = false, components, ...props }: ResponseProps) => {
         const containerRef = useRef<HTMLDivElement>(null);
-        const previousContentRef = useRef(props.children);
         const charCounterRef = useRef(0);
         const lastCursorPosRef = useRef<{ left: number; top: number } | null>(null);
         const { settings } = useSettings();
+
+        // Smooth streaming: render at 75% of arrival rate so buffer always stays healthy.
+        // When turn ends, flush remaining at high speed.
+        const rawContent = typeof props.children === 'string' ? props.children : '';
+        const { content: displayContent, debug: streamDebug } = useSmoothStreamContent(rawContent, isStreaming);
 
         // Create trail element for comet effect (same as prompt-input)
         const createTrailElement = useCallback((fromLeft: number, toLeft: number, top: number) => {
@@ -318,10 +428,15 @@ export const Response = memo(
             }
         }, [settings?.chat.soundEffects]);
 
-        // Track content changes and create comet trail
+        // Track content changes and create comet trail.
+        // IMPORTANT: This effect must NOT depend on displayContent (which changes every frame
+        // from the smoother). Instead it depends on props.children (raw delta arrivals, ~10-20/sec).
+        // getCursorPosition() calls getBoundingClientRect/TreeWalker which force synchronous
+        // layout reflow — doing this 60x/sec would be the #1 source of rendering jank.
+        const previousRawContentRef = useRef(rawContent);
         useEffect(() => {
-            const currentContent = typeof props.children === 'string' ? props.children : '';
-            const previousContent = typeof previousContentRef.current === 'string' ? previousContentRef.current : '';
+            const currentContent = rawContent;
+            const previousContent = previousRawContentRef.current;
             const contentChanged = currentContent !== previousContent;
             const contentIncreased = currentContent.length > previousContent.length;
 
@@ -362,13 +477,13 @@ export const Response = memo(
             }
 
             // Reset counter when streaming stops
-            if (!isStreaming && previousContentRef.current !== props.children) {
+            if (!isStreaming && previousRawContentRef.current !== rawContent) {
                 charCounterRef.current = 0;
                 lastCursorPosRef.current = null;
             }
 
-            previousContentRef.current = props.children;
-        }, [isStreaming, props.children, settings?.chat.soundEffects, getCursorPosition, createTrailElement]);
+            previousRawContentRef.current = rawContent;
+        }, [isStreaming, rawContent, settings?.chat.soundEffects, getCursorPosition, createTrailElement]);
 
         // Reset counter on unmount
         useEffect(() => {
@@ -426,6 +541,9 @@ export const Response = memo(
             }
         }, [isStreaming]);
 
+        // Debug overlay: show streaming buffer state with actual text
+        const showDebug = process.env.NODE_ENV === 'development' && (isStreaming || streamDebug.phase !== 'idle');
+
         return (
             <StreamingContext.Provider value={isStreaming}>
                 <ImageContextMenuProvider>
@@ -437,9 +555,13 @@ export const Response = memo(
                                 components={mergedComponents}
                                 remarkPlugins={remarkPlugins}
                                 rehypePlugins={rehypePlugins}
+                                // streaming mode: block-level memoization (only last block re-renders)
+                                // static mode was causing full reparse on every char — that was the real jank source
                                 {...props}
+                                children={displayContent}
                             />
                         </StreamingErrorBoundary>
+                        {showDebug && <StreamDebugOverlay debug={streamDebug} />}
                     </div>
                 </ImageContextMenuProvider>
             </StreamingContext.Provider>
