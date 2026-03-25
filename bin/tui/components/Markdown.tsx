@@ -56,7 +56,8 @@ function renderCodeBlock(code: string, lang: string, theme: Theme, width: number
 }
 
 function renderInlineMarkdown(text: string, theme: Theme): string {
-    let result = text;
+    // Normalize fullwidth backticks ｀ → `
+    let result = text.replace(/\uFF40/g, '`');
 
     // Bold
     result = result.replace(/\*\*(.+?)\*\*/g, (_, t) => chalk.bold(t));
@@ -174,11 +175,12 @@ export function renderMarkdown(text: string, theme: Theme, width: number = 80): 
     while (i < rawLines.length) {
         const line = rawLines[i];
 
-        // Code block start/end
-        if (line.trimStart().startsWith('```')) {
+        // Code block start/end (normalize fullwidth backticks ｀ → `)
+        const normalizedLine = line.replace(/\uFF40/g, '`');
+        if (normalizedLine.trimStart().startsWith('```')) {
             if (!inCodeBlock) {
                 inCodeBlock = true;
-                codeBlockLang = line.trimStart().slice(3).trim();
+                codeBlockLang = normalizedLine.trimStart().slice(3).trim();
                 codeBlockContent = [];
                 i++;
                 continue;
