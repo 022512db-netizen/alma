@@ -3707,7 +3707,13 @@ export class APIServer {
             const key = this.getPluginProviderModelsKey(providerId);
             parsed[key] = models;
 
-            databaseService.saveSettings(JSON.stringify(parsed));
+            const savedSettings = databaseService.saveSettings(JSON.stringify(parsed));
+
+            // Broadcast settings_updated so the frontend's settings SWR cache stays in sync.
+            // Without this, the frontend cache becomes stale and a subsequent PUT /api/settings
+            // could overwrite the plugin-provider-models data with stale values.
+            const result = JSON.parse(savedSettings.settingsData);
+            this.broadcastSettingsSync('settings_updated', result);
         } catch (error) {
             console.error(`Failed to save enabled models for plugin provider ${providerId}:`, error);
             throw error;
@@ -9227,6 +9233,16 @@ export class APIServer {
             for (const key of Object.keys(existingData)) {
                 if (key.startsWith('plugin-provider-models:')) {
                     pluginProviderKeys[key] = existingData[key];
+                }
+            }
+
+            // Strip plugin-provider-models keys from incoming frontend data.
+            // The frontend's settings cache may be stale for these keys (since they are
+            // managed by savePluginProviderEnabledModels, not by the settings API).
+            // The authoritative values are always in the database (existingData).
+            for (const key of Object.keys(settingsData)) {
+                if (key.startsWith('plugin-provider-models:')) {
+                    delete settingsData[key];
                 }
             }
 
