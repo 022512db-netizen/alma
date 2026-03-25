@@ -662,13 +662,11 @@ const CardTool: React.FC<CardProps> = ({ tool, theme, width, accent, accentChalk
     const bottomBorder = frameChalk('└' + '─'.repeat(innerW) + '┘');
     const prefix = bar || '';
 
-    // For running state, we need the spinner inline — use Pulse component
-    // but pre-compute the dashes so ┐ lands in the right column.
     const verbStr = `${activityVerb}…`;
-    // Running top: ┌ label ──…── ⠋ verb… ┐
-    // The Pulse occupies 1 char; spaces around it = 2
-    const runningExtraW = 1 + 2 + verbStr.length; // " ⠋ verb…"
-    const runningDashCount = Math.max(0, innerW - label.length - statusW - runningExtraW);
+    // Running top: ┌ label ───── ⠋ verb…┐  (total = innerW + 2)
+    // Components between ┌ and ┐: label + dashes + space(1) + spinner(1) + space(1) + verbStr
+    // So: dashes = innerW - label.length - verbStr.length - 3
+    const runningDashCount = Math.max(0, innerW - label.length - verbStr.length - 3);
     const staticDashCount = dashCount;
 
     const topPrefix = prefix + frameChalk('┌') + frameAccent(label);
