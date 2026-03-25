@@ -660,27 +660,27 @@ const CardTool: React.FC<CardProps> = ({ tool, theme, width, accent, accentChalk
 
     // ── Bottom border ──
     const bottomBorder = frameChalk('└' + '─'.repeat(innerW) + '┘');
-
     const prefix = bar || '';
 
-    // Build the top border as a single string to avoid JSX whitespace insertion
-    // between fragments (which would push ┐ to the right).
-    const topStatic = prefix + frameChalk('┌') + frameAccent(label) + frameChalk('─'.repeat(dashCount));
-    const topEnd = frameChalk('┐');
+    // For running state, we need the spinner inline — use Pulse component
+    // but pre-compute the dashes so ┐ lands in the right column.
+    const verbStr = `${activityVerb}…`;
+    // Running top: ┌ label ──…── ⠋ verb… ┐
+    // The Pulse occupies 1 char; spaces around it = 2
+    const runningExtraW = 1 + 2 + verbStr.length; // " ⠋ verb…"
+    const runningDashCount = Math.max(0, innerW - label.length - statusW - runningExtraW);
+    const staticDashCount = dashCount;
+
+    const topPrefix = prefix + frameChalk('┌') + frameAccent(label);
 
     return (
         <Box flexDirection="column">
             {tool.state === 'running' ? (
                 <Text>
-                    {topStatic} <Pulse color={accent} style="orbit" /> {dimChalk(`${activityVerb}…`)}
-                    {topEnd}
+                    {topPrefix + frameChalk('─'.repeat(runningDashCount))} <Pulse color={accent} style="orbit" /> {dimChalk(verbStr) + frameChalk('┐')}
                 </Text>
             ) : (
-                <Text>
-                    {topStatic}
-                    {statusStr}
-                    {topEnd}
-                </Text>
+                <Text>{topPrefix + frameChalk('─'.repeat(staticDashCount)) + statusStr + frameChalk('┐')}</Text>
             )}
             {lines.map((line, i) => (
                 <Text key={i}>
