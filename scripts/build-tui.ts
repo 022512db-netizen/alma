@@ -19,6 +19,10 @@ const root = path.resolve(__dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const appVersion = pkg.version || '0.0.0';
 
+// Read Alma icon and embed as base64 at build time (so release bundles don't need the file)
+const iconPath = path.join(root, 'public', 'AppIcons', 'Assets.xcassets', 'AppIcon.appiconset', '128-mac.png');
+const iconBase64 = fs.existsSync(iconPath) ? fs.readFileSync(iconPath).toString('base64') : '';
+
 const result = await esbuild.build({
     entryPoints: [path.join(root, 'bin/tui/index.tsx')],
     bundle: true,
@@ -52,6 +56,7 @@ const result = await esbuild.build({
     // Inject constants at build time so we don't need runtime require for package.json
     define: {
         __APP_VERSION__: JSON.stringify(appVersion),
+        __ICON_BASE64__: JSON.stringify(iconBase64),
     },
     minify: false, // keep readable for debugging; ~3.5MB is fine
     sourcemap: false,

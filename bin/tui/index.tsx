@@ -24,6 +24,7 @@ import chalk from 'chalk';
 
 // Injected at build time by esbuild (scripts/build-tui.ts)
 declare const __APP_VERSION__: string;
+declare const __ICON_BASE64__: string;
 const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0-dev';
 
 /**
@@ -126,23 +127,24 @@ async function main() {
     process.on('SIGINT', cleanup);
     process.on('SIGTERM', cleanup);
 
-    // Load icon for Kitty graphics if supported
+    // Load icon for Kitty graphics if supported.
+    // Icon is embedded as base64 at build time; fall back to reading from disk in dev.
     let iconData: Buffer | null = null;
     if (supportsKittyGraphics()) {
-        const __filename = fileURLToPath(import.meta.url);
-        const __dirname = path.dirname(__filename);
-        const iconRelPath = path.join('public', 'AppIcons', 'Assets.xcassets', 'AppIcon.appiconset', '128-mac.png');
-        // Try multiple base paths: source (bin/tui/) vs built (bin/)
-        const candidates = [
-            path.join(__dirname, '..', '..', iconRelPath), // from bin/tui/
-            path.join(__dirname, '..', iconRelPath), // from bin/
-        ];
-        for (const p of candidates) {
-            try {
-                iconData = readFileSync(p);
-                break;
-            } catch {
-                // try next candidate
+        if (typeof __ICON_BASE64__ !== 'undefined' && __ICON_BASE64__) {
+            iconData = Buffer.from(__ICON_BASE64__, 'base64');
+        } else {
+            // Dev mode: read from disk
+            const __filename = fileURLToPath(import.meta.url);
+            const __dirname = path.dirname(__filename);
+            const iconRelPath = path.join('public', 'AppIcons', 'Assets.xcassets', 'AppIcon.appiconset', '128-mac.png');
+            for (const base of ['../..', '..']) {
+                try {
+                    iconData = readFileSync(path.join(__dirname, base, iconRelPath));
+                    break;
+                } catch {
+                    // try next candidate
+                }
             }
         }
     }
