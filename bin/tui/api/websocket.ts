@@ -254,24 +254,51 @@ export class AlmaWebSocket extends EventEmitter {
     /**
      * Send a user message to generate a response.
      * Format matches Alma's chatApiClient.generateResponse()
+     *
+     * @param images  Optional array of attached images (base64-encoded PNG data)
      */
-    sendMessage(threadId: string, text: string, model?: string): void {
+    sendMessage(threadId: string, text: string, model?: string, images?: Array<{ data: string; mediaType: string; filename?: string }>): void {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
         this.activeThreadId = threadId;
 
-        this.ws.send(
-            JSON.stringify({
-                type: 'generate_response',
-                data: {
-                    threadId,
-                    model: model || undefined,
-                    userMessage: {
-                        role: 'user',
-                        parts: [{ type: 'text', text }],
+        // Build parts: text first (if non-empty), then images — matching GUI format.
+        // Empty text parts cause "text content blocks must be non-empty" from AI providers.
+        const parts: Array<Record<string, unknown>> = [];
+        if (text.trim()) {
+            parts.push({ type: 'text', text });
+        }
+        if (images) {
+            for (const img of images) {
+                parts.push({
+                    type: 'file',
+                    mediaType: img.mediaType,
+                    url: `data:${img.mediaType};base64,${img.data}`,
+                    filename: img.filename || 'clipboard.png',
+                });
+            }
+        }
+
+        try {
+            this.ws.send(
+                JSON.stringify({
+                    type: 'generate_response',
+                    data: {
+                        threadId,
+                        model: model || undefined,
+                        userMessage: {
+                            role: 'user',
+                            parts,
+                        },
                     },
-                },
-            })
-        );
+                })
+            );
+        } catch (err) {
+            // JSON serialization or send failure (e.g. message too large)
+            this.emit('stream', {
+                type: 'error',
+                data: { error: `Failed to send message: ${err instanceof Error ? err.message : String(err)}` },
+            } as StreamEvent);
+        }
     }
 
     cancelGeneration(threadId: string): void {
@@ -307,6 +334,15 @@ export class AlmaWebSocket extends EventEmitter {
         if (!data) return;
 
         switch (type) {
+            // Server-level error (e.g. generateChatResponse threw before thread_generating was sent)
+            case 'error': {
+                this.emit('stream', {
+                    type: 'error',
+                    data: { error: (data.error as string) || 'Unknown server error' },
+                } as StreamEvent);
+                break;
+            }
+
             case 'message_delta':
                 this.handleMessageDelta(data);
                 break;

@@ -12,6 +12,7 @@ import { ThinkingBlock } from './ThinkingBlock.js';
 import { Pulse } from './Pulse.js';
 import type { Theme } from '../themes/index.js';
 import chalk from 'chalk';
+import { supportsKittyGraphics, kittyImageEscape } from '../utils/kitty-graphics.js';
 
 // ── Thinking verbs — shown beside the breathe spinner ───────────
 const THINKING_VERBS = [
@@ -59,8 +60,11 @@ const useThinkingVerb = (active: boolean): string => {
     return verbs[idx % verbs.length];
 };
 
-/** A single part of a message -- either text or a tool call */
-export type MessagePart = { type: 'text'; text: string } | { type: 'tool'; tool: ToolCallData };
+/** A single part of a message -- either text, a tool call, or an image */
+export type MessagePart =
+    | { type: 'text'; text: string }
+    | { type: 'tool'; tool: ToolCallData }
+    | { type: 'image'; data: string; mediaType: string; filename?: string };
 
 export interface ChatMessage {
     id: string;
@@ -87,7 +91,7 @@ export const MessageBubble = React.memo<MessageBubbleProps>(({ message, theme, w
 
     const bar = isPending ? chalk.hex(theme.yellow).dim(BAR) : isUser ? theme.userBar(BAR) : theme.aiBar(BAR);
 
-    const hasContent = message.parts.some(p => (p.type === 'text' && p.text.length > 0) || p.type === 'tool');
+    const hasContent = message.parts.some(p => (p.type === 'text' && p.text.length > 0) || p.type === 'tool' || p.type === 'image');
 
     // For assistant messages, only show the bar (▎) on the very first visible
     // line. All subsequent lines use spaces to maintain indentation alignment.
@@ -158,6 +162,33 @@ export const MessageBubble = React.memo<MessageBubbleProps>(({ message, theme, w
                             <Box key={i} width={contentWidth + 3}>
                                 <Text>{prefixed}</Text>
                             </Box>
+                        );
+                    }
+                    if (part.type === 'image') {
+                        const prefix = isUser ? barPrefix : nextPrefix();
+                        const IMG_COLS = 24;
+                        const IMG_ROWS = 10;
+
+                        if (supportsKittyGraphics()) {
+                            const imgBuf = Buffer.from(part.data, 'base64');
+                            const escape = kittyImageEscape(imgBuf, IMG_COLS, IMG_ROWS);
+                            return (
+                                <Box key={i} flexDirection="column" height={IMG_ROWS + 1}>
+                                    <Text>
+                                        {prefix}
+                                        {escape}
+                                    </Text>
+                                </Box>
+                            );
+                        }
+
+                        // Fallback: text placeholder
+                        const label = part.filename || 'clipboard.png';
+                        return (
+                            <Text key={i}>
+                                {prefix}
+                                {chalk.hex(theme.blue)(`[Image: ${label}]`)}
+                            </Text>
                         );
                     }
                     if (part.type === 'tool') {

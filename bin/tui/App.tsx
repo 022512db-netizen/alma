@@ -6,19 +6,21 @@
  * Users can type and submit messages while generating.
  * They get queued as pending and sent after the current generation.
  */
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { Box, Text, useApp, useInput, useStdin, useStdout } from 'ink';
 import chalk from 'chalk';
+import stringWidth from 'string-width';
 import { Header } from './components/Header.js';
 import { ChatView } from './components/ChatView.js';
 import { StatusBar } from './components/StatusBar.js';
 import { ModelSelector } from './components/ModelSelector.js';
 import { SessionPicker } from './components/SessionPicker.js';
 import { HelpDialog } from './components/HelpDialog.js';
-import { useChat, type ProgressStatus } from './hooks/useChat.js';
+import { useChat, type ProgressStatus, type ImageAttachment } from './hooks/useChat.js';
 import { useModels } from './hooks/useModels.js';
 import { useThreads } from './hooks/useThreads.js';
 import { themes, themeNames, type Theme } from './themes/index.js';
+import { getClipboardImage, getClipboardText } from './utils/clipboard.js';
 
 interface AppProps {
     version?: string;
@@ -62,6 +64,79 @@ function renderProgress(progress: ProgressStatus, theme: Theme): string | null {
     return parts.join(chalk.hex(theme.overlay)('  |  '));
 }
 
+// ── Multi-line input helpers ──────────────────────────────────────
+
+/** Maximum number of visible input lines before scrolling */
+const MAX_INPUT_LINES = 8;
+
+interface VisualLine {
+    text: string;
+    startIdx: number; // index in the flat input string
+    endIdx: number; // exclusive end index
+}
+
+/** Break input text into visual lines respecting newlines and CJK-aware wrapping. */
+function computeVisualLines(text: string, maxWidth: number): VisualLine[] {
+    if (!text) return [{ text: '', startIdx: 0, endIdx: 0 }];
+
+    const lines: VisualLine[] = [];
+    let lineStart = 0;
+    let lineText = '';
+    let lineWidth = 0;
+
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+
+        if (ch === '\n') {
+            lines.push({ text: lineText, startIdx: lineStart, endIdx: i });
+            lineStart = i + 1;
+            lineText = '';
+            lineWidth = 0;
+            continue;
+        }
+
+        const chW = stringWidth(ch);
+        if (lineWidth + chW > maxWidth && lineText.length > 0) {
+            lines.push({ text: lineText, startIdx: lineStart, endIdx: i });
+            lineStart = i;
+            lineText = ch;
+            lineWidth = chW;
+        } else {
+            lineText += ch;
+            lineWidth += chW;
+        }
+    }
+
+    lines.push({ text: lineText, startIdx: lineStart, endIdx: text.length });
+    return lines;
+}
+
+/** Map a flat cursor position to a visual (row, charOffset) pair. */
+function flatToVisual(lines: VisualLine[], flatPos: number): { row: number; charOff: number } {
+    for (let row = 0; row < lines.length; row++) {
+        const line = lines[row];
+        if (flatPos >= line.startIdx && flatPos <= line.endIdx) {
+            return { row, charOff: flatPos - line.startIdx };
+        }
+    }
+    const last = lines[lines.length - 1];
+    return { row: lines.length - 1, charOff: last.endIdx - last.startIdx };
+}
+
+/** Map a visual (row, displayCol) back to a flat string index. */
+function visualToFlat(lines: VisualLine[], row: number, displayCol: number): number {
+    if (row >= lines.length) row = lines.length - 1;
+    if (row < 0) row = 0;
+    const line = lines[row];
+    let col = 0;
+    for (let i = 0; i < line.text.length; i++) {
+        const chW = stringWidth(line.text[i]);
+        if (col + chW > displayCol) return line.startIdx + i;
+        col += chW;
+    }
+    return line.endIdx;
+}
+
 export const App: React.FC<AppProps> = ({ version, iconData }) => {
     const { exit } = useApp();
     const { stdout } = useStdout();
@@ -76,11 +151,15 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
     const [ctrlCHint, setCtrlCHint] = useState(false);
     const [escHint, setEscHint] = useState(false);
     const [historyIndex, setHistoryIndex] = useState(-1);
+    const [attachedImages, setAttachedImages] = useState<ImageAttachment[]>([]);
     const historyDraftRef = useRef('');
     const ctrlCCount = useRef(0);
     const ctrlCTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const escCount = useRef(0);
     const escTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    /** Bracketed paste detection — suppress useInput during paste */
+    const isPasting = useRef(false);
+    const pasteBuf = useRef('');
 
     const theme: Theme = themes[themeNames[themeIndex]];
     const {
@@ -122,33 +201,82 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
         if (!currentModel && defaultModel) setCurrentModel(defaultModel);
     }, [defaultModel, currentModel]);
 
+    // Computed layout values (needed before useInput)
+    const width = Math.min(termWidth, 120);
+    const maxInputVis = Math.max(width - 6, 10);
+
     const handleSubmit = useCallback(
-        (value: string) => {
-            if (!value.trim()) return;
-            sendMessage(value.trim());
+        (value: string, images?: ImageAttachment[]) => {
+            if (!value.trim() && (!images || images.length === 0)) return;
+            sendMessage(value.trim(), images && images.length > 0 ? images : undefined);
             setInputValue('');
             setCursorPos(0);
             setScrollOffset(0);
+            setAttachedImages([]);
         },
         [sendMessage]
     );
 
-    // -- Ctrl+/ (0x1F) toggle help --
-    // Ink reads stdin via 'readable' + read(), then re-emits on internal_eventEmitter.
-    // useInput can't parse 0x1F, so we listen on the internal emitter directly.
+    // -- Raw stdin handler: Ctrl+/ (0x1F), bracketed paste, Alt+Enter --
     const { internal_eventEmitter } = useStdin() as ReturnType<typeof useStdin> & { internal_eventEmitter: import('events').EventEmitter };
+
+    /** Insert text at cursor position (used by paste handler).
+     *  Uses a ref to avoid stale closure on cursorPos. */
+    const cursorPosRef = useRef(cursorPos);
+    cursorPosRef.current = cursorPos;
+
+    const insertTextAtCursor = useCallback((text: string) => {
+        const cp = cursorPosRef.current;
+        setInputValue(v => v.slice(0, cp) + text + v.slice(cp));
+        setCursorPos(cp + text.length);
+        setHistoryIndex(-1);
+    }, []);
+
     useEffect(() => {
         if (!internal_eventEmitter) return;
         const onInput = (data: Buffer) => {
+            const str = data.toString('utf8');
+
+            // Ctrl+/ (0x1F) — toggle help
             if (data.length === 1 && data[0] === 0x1f) {
                 setOverlay(prev => (prev === 'help' ? 'none' : prev === 'none' ? 'help' : prev));
+                return;
+            }
+
+            // ── Bracketed paste detection ──
+            // Terminal sends \x1b[200~ ... \x1b[201~ around pasted content.
+            // We buffer the content and insert it at once to avoid Enter-triggered submit.
+            if (str.includes('\x1b[200~')) {
+                isPasting.current = true;
+                pasteBuf.current = '';
+                const afterStart = str.split('\x1b[200~')[1] || '';
+                if (afterStart.includes('\x1b[201~')) {
+                    // Start and end in same chunk
+                    const content = afterStart.split('\x1b[201~')[0];
+                    isPasting.current = false;
+                    if (content) insertTextAtCursor(content);
+                } else {
+                    pasteBuf.current += afterStart;
+                }
+                return;
+            }
+            if (isPasting.current) {
+                if (str.includes('\x1b[201~')) {
+                    const content = pasteBuf.current + str.split('\x1b[201~')[0];
+                    isPasting.current = false;
+                    pasteBuf.current = '';
+                    if (content) insertTextAtCursor(content);
+                } else {
+                    pasteBuf.current += str;
+                }
+                return;
             }
         };
         internal_eventEmitter.on('input', onInput);
         return () => {
             internal_eventEmitter.off('input', onInput);
         };
-    }, [internal_eventEmitter]);
+    }, [internal_eventEmitter, insertTextAtCursor]);
 
     // -- Helper: set input and move cursor to end --
     const setInputAndCursorEnd = useCallback((text: string) => {
@@ -172,6 +300,9 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
 
     // -- Keyboard --
     useInput((input, key) => {
+        // Suppress all useInput during bracketed paste (handled by raw listener)
+        if (isPasting.current) return;
+
         // Esc closes any overlay
         if (key.escape && overlay !== 'none') {
             setOverlay('none');
@@ -181,7 +312,14 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
 
         // Ctrl+M arrives as key.return + key.ctrl — handle return BEFORE ctrl block
         if (key.return) {
-            if (inputValue.trim()) handleSubmit(inputValue);
+            // Alt+Enter: insert newline
+            if (key.meta) {
+                setInputValue(v => v.slice(0, cursorPos) + '\n' + v.slice(cursorPos));
+                setCursorPos(p => p + 1);
+                setHistoryIndex(-1);
+                return;
+            }
+            if (inputValue.trim() || attachedImages.length > 0) handleSubmit(inputValue, attachedImages);
             setHistoryIndex(-1);
             return;
         }
@@ -203,6 +341,31 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
                             ctrlCCount.current = 0;
                             setCtrlCHint(false);
                         }, 2000);
+                    }
+                    return;
+                case 'v': {
+                    // Paste from clipboard: image first, then text fallback
+                    const imgResult = getClipboardImage();
+                    if (imgResult) {
+                        const ext = imgResult.mediaType === 'image/jpeg' ? 'jpg' : 'png';
+                        setAttachedImages(prev => [
+                            ...prev,
+                            { data: imgResult.data.toString('base64'), mediaType: imgResult.mediaType, filename: `clipboard.${ext}` },
+                        ]);
+                    } else {
+                        const clipText = getClipboardText();
+                        if (clipText) {
+                            setInputValue(v => v.slice(0, cursorPos) + clipText + v.slice(cursorPos));
+                            setCursorPos(p => p + clipText.length);
+                            setHistoryIndex(-1);
+                        }
+                    }
+                    return;
+                }
+                case 'x':
+                    // Remove last attached image
+                    if (attachedImages.length > 0) {
+                        setAttachedImages(prev => prev.slice(0, -1));
                     }
                     return;
                 case 'n': {
@@ -320,14 +483,23 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
             return;
         }
 
-        // -- History navigation --
+        // -- Up/Down: multi-line navigation OR history --
         if (key.upArrow) {
+            const vLines = computeVisualLines(inputValue, maxInputVis);
+            const { row, charOff } = flatToVisual(vLines, Math.min(cursorPos, inputValue.length));
+            const displayCol = inputValue ? stringWidth(vLines[row].text.slice(0, charOff)) : 0;
+
+            if (row > 0) {
+                // Move cursor up one visual line
+                setCursorPos(visualToFlat(vLines, row - 1, displayCol));
+                return;
+            }
+            // On first line — do history navigation
             const history = getInputHistory();
             if (history.length === 0) return;
             if (historyIndex === -1) {
-                // Save current input as draft, start browsing
                 historyDraftRef.current = inputValue;
-                const newIdx = 0; // most recent
+                const newIdx = 0;
                 const entry = history[history.length - 1 - newIdx];
                 setHistoryIndex(newIdx);
                 setInputAndCursorEnd(entry);
@@ -340,6 +512,16 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
             return;
         }
         if (key.downArrow) {
+            const vLines = computeVisualLines(inputValue, maxInputVis);
+            const { row, charOff } = flatToVisual(vLines, Math.min(cursorPos, inputValue.length));
+            const displayCol = inputValue ? stringWidth(vLines[row].text.slice(0, charOff)) : 0;
+
+            if (row < vLines.length - 1) {
+                // Move cursor down one visual line
+                setCursorPos(visualToFlat(vLines, row + 1, displayCol));
+                return;
+            }
+            // On last line — do history navigation
             if (historyIndex > 0) {
                 const history = getInputHistory();
                 const newIdx = historyIndex - 1;
@@ -347,7 +529,6 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
                 setHistoryIndex(newIdx);
                 setInputAndCursorEnd(entry);
             } else if (historyIndex === 0) {
-                // Restore draft
                 setHistoryIndex(-1);
                 setInputAndCursorEnd(historyDraftRef.current);
             }
@@ -399,52 +580,71 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
     });
 
     // -- Computed --
-    const width = Math.min(termWidth, 120);
-    // Filter out pending messages from main chat (they'll render above input)
+    // (width and maxInputVis are computed above, before useInput)
     const chatMessages = messages.filter(m => !m.isPending);
-    const chatHeight = Math.max(5, termHeight - 5 - Math.min(pendingCount, 3));
     const threadTitle = threads.find(t => t.id === currentThreadId)?.title;
     const modelDisplay = currentModel ? currentModel.replace(/^[^:]+:/, '') : 'no model';
 
-    // -- Input line (cursor-aware) --
-    const maxInputVis = Math.max(width - 8, 10);
+    // -- Multi-line input rendering --
     const promptChar = isGenerating ? chalk.hex(theme.yellow)('>') : chalk.hex(theme.mauve)('>');
 
-    let inputContent: string;
-    if (inputValue) {
-        // Ensure cursor stays in bounds
-        const cp = Math.min(cursorPos, inputValue.length);
+    const inputVisualLines = useMemo(() => computeVisualLines(inputValue, maxInputVis), [inputValue, maxInputVis]);
+    const visibleInputLineCount = Math.min(inputVisualLines.length, MAX_INPUT_LINES);
+    const hasImageIndicator = attachedImages.length > 0 ? 1 : 0;
+    const chatHeight = Math.max(5, termHeight - 4 - visibleInputLineCount - Math.min(pendingCount, 3) - hasImageIndicator);
 
-        // Viewport: if input is wider than visible area, scroll to keep cursor visible
-        let viewStart = 0;
-        if (inputValue.length > maxInputVis) {
-            // Keep cursor roughly centered, but at least visible
-            viewStart = Math.max(0, cp - Math.floor(maxInputVis / 2));
-            viewStart = Math.min(viewStart, inputValue.length - maxInputVis);
-        }
-        const viewEnd = viewStart + maxInputVis;
-        const visible = inputValue.slice(viewStart, viewEnd);
-        const cursorInView = cp - viewStart;
-
-        const before = visible.slice(0, cursorInView);
-        const atCursor = visible[cursorInView]; // char under cursor, or undefined if at end
-        const after = atCursor ? visible.slice(cursorInView + 1) : '';
-
+    // Build rendered input lines with cursor
+    const inputRendered: string[] = useMemo(() => {
         const textColor = chalk.hex(theme.text);
-        const cursorStyle = chalk.inverse; // inverse block cursor
-        const cursorChar = atCursor ? cursorStyle(atCursor) : chalk.hex(theme.overlay)('_');
+        const cursorStyle = chalk.inverse;
 
-        const prefix = viewStart > 0 ? chalk.hex(theme.overlay)('…') : '';
-        const suffix = viewEnd < inputValue.length ? chalk.hex(theme.overlay)('…') : '';
+        if (!inputValue && attachedImages.length === 0) {
+            const placeholder = isGenerating ? 'type to queue a message...' : 'type a message...';
+            return [`${promptChar} ${chalk.hex(theme.overlay)(placeholder)}`];
+        }
+        if (!inputValue && attachedImages.length > 0) {
+            return [`${promptChar} ${chalk.hex(theme.overlay)('_')}`];
+        }
 
-        inputContent = `${promptChar} ${prefix}${textColor(before)}${cursorChar}${textColor(after)}${suffix}`;
-    } else if (isGenerating) {
-        inputContent = `${promptChar} ${chalk.hex(theme.overlay)('type to queue a message...')}`;
-    } else {
-        inputContent = `${promptChar} ${chalk.hex(theme.overlay)('type a message...')}`;
-    }
+        const cp = Math.min(cursorPos, inputValue.length);
+        const { row: cursorRow, charOff: cursorCharOff } = flatToVisual(inputVisualLines, cp);
 
-    // (pending messages now render above input separately)
+        // Viewport scrolling for tall input
+        let visStart = 0;
+        if (inputVisualLines.length > MAX_INPUT_LINES) {
+            visStart = Math.max(0, cursorRow - Math.floor(MAX_INPUT_LINES / 2));
+            visStart = Math.min(visStart, inputVisualLines.length - MAX_INPUT_LINES);
+        }
+        const visEnd = Math.min(visStart + MAX_INPUT_LINES, inputVisualLines.length);
+
+        const lines: string[] = [];
+        for (let li = visStart; li < visEnd; li++) {
+            const vLine = inputVisualLines[li];
+            const isFirst = li === 0;
+            const prompt = isFirst ? `${promptChar} ` : '  ';
+
+            if (li === cursorRow) {
+                // Render cursor on this line
+                const before = vLine.text.slice(0, cursorCharOff);
+                const atCursor = vLine.text[cursorCharOff];
+                const after = atCursor ? vLine.text.slice(cursorCharOff + 1) : '';
+                const cursorChar = atCursor ? cursorStyle(atCursor) : chalk.hex(theme.overlay)('_');
+                lines.push(`${prompt}${textColor(before)}${cursorChar}${textColor(after)}`);
+            } else {
+                lines.push(`${prompt}${textColor(vLine.text)}`);
+            }
+        }
+
+        // Scroll indicators
+        if (visStart > 0) {
+            lines[0] = lines[0] + chalk.hex(theme.overlay)(' ↑');
+        }
+        if (visEnd < inputVisualLines.length) {
+            lines[lines.length - 1] = lines[lines.length - 1] + chalk.hex(theme.overlay)(' ↓');
+        }
+
+        return lines;
+    }, [inputValue, cursorPos, inputVisualLines, promptChar, theme, isGenerating, attachedImages.length]);
 
     // -- Progress line --
     const progressLine = renderProgress(progress, theme);
@@ -512,6 +712,7 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
                     modelName={modelDisplay}
                     isConnected={isConnected}
                     iconData={iconData}
+                    suppressIcon={false}
                 />
             )}
 
@@ -534,8 +735,21 @@ export const App: React.FC<AppProps> = ({ version, iconData }) => {
                 </Box>
             )}
 
-            {/* Input */}
-            <Text> {inputContent}</Text>
+            {/* Image attachment indicator */}
+            {attachedImages.length > 0 && (
+                <Text>
+                    {' '}
+                    {chalk.hex(theme.blue)(
+                        `\u{1F4CE} ${attachedImages.length} image${attachedImages.length > 1 ? 's' : ''} (${attachedImages.reduce((sum, img) => sum + Math.round((img.data.length * 3) / 4 / 1024), 0)}KB)`
+                    )}
+                    {chalk.hex(theme.overlay)(' Ctrl+X remove')}
+                </Text>
+            )}
+
+            {/* Input (multi-line wrapped) */}
+            {inputRendered.map((line, i) => (
+                <Text key={i}> {line}</Text>
+            ))}
 
             {/* Ctrl+C hint */}
             {ctrlCHint && <Text> {chalk.hex(theme.yellow)('press ctrl+c again to quit')}</Text>}

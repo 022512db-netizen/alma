@@ -55,8 +55,15 @@ export interface ProgressStatus {
     toolAnalysis?: { stage: string; message: string };
 }
 
+export interface ImageAttachment {
+    data: string; // base64
+    mediaType: string;
+    filename?: string;
+}
+
 interface PendingMessage {
     text: string;
+    images?: ImageAttachment[];
 }
 
 // -- Helpers to update the parts array immutably --
@@ -280,33 +287,18 @@ export function useChat() {
         setPendingMessages(queue => {
             if (queue.length === 0) return queue;
             const [next, ...rest] = queue;
-            setTimeout(() => doSend(next.text, true), 0);
+            setTimeout(() => doSend(next.text, true, next.images), 0);
             return rest;
         });
     }, []);
     /* eslint-enable react-hooks/exhaustive-deps */
 
-    const doSend = useCallback(async (text: string, fromQueue = false) => {
+    const doSend = useCallback(async (text: string, fromQueue = false, images?: ImageAttachment[]) => {
         // Persist for up-arrow recall (cross-session)
         appendInputHistory(text);
 
-        let threadId = threadIdRef.current;
-
-        if (!threadId) {
-            try {
-                const title = text.slice(0, 50).replace(/\n/g, ' ') || 'New Chat';
-                // Ensure CWD workspace exists, then create thread with it
-                const workspace = await api.ensureWorkspace(process.cwd());
-                const thread = await api.createThread(title, workspace.id);
-                threadId = thread.id;
-                threadIdRef.current = threadId;
-                setCurrentThreadId(threadId);
-                wsRef.current?.setActiveThread(threadId);
-            } catch {
-                return;
-            }
-        }
-
+        // ── Show user message immediately (optimistic update) ──
+        // This must happen BEFORE any async calls so the UI updates instantly.
         if (fromQueue) {
             setMessages(prev => {
                 let found = false;
@@ -320,7 +312,14 @@ export function useChat() {
             });
         } else {
             const userMsgId = nextMsgId();
-            setMessages(prev => [...prev, { id: userMsgId, role: 'user', parts: [{ type: 'text', text }] }]);
+            const userParts: MessagePart[] = [];
+            if (images) {
+                for (const img of images) {
+                    userParts.push({ type: 'image', data: img.data, mediaType: img.mediaType, filename: img.filename });
+                }
+            }
+            userParts.push({ type: 'text', text });
+            setMessages(prev => [...prev, { id: userMsgId, role: 'user', parts: userParts }]);
         }
 
         const assistantId = nextMsgId();
@@ -329,8 +328,38 @@ export function useChat() {
         setMessages(prev => [...prev, { id: assistantId, role: 'assistant', parts: [], isStreaming: true }]);
         setIsGenerating(true);
 
+        // ── Create thread if needed (async) ──
+        let threadId = threadIdRef.current;
+
+        if (!threadId) {
+            try {
+                const title = text.slice(0, 50).replace(/\n/g, ' ') || 'New Chat';
+                const workspace = await api.ensureWorkspace(process.cwd());
+                const thread = await api.createThread(title, workspace.id);
+                threadId = thread.id;
+                threadIdRef.current = threadId;
+                setCurrentThreadId(threadId);
+                wsRef.current?.setActiveThread(threadId);
+            } catch (err) {
+                // Thread creation failed — show error in assistant message
+                const errorMsg = err instanceof Error ? err.message : String(err);
+                setMessages(prev =>
+                    prev.map(m =>
+                        m.id === assistantId ? { ...m, parts: [{ type: 'text', text: `Error: Failed to create thread — ${errorMsg}` }], isStreaming: false } : m
+                    )
+                );
+                streamingMsgRef.current = null;
+                setIsGenerating(false);
+                return;
+            }
+        }
+
+        // Yield to event loop so React renders the user message + "Thinking…"
+        // indicator BEFORE the potentially blocking JSON.stringify + ws.send.
+        await new Promise(resolve => setTimeout(resolve, 0));
+
         if (wsRef.current) {
-            wsRef.current.sendMessage(threadId, text, defaultModelRef.current || undefined);
+            wsRef.current.sendMessage(threadId, text, defaultModelRef.current || undefined, images);
         }
     }, []);
 
@@ -734,16 +763,23 @@ export function useChat() {
     }, [processPendingQueue, flushDeltas]);
 
     const sendMessage = useCallback(
-        async (text: string) => {
-            if (!text.trim()) return;
+        async (text: string, images?: ImageAttachment[]) => {
+            if (!text.trim() && (!images || images.length === 0)) return;
 
             if (isGenerating) {
-                setPendingMessages(q => [...q, { text }]);
-                setMessages(prev => [...prev, { id: nextMsgId(), role: 'user', parts: [{ type: 'text', text }], isPending: true }]);
+                setPendingMessages(q => [...q, { text, images }]);
+                const parts: MessagePart[] = [];
+                if (images) {
+                    for (const img of images) {
+                        parts.push({ type: 'image', data: img.data, mediaType: img.mediaType, filename: img.filename });
+                    }
+                }
+                parts.push({ type: 'text', text });
+                setMessages(prev => [...prev, { id: nextMsgId(), role: 'user', parts, isPending: true }]);
                 return;
             }
 
-            await doSend(text);
+            await doSend(text, false, images);
         },
         [isGenerating, doSend]
     );

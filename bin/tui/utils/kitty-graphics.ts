@@ -38,13 +38,15 @@ export function supportsKittyGraphics(): boolean {
  *
  * @param pngData  Raw PNG file contents
  * @param cols     Display width in terminal columns
+ * @param rows     Optional display height in terminal rows (auto-calculated if omitted)
  */
-export function kittyImageEscape(pngData: Buffer, cols: number): string {
+export function kittyImageEscape(pngData: Buffer, cols: number, rows?: number): string {
     const b64 = pngData.toString('base64');
     const CHUNK = 4096;
+    const sizeParams = rows ? `c=${cols},r=${rows}` : `c=${cols}`;
 
     if (b64.length <= CHUNK) {
-        return wrapEscape(`\x1b_Ga=T,f=100,t=d,c=${cols};${b64}\x1b\\`);
+        return wrapEscape(`\x1b_Ga=T,f=100,t=d,${sizeParams};${b64}\x1b\\`);
     }
 
     // Multi-chunk transfer
@@ -53,7 +55,7 @@ export function kittyImageEscape(pngData: Buffer, cols: number): string {
         parts.push(b64.slice(i, i + CHUNK));
     }
 
-    let out = wrapEscape(`\x1b_Ga=T,f=100,t=d,c=${cols},m=1;${parts[0]}\x1b\\`);
+    let out = wrapEscape(`\x1b_Ga=T,f=100,t=d,${sizeParams},m=1;${parts[0]}\x1b\\`);
     for (let i = 1; i < parts.length - 1; i++) {
         out += wrapEscape(`\x1b_Gm=1;${parts[i]}\x1b\\`);
     }

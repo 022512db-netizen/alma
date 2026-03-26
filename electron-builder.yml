@@ -37,6 +37,8 @@ extraResources:
     to: cli/alma
   - from: bin/tui.mjs
     to: cli/tui.mjs
+  - from: bin/server.mjs
+    to: cli/server.mjs
   - from: electron/tts
     to: tts
   - from: electron/chrome-extension

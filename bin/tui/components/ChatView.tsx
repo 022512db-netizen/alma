@@ -25,9 +25,22 @@ interface ChatViewProps {
     modelName?: string;
     isConnected?: boolean;
     iconData?: Buffer | null;
+    /** When true, suppress the icon (e.g. input has content or images attached). */
+    suppressIcon?: boolean;
 }
 
-export const ChatView: React.FC<ChatViewProps> = ({ messages, theme, width, height, scrollOffset, version, modelName, isConnected, iconData }) => {
+export const ChatView: React.FC<ChatViewProps> = ({
+    messages,
+    theme,
+    width,
+    height,
+    scrollOffset,
+    version,
+    modelName,
+    isConnected,
+    iconData,
+    suppressIcon,
+}) => {
     const imageShown = useRef(false);
     const [spinIdx, setSpinIdx] = useState(0);
 
@@ -56,16 +69,16 @@ export const ChatView: React.FC<ChatViewProps> = ({ messages, theme, width, heig
         imageShown.current = false;
     }, []);
 
-    // Display image after Ink renders; clean up when messages appear
+    // Display image after Ink renders; clean up when messages appear or icon is suppressed
     useEffect(() => {
-        if (messages.length === 0 && iconData) {
+        if (messages.length === 0 && iconData && !suppressIcon) {
             const timer = setTimeout(showImage, 50);
             return () => clearTimeout(timer);
         }
-        if (messages.length > 0) {
+        if (messages.length > 0 || suppressIcon) {
             hideImage();
         }
-    }, [messages.length, iconData, showImage, hideImage]);
+    }, [messages.length, iconData, showImage, hideImage, suppressIcon]);
 
     // Handle tmux window switching: delete image on SIGTSTP, redisplay on SIGCONT
     useEffect(() => {
@@ -73,7 +86,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ messages, theme, width, heig
 
         const onSuspend = () => hideImage();
         const onResume = () => {
-            if (messages.length === 0) {
+            if (messages.length === 0 && !suppressIcon) {
                 setTimeout(showImage, 100);
             }
         };
@@ -85,7 +98,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ messages, theme, width, heig
             process.removeListener('SIGTSTP', onSuspend);
             process.removeListener('SIGCONT', onResume);
         };
-    }, [iconData, messages.length, showImage, hideImage]);
+    }, [iconData, messages.length, showImage, hideImage, suppressIcon]);
 
     // Clean up on unmount
     useEffect(() => {
@@ -108,7 +121,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ messages, theme, width, heig
             `${chalk.hex(theme.overlay)(cwd)}`,
         ];
 
-        if (iconData) {
+        if (iconData && !suppressIcon) {
             // Layout: spacer for image (displayed via useEffect) + info text beside it
             const spacer = ' '.repeat(IMAGE_COLS);
             return (
