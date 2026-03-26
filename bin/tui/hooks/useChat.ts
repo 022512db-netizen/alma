@@ -315,10 +315,12 @@ export function useChat() {
             const userParts: MessagePart[] = [];
             if (images) {
                 for (const img of images) {
-                    userParts.push({ type: 'image', data: img.data, mediaType: img.mediaType, filename: img.filename });
+                    // Display-only: empty data to avoid re-encoding 200KB+ on every render.
+                    // Full image data is sent to backend via WebSocket separately.
+                    userParts.push({ type: 'image', data: '', mediaType: img.mediaType, filename: img.filename });
                 }
             }
-            userParts.push({ type: 'text', text });
+            if (text) userParts.push({ type: 'text', text });
             setMessages(prev => [...prev, { id: userMsgId, role: 'user', parts: userParts }]);
         }
 

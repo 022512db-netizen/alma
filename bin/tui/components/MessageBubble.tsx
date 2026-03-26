@@ -166,10 +166,14 @@ export const MessageBubble = React.memo<MessageBubbleProps>(({ message, theme, w
                     }
                     if (part.type === 'image') {
                         const prefix = isUser ? barPrefix : nextPrefix();
-                        const IMG_COLS = 24;
-                        const IMG_ROWS = 10;
+                        const label = part.filename || 'clipboard.png';
 
-                        if (supportsKittyGraphics()) {
+                        // Only attempt Kitty graphics if we have actual image data.
+                        // User messages store empty data (full data sent via WS only)
+                        // to avoid re-encoding hundreds of KB on every React re-render.
+                        if (part.data && supportsKittyGraphics()) {
+                            const IMG_COLS = 24;
+                            const IMG_ROWS = 10;
                             const imgBuf = Buffer.from(part.data, 'base64');
                             const escape = kittyImageEscape(imgBuf, IMG_COLS, IMG_ROWS);
                             return (
@@ -182,8 +186,7 @@ export const MessageBubble = React.memo<MessageBubbleProps>(({ message, theme, w
                             );
                         }
 
-                        // Fallback: text placeholder
-                        const label = part.filename || 'clipboard.png';
+                        // Text placeholder (always used for user-sent images)
                         return (
                             <Text key={i}>
                                 {prefix}
