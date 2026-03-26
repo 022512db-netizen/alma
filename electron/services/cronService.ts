@@ -28,6 +28,8 @@ export interface CronJobPayload {
     threadId?: string;
     /** Deliver result to Telegram chat ID */
     deliverTo?: string;
+    /** Timezone for cron schedule, e.g. "Asia/Shanghai" */
+    timezone?: string;
 }
 
 export interface CronJobRecord {
@@ -87,7 +89,7 @@ export class CronService {
     private wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
     // Track active isolated generations: jobId -> threadId
-    private activeIsolatedGenerations = new Map<string, { threadId: string; jobId: string; startedAt: number }>();
+    private activeIsolatedGenerations = new Map<string, { threadId: string; jobId: string; startedAt: number; retryCount: number }>();
     private stuckGenerationCleanupTimer?: ReturnType<typeof setInterval>;
 
     // In-memory stores backed by JSON files
@@ -411,7 +413,23 @@ export class CronService {
                 if (info.threadId === msg.data?.threadId) {
                     const errorMsg = msg.data?.error || msg.data?.message || 'Unknown generation error';
                     console.error(`[CronService] Generation error for job "${info.jobId}": ${errorMsg}`);
-                    this.recordRun(info.jobId, null, errorMsg);
+
+                    if (info.retryCount < 3) {
+                        const delayMs = (info.retryCount + 1) * 5000;
+                        console.log(`[CronService] Retrying job "${info.jobId}" in ${delayMs}ms (attempt ${info.retryCount + 1}/3)...`);
+                        setTimeout(() => {
+                            const job = this.getJob(info.jobId);
+                            if (job && job.enabled) {
+                                this.executeIsolated(job, info.retryCount + 1).catch(err => {
+                                    console.error(`[CronService] Failed to start retry for job "${info.jobId}":`, err);
+                                });
+                            }
+                        }, delayMs);
+                    } else {
+                        console.error(`[CronService] Job "${info.jobId}" failed permanently after ${info.retryCount} retries.`);
+                        this.recordRun(info.jobId, null, `[Failed after ${info.retryCount} retries] ${errorMsg}`);
+                    }
+
                     // Keep error threads too for debugging/diary review
                     this.activeIsolatedGenerations.delete(info.jobId);
                     break;
@@ -484,17 +502,12 @@ export class CronService {
                 }
             }
 
-            // Update job run
-            this.recordRun(jobId, responseText || '(no output)', null);
-
-            // Deliver to Telegram if configured
+            // Deliver to Telegram/Discord if configured
             console.log(
                 `[CronService] Delivery check: deliverTo=${job.payload.deliverTo}, hasSendFn=${!!this.sendToTelegram}, responseText=${responseText?.substring(0, 50)}`
             );
             if (job.payload.deliverTo && this.sendToTelegram && responseText) {
                 // Skip delivery if the response indicates "nothing to report"
-                // Skip delivery if response is exactly "(no output)" or looks like a "nothing to report" message.
-                // We use both exact match AND pattern detection to catch creative AI wordings.
                 const trimmed = responseText.trim();
                 const isExactNoOutput = trimmed === '(no output)' || trimmed === '';
                 const skipPatterns = [
@@ -518,12 +531,22 @@ export class CronService {
                 const shouldSkip = isExactNoOutput || skipPatterns.some(p => p.test(trimmed));
                 if (shouldSkip) {
                     console.log(`[CronService] Skipping delivery — response indicates nothing to report: ${responseText.substring(0, 80)}`);
+                    this.recordRun(jobId, responseText, '[Delivery Skipped] Nothing to report');
                 } else {
                     const text = responseText;
                     const truncated = text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
-                    await this.sendToTelegram(job.payload.deliverTo, truncated);
-                    console.log(`[CronService] Delivered to Telegram: ${job.payload.deliverTo}`);
+                    try {
+                        await this.sendToTelegram(job.payload.deliverTo, truncated);
+                        console.log(`[CronService] Delivered to ${job.payload.deliverTo}`);
+                        this.recordRun(jobId, responseText, '[Delivery Success]');
+                    } catch (deliveryErr) {
+                        const errMsg = deliveryErr instanceof Error ? deliveryErr.message : String(deliveryErr);
+                        console.error(`[CronService] Delivery failed to ${job.payload.deliverTo}:`, errMsg);
+                        this.recordRun(jobId, responseText, `[Delivery Failed] ${errMsg}`);
+                    }
                 }
+            } else {
+                this.recordRun(jobId, responseText || '(no output)', null);
             }
 
             // Keep cron threads for daily diary review (marked with isCron metadata, hidden from sidebar)
@@ -628,7 +651,13 @@ export class CronService {
                     // Normalize: schedule can be string or object { cron: "..." }
                     const cronStr =
                         typeof job.schedule === 'string' ? job.schedule : ((job.schedule as Record<string, unknown>)?.cron as string) || String(job.schedule);
-                    const cronJob = new Cron(cronStr, { protect: true }, async () => {
+
+                    const options: Record<string, unknown> = { protect: true };
+                    if (job.payload.timezone) {
+                        options.timezone = job.payload.timezone;
+                    }
+
+                    const cronJob = new Cron(cronStr, options, async () => {
                         try {
                             await this.executeJob(job);
                         } catch (err) {
@@ -636,7 +665,9 @@ export class CronService {
                         }
                     });
                     this.activeJobs.set(job.id, cronJob);
-                    console.log(`[CronService] Scheduled cron "${job.name}" with pattern ${cronStr}`);
+                    console.log(
+                        `[CronService] Scheduled cron "${job.name}" with pattern ${cronStr}${job.payload.timezone ? ` (TZ: ${job.payload.timezone})` : ''}`
+                    );
                     break;
                 }
             }
@@ -773,7 +804,7 @@ export class CronService {
     /**
      * Execute in isolated mode - create temp thread, run, deliver result.
      */
-    private async executeIsolated(job: CronJobRecord): Promise<void> {
+    private async executeIsolated(job: CronJobRecord, retryCount = 0): Promise<void> {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
             throw new Error('WebSocket not connected');
         }
@@ -787,14 +818,18 @@ export class CronService {
         }
 
         // Create temporary thread with default workspace
-        const thread = databaseService.createThread(`⏰ Cron: ${job.name}`, model, this.getDefaultWorkspaceId());
+        const thread = databaseService.createThread(
+            `⏰ Cron: ${job.name}${retryCount > 0 ? ` (Retry ${retryCount})` : ''}`,
+            model,
+            this.getDefaultWorkspaceId()
+        );
         const threadId = thread.id;
 
         // Mark as cron thread so it's hidden from sidebar
         databaseService.updateThread(threadId, { metadata: { isCron: true } });
 
         // Track for response handling
-        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now() });
+        this.activeIsolatedGenerations.set(job.id, { threadId, jobId: job.id, startedAt: Date.now(), retryCount });
 
         const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
         const messageText = job.payload.deliverTo
