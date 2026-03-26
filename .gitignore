@@ -48,5 +48,6 @@ website/docs/
 .alma-snapshots
 .worktrees/
 
-# TUI build artifact
+# Build artifacts
 bin/tui.mjs
+bin/server.mjs
