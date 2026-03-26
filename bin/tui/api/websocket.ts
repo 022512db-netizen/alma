@@ -183,6 +183,8 @@ export class AlmaWebSocket extends EventEmitter {
     private activeThreadId: string | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private intentionalClose = false;
+    /** Mirror of server-side parts array for partIndex → toolCallId resolution */
+    private serverParts: Array<{ type: string; toolCallId?: string }> = [];
 
     connect(): void {
         if (this.ws) return;
@@ -314,6 +316,11 @@ export class AlmaWebSocket extends EventEmitter {
                 if (!this.isActiveThread(data.id as string)) return;
                 const isGenerating = data.isGenerating as boolean;
 
+                // Reset server parts tracking for new generation
+                if (isGenerating) {
+                    this.serverParts = [];
+                }
+
                 this.emit('stream', {
                     type: 'generating',
                     data: { isGenerating, model: data.model },
@@ -417,6 +424,10 @@ export class AlmaWebSocket extends EventEmitter {
             switch (delta.type) {
                 case 'text_append': {
                     const d = delta as TextAppendDelta;
+                    // Ensure serverParts tracks text parts at their index
+                    while (this.serverParts.length <= d.partIndex) {
+                        this.serverParts.push({ type: 'text' });
+                    }
                     if (d.partType === 'reasoning') {
                         this.emit('stream', {
                             type: 'reasoning_delta',
@@ -433,6 +444,9 @@ export class AlmaWebSocket extends EventEmitter {
 
                 case 'part_add': {
                     const d = delta as PartAddDelta;
+                    // Track every part in serverParts for partIndex resolution
+                    const toolCallId = d.part.toolCallId || (d.part.type.startsWith('tool') ? `tool-${Date.now()}-${this.serverParts.length}` : undefined);
+                    this.serverParts.push({ type: d.part.type, toolCallId });
                     // Tool invocations — the type may be 'tool-invocation' or
                     // something like 'tool-plugin--nowledge-mem--nowledge_mem_query'
                     if (d.part.type.startsWith('tool')) {
@@ -440,7 +454,7 @@ export class AlmaWebSocket extends EventEmitter {
                             type: 'tool_start',
                             data: {
                                 toolName: d.part.toolName || d.part.type.replace(/^tool-/, ''),
-                                toolCallId: d.part.toolCallId || `tool-${Date.now()}`,
+                                toolCallId: toolCallId!,
                                 args: d.part.args,
                             },
                         } as StreamEvent);
@@ -450,10 +464,13 @@ export class AlmaWebSocket extends EventEmitter {
 
                 case 'tool_output_set': {
                     const d = delta as ToolOutputSetDelta;
+                    // Resolve toolCallId from tracked serverParts
+                    const resolvedToolCallId = this.serverParts[d.partIndex]?.toolCallId;
                     this.emit('stream', {
                         type: 'tool_output',
                         data: {
                             partIndex: d.partIndex,
+                            toolCallId: resolvedToolCallId,
                             state: d.state,
                             output: d.output,
                             errorText: d.errorText,
@@ -489,10 +506,13 @@ export class AlmaWebSocket extends EventEmitter {
 
                 case 'tool_input_append': {
                     const d = delta as ToolInputAppendDelta;
+                    // Resolve toolCallId from tracked serverParts
+                    const inputToolCallId = this.serverParts[d.partIndex]?.toolCallId;
                     this.emit('stream', {
                         type: 'tool_input_append',
                         data: {
                             partIndex: d.partIndex,
+                            toolCallId: inputToolCallId,
                             inputKey: d.inputKey,
                             text: d.text,
                         },

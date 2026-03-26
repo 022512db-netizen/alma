@@ -125,6 +125,19 @@ class Canvas {
 
 // ── Flowchart Parser ─────────────────────────────────────────
 
+/** Clean mermaid label: strip quotes, HTML tags, convert <br/> to space */
+function cleanLabel(s: string): string {
+    // Strip surrounding quotes (mermaid quoted label syntax)
+    let result = s.replace(/^["']|["']$/g, '');
+    // Convert <br/> to space
+    result = result.replace(/<br\s*\/?>/gi, ' ');
+    // Strip remaining HTML tags
+    result = result.replace(/<[^>]+>/g, '');
+    // Collapse whitespace
+    result = result.replace(/\s{2,}/g, ' ');
+    return result.trim();
+}
+
 function parseNodeRef(text: string): { id: string; label?: string; shape?: string; rest: string } | null {
     const m = text.match(
         /^([a-zA-Z_][\w]*)(?:\(\[([^\]]*)\]\)|\[\[([^\]]*)\]\]|\(\(([^)]*)\)\)|\{\{([^}]*)\}\}|\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|>([^\]]*)\])?/
@@ -160,6 +173,9 @@ function parseNodeRef(text: string): { id: string; label?: string; shape?: strin
         label = m[9];
         shape = 'rect';
     }
+
+    // Clean labels: strip quotes, HTML tags (e.g. <br/>, <code>)
+    if (label) label = cleanLabel(label);
 
     return { id, label, shape, rest: text.slice(m[0].length) };
 }

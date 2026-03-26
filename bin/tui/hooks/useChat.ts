@@ -418,8 +418,14 @@ export function useChat() {
                 }
 
                 case 'tool_output': {
-                    const { state, output, errorText } = event.data as {
+                    const {
+                        toolCallId: outputTcId,
+                        state,
+                        output,
+                        errorText,
+                    } = event.data as {
                         partIndex: number;
+                        toolCallId?: string;
                         state: string;
                         output: unknown;
                         errorText?: string;
@@ -429,8 +435,11 @@ export function useChat() {
                         setMessages(prev =>
                             prev.map(m => {
                                 if (m.id !== msgId) return m;
-                                const active = findLastActiveTool(m.parts);
-                                if (!active) return m;
+                                // Resolve the target tool: prefer toolCallId, fall back to last active
+                                const targetId = outputTcId || findLastActiveTool(m.parts)?.toolCallId;
+                                if (!targetId) return m;
+                                const targetTool = m.parts.find(p => p.type === 'tool' && p.tool.toolCallId === targetId);
+                                const currentState = targetTool?.type === 'tool' ? targetTool.tool.state : 'running';
                                 // Map server states to TUI states:
                                 // 'result'/'output-available' → 'done'
                                 // 'error'/'output-error' → 'error'
@@ -440,10 +449,10 @@ export function useChat() {
                                         ? 'done'
                                         : state === 'error' || state === 'output-error'
                                           ? 'error'
-                                          : active.state; // keep current state for intermediate states
+                                          : currentState; // keep current state for intermediate states
                                 return {
                                     ...m,
-                                    parts: updateToolInParts(m.parts, active.toolCallId, t => ({
+                                    parts: updateToolInParts(m.parts, targetId, t => ({
                                         ...t,
                                         state: newState as ToolCallData['state'],
                                         output: errorText || (output !== undefined ? formatOutput(output) : t.output),
@@ -494,31 +503,38 @@ export function useChat() {
 
                 // Streaming tool input args (key by key, e.g. command, file_path)
                 case 'tool_input_append': {
-                    const { inputKey, text } = event.data as {
+                    const {
+                        toolCallId: inputTcId,
+                        inputKey,
+                        text,
+                    } = event.data as {
                         partIndex: number;
+                        toolCallId?: string;
                         inputKey: string;
                         text: string;
                     };
                     const msgId = streamingMsgRef.current;
                     if (msgId) {
+                        const updater = (t: ToolCallData): ToolCallData => {
+                            // Parse existing args, append to the key, re-serialize
+                            let argsObj: Record<string, string> = {};
+                            if (t.args) {
+                                try {
+                                    argsObj = JSON.parse(t.args);
+                                } catch {
+                                    argsObj = {};
+                                }
+                            }
+                            argsObj[inputKey] = (argsObj[inputKey] || '') + text;
+                            return { ...t, args: JSON.stringify(argsObj) };
+                        };
                         setMessages(prev =>
                             prev.map(m => {
                                 if (m.id !== msgId) return m;
                                 return {
                                     ...m,
-                                    parts: updateLastActiveTool(m.parts, t => {
-                                        // Parse existing args, append to the key, re-serialize
-                                        let argsObj: Record<string, string> = {};
-                                        if (t.args) {
-                                            try {
-                                                argsObj = JSON.parse(t.args);
-                                            } catch {
-                                                argsObj = {};
-                                            }
-                                        }
-                                        argsObj[inputKey] = (argsObj[inputKey] || '') + text;
-                                        return { ...t, args: JSON.stringify(argsObj) };
-                                    }),
+                                    // Target by toolCallId when available, fall back to last active
+                                    parts: inputTcId ? updateToolInParts(m.parts, inputTcId, updater) : updateLastActiveTool(m.parts, updater),
                                 };
                             })
                         );
@@ -911,8 +927,12 @@ function formatOutput(output: unknown): string {
         if ('file_path' in obj) {
             return `Wrote ${obj.file_path} (${obj.bytes_written} bytes)`;
         }
+        // Read tool: extract file content directly
+        if ('content' in obj && typeof obj.content === 'string') {
+            return obj.content;
+        }
         try {
-            return JSON.stringify(obj, null, 2).slice(0, 500);
+            return JSON.stringify(obj, null, 2);
         } catch {
             return String(output);
         }
