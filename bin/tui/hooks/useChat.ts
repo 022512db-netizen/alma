@@ -361,6 +361,33 @@ export function useChat() {
         if (wsRef.current) {
             wsRef.current.sendMessage(threadId, text, defaultModelRef.current || undefined, images);
         }
+
+        // Safety timeout: if the backend never responds within 90s, unblock the TUI.
+        const timeoutId = setTimeout(() => {
+            if (streamingMsgRef.current === assistantId) {
+                setMessages(prev =>
+                    prev.map(m =>
+                        m.id === assistantId
+                            ? {
+                                  ...m,
+                                  parts: appendText(m.parts, '\n\nError: Generation timed out (90s). The backend may have failed to process this message.'),
+                                  isStreaming: false,
+                              }
+                            : m
+                    )
+                );
+                streamingMsgRef.current = null;
+                setIsGenerating(false);
+                setProgress({});
+            }
+        }, 90_000);
+        // Clear timeout when generation completes (done/error events set streamingMsgRef to null)
+        const checkClear = setInterval(() => {
+            if (streamingMsgRef.current !== assistantId) {
+                clearTimeout(timeoutId);
+                clearInterval(checkClear);
+            }
+        }, 1000);
     }, []);
 
     // -- WebSocket setup --
