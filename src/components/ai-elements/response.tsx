@@ -14,6 +14,7 @@ import { visit } from 'unist-util-visit';
 import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { useSmoothStreamContent, type StreamDebugInfo } from '@/hooks/useSmoothStreamContent';
+import { useStreamDebugEnabled } from '@/hooks/useStreamDebugEnabled';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -207,9 +208,62 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
     );
 };
 
+// Combined sparkline chart with multiple series on one axis
+const CombinedChart = memo(
+    ({ series, height = 60, width = 280 }: { series: { data: number[]; color: string; label: string }[]; height?: number; width?: number }) => {
+        const maxLen = Math.max(...series.map(s => s.data.length));
+        if (maxLen < 2) return null;
+        const globalMax = Math.max(...series.flatMap(s => s.data), 1);
+
+        return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <svg width={width} height={height} style={{ background: 'rgba(255,255,255,0.05)', borderRadius: 4 }}>
+                    {/* Grid lines */}
+                    {[0.25, 0.5, 0.75].map(r => (
+                        <line key={r} x1={0} y1={height * r} x2={width} y2={height * r} stroke="rgba(255,255,255,0.06)" strokeDasharray="2,3" />
+                    ))}
+                    {/* Y-axis max label */}
+                    <text x={2} y={10} fill="#555" fontSize={8}>
+                        {globalMax}
+                    </text>
+                    {/* Series */}
+                    {series.map(({ data, color, label }) => {
+                        if (data.length < 2) return null;
+                        const points = data.map((v, i) => `${(i / (maxLen - 1)) * width},${height - (v / globalMax) * (height - 2) - 1}`).join(' ');
+                        return <polyline key={label} points={points} fill="none" stroke={color} strokeWidth="1.5" opacity={0.9} />;
+                    })}
+                </svg>
+                {/* Legend */}
+                <div style={{ display: 'flex', gap: 10, fontSize: 9 }}>
+                    {series.map(({ data, color, label }) => (
+                        <span key={label} style={{ color }}>
+                            ● {label}: <b>{data.length > 0 ? data[data.length - 1] : 0}</b>
+                        </span>
+                    ))}
+                </div>
+            </div>
+        );
+    }
+);
+CombinedChart.displayName = 'CombinedChart';
+
 // Debug overlay showing streaming buffer state with actual text and sliding window
 const StreamDebugOverlay = memo(({ debug }: { debug: StreamDebugInfo }) => {
-    const { targetText, displayedPoint, totalChars, bufferChars, currentCps, arrivalCps, streaming, phase, renderStalls, apiStalls } = debug;
+    const {
+        targetText,
+        displayedPoint,
+        totalChars,
+        bufferChars,
+        currentCps,
+        arrivalCps,
+        streaming,
+        phase,
+        renderStalls,
+        apiStalls,
+        cpsHistory,
+        tpsHistory,
+        bufferHistory,
+    } = debug;
 
     // Show a window of text around the display cursor
     const windowSize = 150;
@@ -241,7 +295,7 @@ const StreamDebugOverlay = memo(({ debug }: { debug: StreamDebugInfo }) => {
                 borderRadius: 8,
                 padding: '8px 12px',
                 pointerEvents: 'none',
-                maxHeight: 200,
+                maxHeight: 360,
                 overflow: 'hidden',
             }}
         >
@@ -265,6 +319,14 @@ const StreamDebugOverlay = memo(({ debug }: { debug: StreamDebugInfo }) => {
                 </span>
                 <span style={{ color: '#888' }}>API stalls: {apiStalls}</span>
             </div>
+            {/* Combined chart: render CPS vs API TPS vs buffer depth */}
+            <CombinedChart
+                series={[
+                    { data: tpsHistory, color: '#60a5fa', label: 'API TPS' },
+                    { data: cpsHistory, color: '#4ade80', label: 'Render CPS' },
+                    { data: bufferHistory, color: '#facc15', label: 'Buffer' },
+                ]}
+            />
             {/* Text window: gray=displayed, GREEN cursor, yellow=buffered */}
             <div
                 style={{
@@ -542,7 +604,8 @@ export const Response = memo(
         }, [isStreaming]);
 
         // Debug overlay: show streaming buffer state with actual text
-        const showDebug = process.env.NODE_ENV === 'development' && (isStreaming || streamDebug.phase !== 'idle');
+        const debugEnabled = useStreamDebugEnabled();
+        const showDebug = debugEnabled && (isStreaming || streamDebug.phase !== 'idle');
 
         return (
             <StreamingContext.Provider value={isStreaming}>

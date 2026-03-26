@@ -69,6 +69,7 @@ import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { SkillSelectorAction, AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
+import { StreamDebugToggle } from '@/components/StreamDebugToggle';
 import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
@@ -2571,6 +2572,7 @@ export function Chat({
                                 <PluginStatusBarInline />
                             </PromptInputTools>
                             <div className="flex items-center gap-1 shrink-0 ml-auto pr-0.5">
+                                <StreamDebugToggle />
                                 <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
                                 <SpeechInputAction
                                     onTranscript={text => {
