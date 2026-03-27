@@ -23,14 +23,17 @@ alma cron list
 # Format: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--deliver-to CHAT_ID]
 alma cron add "Meeting reminder" at "20m" --mode main --prompt "Time for the meeting!"
 
-# Add a recurring task with cron expression
+# Add a recurring task with cron expression (defaults to your local IANA timezone)
 alma cron add "AI news digest" cron "0 9 * * *" --mode isolated --prompt "Search and summarize today's most important AI news, concise and clear" --deliver-to CHAT_ID
+
+# Override timezone explicitly when needed
+alma cron add "NY close" cron "0 16 * * 1-5" --mode isolated --prompt "Summarize market close" --deliver-to CHAT_ID --timezone "America/New_York"
 
 # Add an interval-based task
 alma cron add "Check emails" every "2h" --mode isolated --prompt "Check for important emails" --deliver-to CHAT_ID
 
-# Update an existing job (change prompt, schedule, deliver-to, etc.)
-alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"]
+# Update an existing job (change prompt, schedule, deliver-to, timezone, etc.)
+alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"] [--timezone "Area/City"]
 
 # Run a job immediately
 alma cron run <job-id>
@@ -55,6 +58,7 @@ alma cron remove <job-id>
 - `--deliver-to CHAT_ID`: send result to Telegram (use user's chat ID from system context)
 - `--thread-id ID`: which thread to inject into (for main mode)
 - `--model MODEL`: model override for this job
+- `--timezone "Area/City"`: override the timezone for cron jobs; defaults to the local system timezone
 
 ## Heartbeat (Periodic Awareness)
 
@@ -93,7 +97,7 @@ If nothing needs attention, respond with `HEARTBEAT_OK` (this is suppressed, use
 | User says | Action |
 |-----------|--------|
 | "Remind me about the meeting in 20 minutes" | `alma cron add "Meeting reminder" at "20m" --prompt "Time for the meeting!" --deliver-to CHAT_ID` |
-| "Summarize AI news for me every morning at 9am" | `alma cron add "AI news" cron "0 1 * * *" --mode isolated --prompt "Search and summarize today's AI news" --deliver-to CHAT_ID` (Note: cron uses UTC, 9am GMT+8 = 1am UTC) |
+| "Summarize AI news for me every morning at 9am" | `alma cron add "AI news" cron "0 9 * * *" --mode isolated --prompt "Search and summarize today's AI news" --deliver-to CHAT_ID` (defaults to local timezone; add `--timezone "Area/City"` to override) |
 | "Check emails every hour" | `alma cron add "Check emails" every "1h" --mode isolated --prompt "Check emails" --deliver-to CHAT_ID` |
 | "Stop sending me heartbeats" | `alma heartbeat disable` |
 | "Also check the weather during heartbeats" | Edit HEARTBEAT.md, add weather check item |
@@ -109,5 +113,5 @@ If nothing needs attention, respond with `HEARTBEAT_OK` (this is suppressed, use
   - If the user says "remind me" / "tell me" → deliver-to is the user's chatId
 - Use `alma group list` to find group chatIds if needed
 - For isolated tasks that should send results somewhere, ALWAYS include `--deliver-to`
-- Cron expressions use UTC unless otherwise noted — adjust for user's timezone
+- Cron expressions default to the local system timezone; use `--timezone "Area/City"` to override explicitly
 - One-shot `--at` jobs auto-delete after running

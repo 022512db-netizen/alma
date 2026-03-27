@@ -82,6 +82,25 @@ function parseInterval(interval: string): number {
     }
 }
 
+function getLocalTimezone(): string | undefined {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function applyDefaultCronTimezone(scheduleType: ScheduleType, payload?: CronJobPayload): CronJobPayload {
+    const nextPayload = payload ? { ...payload } : {};
+    if (scheduleType === 'cron' && !nextPayload.timezone) {
+        const timezone = getLocalTimezone();
+        if (timezone) {
+            nextPayload.timezone = timezone;
+        }
+    }
+    return nextPayload;
+}
+
 export class CronService {
     private activeJobs = new Map<string, Cron | ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>>();
     private port: number;
@@ -562,10 +581,19 @@ export class CronService {
      */
     private loadAndScheduleAll(): void {
         const jobs = this.listJobs();
+        let updated = false;
         for (const job of jobs) {
+            const nextPayload = applyDefaultCronTimezone(job.scheduleType, job.payload);
+            if (JSON.stringify(nextPayload) !== JSON.stringify(job.payload)) {
+                job.payload = nextPayload;
+                updated = true;
+            }
             if (job.enabled) {
                 this.scheduleJob(job);
             }
+        }
+        if (updated) {
+            this.saveJobsSync();
         }
         console.log(`[CronService] Loaded ${jobs.filter(j => j.enabled).length}/${jobs.length} jobs`);
     }
@@ -925,7 +953,7 @@ export class CronService {
             scheduleType: opts.scheduleType,
             schedule: opts.schedule,
             executionMode: opts.executionMode || 'isolated',
-            payload: opts.payload || {},
+            payload: applyDefaultCronTimezone(opts.scheduleType, opts.payload),
             enabled: opts.enabled !== false,
             createdAt: now,
             updatedAt: now,
@@ -996,6 +1024,7 @@ export class CronService {
             // Deep merge payload
             job.payload = { ...job.payload, ...patch.payload };
         }
+        job.payload = applyDefaultCronTimezone(job.scheduleType, job.payload);
         job.updatedAt = new Date().toISOString();
         this.saveJobsSync();
 

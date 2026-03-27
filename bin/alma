@@ -1928,8 +1928,9 @@ Environment:
                 for (const j of jobs) {
                     const status = j.enabled ? '✅' : '⏸️';
                     const lastRun = j.lastRunAt ? formatDate(j.lastRunAt) : 'never';
+                    const timezoneSuffix = j.scheduleType === 'cron' && j.payload?.timezone ? `  tz:${j.payload.timezone}` : '';
                     console.log(
-                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
+                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
                     );
                 }
             } else {
@@ -1939,13 +1940,13 @@ Environment:
         }
 
         if (subcmd === 'add') {
-            // alma cron add <name> <type> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL]
+            // alma cron add <name> <type> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--timezone IANA_TZ]
             const name = args[2];
             const scheduleType = args[3]; // at, every, cron
             const schedule = args[4];
             if (!name || !scheduleType || !schedule) {
                 console.error(
-                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL]'
+                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--timezone IANA_TZ]'
                 );
                 console.error('Examples:');
                 console.error('  alma cron add "morning-check" cron "0 9 * * *" --prompt "Check my emails"');
@@ -1967,16 +1968,18 @@ Environment:
                 else if (args[i] === '--thread-id' && args[i + 1]) body.payload.threadId = args[++i];
                 else if (args[i] === '--deliver-to' && args[i + 1]) body.payload.deliverTo = args[++i];
                 else if (args[i] === '--model' && args[i + 1]) body.payload.model = args[++i];
+                else if (args[i] === '--timezone' && args[i + 1]) body.payload.timezone = args[++i];
             }
             const job = await api('POST', '/api/cron/jobs', body);
-            console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]`);
+            const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
+            console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}`);
             return;
         }
 
         if (subcmd === 'update' || subcmd === 'edit') {
             const id = args[2];
             if (!id) {
-                console.error('Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--mode main|isolated]');
+                console.error('Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--mode main|isolated] [--timezone IANA_TZ]');
                 process.exit(1);
             }
             const jobs = await api('GET', '/api/cron/jobs');
@@ -1990,10 +1993,12 @@ Environment:
                 else if (args[i] === '--deliver-to' && args[i + 1]) patch.payload.deliverTo = args[++i];
                 else if (args[i] === '--mode' && args[i + 1]) patch.executionMode = args[++i];
                 else if (args[i] === '--model' && args[i + 1]) patch.payload.model = args[++i];
+                else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
             }
             if (Object.keys(patch.payload).length === 0) delete patch.payload;
             const updated = await api('PUT', `/api/cron/jobs/${match.id}`, patch);
-            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"`);
+            const timezoneSuffix = updated.scheduleType === 'cron' && updated.payload?.timezone ? ` tz:${updated.payload.timezone}` : '';
+            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"${timezoneSuffix}`);
             return;
         }
 
