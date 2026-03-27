@@ -312,50 +312,103 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
         const trimmedCode = code.trim();
         if (!trimmedCode) return;
 
-        // Prepare code - fix DSL format and inject dark theme if needed
-        let finalCode = trimmedCode;
+        const doRender = () => {
+            if (!infographicRef.current) return;
 
-        // Check if the DSL is missing the 'infographic' prefix
-        // Valid DSL should start with 'infographic <template-name>'
-        const lines = finalCode.split('\n');
-        const firstNonEmptyLineIndex = lines.findIndex(line => line.trim().length > 0);
-        if (firstNonEmptyLineIndex !== -1) {
-            const firstLine = lines[firstNonEmptyLineIndex].trim();
-            // If first line doesn't start with 'infographic ', add the prefix
-            if (!firstLine.startsWith('infographic ')) {
-                // The first line should be the template name, prepend 'infographic '
-                lines[firstNonEmptyLineIndex] = 'infographic ' + firstLine;
-                finalCode = lines.join('\n');
+            // Prepare code - fix DSL format and inject dark theme if needed
+            let finalCode = trimmedCode;
+
+            // Check if the DSL is missing the 'infographic' prefix
+            // Valid DSL should start with 'infographic <template-name>'
+            const lines = finalCode.split('\n');
+            const firstNonEmptyLineIndex = lines.findIndex(line => line.trim().length > 0);
+            if (firstNonEmptyLineIndex !== -1) {
+                const firstLine = lines[firstNonEmptyLineIndex].trim();
+                // If first line doesn't start with 'infographic ', add the prefix
+                if (!firstLine.startsWith('infographic ')) {
+                    // The first line should be the template name, prepend 'infographic '
+                    lines[firstNonEmptyLineIndex] = 'infographic ' + firstLine;
+                    finalCode = lines.join('\n');
+                }
             }
-        }
 
-        // Fix incorrectly nested theme (LLM sometimes puts theme inside data)
-        // Theme should be at root level, not inside data block
-        {
-            const codeLines = finalCode.split('\n');
-            const dataLineIndex = codeLines.findIndex(line => line.trim() === 'data' || line.trim().startsWith('data '));
-            if (dataLineIndex !== -1) {
-                const dataIndent = codeLines[dataLineIndex].match(/^(\s*)/)?.[1]?.length || 0;
-                // Look for theme inside data block (indented more than data)
+            // Fix incorrectly nested theme (LLM sometimes puts theme inside data)
+            // Theme should be at root level, not inside data block
+            {
+                const codeLines = finalCode.split('\n');
+                const dataLineIndex = codeLines.findIndex(line => line.trim() === 'data' || line.trim().startsWith('data '));
+                if (dataLineIndex !== -1) {
+                    const dataIndent = codeLines[dataLineIndex].match(/^(\s*)/)?.[1]?.length || 0;
+                    // Look for theme inside data block (indented more than data)
+                    let themeStartIndex = -1;
+                    let themeEndIndex = -1;
+                    for (let i = dataLineIndex + 1; i < codeLines.length; i++) {
+                        const line = codeLines[i];
+                        const lineIndent = line.match(/^(\s*)/)?.[1]?.length || 0;
+                        const trimmedLine = line.trim();
+                        // If we hit a line at same or less indent than data, we're out of data block
+                        if (trimmedLine && lineIndent <= dataIndent) break;
+                        // Found theme inside data
+                        if (trimmedLine === 'theme' || trimmedLine.startsWith('theme ')) {
+                            themeStartIndex = i;
+                            const themeIndent = lineIndent;
+                            // Find end of theme block
+                            for (let j = i + 1; j < codeLines.length; j++) {
+                                const nextLine = codeLines[j];
+                                const nextIndent = nextLine.match(/^(\s*)/)?.[1]?.length || 0;
+                                const nextTrimmed = nextLine.trim();
+                                // Theme block ends when we hit a line at same or less indent
+                                if (nextTrimmed && nextIndent <= themeIndent) {
+                                    themeEndIndex = j;
+                                    break;
+                                }
+                            }
+                            if (themeEndIndex === -1) themeEndIndex = codeLines.length;
+                            break;
+                        }
+                    }
+                    // If theme was found inside data, extract and move it
+                    if (themeStartIndex !== -1) {
+                        const themeBlock = codeLines.slice(themeStartIndex, themeEndIndex);
+                        // Remove indentation to make it root level
+                        const themeIndent = themeBlock[0].match(/^(\s*)/)?.[1]?.length || 0;
+                        const fixedThemeBlock = themeBlock.map(line => {
+                            const lineIndent = line.match(/^(\s*)/)?.[1]?.length || 0;
+                            return line.slice(Math.min(lineIndent, themeIndent));
+                        });
+                        // Remove theme from inside data
+                        codeLines.splice(themeStartIndex, themeEndIndex - themeStartIndex);
+                        // Find infographic line and insert theme after it
+                        const infographicIdx = codeLines.findIndex(line => line.trim().startsWith('infographic '));
+                        if (infographicIdx !== -1) {
+                            codeLines.splice(infographicIdx + 1, 0, ...fixedThemeBlock);
+                        }
+                        finalCode = codeLines.join('\n');
+                    }
+                }
+            }
+
+            // Always apply the correct theme based on current mode
+            // First, remove any existing theme block to replace it
+            {
+                const codeLines = finalCode.split('\n');
+                // Find theme at root level (not inside data block)
                 let themeStartIndex = -1;
                 let themeEndIndex = -1;
-                for (let i = dataLineIndex + 1; i < codeLines.length; i++) {
+                for (let i = 0; i < codeLines.length; i++) {
                     const line = codeLines[i];
-                    const lineIndent = line.match(/^(\s*)/)?.[1]?.length || 0;
                     const trimmedLine = line.trim();
-                    // If we hit a line at same or less indent than data, we're out of data block
-                    if (trimmedLine && lineIndent <= dataIndent) break;
-                    // Found theme inside data
-                    if (trimmedLine === 'theme' || trimmedLine.startsWith('theme ')) {
+                    const lineIndent = line.match(/^(\s*)/)?.[1]?.length || 0;
+                    // Theme at root level (indent 0)
+                    if (lineIndent === 0 && (trimmedLine === 'theme' || trimmedLine.startsWith('theme '))) {
                         themeStartIndex = i;
-                        const themeIndent = lineIndent;
                         // Find end of theme block
                         for (let j = i + 1; j < codeLines.length; j++) {
                             const nextLine = codeLines[j];
                             const nextIndent = nextLine.match(/^(\s*)/)?.[1]?.length || 0;
                             const nextTrimmed = nextLine.trim();
-                            // Theme block ends when we hit a line at same or less indent
-                            if (nextTrimmed && nextIndent <= themeIndent) {
+                            // Theme block ends when we hit a non-empty line at indent 0
+                            if (nextTrimmed && nextIndent === 0) {
                                 themeEndIndex = j;
                                 break;
                             }
@@ -364,121 +417,61 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                         break;
                     }
                 }
-                // If theme was found inside data, extract and move it
+                // Remove existing theme block if found
                 if (themeStartIndex !== -1) {
-                    const themeBlock = codeLines.slice(themeStartIndex, themeEndIndex);
-                    // Remove indentation to make it root level
-                    const themeIndent = themeBlock[0].match(/^(\s*)/)?.[1]?.length || 0;
-                    const fixedThemeBlock = themeBlock.map(line => {
-                        const lineIndent = line.match(/^(\s*)/)?.[1]?.length || 0;
-                        return line.slice(Math.min(lineIndent, themeIndent));
-                    });
-                    // Remove theme from inside data
                     codeLines.splice(themeStartIndex, themeEndIndex - themeStartIndex);
-                    // Find infographic line and insert theme after it
-                    const infographicIdx = codeLines.findIndex(line => line.trim().startsWith('infographic '));
-                    if (infographicIdx !== -1) {
-                        codeLines.splice(infographicIdx + 1, 0, ...fixedThemeBlock);
-                    }
                     finalCode = codeLines.join('\n');
                 }
             }
-        }
 
-        // Always apply the correct theme based on current mode
-        // First, remove any existing theme block to replace it
-        {
-            const codeLines = finalCode.split('\n');
-            // Find theme at root level (not inside data block)
-            let themeStartIndex = -1;
-            let themeEndIndex = -1;
-            for (let i = 0; i < codeLines.length; i++) {
-                const line = codeLines[i];
-                const trimmedLine = line.trim();
-                const lineIndent = line.match(/^(\s*)/)?.[1]?.length || 0;
-                // Theme at root level (indent 0)
-                if (lineIndent === 0 && (trimmedLine === 'theme' || trimmedLine.startsWith('theme '))) {
-                    themeStartIndex = i;
-                    // Find end of theme block
-                    for (let j = i + 1; j < codeLines.length; j++) {
-                        const nextLine = codeLines[j];
-                        const nextIndent = nextLine.match(/^(\s*)/)?.[1]?.length || 0;
-                        const nextTrimmed = nextLine.trim();
-                        // Theme block ends when we hit a non-empty line at indent 0
-                        if (nextTrimmed && nextIndent === 0) {
-                            themeEndIndex = j;
-                            break;
-                        }
-                    }
-                    if (themeEndIndex === -1) themeEndIndex = codeLines.length;
-                    break;
+            // Don't inject theme in DSL - let the API handle it
+            // Theme is set via constructor and update() call
+
+            // Build theme config once — reused for both render and theme-only updates
+            const computedStyle = getComputedStyle(document.documentElement);
+            const getVar = (name: string) => computedStyle.getPropertyValue(name).trim();
+
+            const colorPrimary = getVar('--primary') || (isDark ? '#61afef' : '#7299a0');
+            const palette = [
+                getVar('--chart-1') || colorPrimary,
+                getVar('--chart-4') || (isDark ? '#98c379' : '#50a14f'), // green
+                getVar('--chart-2') || (isDark ? '#c678dd' : '#a626a4'), // purple
+                getVar('--chart-5') || (isDark ? '#e06c75' : '#e45649'), // red
+                getVar('--chart-3') || (isDark ? '#d19a66' : '#c18401'), // yellow
+            ];
+            const colorBg = isDark ? getVar('--background') || '#282c34' : getVar('--popover') || '#eef2f6';
+            const themeUpdate = {
+                theme: isDark ? ('dark' as const) : ('default' as const),
+                themeConfig: { colorBg, colorPrimary, palette },
+            };
+
+            // Only re-render if code has changed
+            const codeChanged = finalCode !== lastRenderedCodeRef.current;
+            if (codeChanged) {
+                try {
+                    // Render the infographic DSL
+                    // The library is designed to handle streaming/incomplete DSL gracefully
+                    infographicRef.current.render(finalCode);
+                    lastRenderedCodeRef.current = finalCode;
+                    setError(null);
+                } catch (err) {
+                    // Don't show errors during streaming - the DSL might be incomplete
+                    console.debug('Infographic render error (may be incomplete DSL):', err);
+                    return;
                 }
             }
-            // Remove existing theme block if found
-            if (themeStartIndex !== -1) {
-                codeLines.splice(themeStartIndex, themeEndIndex - themeStartIndex);
-                finalCode = codeLines.join('\n');
-            }
-        }
 
-        // Don't inject theme in DSL - let the API handle it
-        // Theme is set via constructor and update() call
-
-        // Only re-render if code has changed
-        const codeChanged = finalCode !== lastRenderedCodeRef.current;
-        if (codeChanged) {
+            // Apply theme synchronously right after render so the SVG never flashes
+            // with default colors. render() resets to the built-in theme preset,
+            // so we must re-apply custom colors immediately.
             try {
-                // Render the infographic DSL
-                // The library is designed to handle streaming/incomplete DSL gracefully
-                infographicRef.current.render(finalCode);
-                lastRenderedCodeRef.current = finalCode;
-                setError(null);
-            } catch (err) {
-                // Don't show errors during streaming - the DSL might be incomplete
-                console.debug('Infographic render error (may be incomplete DSL):', err);
-                return;
-            }
-        }
-
-        // Always update theme colors (even if code hasn't changed)
-        // This ensures theme changes are applied immediately
-        // Use requestAnimationFrame to ensure CSS variables are updated
-        const updateTheme = () => {
-            try {
-                if (!infographicRef.current) return;
-
-                const computedStyle = getComputedStyle(document.documentElement);
-                const getVar = (name: string) => computedStyle.getPropertyValue(name).trim();
-
-                const colorPrimary = getVar('--primary') || (isDark ? '#61afef' : '#7299a0');
-                const palette = [
-                    getVar('--chart-1') || colorPrimary,
-                    getVar('--chart-4') || (isDark ? '#98c379' : '#50a14f'), // green
-                    getVar('--chart-2') || (isDark ? '#c678dd' : '#a626a4'), // purple
-                    getVar('--chart-5') || (isDark ? '#e06c75' : '#e45649'), // red
-                    getVar('--chart-3') || (isDark ? '#d19a66' : '#c18401'), // yellow
-                ];
-
-                // Get background color - use popover for light mode (matches page background)
-                const colorBg = isDark ? getVar('--background') || '#282c34' : getVar('--popover') || '#eef2f6';
-
-                infographicRef.current.update({
-                    theme: isDark ? 'dark' : 'default',
-                    themeConfig: {
-                        colorBg,
-                        colorPrimary,
-                        palette,
-                    },
-                });
+                infographicRef.current.update(themeUpdate);
             } catch (err) {
                 console.debug('Infographic theme update error:', err);
             }
         };
 
-        // Delay theme update to ensure CSS variables are applied
-        requestAnimationFrame(() => {
-            requestAnimationFrame(updateTheme);
-        });
+        doRender();
     }, [code, isDark, currentThemeName, pluginThemeId, pluginThemeVersion]);
 
     return (
@@ -486,7 +479,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             className={cn('my-4 w-full overflow-hidden rounded-xl border border-border bg-popover dark:bg-background', className)}
             data-streamdown="infographic-block"
         >
-            <div className="flex items-center justify-between bg-muted/80 p-3 text-muted-foreground text-xs" data-streamdown="infographic-block-header">
+            <div className="flex items-center justify-between bg-muted/80 px-3 py-1 text-muted-foreground text-xs" data-streamdown="infographic-block-header">
                 <span className="ml-1 font-mono lowercase">infographic</span>
                 <div className="flex items-center gap-1">
                     <button

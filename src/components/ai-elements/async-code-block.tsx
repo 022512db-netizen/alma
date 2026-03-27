@@ -373,9 +373,10 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, is
     }
 
     // Use InfographicBlock for infographic DSL
-    // Use position as a stable key to distinguish multiple infographic blocks
+    // Use only start line as stable key — end line changes during streaming and would
+    // cause React to remount the entire component on every token, producing jitter.
     if (language === 'infographic') {
-        const positionKey = node?.position ? `${node.position.start.line}-${node.position.end.line}` : undefined;
+        const positionKey = node?.position ? `infographic-${node.position.start.line}` : undefined;
         return <InfographicBlock key={positionKey} code={code} className={className} positionKey={positionKey} />;
     }
 
