@@ -335,7 +335,7 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
     const shouldTruncateDisplayName = hasCustomDisplay && !isBashTool;
 
     return (
-        <CollapsibleTrigger className={cn('flex w-full items-center justify-between gap-4 p-3', className)} {...props}>
+        <CollapsibleTrigger className={cn('group flex w-full items-center justify-between gap-4 p-3', className)} {...props}>
             <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 <IconComponent className="size-4 shrink-0 text-muted-foreground" />
                 <span
