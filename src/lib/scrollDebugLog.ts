@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { getScrollDebugEnabled } from '@/hooks/useScrollDebugEnabled';
+import { getDebugPanelState } from '@/hooks/useDebugPanelState';
 
 export interface ScrollDebugEntry {
     /** Monotonic timestamp (ms) */
@@ -90,7 +90,7 @@ export function logScrollEvent(
     trigger: string,
     extra?: Partial<Pick<ScrollDebugEntry, 'offset' | 'size' | 'viewport' | 'bottom' | 'atBottom' | 'scrolling' | 'generating'>>
 ) {
-    if (!getScrollDebugEnabled()) return;
+    if (!getDebugPanelState().visible) return;
 
     const entry: ScrollDebugEntry = {
         t: performance.now(),
