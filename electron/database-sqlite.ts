@@ -887,6 +887,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN auto_worktree INTEGER NOT NULL DEFAULT 0');
         } catch {}
+        // Migration: Add custom base branch for auto-created worktrees
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN auto_worktree_base_branch TEXT');
+        } catch {}
         // Migration: Add PR tracking columns to workspaces for GitHub workflow integration
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN pr_number INTEGER');

@@ -24,6 +24,7 @@ export interface Workspace {
     parentWorkspaceId?: string | null;
     worktreeBranch?: string | null;
     autoWorktree?: boolean;
+    autoWorktreeBaseBranch?: string | null;
     createdAt: string;
     updatedAt: string;
     threadCount?: number;
@@ -39,6 +40,7 @@ export interface UpdateWorkspaceInput {
     name?: string;
     showInList?: boolean;
     autoWorktree?: boolean;
+    autoWorktreeBaseBranch?: string | null;
 }
 
 class WorkspaceAPIClient {

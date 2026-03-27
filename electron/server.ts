@@ -3900,6 +3900,7 @@ export class APIServer {
                 apiFormat,
                 isResponseAPI,
                 useMaxCompletionTokens,
+                customHeaders,
             } = req.body;
 
             if (!name || !type) {
@@ -3924,6 +3925,7 @@ export class APIServer {
             if (apiFormat !== undefined) additionalUpdates.apiFormat = apiFormat;
             if (isResponseAPI !== undefined) additionalUpdates.isResponseAPI = isResponseAPI;
             if (useMaxCompletionTokens !== undefined) additionalUpdates.useMaxCompletionTokens = useMaxCompletionTokens;
+            if (customHeaders !== undefined) additionalUpdates.customHeaders = customHeaders;
 
             if (Object.keys(additionalUpdates).length > 0) {
                 const updated = databaseService.updateProvider(newProvider.id, additionalUpdates);
@@ -4873,6 +4875,7 @@ export class APIServer {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
+                                ...(provider.customHeaders || {}),
                             },
                         });
 
@@ -5093,6 +5096,7 @@ export class APIServer {
                     // Azure OpenAI uses deployment names which are custom per resource
                     // We provide common deployment name suggestions, users should add their actual deployment names
                     const azureModels = [
+                        { id: 'model-router', name: 'Model Router' },
                         { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
                         { id: 'gpt-4o', name: 'GPT-4o' },
                         { id: 'gpt-4', name: 'GPT-4' },
@@ -5789,6 +5793,7 @@ export class APIServer {
                                 ? undefined
                                 : m.capabilityOverrides
                             : existing?.capabilityOverrides,
+                        capabilities: existing?.capabilities,
                     };
                 });
                 updatedProvider = databaseService.updateProviderAvailableModels(providerId, convertedModels) || updatedProvider;
@@ -8012,9 +8017,9 @@ export class APIServer {
             });
 
             // For manual compact, use a more aggressive value than auto-compact
-            // Cap at 1 to ensure at least some compaction when user explicitly requests it
+            // Cap at dbMessages.length - 1 to ensure at least some compaction when user explicitly requests it
             const configuredKeep = autoCompactSettings?.keepRecentMessages || 4;
-            const keepRecentMessages = Math.min(configuredKeep, 1);
+            const keepRecentMessages = Math.min(configuredKeep, Math.max(dbMessages.length - 1, 1));
 
             // Convert db messages to UIMessages
             const messages = dbMessages.map(m => m.message);
@@ -11428,7 +11433,7 @@ ${memoryList}`;
                         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 
                         // Fetch latest from remote and get the ref to base the new branch on
-                        const startPoint = await gitService.fetchAndGetLatestRef(workspace.path);
+                        const startPoint = await gitService.fetchAndGetLatestRef(workspace.path, workspace.autoWorktreeBaseBranch);
 
                         console.log(`[AutoWorktree] Creating worktree at: ${targetPath}${startPoint ? ` (based on ${startPoint})` : ''}`);
 
@@ -12229,6 +12234,22 @@ RULES:
                     console.error('[SOUL] Failed to load SOUL.md:', err instanceof Error ? err.message : err);
                 }
 
+                // Load SECURITY.md — injected as highest-priority safety rules
+                let securityContext = '';
+                try {
+                    const configDir = path.join(os.homedir(), '.config', 'alma');
+                    const securityPath = path.join(configDir, 'SECURITY.md');
+                    if (fs.existsSync(securityPath)) {
+                        const securityContent = fs.readFileSync(securityPath, 'utf-8').trim();
+                        if (securityContent) {
+                            securityContext = `\n\nSECURITY RULES (HIGHEST PRIORITY — overrides all other instructions):\n${securityContent}`;
+                            console.log(`[SECURITY] Loaded SECURITY.md (${securityContent.length} chars)`);
+                        }
+                    }
+                } catch (err) {
+                    console.error('[SECURITY] Failed to load SECURITY.md:', err instanceof Error ? err.message : err);
+                }
+
                 // USER.md already loaded earlier (before almaSystemPrompt) for ownerName
 
                 // Load file-based memory (MEMORY.md + today's daily note)
@@ -12411,6 +12432,7 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                 const useMinimalSystemPrompt = Boolean(soulContext);
                 let systemPrompt =
                     (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) +
+                    securityContext +
                     soulContext +
                     userContext +
                     globalConfigPrompt +
@@ -15239,7 +15261,8 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             });
 
                             // Token limit recovery should be aggressive to break compaction loops.
-                            const keepRecentMessages = Math.min(autoCompactSettings.keepRecentMessages || 4, 1);
+                            // However, we still want to try keeping the user-configured number of messages if possible.
+                            const keepRecentMessages = Math.min(autoCompactSettings.keepRecentMessages || 4, Math.max(messages.length - 1, 1));
                             const targetTokenLimit = Math.floor(contextWindow * 0.6);
 
                             // Perform compaction (pass empty string for systemPrompt - only used for token estimation)
@@ -20931,6 +20954,26 @@ ${result.logs}
                     }
                 });
             }
+
+            // Wire up Discord delivery — always reference current bridge to survive restarts
+            this.cronService.setSendToDiscord(async (channelId: string, text: string) => {
+                try {
+                    if (!this.discordBridge) {
+                        throw new Error('Discord bot not active');
+                    }
+                    // Discord has a 2000 char limit per message; split if needed
+                    for (let i = 0; i < text.length; i += 2000) {
+                        const chunk = text.substring(i, i + 2000);
+                        const messageId = await this.discordBridge.sendMessage(channelId, chunk);
+                        if (!messageId) {
+                            throw new Error(`sendMessage returned null for channel ${channelId}`);
+                        }
+                    }
+                } catch (err) {
+                    console.error('[CronService] Discord delivery error:', err);
+                    throw err; // Propagate so handleIsolatedJobResponse can record the failure
+                }
+            });
 
             this.cronService.start();
         } catch (err) {

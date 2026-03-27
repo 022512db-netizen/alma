@@ -1131,17 +1131,29 @@ export async function getRemoteDefaultBranch(workspacePath: string, remote: stri
 
 // Fetch and get the latest ref for creating a worktree
 // Returns the ref to use as the starting point (e.g., "origin/main")
-export async function fetchAndGetLatestRef(workspacePath: string): Promise<string | null> {
+export async function fetchAndGetLatestRef(workspacePath: string, baseBranch?: string | null): Promise<string | null> {
     try {
         const remote = await getDefaultRemote(workspacePath);
         if (!remote) {
             console.log('[Git] No remote found, will create worktree from current HEAD');
+            // If a baseBranch is specified but there's no remote, return the local branch name
+            if (baseBranch) {
+                console.log(`[Git] Using local base branch: ${baseBranch}`);
+                return baseBranch;
+            }
             return null;
         }
 
         // Fetch latest from remote
         console.log(`[Git] Fetching latest from remote: ${remote}`);
         await fetch(workspacePath, remote);
+
+        // If a custom base branch is specified, use it instead of auto-detecting
+        if (baseBranch) {
+            const ref = `${remote}/${baseBranch}`;
+            console.log(`[Git] Will create worktree based on custom base branch: ${ref}`);
+            return ref;
+        }
 
         // Update remote HEAD reference (this ensures refs/remotes/origin/HEAD is set correctly)
         // git fetch doesn't update this ref, but git remote set-head --auto does

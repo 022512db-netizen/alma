@@ -171,6 +171,19 @@ export function WorkspaceSettings() {
         }
     };
 
+    const handleUpdateAutoWorktreeBaseBranch = async (workspace: Workspace, value: string) => {
+        const newValue = value.trim() || null;
+        // Optimistic update
+        setWorkspaces(prev => prev.map(w => (w.id === workspace.id ? { ...w, autoWorktreeBaseBranch: newValue } : w)));
+        try {
+            await workspaceApiClient.updateWorkspace(workspace.id, { autoWorktreeBaseBranch: newValue });
+        } catch (error) {
+            // Revert on error
+            setWorkspaces(prev => prev.map(w => (w.id === workspace.id ? { ...w, autoWorktreeBaseBranch: workspace.autoWorktreeBaseBranch } : w)));
+            console.error('Failed to update workspace:', error);
+        }
+    };
+
     const handleOpenInFinder = (path: string) => {
         if (window.systemFile?.openExternal) {
             window.systemFile.openExternal(`file://${path}`);
@@ -303,17 +316,36 @@ export function WorkspaceSettings() {
                                         <div className="flex items-center gap-1">
                                             {/* Auto Worktree toggle for git repos */}
                                             {isGitRepo && !isWorktree && (
-                                                <label
-                                                    className="flex items-center gap-1.5 mr-2 text-xs text-muted-foreground"
-                                                    title={t('workspace.autoWorktreeDescription')}
-                                                >
-                                                    <Switch
-                                                        checked={workspace.autoWorktree ?? false}
-                                                        onCheckedChange={() => handleToggleAutoWorktree(workspace)}
-                                                        className="scale-75"
-                                                    />
-                                                    <span>{t('workspace.autoWorktree')}</span>
-                                                </label>
+                                                <>
+                                                    <label
+                                                        className="flex items-center gap-1.5 mr-2 text-xs text-muted-foreground"
+                                                        title={t('workspace.autoWorktreeDescription')}
+                                                    >
+                                                        <Switch
+                                                            checked={workspace.autoWorktree ?? false}
+                                                            onCheckedChange={() => handleToggleAutoWorktree(workspace)}
+                                                            className="scale-75"
+                                                        />
+                                                        <span>{t('workspace.autoWorktree')}</span>
+                                                    </label>
+                                                    {workspace.autoWorktree && (
+                                                        <Input
+                                                            className="h-6 w-28 text-xs mr-2"
+                                                            placeholder={t('workspace.autoWorktreeBaseBranch', 'Base Branch')}
+                                                            title={t(
+                                                                'workspace.autoWorktreeBaseBranchDescription',
+                                                                'Optional. e.g. "develop" or "feat/abc". If left empty, the remote default branch will be used.'
+                                                            )}
+                                                            defaultValue={workspace.autoWorktreeBaseBranch ?? ''}
+                                                            onBlur={e => handleUpdateAutoWorktreeBaseBranch(workspace, e.target.value)}
+                                                            onKeyDown={e => {
+                                                                if (e.key === 'Enter') {
+                                                                    (e.target as HTMLInputElement).blur();
+                                                                }
+                                                            }}
+                                                        />
+                                                    )}
+                                                </>
                                             )}
                                             {workspace.isTemporary && (
                                                 <label className="flex items-center gap-1.5 mr-2 text-xs text-muted-foreground">

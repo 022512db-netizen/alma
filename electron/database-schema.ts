@@ -239,6 +239,7 @@ export const workspaces = sqliteTable('workspaces', {
     parentWorkspaceId: text('parent_workspace_id'), // Reference to parent workspace if this is a worktree (self-referential, can't use .references() here)
     worktreeBranch: text('worktree_branch'), // Branch name for worktree workspaces
     autoWorktree: integer('auto_worktree', { mode: 'boolean' }).default(false).notNull(), // Auto-create worktrees for new threads
+    autoWorktreeBaseBranch: text('auto_worktree_base_branch'), // Custom base branch for auto-created worktrees (e.g., 'develop')
     // PR tracking (for worktree workspaces)
     prNumber: integer('pr_number'), // GitHub PR number
     prUrl: text('pr_url'), // GitHub PR URL
@@ -375,6 +376,8 @@ export interface StoredModelCapabilities {
 export interface StoredProviderModel {
     id: string;
     name: string;
+    /** Auto-detected capabilities from models.dev or provider API (preserved from fetch) */
+    capabilities?: ModelCapabilities;
     /** User-customized capability overrides (only stores fields explicitly set by user) */
     capabilityOverrides?: StoredModelCapabilities;
     isManual?: boolean; // true if manually added by user, won't be overwritten by fetch

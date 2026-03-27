@@ -1759,7 +1759,10 @@ When someone talks to you, check their profile if you need context about them.${
                 }
             }
         } finally {
-            this.activeGenerations.delete(data.threadId);
+            // Wait a bit before cleanup to ensure any straggling messages or updates settle
+            setTimeout(() => {
+                this.activeGenerations.delete(data.threadId);
+            }, 2000);
             if (!hasCommitment) {
                 this.recentlySentThreads.add(data.threadId);
                 setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);

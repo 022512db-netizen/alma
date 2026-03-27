@@ -641,7 +641,7 @@ function ModelCombobox({ models, value, onChange, placeholder }: ModelComboboxPr
             <PopoverContent className="w-[300px] p-0" align="start">
                 <Command>
                     <CommandInput placeholder="Search models..." />
-                    <CommandList>
+                    <CommandList key={models.length}>
                         <CommandEmpty>No model found.</CommandEmpty>
                         <CommandGroup>
                             {models.map(model => (
@@ -855,7 +855,7 @@ function TestConnectionButton({ provider, testingProvider, testResult, onTest, d
     const [search, setSearch] = useState('');
 
     // Use all available models, not just enabled ones
-    const allModels = provider.availableModels || [];
+    const allModels = (provider.availableModels || []).filter(m => m && m.id && m.id.trim() !== '');
     const isTesting = testingProvider[provider.id];
     const result = testResult[provider.id];
 
@@ -911,7 +911,7 @@ function TestConnectionButton({ provider, testingProvider, testResult, onTest, d
             <PopoverContent className="w-72 p-0" align="end">
                 <Command>
                     <CommandInput placeholder={t('providers.selectModelToTest')} value={search} onValueChange={setSearch} />
-                    <CommandList>
+                    <CommandList key={allModels.length}>
                         <CommandEmpty>{t('providers.noModelsFound')}</CommandEmpty>
                         <CommandGroup>
                             {allModels.map(model => (
