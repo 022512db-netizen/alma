@@ -12,10 +12,12 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
-import { networkFetch, wrapFetchWithProxy } from './network';
+import { networkFetch, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from './network';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
+
+const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 
 /**
  * Create an AI model instance for the given provider and model ID.
@@ -27,7 +29,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const openai = createOpenAI({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             return openai(modelId);
         }
@@ -35,7 +37,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const anthropic = createAnthropic({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             return anthropic(modelId);
         }
@@ -43,7 +45,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const google = createGoogleGenerativeAI({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             return google(modelId);
         }
@@ -51,7 +53,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const openrouter = createOpenRouter({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             return openrouter(modelId);
         }
@@ -59,7 +61,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const deepseek = createDeepSeek({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             return deepseek(modelId);
         }
@@ -68,7 +70,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const aihubmixFetch: typeof fetch = (input, init) => {
                 const headers = new Headers(init?.headers);
                 headers.set('APP-Code', 'OJQA1051');
-                return networkFetch(input, { ...init, headers });
+                return openaiNetworkFetch(input, { ...init, headers });
             };
             const aihubmix = createAihubmix({
                 apiKey: provider.apiKey,
@@ -86,7 +88,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                 // Responses API uses the /openai/v1 data plane and should NOT send api-version.
                 apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                 useDeploymentBasedUrls: !provider.isResponseAPI,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             return provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
         }
@@ -98,7 +100,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                 apiKey: copilotToken.token,
                 baseURL: 'https://api.githubcopilot.com',
                 headers: COPILOT_REQUEST_HEADERS,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             const useResponses = await copilotService.isModelUsingResponses(modelId);
             return useResponses ? copilot.responses(modelId) : copilot.chat(modelId);
@@ -110,7 +112,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                 name: 'moonshot',
                 apiKey: provider.apiKey,
                 baseURL: moonshotBaseURL,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             return moonshot(modelId);
         }
@@ -167,7 +169,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                         // Ignore parse errors
                     }
                 }
-                return networkFetch(input, { ...modifiedInit, headers });
+                return openaiNetworkFetch(input, { ...modifiedInit, headers });
             };
             const anthropic = createAnthropic({
                 apiKey: '',
@@ -186,7 +188,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                 name: 'zai-coding-plan',
                 apiKey: provider.apiKey,
                 baseURL: zaiBaseURL,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             return zai(modelId);
         }
@@ -196,7 +198,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                 name: 'ollama',
                 apiKey: provider.apiKey || 'ollama',
                 baseURL: ollamaBaseURL,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
             return ollama(modelId);
         }
@@ -220,7 +222,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
                               if ('max_tokens' in bodyObj) {
                                   bodyObj.max_completion_tokens = bodyObj.max_tokens;
                                   delete bodyObj.max_tokens;
-                                  return networkFetch(input, {
+                                  return openaiNetworkFetch(input, {
                                       ...init,
                                       body: JSON.stringify(bodyObj),
                                   });
@@ -229,9 +231,9 @@ export async function getAIModel(provider: Provider, modelId: string) {
                               // If parsing fails, proceed with original body
                           }
                       }
-                      return networkFetch(input, init);
+                      return openaiNetworkFetch(input, init);
                   }
-                : networkFetch;
+                : openaiNetworkFetch;
 
             const openai = createOpenAICompatible({
                 name: provider.name,

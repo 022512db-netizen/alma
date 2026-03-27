@@ -623,3 +623,64 @@ export async function readWithTimeout(
         }
     }
 }
+
+// ============================================================================
+// OpenAI Stream Fix Utilities
+// ============================================================================
+
+export function fixSSELine(line: string): string {
+    if (!line.startsWith('data: ')) return line;
+    const dataStr = line.slice(6).trim();
+    if (dataStr === '[DONE]') return line;
+    try {
+        const data = JSON.parse(dataStr);
+        if (data && typeof data === 'object' && data.object === 'chat.completion.chunk' && !data.choices) {
+            data.choices = [];
+            return `data: ${JSON.stringify(data)}`;
+        }
+    } catch (e) {
+        // ignore JSON parse errors
+    }
+    return line;
+}
+
+export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Uint8Array> {
+    let buffer = '';
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+
+    return new TransformStream({
+        transform(chunk, controller) {
+            buffer += decoder.decode(chunk, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || '';
+            for (const line of lines) {
+                controller.enqueue(encoder.encode(fixSSELine(line) + '\n'));
+            }
+        },
+        flush(controller) {
+            if (buffer) {
+                controller.enqueue(encoder.encode(fixSSELine(buffer)));
+            }
+        },
+    });
+}
+
+export function wrapFetchWithOpenAIStreamFix(originalFetch: typeof fetch): typeof fetch {
+    return async (input, init) => {
+        const response = await originalFetch(input, init);
+        if (!response.body) return response;
+
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('text/event-stream')) {
+            const transform = createOpenAIStreamFixTransform();
+            const newBody = response.body.pipeThrough(transform);
+            return new Response(newBody, {
+                status: response.status,
+                statusText: response.statusText,
+                headers: response.headers,
+            });
+        }
+        return response;
+    };
+}

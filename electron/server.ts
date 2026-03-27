@@ -82,7 +82,16 @@ import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
 import fontList from 'font-list';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
-import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, normalizeProxySettings, wrapFetchWithProxy } from './network';
+import {
+    networkFetch,
+    invalidateNetworkSettingsCache,
+    testProxyConnection,
+    normalizeProxySettings,
+    wrapFetchWithProxy,
+    wrapFetchWithOpenAIStreamFix,
+} from './network';
+
+const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 import {
     getModelCapabilitiesForApi,
     getModelCapabilitiesForApiSync,
@@ -5815,7 +5824,7 @@ export class APIServer {
                 const openai = createOpenAI({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 // Use Responses API for gpt-5* models, Chat Completions API for others
                 if (openaiRequiresResponsesApi) {
@@ -5830,7 +5839,7 @@ export class APIServer {
                 const anthropic = createAnthropic({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                     // Enable fine-grained tool streaming for real-time tool input updates
                     headers: {
                         'anthropic-beta': 'interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
@@ -5843,7 +5852,7 @@ export class APIServer {
                 const google = createGoogleGenerativeAI({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 model = google(modelId);
                 break;
@@ -5862,7 +5871,7 @@ export class APIServer {
                     if (supports128KOutput) {
                         headers.set('anthropic-beta', 'output-128k-2025-02-19');
                     }
-                    return networkFetch(input, { ...init, headers });
+                    return openaiNetworkFetch(input, { ...init, headers });
                 };
                 const aihubmix = createAihubmix({
                     apiKey: provider.apiKey,
@@ -5881,7 +5890,7 @@ export class APIServer {
                 const openrouter = createOpenRouter({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 model = openrouter(modelId, {
                     parallelToolCalls: options?.parallelToolCalls,
@@ -5892,7 +5901,7 @@ export class APIServer {
                 const deepseek = createDeepSeek({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 model = deepseek(modelId);
                 break;
@@ -5905,7 +5914,7 @@ export class APIServer {
                     name: 'moonshot',
                     apiKey: provider.apiKey,
                     baseURL: moonshotBaseURL,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 model = moonshot(modelId);
                 break;
@@ -5921,7 +5930,7 @@ export class APIServer {
                     apiKey: copilotToken.token,
                     baseURL: 'https://api.githubcopilot.com',
                     headers: COPILOT_REQUEST_HEADERS,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 const useResponses = await copilotService.isModelUsingResponses(modelId);
                 model = useResponses ? copilot.responses(modelId) : copilot.chat(modelId);
@@ -6003,7 +6012,7 @@ export class APIServer {
                     }
 
                     // Use networkFetch to respect proxy settings
-                    return networkFetch(input, {
+                    return openaiNetworkFetch(input, {
                         ...modifiedInit,
                         headers,
                     });
@@ -6034,7 +6043,7 @@ export class APIServer {
                     apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                     // Use deployment-based URLs: {baseURL}/openai/deployments/{modelId}{path}?api-version={apiVersion}
                     useDeploymentBasedUrls: !provider.isResponseAPI,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 model = provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
                 break;
@@ -6048,7 +6057,7 @@ export class APIServer {
                     name: 'zai-coding-plan',
                     apiKey: provider.apiKey,
                     baseURL: zaiBaseURL,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 model = zai(modelId);
                 break;
@@ -6059,7 +6068,7 @@ export class APIServer {
                     const anthropic = createAnthropic({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL || undefined,
-                        fetch: networkFetch,
+                        fetch: openaiNetworkFetch,
                         headers: { 'anthropic-beta': 'interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14' },
                     });
                     model = anthropic(modelId);
@@ -6067,7 +6076,7 @@ export class APIServer {
                     const google = createGoogleGenerativeAI({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL || undefined,
-                        fetch: networkFetch,
+                        fetch: openaiNetworkFetch,
                     });
                     model = google(modelId);
                 } else {
@@ -6075,7 +6084,7 @@ export class APIServer {
                     const openai = createOpenAI({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL || undefined,
-                        fetch: networkFetch,
+                        fetch: openaiNetworkFetch,
                     });
                     model = openai(modelId);
                 }
@@ -6087,7 +6096,7 @@ export class APIServer {
                     name: 'ollama',
                     apiKey: provider.apiKey || 'ollama',
                     baseURL: ollamaBaseURL,
-                    fetch: networkFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 model = ollama(modelId);
                 break;
@@ -6109,7 +6118,7 @@ export class APIServer {
                     const anthropic = createAnthropic({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL || undefined,
-                        fetch: networkFetch,
+                        fetch: openaiNetworkFetch,
                         headers: customHeadersObj,
                     });
                     model = anthropic(modelId);
@@ -6118,7 +6127,7 @@ export class APIServer {
                     const openai = createOpenAI({
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: networkFetch,
+                        fetch: openaiNetworkFetch,
                         headers: customHeadersObj,
                     });
                     model = openai.responses(modelId);
@@ -6134,7 +6143,7 @@ export class APIServer {
                                       if ('max_tokens' in bodyObj) {
                                           bodyObj.max_completion_tokens = bodyObj.max_tokens;
                                           delete bodyObj.max_tokens;
-                                          return networkFetch(input, {
+                                          return openaiNetworkFetch(input, {
                                               ...init,
                                               body: JSON.stringify(bodyObj),
                                               headers: { ...init?.headers, ...customHeadersObj },
@@ -6144,9 +6153,9 @@ export class APIServer {
                                       // If parsing fails, proceed with original body
                                   }
                               }
-                              return networkFetch(input, init);
+                              return openaiNetworkFetch(input, init);
                           }
-                        : networkFetch;
+                        : openaiNetworkFetch;
 
                     // Use OpenAI-compatible for better third-party service support
                     const openai = createOpenAICompatible({
@@ -15392,7 +15401,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 name: provider.name,
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL!,
-                fetch: networkFetch,
+                fetch: openaiNetworkFetch,
             });
 
             // Generate image using AI SDK
