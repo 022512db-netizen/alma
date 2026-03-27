@@ -81,7 +81,7 @@ async function detectAndPersistPRFromOutput(stdout: string, stderr: string, cwd:
 
 const bashInputSchema = z.object({
     command: z.string().min(1),
-    description: z.string().optional(),
+    description: z.string().min(1),
     timeout: z.number().int().positive().max(600_000).optional(),
     run_in_background: coercedBoolean().optional().default(false),
 });
