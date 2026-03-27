@@ -11,7 +11,9 @@ import fs, { appendFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { BrowserWindow, ipcMain } from 'electron';
 import { TelegramBot, type TelegramSettings } from './telegram-bot';
+import { whisperService } from '../whisper-service';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2532,16 +2534,12 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
     }
 
     /**
-     * Transcribe a Telegram voice message using OpenAI Whisper API.
+     * Transcribe a Telegram voice message.
+     * Tries OpenAI Whisper API first, then falls back to local Whisper
+     * via IPC audio decoding (zero-dependency — no ffmpeg needed).
      */
     private async transcribeVoice(fileId: string): Promise<string | null> {
         try {
-            const apiKey = this.getOpenAIApiKey();
-            if (!apiKey) {
-                debugLog('[MessageBridge] No OpenAI API key for Whisper');
-                return null;
-            }
-
             // Download file from Telegram
             const fileUrl = await this.bot?.getFileUrl(fileId);
             if (!fileUrl) {
@@ -2553,11 +2551,36 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             if (!fileResp.ok) return null;
             const audioBytes = Buffer.from(await fileResp.arrayBuffer());
 
-            // Send to Whisper API
+            // Try cloud Whisper API first if API key is available
+            const apiKey = this.getOpenAIApiKey();
+            if (apiKey) {
+                const cloudResult = await this.transcribeVoiceCloud(audioBytes, apiKey);
+                if (cloudResult) return cloudResult;
+                debugLog('[MessageBridge] Cloud Whisper failed, trying local fallback');
+            }
+
+            // Fallback: decode OGG via Renderer's AudioContext, then local Whisper
+            if (!whisperService.isInitialized()) {
+                debugLog('[MessageBridge] Local Whisper not initialized, cannot fallback');
+                return null;
+            }
+
+            debugLog('[MessageBridge] Using local Whisper fallback via IPC audio decode');
+            return await this.transcribeVoiceLocal(audioBytes);
+        } catch (err) {
+            debugLog('[MessageBridge] transcribeVoice error:', err instanceof Error ? err.message : err);
+            return null;
+        }
+    }
+
+    /**
+     * Transcribe audio via OpenAI cloud Whisper API.
+     */
+    private async transcribeVoiceCloud(audioBytes: Buffer, apiKey: string): Promise<string | null> {
+        try {
             const formData = new FormData();
             formData.append('file', new Blob([audioBytes], { type: 'audio/ogg' }), 'voice.ogg');
             formData.append('model', 'whisper-1');
-            // Don't hardcode language — let Whisper auto-detect
 
             const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
                 method: 'POST',
@@ -2573,9 +2596,56 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             const result = (await resp.json()) as { text: string };
             return result.text || null;
         } catch (err) {
-            debugLog('[MessageBridge] transcribeVoice error:', err instanceof Error ? err.message : err);
+            debugLog('[MessageBridge] Cloud Whisper error:', err instanceof Error ? err.message : err);
             return null;
         }
+    }
+
+    /**
+     * Decode OGG audio via Renderer's Web AudioContext (IPC round-trip),
+     * then transcribe with local Whisper. Zero external dependencies.
+     */
+    private async transcribeVoiceLocal(audioBytes: Buffer): Promise<string | null> {
+        const mainWindow = BrowserWindow.getAllWindows()[0];
+        if (!mainWindow || mainWindow.isDestroyed()) {
+            debugLog('[MessageBridge] No renderer window available for audio decoding');
+            return null;
+        }
+
+        const id = `tg-voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+        const pcmData = await new Promise<Float32Array | null>(resolve => {
+            const timeout = setTimeout(() => {
+                ipcMain.removeAllListeners('telegram-decode-audio-result');
+                debugLog('[MessageBridge] IPC audio decode timed out');
+                resolve(null);
+            }, 15000);
+
+            ipcMain.once('telegram-decode-audio-result', (_event, result: { id: string; pcm: number[] | null; error?: string }) => {
+                clearTimeout(timeout);
+                if (result.id !== id) {
+                    resolve(null);
+                    return;
+                }
+                if (!result.pcm) {
+                    debugLog('[MessageBridge] Renderer audio decode failed:', result.error);
+                    resolve(null);
+                    return;
+                }
+                resolve(new Float32Array(result.pcm));
+            });
+
+            mainWindow.webContents.send('telegram-decode-audio', {
+                id,
+                buffer: Array.from(audioBytes),
+            });
+        });
+
+        if (!pcmData) return null;
+
+        debugLog('[MessageBridge] Got PCM from renderer, samples:', pcmData.length);
+        const text = await whisperService.transcribe(pcmData, 16000);
+        return text || null;
     }
 
     /**

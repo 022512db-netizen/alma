@@ -1,6 +1,25 @@
 import { ipcRenderer, contextBridge, webUtils } from 'electron';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult, UpdateInfoPayload } from '../src/types/auto-update';
 
+// Telegram voice audio decoding via Web Audio API (IPC bridge for main process)
+// Decodes OGG/Opus buffers to PCM Float32 without requiring ffmpeg.
+ipcRenderer.on('telegram-decode-audio', async (_event, { id, buffer }: { id: string; buffer: number[] }) => {
+    try {
+        const audioCtx = new AudioContext({ sampleRate: 16000 });
+        const arrayBuffer = new Uint8Array(buffer).buffer;
+        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        const pcm = audioBuffer.getChannelData(0);
+        await audioCtx.close();
+        ipcRenderer.send('telegram-decode-audio-result', { id, pcm: Array.from(pcm) });
+    } catch (err) {
+        ipcRenderer.send('telegram-decode-audio-result', {
+            id,
+            pcm: null,
+            error: err instanceof Error ? err.message : String(err),
+        });
+    }
+});
+
 // --------- Expose some API to the Renderer process ---------
 contextBridge.exposeInMainWorld('ipcRenderer', {
     on(...args: Parameters<typeof ipcRenderer.on>) {
