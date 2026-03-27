@@ -121,12 +121,7 @@ export const Tool = ({ className, defaultOpen = false, onOpenChange, ...props }:
 
     return (
         <ToolOpenContext.Provider value={isOpen}>
-            <Collapsible
-                className={cn('not-prose my-3 w-full rounded-md border', className)}
-                defaultOpen={defaultOpen}
-                onOpenChange={handleOpenChange}
-                {...props}
-            />
+            <Collapsible className={cn('not-prose my-2 w-full rounded-lg', className)} defaultOpen={defaultOpen} onOpenChange={handleOpenChange} {...props} />
         </ToolOpenContext.Provider>
     );
 };
@@ -177,10 +172,10 @@ const getStatusBadge = (status: ToolState) => {
         );
     }
 
-    // Permission states: slightly more prominent since they need attention
+    // Permission states
     if (status === 'permission-requested' || status === 'approval-requested') {
         return (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-700/80 dark:text-amber-300/70">
+            <span className="inline-flex items-center gap-1.5 text-xs text-amber-700/80 dark:text-amber-300/70">
                 <ShieldAlert className="size-3.5" />
                 {status === 'permission-requested' ? 'Permission' : 'Approval'}
                 <LoadingDots />
@@ -335,7 +330,13 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
     const shouldTruncateDisplayName = hasCustomDisplay && !isBashTool;
 
     return (
-        <CollapsibleTrigger className={cn('group flex w-full items-center justify-between gap-4 p-3', className)} {...props}>
+        <CollapsibleTrigger
+            className={cn(
+                'group flex w-full items-center justify-between gap-4 rounded-lg px-2.5 py-2 transition-colors duration-150 hover:bg-muted/50',
+                className
+            )}
+            {...props}
+        >
             <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 <IconComponent className="size-4 shrink-0 text-muted-foreground" />
                 <span
@@ -368,7 +369,7 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
                     </div>
                 ) : null}
             </div>
-            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>
     );
 };

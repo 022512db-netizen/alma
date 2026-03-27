@@ -1004,14 +1004,14 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                 </div>
             )}
             {effectiveApprovalDecision && (
-                <div className="mb-2 rounded-lg border border-border/65 bg-background/55 px-3 py-2">
-                    <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">Permission Choice</div>
-                    <div className="mt-0.5 text-sm font-medium">{formatApprovalDecisionLabel(effectiveApprovalDecision.action)}</div>
-                    {effectiveApprovalDecision.reason && (
-                        <div className="mt-1 text-xs text-muted-foreground">
-                            Reason: <span className="text-foreground/90">{effectiveApprovalDecision.reason}</span>
-                        </div>
+                <div className="mb-1 flex items-center gap-1.5 px-2 py-1">
+                    {effectiveApprovalDecision.action === 'deny' || effectiveApprovalDecision.action === 'deny_with_reason' ? (
+                        <ShieldAlert className="size-3 shrink-0 text-destructive" />
+                    ) : (
+                        <Check className="size-3 shrink-0 text-emerald-500" />
                     )}
+                    <span className="text-xs text-muted-foreground">{formatApprovalDecisionLabel(effectiveApprovalDecision.action)}</span>
+                    {effectiveApprovalDecision.reason && <span className="text-xs text-muted-foreground/70">· {effectiveApprovalDecision.reason}</span>}
                 </div>
             )}
         </div>
