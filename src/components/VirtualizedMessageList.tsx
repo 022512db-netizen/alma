@@ -6,6 +6,7 @@ import type { ChatMessage, RetrievedMemory } from '@/types/chat';
 import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
+import { logScrollEvent, updateScrollMetrics } from '@/lib/scrollDebugLog';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
@@ -89,6 +90,7 @@ const AutoScroll = memo(
         // Fire on content changes; check latest scroll state via ref
         useEffect(() => {
             if (shouldAutoScrollRef.current) {
+                logScrollEvent(`Content changed (msgs=${messagesLength}, contentLen=${lastMessageContentLength})`, 'auto-content');
                 scrollToBottom();
             }
         }, [scrollToBottom, messagesLength, lastMessageContentLength]);
@@ -102,6 +104,7 @@ const AutoScroll = memo(
             prevAtBottomRef.current = atBottom;
 
             if (atBottom && !wasAtBottom && isGenerating) {
+                logScrollEvent('User scrolled back to bottom during generation — resuming auto-scroll', 'auto-resume');
                 scrollToBottom();
             }
         }, [atBottom, isGenerating, scrollToBottom]);
@@ -194,6 +197,13 @@ export const VirtualizedMessageList = memo(
                     const shouldScroll = stableCount >= 3 || (attempts >= 15 && scrollSize > viewportSize);
 
                     if (vlist && scrollSize > 0 && shouldScroll) {
+                        logScrollEvent(`Initial scroll to bottom (attempts=${attempts}, stableCount=${stableCount}, scrollSize=${scrollSize})`, 'initial', {
+                            offset: scrollSize,
+                            size: scrollSize,
+                            viewport: viewportSize,
+                            bottom: 0,
+                            atBottom: true,
+                        });
                         vlist.scrollTo(scrollSize);
                         hasInitialScrolledRef.current = true;
                         setIsAtBottom(true);
@@ -306,6 +316,18 @@ export const VirtualizedMessageList = memo(
                     if (vlist && isAtBottomRef.current) {
                         const currentScrollSize = vlist.scrollSize;
                         if (currentScrollSize > lastScrollSize) {
+                            logScrollEvent(
+                                `RAF: scrollSize grew ${lastScrollSize}→${currentScrollSize} (+${currentScrollSize - lastScrollSize}px)`,
+                                'raf-follow',
+                                {
+                                    offset: vlist.scrollOffset,
+                                    size: currentScrollSize,
+                                    viewport: vlist.viewportSize,
+                                    bottom: currentScrollSize - vlist.scrollOffset - vlist.viewportSize,
+                                    atBottom: true,
+                                    generating: true,
+                                }
+                            );
                             vlist.scrollTo(currentScrollSize);
                         }
                         lastScrollSize = currentScrollSize;
@@ -339,6 +361,12 @@ export const VirtualizedMessageList = memo(
                     scrollToBottom: (immediate = false) => {
                         const vlist = virtuaRef.current;
                         if (messages.length === 0 || !vlist) return;
+                        logScrollEvent(`Imperative scrollToBottom(immediate=${immediate})`, 'imperative', {
+                            offset: vlist.scrollOffset,
+                            size: vlist.scrollSize,
+                            viewport: vlist.viewportSize,
+                            bottom: vlist.scrollSize - vlist.scrollOffset - vlist.viewportSize,
+                        });
                         if (immediate) {
                             vlist.scrollTo(vlist.scrollSize);
                         } else {
@@ -389,6 +417,26 @@ export const VirtualizedMessageList = memo(
                     // Check if at bottom
                     const nearBottom = scrollSize - offset - viewportSize <= AT_BOTTOM_THRESHOLD;
 
+                    // Log atBottom state changes
+                    const prevAtBottom = isAtBottomRef.current;
+                    if (nearBottom !== prevAtBottom) {
+                        logScrollEvent(
+                            `atBottom changed ${prevAtBottom}→${nearBottom} (dist=${Math.round(scrollSize - offset - viewportSize)}px)`,
+                            'state-change',
+                            { offset, size: scrollSize, viewport: viewportSize, bottom: scrollSize - offset - viewportSize, atBottom: nearBottom }
+                        );
+                    }
+
+                    // Update scroll debug metrics
+                    updateScrollMetrics({
+                        scrollOffset: offset,
+                        scrollSize,
+                        viewportSize,
+                        isAtBottom: nearBottom,
+                        isScrolling: true,
+                        isGenerating: isLoading,
+                    });
+
                     isAtBottomRef.current = nearBottom;
                     setIsAtBottom(nearBottom);
                     onScroll?.(nearBottom, offset);
@@ -416,11 +464,12 @@ export const VirtualizedMessageList = memo(
                         }
                     }
                 },
-                [onScroll, onVisibleMessageChange, messages]
+                [onScroll, onVisibleMessageChange, messages, isLoading]
             );
 
             // Clear scrolling state when scroll animation/momentum ends (matches LobeHub's handleScrollEnd)
             const handleScrollEnd = useCallback(() => {
+                logScrollEvent('Scroll momentum/animation ended', 'scroll-end');
                 setIsScrolling(false);
                 if (scrollEndTimerRef.current) {
                     clearTimeout(scrollEndTimerRef.current);

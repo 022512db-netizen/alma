@@ -70,6 +70,9 @@ import { SkillSelectorAction, AUTO_SKILL_SELECTION, type SkillSelectionMode } fr
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
 import { StreamDebugToggle } from '@/components/StreamDebugToggle';
+import { ScrollDebugToggle } from '@/components/ScrollDebugToggle';
+import { ScrollDebugOverlay } from '@/components/ScrollDebugOverlay';
+import { useScrollDebugEnabled } from '@/hooks/useScrollDebugEnabled';
 import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
@@ -189,6 +192,13 @@ interface ChatProps {
     updateThread?: (updater: (thread: ChatThreadWithMessages) => ChatThreadWithMessages) => void;
     deletingMessageIds?: Set<string>;
     subagentMessages?: Map<string, import('@/types/streaming').SubagentMessage>;
+}
+
+/** Wrapper to conditionally render the scroll debug overlay */
+function ScrollDebugOverlayWrapper() {
+    const scrollDebugEnabled = useScrollDebugEnabled();
+    if (!scrollDebugEnabled) return null;
+    return <ScrollDebugOverlay />;
 }
 
 export function Chat({
@@ -2573,6 +2583,7 @@ export function Chat({
                             </PromptInputTools>
                             <div className="flex items-center gap-1 shrink-0 ml-auto pr-0.5">
                                 <StreamDebugToggle />
+                                <ScrollDebugToggle />
                                 <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
                                 <SpeechInputAction
                                     onTranscript={text => {
@@ -2638,6 +2649,9 @@ export function Chat({
                     style={{ top: `calc(50% - ${inputHeight / 2}px)` }}
                 />
             )}
+
+            {/* Scroll Debug Overlay — portals to document.body */}
+            <ScrollDebugOverlayWrapper />
         </div>
     );
 }
