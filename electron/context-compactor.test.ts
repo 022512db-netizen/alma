@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateText } from 'ai';
 import type { ModelMessage } from 'ai';
 
-import { compactModelMessages } from './context-compactor';
+import { compactModelMessages, getKeepIndexByTurns } from './context-compactor';
 
 vi.mock('ai', async importOriginal => {
     const actual = await importOriginal<typeof import('ai')>();
@@ -16,6 +16,54 @@ const generateTextMock = vi.mocked(generateText);
 
 const asModelMessage = (message: unknown): ModelMessage => message as ModelMessage;
 
+describe('getKeepIndexByTurns', () => {
+    it('returns correct index for multi-message turns', () => {
+        const messages = [
+            { role: 'user' }, // 0 - turn 1
+            { role: 'assistant' }, // 1
+            { role: 'tool' }, // 2
+            { role: 'assistant' }, // 3
+            { role: 'tool' }, // 4
+            { role: 'user' }, // 5 - turn 2
+            { role: 'assistant' }, // 6
+            { role: 'user' }, // 7 - turn 3
+            { role: 'assistant' }, // 8
+            { role: 'tool' }, // 9
+        ];
+
+        expect(getKeepIndexByTurns(messages, 1)).toBe(7);
+        expect(getKeepIndexByTurns(messages, 2)).toBe(5);
+        expect(getKeepIndexByTurns(messages, 3)).toBe(0);
+        // More turns than exist — keep everything
+        expect(getKeepIndexByTurns(messages, 10)).toBe(0);
+    });
+
+    it('handles empty messages', () => {
+        expect(getKeepIndexByTurns([], 1)).toBe(0);
+    });
+
+    it('returns messages.length when keepTurns is 0', () => {
+        const messages = [{ role: 'user' }, { role: 'assistant' }];
+        expect(getKeepIndexByTurns(messages, 0)).toBe(2);
+    });
+
+    it('counts a single user message with many tool calls as one turn', () => {
+        const messages = [
+            { role: 'user' },
+            { role: 'assistant' },
+            { role: 'tool' },
+            { role: 'assistant' },
+            { role: 'tool' },
+            { role: 'assistant' },
+            { role: 'tool' },
+            { role: 'assistant' },
+        ];
+
+        // All 8 messages are a single turn — keeping 1 turn keeps everything
+        expect(getKeepIndexByTurns(messages, 1)).toBe(0);
+    });
+});
+
 describe('compactModelMessages', () => {
     beforeEach(() => {
         generateTextMock.mockReset();
@@ -24,19 +72,25 @@ describe('compactModelMessages', () => {
         } as Awaited<ReturnType<typeof generateText>>);
     });
 
-    it('keeps tool call/result continuity and injects continuation reminder for in-progress tasks', async () => {
+    it('keeps complete turns and injects continuation reminder for in-progress tasks', async () => {
         const messages: ModelMessage[] = [
+            // Turn 1 (will be compacted)
             asModelMessage({
                 role: 'user',
-                content: 'Please reply to unresolved review comments and resolve them.',
+                content: 'Search for review comments',
             }),
             asModelMessage({
                 role: 'assistant',
-                content: [{ type: 'tool-call', toolName: 'Grep', toolCallId: 'call-1', input: { pattern: 'review' } }],
+                content: [{ type: 'tool-call', toolName: 'Grep', toolCallId: 'call-0', input: { pattern: 'old' } }],
             }),
             asModelMessage({
                 role: 'tool',
-                content: [{ type: 'tool-result', toolCallId: 'call-1', result: 'found unresolved comments' }],
+                content: [{ type: 'tool-result', toolCallId: 'call-0', result: 'old search results' }],
+            }),
+            // Turn 2 (will be kept — keepRecentMessages=1 means 1 turn)
+            asModelMessage({
+                role: 'user',
+                content: 'Please reply to unresolved review comments and resolve them.',
             }),
             asModelMessage({
                 role: 'assistant',
@@ -55,7 +109,7 @@ describe('compactModelMessages', () => {
         });
 
         expect(result).not.toBeNull();
-        expect(result?.compactedCount).toBe(3);
+        expect(result?.compactedCount).toBe(3); // Turn 1: user + assistant + tool
 
         const compacted = result!.messages;
         expect(compacted[0].role).toBe('user');
@@ -64,15 +118,18 @@ describe('compactModelMessages', () => {
         expect(String(compacted[1].content)).toContain('Continue the same in-progress task');
         expect(String(compacted[1].content)).toContain('Please reply to unresolved review comments');
 
-        // The kept segment should not start with an orphaned tool result.
-        expect(compacted[2].role).toBe('assistant');
-        expect(compacted[3].role).toBe('tool');
+        // The kept turn starts with the user message, preserving full turn integrity
+        expect(compacted[2].role).toBe('user');
+        expect(compacted[3].role).toBe('assistant');
+        expect(compacted[4].role).toBe('tool');
     });
 
     it('sanitizes structured tool results in kept messages after compaction', async () => {
         const messages: ModelMessage[] = [
+            // Turn 1 (will be compacted)
             asModelMessage({ role: 'user', content: 'Please continue the task.' }),
             asModelMessage({ role: 'assistant', content: 'Sure, checking recent results.' }),
+            // Turn 2 (will be kept)
             asModelMessage({ role: 'user', content: 'Keep the latest tool output intact.' }),
             asModelMessage({
                 role: 'assistant',
@@ -92,22 +149,20 @@ describe('compactModelMessages', () => {
 
         expect(result).not.toBeNull();
         const compacted = result!.messages;
-        expect(compacted[2].role).toBe('assistant');
-        expect(compacted[3].role).toBe('tool');
-        expect(Array.isArray(compacted[3].content)).toBe(true);
-        const toolResultPart = (compacted[3].content as Array<{ type: string; result?: unknown }>)[0];
+        // [0]=summary, [1]=continuation, [2]=kept user, [3]=kept assistant, [4]=kept tool
+        expect(compacted[2].role).toBe('user');
+        expect(compacted[3].role).toBe('assistant');
+        expect(compacted[4].role).toBe('tool');
+        expect(Array.isArray(compacted[4].content)).toBe(true);
+        const toolResultPart = (compacted[4].content as Array<{ type: string; result?: unknown }>)[0];
         expect(toolResultPart.type).toBe('tool-result');
         expect(typeof toolResultPart.result).toBe('string');
         expect(toolResultPart.result).toContain('nested');
     });
 
-    it('returns null without calling summarization when there are too few messages', async () => {
-        const messages: ModelMessage[] = [
-            asModelMessage({ role: 'user', content: 'hello' }),
-            asModelMessage({ role: 'assistant', content: 'hi' }),
-            asModelMessage({ role: 'user', content: 'can you help?' }),
-            asModelMessage({ role: 'assistant', content: 'sure' }),
-        ];
+    it('returns null without calling summarization when there are too few turns', async () => {
+        // Only 1 turn — nothing to compact when keeping 1 turn
+        const messages: ModelMessage[] = [asModelMessage({ role: 'user', content: 'hello' }), asModelMessage({ role: 'assistant', content: 'hi' })];
 
         const result = await compactModelMessages(messages, '', {
             targetTokenLimit: 10_000,
@@ -117,5 +172,47 @@ describe('compactModelMessages', () => {
 
         expect(result).toBeNull();
         expect(generateTextMock).not.toHaveBeenCalled();
+    });
+
+    it('retains all tool calls within a turn even when there are many', async () => {
+        const messages: ModelMessage[] = [
+            // Turn 1 (will be compacted)
+            asModelMessage({ role: 'user', content: 'First task' }),
+            asModelMessage({ role: 'assistant', content: 'Done with first task.' }),
+            // Turn 2 (will be kept — has 6 messages but is a single turn)
+            asModelMessage({ role: 'user', content: 'Second task with many tool calls' }),
+            asModelMessage({
+                role: 'assistant',
+                content: [{ type: 'tool-call', toolName: 'Read', toolCallId: 'c1', input: {} }],
+            }),
+            asModelMessage({
+                role: 'tool',
+                content: [{ type: 'tool-result', toolCallId: 'c1', result: 'file content' }],
+            }),
+            asModelMessage({
+                role: 'assistant',
+                content: [{ type: 'tool-call', toolName: 'Edit', toolCallId: 'c2', input: {} }],
+            }),
+            asModelMessage({
+                role: 'tool',
+                content: [{ type: 'tool-result', toolCallId: 'c2', result: 'edit done' }],
+            }),
+            asModelMessage({ role: 'assistant', content: 'All done!' }),
+        ];
+
+        const result = await compactModelMessages(messages, '', {
+            targetTokenLimit: 10_000,
+            keepRecentMessages: 1,
+            model: {} as never,
+        });
+
+        expect(result).not.toBeNull();
+        expect(result?.compactedCount).toBe(2); // Turn 1 only
+
+        const compacted = result!.messages;
+        // summary + continuation + 6 kept messages from turn 2
+        expect(compacted).toHaveLength(8);
+        expect(compacted[2].role).toBe('user');
+        expect(compacted[7].role).toBe('assistant');
     });
 });

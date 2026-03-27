@@ -43,7 +43,7 @@ export interface AppSettings {
         autoCompact: {
             enabled: boolean; // Enable automatic context compaction
             threshold: number; // Trigger compaction when context usage exceeds this % (60-95)
-            keepRecentMessages: number; // Number of recent messages to always keep (2-20)
+            keepRecentMessages: number; // Number of recent conversational turns to always keep (2-20)
             summaryModel?: string; // Model for generating summaries (format: providerId:modelId)
         };
         // Auto suggestions settings

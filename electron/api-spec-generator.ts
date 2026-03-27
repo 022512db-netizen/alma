@@ -333,7 +333,7 @@ interface AppSettings {
     autoCompact: {
       enabled: boolean;
       threshold: number;        // 60-95 (percentage)
-      keepRecentMessages: number;  // 2-20
+      keepRecentMessages: number;  // 2-20 (conversational turns, not individual messages)
       summaryModel?: string;    // Format: "providerId:modelId"
     };
   };

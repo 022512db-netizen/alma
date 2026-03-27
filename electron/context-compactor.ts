@@ -108,33 +108,29 @@ function extractLatestUserObjective(messages: ModelMessage[]): string | null {
     return null;
 }
 
-function hasAssistantToolCall(message: ModelMessage | undefined): boolean {
-    if (!message || message.role !== 'assistant') return false;
-    if (!Array.isArray(message.content)) return false;
-    return message.content.some(part => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const partAny = part as any;
-        return partAny?.type === 'tool-call';
-    });
-}
+/**
+ * Find the index at which to start keeping messages, based on conversational turn count.
+ * A "turn" is a user message plus all subsequent non-user messages (assistant responses,
+ * tool calls, tool results) until the next user message.
+ * This ensures complete conversational exchanges are preserved rather than splitting
+ * mid-turn on raw message counts.
+ */
+export function getKeepIndexByTurns(messages: Array<{ role: string }>, keepTurns: number): number {
+    if (keepTurns <= 0 || messages.length === 0) return messages.length;
 
-function getSafeKeepStartIndex(messages: ModelMessage[], keepRecentMessages: number): number {
-    let start = Math.max(0, messages.length - keepRecentMessages);
+    let turnsFound = 0;
 
-    // Don't start the kept segment with orphaned tool results.
-    while (start > 0 && messages[start]?.role === 'tool') {
-        start--;
-    }
-
-    // Don't split right after an assistant tool call; keep its result together.
-    if (start > 0 && hasAssistantToolCall(messages[start - 1])) {
-        start--;
-        while (start > 0 && messages[start]?.role === 'tool') {
-            start--;
+    for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'user') {
+            turnsFound++;
+            if (turnsFound >= keepTurns) {
+                return i;
+            }
         }
     }
 
-    return start;
+    // Fewer turns than requested — keep everything
+    return 0;
 }
 
 function sanitizeModelMessagesForCompactionOutput(messages: ModelMessage[]): ModelMessage[] {
@@ -201,7 +197,7 @@ export interface CompactionResult {
 export interface CompactionOptions {
     /** Target token limit after compaction (should be less than context window) */
     targetTokenLimit: number;
-    /** Number of recent messages to always keep uncompacted */
+    /** Number of recent conversational turns to always keep uncompacted (a turn = user message + all subsequent assistant/tool responses) */
     keepRecentMessages: number;
     /** AI model instance for generating summary */
     model: LanguageModel;
@@ -284,8 +280,11 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
     // Calculate original token count
     const originalTokenCount = estimateMessagesTokens(messages) + estimateTokensFromText(systemPrompt);
 
-    // If we have too few messages to compact (need at least 1 message beyond keepRecentMessages), don't compact
-    if (messages.length <= keepRecentMessages) {
+    // Split by conversational turns (user message + all subsequent responses = 1 turn)
+    const keepStartIndex = getKeepIndexByTurns(messages, keepRecentMessages);
+
+    // If nothing to compact, return as-is
+    if (keepStartIndex === 0) {
         return {
             summary: '',
             compactedMessages: messages,
@@ -300,21 +299,8 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
     onProgress?.('preparing', 'Preparing messages for summarization...');
 
     // Split messages: messages to compact vs messages to keep
-    const messagesToKeep = messages.slice(-keepRecentMessages);
-    const messagesToCompact = messages.slice(0, -keepRecentMessages);
-
-    // If nothing to compact, return as-is
-    if (messagesToCompact.length === 0) {
-        return {
-            summary: '',
-            compactedMessages: messages,
-            originalTokenCount,
-            compactedTokenCount: originalTokenCount,
-            compactedMessageCount: 0,
-            compactedMessageIds: [],
-            success: true,
-        };
-    }
+    const messagesToKeep = messages.slice(keepStartIndex);
+    const messagesToCompact = messages.slice(0, keepStartIndex);
 
     // Collect IDs of messages to be compacted
     const compactedMessageIds = messagesToCompact.map(m => m.id);
@@ -386,7 +372,10 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
 export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, keepRecentMessages: number): CompactionResult {
     const originalTokenCount = estimateMessagesTokens(messages) + estimateTokensFromText(systemPrompt);
 
-    if (messages.length <= keepRecentMessages) {
+    // Split by conversational turns
+    const keepStartIndex = getKeepIndexByTurns(messages, keepRecentMessages);
+
+    if (keepStartIndex === 0) {
         return {
             summary: '',
             compactedMessages: messages,
@@ -398,8 +387,8 @@ export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, 
         };
     }
 
-    const messagesToCompact = messages.slice(0, -keepRecentMessages);
-    const keptMessages = messages.slice(-keepRecentMessages);
+    const messagesToCompact = messages.slice(0, keepStartIndex);
+    const keptMessages = messages.slice(keepStartIndex);
     const compactedMessageIds = messagesToCompact.map(m => m.id);
 
     // Create a simple notice message
@@ -520,22 +509,18 @@ export async function compactModelMessages(
     options: CompactionOptions
 ): Promise<ModelMessageCompactionResult | null> {
     const { keepRecentMessages, model, onProgress } = options;
-    const effectiveKeepRecentMessages = Math.max(keepRecentMessages, 2);
 
-    // If we have too few messages, don't compact
-    if (messages.length <= effectiveKeepRecentMessages + 2) {
+    // Split by conversational turns (always keep at least 1 turn)
+    const keepStartIndex = getKeepIndexByTurns(messages, Math.max(keepRecentMessages, 1));
+
+    // If nothing to compact, return null
+    if (keepStartIndex <= 0) {
         return null;
     }
 
-    const keepStartIndex = getSafeKeepStartIndex(messages, effectiveKeepRecentMessages);
     const messagesToKeep = messages.slice(keepStartIndex);
     const messagesToCompact = messages.slice(0, keepStartIndex);
     const latestObjective = extractLatestUserObjective(messages);
-
-    // If nothing to compact, return null
-    if (messagesToCompact.length === 0) {
-        return null;
-    }
 
     onProgress?.('preparing', 'Preparing messages for summarization...');
 

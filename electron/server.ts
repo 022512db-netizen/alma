@@ -144,7 +144,7 @@ import * as conflictResolver from './conflictResolver';
 import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import { shouldCompact, estimateTotalContextTokens, isOverflow, computeTotalContextTokens, type TokenUsage, OUTPUT_TOKEN_MAX } from './token-counter';
-import { compactContext, fallbackCompaction, compactModelMessages, type CompactionResult } from './context-compactor';
+import { compactContext, fallbackCompaction, compactModelMessages, getKeepIndexByTurns, type CompactionResult } from './context-compactor';
 import { getModelCapabilities, getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
@@ -13926,12 +13926,8 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
                                     // Persist compaction to DB so subsequent turns retain context
                                     try {
-                                        // Compute which UIMessages were compacted using the same keepRecentMessages split
-                                        let keepStartIndex = Math.max(0, uiMessagesForCompaction.length - keepRecentMessages);
-                                        // Don't start with tool-result messages (mirror getSafeKeepStartIndex logic)
-                                        while (keepStartIndex > 0 && uiMessagesForCompaction[keepStartIndex]?.role === 'tool') {
-                                            keepStartIndex--;
-                                        }
+                                        // Compute which UIMessages were compacted using the same turn-based split
+                                        const keepStartIndex = getKeepIndexByTurns(uiMessagesForCompaction, keepRecentMessages);
                                         const compactedUiMessages = uiMessagesForCompaction.slice(0, keepStartIndex);
                                         const compactedMessageIds = compactedUiMessages.map(m => m.id);
 
@@ -13961,10 +13957,11 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             } catch (error) {
                                 console.error('[AutoCompact:prepareStep] Compaction failed:', error);
 
-                                // Fallback: simple truncation (keep recent ModelMessages)
-                                const keepCount = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
-                                if (messages.length > keepCount + 1) {
-                                    const truncatedMessages = messages.slice(-keepCount);
+                                // Fallback: simple truncation (keep recent turns)
+                                const fallbackKeepTurns = Math.max(autoCompactSettings.keepRecentMessages || 4, 1);
+                                const fallbackKeepIndex = getKeepIndexByTurns(messages, fallbackKeepTurns);
+                                if (fallbackKeepIndex > 0) {
+                                    const truncatedMessages = messages.slice(fallbackKeepIndex);
                                     console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
                                     hasPrepareStepCompacted = true;
                                     allowOneExtraStepAfterCompaction = true;
