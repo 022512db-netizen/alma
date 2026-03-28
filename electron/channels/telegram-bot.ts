@@ -600,6 +600,7 @@ export class TelegramBot {
                 if (!detectionText && (msg.video || msg.video_note)) detectionText = '[sent a video]';
                 if (!detectionText && msg.document) detectionText = `[sent a file: ${msg.document.file_name || 'document'}]`;
                 if (!detectionText && (msg as Record<string, unknown>).sticker) detectionText = '[sent a sticker]';
+                if (!detectionText && (msg.voice || msg.audio)) detectionText = '[sent a voice message]';
                 this.queueForDetection(chatId, senderName, detectionText, msg);
                 return;
             }
