@@ -1191,3 +1191,22 @@
 [data-streamdown='ordered-list'] {
     padding-left: 0.5rem;
 }
+
+/* Settings anchor highlight animation */
+@keyframes settings-highlight-pulse {
+    0% {
+        box-shadow: 0 0 0 0 hsl(var(--primary) / 0.4);
+    }
+    50% {
+        box-shadow: 0 0 0 4px hsl(var(--primary) / 0.2);
+    }
+    100% {
+        box-shadow: 0 0 0 0 hsl(var(--primary) / 0);
+    }
+}
+
+.settings-anchor-highlight {
+    animation: settings-highlight-pulse 1s ease-in-out 2;
+    border-color: hsl(var(--primary)) !important;
+    transition: border-color 0.3s ease;
+}

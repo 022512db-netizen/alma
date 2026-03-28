@@ -90,7 +90,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
     return (
         <div className="space-y-6">
             {/* Tool Model Settings */}
-            <Card className="p-6">
+            <Card id="settings-general-tool-model" className="p-6">
                 <h3 className="text-lg font-medium mb-2">{t('settings.toolModel.title')}</h3>
                 <div className="text-xs text-gray-500 mb-4">
                     <p>{t('settings.toolModel.description')}</p>
@@ -114,7 +114,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                 />
             </Card>
 
-            <Card className="p-6">
+            <Card id="settings-general-coding-agent" className="p-6">
                 <h3 className="text-lg font-medium mb-2">{t('settings.codingAgent.title')}</h3>
                 <p className="text-xs text-gray-500 mb-4">{t('settings.codingAgent.description')}</p>
                 <div className="space-y-4">
@@ -160,7 +160,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             </Card>
 
             {/* Language Settings */}
-            <Card className="p-6">
+            <Card id="settings-general-language" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.language')}</h3>
                 <div className="space-y-4">
                     <div>
@@ -182,7 +182,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             </Card>
 
             {/* App Icon */}
-            <Card className="p-6">
+            <Card id="settings-general-app-icon" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.appIcon.title')}</h3>
                 <p className="text-xs text-gray-500 mb-4">{t('settings.appIcon.description')}</p>
                 <div className="flex gap-4">
@@ -214,7 +214,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             </Card>
 
             {/* Startup Settings */}
-            <Card className="p-6">
+            <Card id="settings-general-startup" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.startup.title')}</h3>
                 <div className="space-y-4">
                     <label className="flex items-center gap-3">
@@ -230,7 +230,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             </Card>
 
             {/* Window Behavior */}
-            <Card className="p-6">
+            <Card id="settings-general-window" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.window.title')}</h3>
                 <div className="space-y-4">
                     <label className="flex items-center gap-3">
@@ -247,7 +247,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             </Card>
 
             {/* Quick Chat */}
-            <Card className="p-6">
+            <Card id="settings-general-quick-chat" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.quickChat.title')}</h3>
                 <div className="space-y-4">
                     <label className="flex items-center gap-3">
@@ -262,7 +262,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             </Card>
 
             {/* Permission Request */}
-            <Card className="p-6">
+            <Card id="settings-general-permissions" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.general.permissionRequest.title')}</h3>
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">

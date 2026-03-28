@@ -1856,5 +1856,91 @@
                 "low": "低い信頼度"
             }
         }
+    },
+    "commandPalette": {
+        "placeholder": "スレッド、設定、アクションを検索...",
+        "searching": "検索中...",
+        "noResults": "結果が見つかりません。",
+        "group": {
+            "quickActions": "クイックアクション",
+            "settings": "設定ページ",
+            "allSettings": "すべての設定",
+            "threads": "スレッド"
+        },
+        "hint": {
+            "navigate": "移動",
+            "select": "選択",
+            "close": "閉じる"
+        },
+        "settings": {
+            "tts": "テキスト読み上げ",
+            "people": "ピープル",
+            "chromeRelay": "Chrome Relay"
+        },
+        "toggle": {
+            "theme": "テーマ",
+            "streamResponse": "ストリーミング応答",
+            "showTokenUsage": "トークン使用量を表示",
+            "enableMarkdown": "Markdownレンダリング",
+            "infographic": "インフォグラフィック",
+            "soundEffects": "サウンドエフェクト",
+            "memory": "メモリ",
+            "lineNumbers": "行番号を表示",
+            "wordWrap": "折り返し",
+            "systemCaret": "システムキャレット",
+            "whisper": "音声入力",
+            "debugMode": "デバッグモード"
+        },
+        "theme": {
+            "light": "ライト",
+            "dark": "ダーク",
+            "system": "システム"
+        },
+        "deep": {
+            "toolModel": "ツールモデル",
+            "codingAgent": "コーディングエージェント",
+            "language": "言語",
+            "appIcon": "アプリアイコン",
+            "startup": "起動設定",
+            "window": "ウィンドウとトレイ",
+            "quickChat": "クイックチャット",
+            "permissions": "権限と自動承認",
+            "temperature": "Temperature",
+            "maxTokens": "最大トークン数",
+            "streaming": "ストリーミング応答",
+            "tokenUsage": "トークン使用量表示",
+            "markdown": "Markdownレンダリング",
+            "singleDollarMath": "ドル記号数式",
+            "infographic": "インフォグラフィック",
+            "autoSuggestions": "自動サジェスト",
+            "toolSelection": "デフォルトツール選択",
+            "skillSelection": "デフォルトスキル選択",
+            "soundEffects": "サウンドエフェクトとプリセット",
+            "autoCompact": "自動コンテキスト圧縮",
+            "hashlineEdit": "Hashline編集モード",
+            "uiTheme": "テーマ外観",
+            "font": "フォントとサイズ",
+            "density": "インターフェース密度",
+            "sidebarWidth": "サイドバー幅",
+            "sidebarMode": "サイドバーモード",
+            "lineNumbers": "行番号表示",
+            "uiWordWrap": "折り返し",
+            "minimap": "ミニマップ表示",
+            "systemCaret": "システムキャレット",
+            "toolCardExpand": "ツールカードのデフォルト展開",
+            "terminalFont": "ターミナルフォント",
+            "persistTerminals": "ターミナルセッション保持",
+            "proxy": "プロキシ設定",
+            "timeout": "タイムアウトとリトライ",
+            "memoryConfig": "メモリ設定",
+            "shortcuts": "キーボードショートカット",
+            "whisperModel": "音声モデルと言語",
+            "ttsProvider": "TTSプロバイダーと音声",
+            "searchEngine": "検索エンジン",
+            "backup": "データバックアップと復元",
+            "cloudSync": "クラウド同期",
+            "darkTheme": "ダークモードテーマ",
+            "lightTheme": "ライトモードテーマ"
+        }
     }
 }

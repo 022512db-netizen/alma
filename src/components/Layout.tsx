@@ -12,7 +12,7 @@ import { ModelWithProvider } from '@/services';
 import { keybindingManager } from '@/lib/keybindings';
 import { getPlatformDefaultKeybindings } from '@/lib/settings';
 import { useCallback, useEffect, useState, useRef } from 'react';
-import { ThreadSearchModal } from '@/components/ThreadSearchModal';
+import { CommandPalette } from '@/components/CommandPalette';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
@@ -356,8 +356,8 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                 </div>
             </div>
 
-            {/* Thread search modal */}
-            <ThreadSearchModal open={searchOpen} onOpenChange={setSearchOpen} />
+            {/* Command palette */}
+            <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
 
             {/* Tool model reminder - only show in Chat pages */}
             {chatThreadInfo && !toolModelReminderDismissed && (

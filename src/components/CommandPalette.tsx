@@ -1,0 +1,275 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { Command, CommandInput, CommandList, CommandGroup, CommandItem, CommandEmpty, CommandSeparator } from '@/components/ui/command';
+import { cn } from '@/lib/utils';
+import { useCommandPaletteItems, type ResolvedSettingsToggle, type ResolvedSettingsDeep, type ResolvedSettingsNav } from '@/hooks/useCommandPaletteItems';
+import { Loader2, MessageSquare, ToggleLeft, ToggleRight, ChevronRight, Settings } from 'lucide-react';
+
+interface CommandPaletteProps {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}
+
+export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
+    const navigate = useNavigate();
+    const { t } = useTranslation();
+    const [query, setQuery] = useState('');
+    const [visible, setVisible] = useState(false);
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    const { settingsNavItems, toggleItems, deepSettingsItems, threadResults, isSearchingThreads, handleToggle } = useCommandPaletteItems(query, open);
+
+    // Mount/unmount animation + auto-focus input
+    useEffect(() => {
+        if (open) {
+            setVisible(true);
+            const id = setTimeout(() => {
+                const input = containerRef.current?.querySelector<HTMLInputElement>('[data-slot="command-input"]');
+                input?.focus();
+            }, 50);
+            return () => clearTimeout(id);
+        }
+        setVisible(false);
+        setQuery('');
+    }, [open]);
+
+    // Keyboard shortcuts: Escape, Ctrl+N/P (navigate), Ctrl+M (select)
+    useEffect(() => {
+        if (!open) return;
+        const handler = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                onOpenChange(false);
+                return;
+            }
+            // Ctrl+N → ArrowDown, Ctrl+P → ArrowUp, Ctrl+M → Enter
+            if (e.ctrlKey && (e.key === 'n' || e.key === 'N')) {
+                e.preventDefault();
+                containerRef.current
+                    ?.querySelector<HTMLInputElement>('[data-slot="command-input"]')
+                    ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+            } else if (e.ctrlKey && (e.key === 'p' || e.key === 'P')) {
+                e.preventDefault();
+                containerRef.current
+                    ?.querySelector<HTMLInputElement>('[data-slot="command-input"]')
+                    ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+            } else if (e.ctrlKey && (e.key === 'm' || e.key === 'M')) {
+                e.preventDefault();
+                containerRef.current
+                    ?.querySelector<HTMLInputElement>('[data-slot="command-input"]')
+                    ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            }
+        };
+        document.addEventListener('keydown', handler);
+        return () => document.removeEventListener('keydown', handler);
+    }, [open, onOpenChange]);
+
+    const handleSettingsNav = useCallback(
+        (tabId: string) => {
+            onOpenChange(false);
+            if (window.settingsWindow) {
+                window.settingsWindow.open(tabId).catch(console.error);
+            }
+        },
+        [onOpenChange]
+    );
+
+    const handleDeepSettingsNav = useCallback(
+        (item: ResolvedSettingsDeep) => {
+            onOpenChange(false);
+            if (window.settingsWindow) {
+                const target = item.anchor ? `${item.tab}#${item.anchor}` : item.tab;
+                window.settingsWindow.open(target).catch(console.error);
+            }
+        },
+        [onOpenChange]
+    );
+
+    const handleThreadSelect = useCallback(
+        (threadId: string) => {
+            onOpenChange(false);
+            navigate(`/chat/${threadId}`);
+        },
+        [onOpenChange, navigate]
+    );
+
+    const onToggleSelect = useCallback(
+        (item: ResolvedSettingsToggle) => {
+            handleToggle(item);
+        },
+        [handleToggle]
+    );
+
+    if (!open) return null;
+
+    const hasQuery = query.trim().length > 0;
+    const showThreads = query.trim().length >= 2;
+
+    return (
+        <div
+            className={cn(
+                'fixed inset-0 z-[200] flex items-start justify-center pt-[15vh]',
+                'transition-opacity duration-200',
+                visible ? 'opacity-100' : 'opacity-0'
+            )}
+        >
+            {/* Backdrop */}
+            <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={() => onOpenChange(false)} />
+
+            {/* Palette */}
+            <div
+                ref={containerRef}
+                className={cn(
+                    'relative z-10 w-[640px] max-w-[90vw] rounded-2xl overflow-hidden',
+                    'border border-white/20 shadow-2xl',
+                    'bg-white/70 dark:bg-neutral-900/70 backdrop-blur-xl',
+                    'transition-transform duration-200',
+                    visible ? 'scale-100 translate-y-0' : 'scale-95 -translate-y-2'
+                )}
+                role="dialog"
+                aria-modal="true"
+            >
+                <Command
+                    shouldFilter={true}
+                    filter={(value, search, keywords) => {
+                        // Always show thread results (server-side filtered)
+                        if (value.startsWith('thread:')) return 1;
+                        // Client-side filter for settings items
+                        const haystack = [value, ...(keywords ?? [])].join(' ').toLowerCase();
+                        const needle = search.toLowerCase();
+                        // Support multi-word search
+                        const terms = needle.split(/\s+/).filter(Boolean);
+                        return terms.every(term => haystack.includes(term)) ? 1 : 0;
+                    }}
+                >
+                    <CommandInput
+                        placeholder={t('commandPalette.placeholder', 'Search threads, settings, actions...')}
+                        value={query}
+                        onValueChange={setQuery}
+                        className="h-12 text-base"
+                    />
+
+                    <CommandList className="max-h-[360px] overflow-y-auto">
+                        <CommandEmpty className="py-8 px-4 text-center text-sm text-muted-foreground">
+                            {isSearchingThreads ? (
+                                <span className="inline-flex items-center gap-2">
+                                    <Loader2 className="animate-spin size-4" />
+                                    {t('commandPalette.searching', 'Searching...')}
+                                </span>
+                            ) : (
+                                t('commandPalette.noResults', 'No results found.')
+                            )}
+                        </CommandEmpty>
+
+                        {/* Quick Actions — only when no query */}
+                        {!hasQuery && toggleItems.length > 0 && (
+                            <CommandGroup heading={t('commandPalette.group.quickActions', 'Quick Actions')}>
+                                {toggleItems.map(item => (
+                                    <ToggleCommandItem key={item.id} item={item} onToggle={onToggleSelect} />
+                                ))}
+                            </CommandGroup>
+                        )}
+
+                        {/* Unified Settings — toggles + deep items + tab nav, only when searching */}
+                        {hasQuery && (
+                            <CommandGroup heading={t('commandPalette.group.settings', 'Settings')}>
+                                {/* Inline toggles (quick actions that match) */}
+                                {toggleItems.map(item => (
+                                    <ToggleCommandItem key={item.id} item={item} onToggle={onToggleSelect} />
+                                ))}
+                                {/* Individual setting items (navigate to specific section) */}
+                                {deepSettingsItems.map(item => (
+                                    <CommandItem key={item.id} value={item.id} keywords={item.keywords} onSelect={() => handleDeepSettingsNav(item)}>
+                                        <Settings className="size-4 text-muted-foreground" />
+                                        <span className="flex-1 text-left truncate">{item.label}</span>
+                                        <span className="shrink-0 text-[10px] text-muted-foreground/60">{item.tabLabel}</span>
+                                    </CommandItem>
+                                ))}
+                                {/* Tab-level navigation (open entire settings page) */}
+                                {settingsNavItems.map(item => (
+                                    <SettingsNavCommandItem key={item.id} item={item} onSelect={handleSettingsNav} />
+                                ))}
+                            </CommandGroup>
+                        )}
+
+                        {/* Thread results */}
+                        {showThreads && (threadResults.length > 0 || isSearchingThreads) && (
+                            <>
+                                <CommandSeparator />
+                                <CommandGroup heading={t('commandPalette.group.threads', 'Threads')}>
+                                    {isSearchingThreads && threadResults.length === 0 && (
+                                        <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
+                                            <Loader2 className="animate-spin size-4" />
+                                            {t('commandPalette.searching', 'Searching...')}
+                                        </div>
+                                    )}
+                                    {threadResults.map(item => (
+                                        <CommandItem key={item.id} value={item.id} onSelect={() => handleThreadSelect(item.threadId)}>
+                                            <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
+                                            <div className="flex-1 min-w-0 text-left">
+                                                <div className="text-sm truncate">{item.title}</div>
+                                                {item.snippet && <div className="text-xs text-muted-foreground truncate">{item.snippet}</div>}
+                                            </div>
+                                            <span className="shrink-0 text-[10px] text-muted-foreground/60">{item.matchCount} matches</span>
+                                        </CommandItem>
+                                    ))}
+                                </CommandGroup>
+                            </>
+                        )}
+                    </CommandList>
+
+                    {/* Footer hints */}
+                    <div className="flex items-center gap-3 border-t border-black/5 dark:border-white/10 px-3 py-2 text-[11px] text-muted-foreground/70">
+                        <span>
+                            <kbd className="px-1 py-0.5 rounded border border-border/50 text-[10px] font-mono">↑↓</kbd>{' '}
+                            {t('commandPalette.hint.navigate', 'navigate')}
+                        </span>
+                        <span>
+                            <kbd className="px-1 py-0.5 rounded border border-border/50 text-[10px] font-mono">↵</kbd>{' '}
+                            {t('commandPalette.hint.select', 'select')}
+                        </span>
+                        <span>
+                            <kbd className="px-1 py-0.5 rounded border border-border/50 text-[10px] font-mono">esc</kbd>{' '}
+                            {t('commandPalette.hint.close', 'close')}
+                        </span>
+                    </div>
+                </Command>
+            </div>
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Toggle item sub-component
+// ---------------------------------------------------------------------------
+
+function ToggleCommandItem({ item, onToggle }: { item: ResolvedSettingsToggle; onToggle: (item: ResolvedSettingsToggle) => void }) {
+    const isOn = item.mode === 'cycle' ? undefined : Boolean(item.currentValue);
+    const statusLabel = item.mode === 'cycle' ? item.currentCycleLabel : undefined;
+
+    return (
+        <CommandItem value={item.id} keywords={item.keywords} onSelect={() => onToggle(item)}>
+            <item.icon className="size-4 text-muted-foreground" />
+            <span className="flex-1 text-left truncate">{item.label}</span>
+            {item.mode === 'cycle' ? (
+                <span className="shrink-0 text-xs text-muted-foreground/70 px-1.5 py-0.5 rounded bg-muted/50">{statusLabel}</span>
+            ) : isOn ? (
+                <ToggleRight className="size-4 text-primary" />
+            ) : (
+                <ToggleLeft className="size-4 text-muted-foreground/50" />
+            )}
+        </CommandItem>
+    );
+}
+
+function SettingsNavCommandItem({ item, onSelect }: { item: ResolvedSettingsNav; onSelect: (tabId: string) => void }) {
+    return (
+        <CommandItem value={`settings:${item.id}`} keywords={item.keywords} onSelect={() => onSelect(item.id)}>
+            <item.icon className="size-4 text-muted-foreground" />
+            <span className="flex-1 text-left truncate">{item.label}</span>
+            <ChevronRight className="size-3.5 text-muted-foreground/50" />
+        </CommandItem>
+    );
+}

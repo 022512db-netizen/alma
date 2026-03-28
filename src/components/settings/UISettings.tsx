@@ -171,7 +171,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
     return (
         <div className="space-y-6">
             {/* Appearance Settings */}
-            <Card className="p-6">
+            <Card id="settings-ui-theme" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.title')}</h3>
                 <div className="space-y-4">
                     <div>
@@ -205,7 +205,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
             </Card>
 
             {/* Font Settings */}
-            <Card className="p-6">
+            <Card id="settings-ui-font" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.fontSettings')}</h3>
                 <div className="space-y-4">
                     <div>
@@ -284,7 +284,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
             </Card>
 
             {/* Layout Settings */}
-            <Card className="p-6">
+            <Card id="settings-ui-layout" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.layoutSettings')}</h3>
                 <div className="space-y-4">
                     <div>
@@ -333,14 +333,19 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
             </Card>
 
             {/* Sidebar Settings */}
-            <Card className="p-6">
+            <Card id="settings-ui-sidebar" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.sidebarSettings')}</h3>
                 <div className="space-y-4">
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.ui.sidebarMode')}</label>
                         <div className="grid grid-cols-3 gap-3">
                             {[
-                                { value: 'project', label: t('settings.ui.sidebarProject'), icon: <FolderKanban size={20} />, desc: t('settings.ui.sidebarProjectDesc') },
+                                {
+                                    value: 'project',
+                                    label: t('settings.ui.sidebarProject'),
+                                    icon: <FolderKanban size={20} />,
+                                    desc: t('settings.ui.sidebarProjectDesc'),
+                                },
                                 { value: 'simple', label: t('settings.ui.sidebarSimple'), icon: <List size={20} />, desc: t('settings.ui.sidebarSimpleDesc') },
                                 { value: 'gtd', label: t('settings.ui.sidebarGtd'), icon: <LayoutGrid size={20} />, desc: t('settings.ui.sidebarGtdDesc') },
                             ].map(mode => (
@@ -407,7 +412,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
             </Card>
 
             {/* Editor Settings */}
-            <Card className="p-6">
+            <Card id="settings-ui-editor" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.editorSettings')}</h3>
                 <div className="space-y-4">
                     <label className="flex items-center gap-3">
@@ -437,11 +442,13 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                     <div className="pt-2">
                         <label className="block text-sm font-medium mb-2">{t('settings.ui.toolCardDefaultExpand')}</label>
                         <div className="grid grid-cols-3 gap-3">
-                            {([
-                                { value: 'auto', label: t('settings.ui.toolCardExpandAuto'), desc: t('settings.ui.toolCardExpandAutoDesc') },
-                                { value: 'always', label: t('settings.ui.toolCardExpandAlways'), desc: t('settings.ui.toolCardExpandAlwaysDesc') },
-                                { value: 'never', label: t('settings.ui.toolCardExpandNever'), desc: t('settings.ui.toolCardExpandNeverDesc') },
-                            ] as const).map(option => (
+                            {(
+                                [
+                                    { value: 'auto', label: t('settings.ui.toolCardExpandAuto'), desc: t('settings.ui.toolCardExpandAutoDesc') },
+                                    { value: 'always', label: t('settings.ui.toolCardExpandAlways'), desc: t('settings.ui.toolCardExpandAlwaysDesc') },
+                                    { value: 'never', label: t('settings.ui.toolCardExpandNever'), desc: t('settings.ui.toolCardExpandNeverDesc') },
+                                ] as const
+                            ).map(option => (
                                 <button
                                     key={option.value}
                                     onClick={() => handleUIUpdate('toolCardDefaultExpand', option.value)}
@@ -462,7 +469,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
             </Card>
 
             {/* Terminal Settings */}
-            <Card className="p-6">
+            <Card id="settings-ui-terminal" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.terminalSettings')}</h3>
                 <div className="space-y-4">
                     <div>
@@ -535,7 +542,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                         </div>
                         <Switch
                             checked={settings.terminal?.persistTerminals ?? true}
-                            onCheckedChange={(checked) => handleTerminalUpdate('persistTerminals', checked)}
+                            onCheckedChange={checked => handleTerminalUpdate('persistTerminals', checked)}
                         />
                     </div>
                 </div>

@@ -1991,5 +1991,91 @@
         "active": "Active",
         "disabled": "Disabled",
         "inactive": "Inactive"
+    },
+    "commandPalette": {
+        "placeholder": "Search threads, settings, actions...",
+        "searching": "Searching...",
+        "noResults": "No results found.",
+        "group": {
+            "quickActions": "Quick Actions",
+            "settings": "Settings Pages",
+            "allSettings": "All Settings",
+            "threads": "Threads"
+        },
+        "hint": {
+            "navigate": "navigate",
+            "select": "select",
+            "close": "close"
+        },
+        "settings": {
+            "tts": "Text-to-Speech",
+            "people": "People",
+            "chromeRelay": "Chrome Relay"
+        },
+        "toggle": {
+            "theme": "Theme",
+            "streamResponse": "Streaming Response",
+            "showTokenUsage": "Show Token Usage",
+            "enableMarkdown": "Markdown Rendering",
+            "infographic": "Infographic Visualization",
+            "soundEffects": "Sound Effects",
+            "memory": "Memory",
+            "lineNumbers": "Show Line Numbers",
+            "wordWrap": "Word Wrap",
+            "systemCaret": "System Caret",
+            "whisper": "Speech Input",
+            "debugMode": "Debug Mode"
+        },
+        "theme": {
+            "light": "Light",
+            "dark": "Dark",
+            "system": "System"
+        },
+        "deep": {
+            "toolModel": "Tool Model",
+            "codingAgent": "Coding Agent",
+            "language": "Language",
+            "appIcon": "App Icon",
+            "startup": "Startup Behavior",
+            "window": "Window & Tray Behavior",
+            "quickChat": "Quick Chat",
+            "permissions": "Permission & Auto-Approve",
+            "temperature": "Temperature",
+            "maxTokens": "Max Tokens",
+            "streaming": "Streaming Response",
+            "tokenUsage": "Token Usage Display",
+            "markdown": "Markdown Rendering",
+            "singleDollarMath": "Single Dollar Math",
+            "infographic": "Infographic Visualization",
+            "autoSuggestions": "Auto Suggestions",
+            "toolSelection": "Default Tool Selection",
+            "skillSelection": "Default Skill Selection",
+            "soundEffects": "Sound Effects & Presets",
+            "autoCompact": "Auto Context Compaction",
+            "hashlineEdit": "Hashline Edit Mode",
+            "uiTheme": "Theme Appearance",
+            "font": "Font Family & Size",
+            "density": "Interface Density",
+            "sidebarWidth": "Sidebar Width",
+            "sidebarMode": "Sidebar Mode",
+            "lineNumbers": "Show Line Numbers",
+            "uiWordWrap": "Word Wrap",
+            "minimap": "Show Minimap",
+            "systemCaret": "System Caret",
+            "toolCardExpand": "Tool Card Default Expand",
+            "terminalFont": "Terminal Font",
+            "persistTerminals": "Persist Terminals",
+            "proxy": "Proxy Settings",
+            "timeout": "Request Timeout & Retry",
+            "memoryConfig": "Memory Configuration",
+            "shortcuts": "Keyboard Shortcuts",
+            "whisperModel": "Speech Model & Language",
+            "ttsProvider": "TTS Provider & Voice",
+            "searchEngine": "Search Engine",
+            "backup": "Data Backup & Restore",
+            "cloudSync": "Cloud Sync",
+            "darkTheme": "Dark Mode Theme",
+            "lightTheme": "Light Mode Theme"
+        }
     }
 }

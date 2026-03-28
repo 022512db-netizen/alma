@@ -1991,5 +1991,91 @@
         "active": "已激活",
         "disabled": "已禁用",
         "inactive": "未激活"
+    },
+    "commandPalette": {
+        "placeholder": "搜索对话、设置、操作...",
+        "searching": "搜索中...",
+        "noResults": "没有找到结果。",
+        "group": {
+            "quickActions": "快捷操作",
+            "settings": "设置页面",
+            "allSettings": "所有设置",
+            "threads": "对话"
+        },
+        "hint": {
+            "navigate": "导航",
+            "select": "选择",
+            "close": "关闭"
+        },
+        "settings": {
+            "tts": "文字转语音",
+            "people": "联系人",
+            "chromeRelay": "Chrome Relay"
+        },
+        "toggle": {
+            "theme": "主题",
+            "streamResponse": "流式响应",
+            "showTokenUsage": "显示 Token 用量",
+            "enableMarkdown": "Markdown 渲染",
+            "infographic": "信息图可视化",
+            "soundEffects": "音效",
+            "memory": "记忆",
+            "lineNumbers": "显示行号",
+            "wordWrap": "自动换行",
+            "systemCaret": "系统光标",
+            "whisper": "语音输入",
+            "debugMode": "调试模式"
+        },
+        "theme": {
+            "light": "浅色",
+            "dark": "深色",
+            "system": "跟随系统"
+        },
+        "deep": {
+            "toolModel": "工具模型",
+            "codingAgent": "编码代理",
+            "language": "语言",
+            "appIcon": "应用图标",
+            "startup": "启动行为",
+            "window": "窗口与托盘行为",
+            "quickChat": "快捷聊天",
+            "permissions": "权限与自动批准",
+            "temperature": "温度参数",
+            "maxTokens": "最大 Token 数",
+            "streaming": "流式响应",
+            "tokenUsage": "Token 用量显示",
+            "markdown": "Markdown 渲染",
+            "singleDollarMath": "单美元符号数学公式",
+            "infographic": "信息图可视化",
+            "autoSuggestions": "自动建议",
+            "toolSelection": "默认工具选择",
+            "skillSelection": "默认技能选择",
+            "soundEffects": "音效与预设",
+            "autoCompact": "自动上下文压缩",
+            "hashlineEdit": "Hashline 编辑模式",
+            "uiTheme": "主题外观",
+            "font": "字体与字号",
+            "density": "界面密度",
+            "sidebarWidth": "侧边栏宽度",
+            "sidebarMode": "侧边栏模式",
+            "lineNumbers": "显示行号",
+            "uiWordWrap": "自动换行",
+            "minimap": "显示缩略图",
+            "systemCaret": "系统光标",
+            "toolCardExpand": "工具卡片默认展开",
+            "terminalFont": "终端字体",
+            "persistTerminals": "保持终端会话",
+            "proxy": "代理设置",
+            "timeout": "请求超时与重试",
+            "memoryConfig": "记忆配置",
+            "shortcuts": "快捷键",
+            "whisperModel": "语音模型与语言",
+            "ttsProvider": "TTS 提供商与语音",
+            "searchEngine": "搜索引擎",
+            "backup": "数据备份与恢复",
+            "cloudSync": "云端同步",
+            "darkTheme": "深色模式主题",
+            "lightTheme": "浅色模式主题"
+        }
     }
 }

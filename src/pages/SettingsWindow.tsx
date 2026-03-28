@@ -252,13 +252,44 @@ export function SettingsWindow() {
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
     }, [hasUnsavedChanges, settings, effectiveTheme]);
 
+    // Parse "tab#anchor" format into tab and anchor parts
+    const parseTabAnchor = (raw: string): { tab: string; anchor?: string } => {
+        const idx = raw.indexOf('#');
+        if (idx === -1) return { tab: raw };
+        return { tab: raw.slice(0, idx), anchor: raw.slice(idx + 1) };
+    };
+
+    const scrollToAnchor = (anchor: string) => {
+        // Poll for the element to appear — the tab content may take
+        // several frames to mount (especially when the settings window
+        // is being opened for the first time).
+        let attempts = 0;
+        const maxAttempts = 20;
+        const tryScroll = () => {
+            const el = document.getElementById(anchor);
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el.classList.add('settings-anchor-highlight');
+                setTimeout(() => el.classList.remove('settings-anchor-highlight'), 2000);
+                return;
+            }
+            if (++attempts < maxAttempts) {
+                requestAnimationFrame(tryScroll);
+            }
+        };
+        // Start after a short delay to let React commit the new tab
+        setTimeout(tryScroll, 50);
+    };
+
     // Fetch the initial tab when the component mounts
     useEffect(() => {
         const fetchInitialTab = async () => {
             if (window.settingsWindow?.getInitialTab) {
-                const tab = await window.settingsWindow.getInitialTab();
-                if (tab) {
+                const raw = await window.settingsWindow.getInitialTab();
+                if (raw) {
+                    const { tab, anchor } = parseTabAnchor(raw);
                     setActiveTab(tab);
+                    if (anchor) scrollToAnchor(anchor);
                 }
             }
         };
@@ -268,8 +299,10 @@ export function SettingsWindow() {
     // Listen for tab change requests from main process
     useEffect(() => {
         if (window.settingsWindow && window.settingsWindow.onTabChange) {
-            const unsubscribe = window.settingsWindow.onTabChange((tab: string) => {
+            const unsubscribe = window.settingsWindow.onTabChange((raw: string) => {
+                const { tab, anchor } = parseTabAnchor(raw);
                 setActiveTab(tab);
+                if (anchor) scrollToAnchor(anchor);
             });
 
             return unsubscribe;

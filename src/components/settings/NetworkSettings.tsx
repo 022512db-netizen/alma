@@ -62,7 +62,7 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
     return (
         <div className="space-y-6">
             {/* Proxy Settings */}
-            <Card className="p-6">
+            <Card id="settings-network-proxy" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.network.proxySettings')}</h3>
                 <div className="space-y-4">
                     <label className="flex items-center gap-3">
@@ -162,7 +162,7 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
             </Card>
 
             {/* Network Parameters */}
-            <Card className="p-6">
+            <Card id="settings-network-parameters" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.network.networkParameters')}</h3>
                 <div className="space-y-4">
                     <div>

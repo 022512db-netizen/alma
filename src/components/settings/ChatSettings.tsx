@@ -64,7 +64,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
     return (
         <div className="space-y-6">
             {/* Chat Parameters */}
-            <Card className="p-6">
+            <Card id="settings-chat-parameters" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.chat.chatParameters')}</h3>
                 <div className="space-y-6">
                     <div>
@@ -103,7 +103,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
             </Card>
 
             {/* Response Settings */}
-            <Card className="p-6">
+            <Card id="settings-chat-response" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.responseSettings')}</h3>
                 <div className="space-y-4">
                     <label className="flex items-center gap-3">
@@ -158,7 +158,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
             </Card>
 
             {/* Default Tool Selection */}
-            <Card className="p-6">
+            <Card id="settings-chat-tool-selection" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.chat.defaultToolSelection.title')}</h3>
                 <p className="text-sm text-muted-foreground mb-4">{t('settings.chat.defaultToolSelection.description')}</p>
                 <RadioGroup
@@ -191,7 +191,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
             </Card>
 
             {/* Default Skill Selection */}
-            <Card className="p-6">
+            <Card id="settings-chat-skill-selection" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.chat.defaultSkillSelection.title')}</h3>
                 <p className="text-sm text-muted-foreground mb-4">{t('settings.chat.defaultSkillSelection.description')}</p>
                 <RadioGroup
@@ -224,7 +224,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
             </Card>
 
             {/* Sound Effects Settings */}
-            <Card className="p-6">
+            <Card id="settings-chat-sound-effects" className="p-6">
                 <div className="flex items-center justify-between mb-4">
                     <h3 className="text-lg font-medium">{t('settings.soundEffects')}</h3>
                     <p className="text-xs text-muted-foreground">
@@ -342,7 +342,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
             </Card>
 
             {/* Auto Compact Settings */}
-            <Card className="p-6">
+            <Card id="settings-chat-auto-compact" className="p-6">
                 <div className="flex items-center gap-2 mb-4">
                     <Sparkles className="w-5 h-5 text-primary" />
                     <h3 className="text-lg font-medium">{t('settings.chat.autoCompact.title')}</h3>
@@ -400,7 +400,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                 </div>
             </Card>
             {/* Hashline Edit Mode */}
-            <Card className="p-4">
+            <Card id="settings-chat-hashline-edit" className="p-4">
                 <h3 className="text-sm font-semibold mb-3">{t('settings.chat.hashlineEdit', 'Edit Tool Mode')}</h3>
                 <div className="flex items-center gap-3">
                     <Checkbox
