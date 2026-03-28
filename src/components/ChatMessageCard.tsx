@@ -245,9 +245,63 @@ type GroupedPart =
     | { type: 'tool-group'; toolParts: Array<{ part: UIPart; index: number }>; startIndex: number };
 
 // Threshold: when a message has more than this many consecutive tool calls, auto-collapse them
-const TOOL_GROUP_COLLAPSE_THRESHOLD = 5;
 
-function groupPartsForRendering(parts: NonNullable<ChatMessage['message']['parts']>): GroupedPart[] {
+/**
+ * Transforms raw text parts containing <think>...</think> tags into ReasoningUIParts.
+ * This ensures that models that stream reasoning as raw text get proper collapsible UI.
+ */
+function parseThinkTags(parts: UIPart[]): UIPart[] {
+    const transformed: UIPart[] = [];
+    const regex = /(?:<think>)([\s\S]*?)(?:<\/think>|$)/g;
+
+    for (const part of parts) {
+        if (!isTextPart(part) || typeof part.text !== 'string') {
+            transformed.push(part);
+            continue;
+        }
+
+        const text = part.text;
+        let lastIndex = 0;
+        let match;
+        let foundThink = false;
+
+        while ((match = regex.exec(text)) !== null) {
+            foundThink = true;
+            if (match.index > lastIndex) {
+                const beforeText = text.substring(lastIndex, match.index);
+                if (beforeText) {
+                    transformed.push({ ...part, text: beforeText });
+                }
+            }
+
+            const reasoningText = match[1];
+            const isUnclosed = match[0].indexOf('</think>') === -1;
+
+            transformed.push({
+                type: 'reasoning',
+                text: reasoningText,
+                details: [],
+                state: isUnclosed ? 'streaming' : 'complete',
+            } as ReasoningUIPart);
+
+            lastIndex = match.index + match[0].length;
+        }
+
+        if (!foundThink) {
+            transformed.push(part);
+        } else if (lastIndex < text.length) {
+            const remainingText = text.substring(lastIndex);
+            if (remainingText) {
+                transformed.push({ ...part, text: remainingText });
+            }
+        }
+    }
+
+    return transformed;
+}
+
+function groupPartsForRendering(originalParts: NonNullable<ChatMessage['message']['parts']>): GroupedPart[] {
+    const parts = parseThinkTags(originalParts);
     const groups: GroupedPart[] = [];
     let i = 0;
 
@@ -286,15 +340,11 @@ function groupPartsForRendering(parts: NonNullable<ChatMessage['message']['parts
                 toolParts.push({ part: parts[i], index: i });
                 i++;
             }
-            // Only create a tool-group if there are enough consecutive tools to warrant collapsing
-            if (toolParts.length > TOOL_GROUP_COLLAPSE_THRESHOLD) {
-                groups.push({ type: 'tool-group', toolParts, startIndex });
-            } else {
-                // Not enough to group, add individually
-                for (const tp of toolParts) {
-                    groups.push({ type: 'single', part: tp.part, index: tp.index });
-                }
-            }
+            groups.push({
+                type: 'tool-group',
+                toolParts,
+                startIndex,
+            });
         } else {
             groups.push({ type: 'single', part, index: i });
             i++;

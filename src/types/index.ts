@@ -30,6 +30,7 @@ export interface AppSettings {
         enableMarkdown: boolean;
         singleDollarTextMath: boolean; // Enable single dollar sign LaTeX rendering (e.g., $x = y$)
         infographicEnabled: boolean; // Enable infographic visualization feature
+        autoCollapseReasoning: boolean; // Keep reasoning process collapsed by default (even during streaming)
         modelUsageHistory: Record<string, number>; // modelId -> last used timestamp
         defaultToolSelection: 'auto' | 'all' | 'none'; // Default tool selection for new conversations
         defaultSkillSelection: 'auto' | 'all' | 'none'; // Default skill selection for new conversations

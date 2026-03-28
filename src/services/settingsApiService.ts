@@ -34,6 +34,7 @@ const defaultSettings: AppSettings = {
         enableMarkdown: true,
         singleDollarTextMath: false,
         infographicEnabled: true,
+        autoCollapseReasoning: false,
         modelUsageHistory: {},
         defaultToolSelection: 'auto',
         defaultSkillSelection: 'auto',

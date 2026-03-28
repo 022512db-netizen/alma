@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { BrainIcon, ChevronDownIcon, WrenchIcon, Wand2Icon } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react';
+import { useSettings } from '@/hooks/useSettings';
 import { useTranslation } from 'react-i18next';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { useSkills } from '@/hooks';
@@ -64,6 +65,9 @@ export const Reasoning = memo(
         children,
         ...props
     }: ReasoningProps) => {
+        const { settings } = useSettings();
+        const autoCollapseReasoning = settings?.chat?.autoCollapseReasoning ?? false;
+
         const [isOpen, setIsOpen] = useControllableState({
             prop: open,
             defaultProp: defaultOpen,
@@ -90,12 +94,12 @@ export const Reasoning = memo(
             }
         }, [isStreaming, startTime, setDuration]);
 
-        // Auto-open while streaming
+        // Auto-open while streaming (only if autoCollapseReasoning is false)
         useEffect(() => {
-            if (isStreaming && !isOpen) {
+            if (isStreaming && !isOpen && !autoCollapseReasoning) {
                 setIsOpen(true);
             }
-        }, [isStreaming, isOpen, setIsOpen]);
+        }, [isStreaming, isOpen, setIsOpen, autoCollapseReasoning]);
 
         // Auto-close shortly after a streaming session finishes (once per session)
         useEffect(() => {

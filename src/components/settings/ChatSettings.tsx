@@ -148,6 +148,15 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
                     <label className="flex items-center gap-3">
                         <Checkbox
+                            checked={settings.chat.autoCollapseReasoning ?? false}
+                            onCheckedChange={checked => handleChatUpdate('autoCollapseReasoning', checked)}
+                        />
+                        <span className="text-sm font-medium">{t('settings.chat.autoCollapseReasoning')}</span>
+                    </label>
+                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.autoCollapseReasoningDesc')}</p>
+
+                    <label className="flex items-center gap-3">
+                        <Checkbox
                             checked={settings.chat.autoSuggestions?.enabled ?? true}
                             onCheckedChange={checked => handleAutoSuggestionsUpdate({ enabled: !!checked })}
                         />
