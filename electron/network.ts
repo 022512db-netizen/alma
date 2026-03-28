@@ -649,13 +649,89 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
 
+    // State to track if we've initialized active reasoning for an item_id
+    const seenReasoningItems = new Set<string>();
+
     return new TransformStream({
         transform(chunk, controller) {
             buffer += decoder.decode(chunk, { stream: true });
             const lines = buffer.split('\n');
             buffer = lines.pop() || '';
             for (const line of lines) {
-                controller.enqueue(encoder.encode(fixSSELine(line) + '\n'));
+                if (!line.startsWith('data: ')) {
+                    controller.enqueue(encoder.encode(line + '\n'));
+                    continue;
+                }
+
+                const dataStr = line.slice(6).trim();
+                if (dataStr === '[DONE]') {
+                    controller.enqueue(encoder.encode(line + '\n'));
+                    continue;
+                }
+
+                let modified = false;
+                try {
+                    const data = JSON.parse(dataStr);
+
+                    // 1. Fix missing choices for standard chat completions
+                    if (data && typeof data === 'object' && data.object === 'chat.completion.chunk') {
+                        if (!data.choices) {
+                            data.choices = [];
+                            modified = true;
+                        } else if (Array.isArray(data.choices)) {
+                            // Fix for Copilot custom delta fields like reasoning-delta
+                            for (const choice of data.choices) {
+                                if (choice.delta && typeof choice.delta === 'object') {
+                                    if ('reasoning-delta' in choice.delta) {
+                                        choice.delta.reasoning_content = choice.delta['reasoning-delta'];
+                                        delete choice.delta['reasoning-delta'];
+                                        modified = true;
+                                    }
+                                    if ('summaryParts' in choice.delta) {
+                                        // Some copilot streams send summaryParts in standard chat delta
+                                        if (Array.isArray(choice.delta.summaryParts) && choice.delta.summaryParts.length > 0) {
+                                            const summaryText = choice.delta.summaryParts.map((p: Record<string, unknown>) => p.text || '').join('');
+                                            if (summaryText) {
+                                                choice.delta.reasoning_content = (choice.delta.reasoning_content || '') + summaryText;
+                                            }
+                                        }
+                                        delete choice.delta.summaryParts;
+                                        modified = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Fix Copilot Responses API missing output_item.added for reasoning
+                    if (data && data.item_id && typeof data.type === 'string' && data.type.startsWith('response.reasoning_')) {
+                        if (!seenReasoningItems.has(data.item_id)) {
+                            seenReasoningItems.add(data.item_id);
+                            // Inject the missing item added chunk BEFORE the reasoning delta
+                            const fakeItemAdded = {
+                                type: 'response.output_item.added',
+                                item: {
+                                    id: data.item_id,
+                                    type: 'reasoning',
+                                    encrypted_content: '',
+                                },
+                            };
+                            controller.enqueue(encoder.encode(`data: ${JSON.stringify(fakeItemAdded)}\n`));
+                        }
+                    }
+
+                    if (modified) {
+                        controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n`));
+                        continue;
+                    }
+                } catch (e) {
+                    // Ignore JSON parse errors
+                }
+
+                // If not handled by custom logic above, process with standard fixSSELine
+                if (!modified) {
+                    controller.enqueue(encoder.encode(fixSSELine(line) + '\n'));
+                }
             }
         },
         flush(controller) {
