@@ -332,7 +332,7 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
     return (
         <CollapsibleTrigger
             className={cn(
-                'group flex w-full items-center justify-between gap-4 rounded-lg px-2.5 py-2 transition-colors duration-150 hover:bg-muted/50',
+                'group flex w-full items-center justify-between gap-4 rounded-lg -ml-2.5 px-2.5 py-2 transition-colors duration-150 hover:bg-muted/50',
                 className
             )}
             {...props}
