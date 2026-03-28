@@ -413,6 +413,8 @@
             "title": "ウィンドウ動作",
             "minimizeToTray": "システムトレイに最小化",
             "closeToTray": "システムトレイに閉じる",
+            "hideDockIcon": "Dockアイコンを非表示（メニューバーのみモード）",
+            "hideDockIconDesc": "有効にすると、アプリアイコンがDockから非表示になり、メニューバーにのみ表示されます（macOSのみ）",
             "trayDescription": "有効にすると、閉じるボタンをクリックした際に終了ではなくシステムトレイに隠します"
         },
         "openWindow": "設定ウィンドウを開く",

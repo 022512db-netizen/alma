@@ -10,6 +10,7 @@ export interface AppSettings {
         minimizeToTray: boolean;
         closeToTray: boolean;
         startMinimized: boolean;
+        hideDockIcon: boolean;
         // Quick chat behavior
         quickChatHideOnBlur: boolean;
         // Default workspace for new threads (if not set, creates temporary workspace)

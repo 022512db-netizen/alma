@@ -5,6 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { AppSettings } from '@/types';
 import { useI18n, useProviders } from '@/hooks';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ToolModelSelector } from './ToolModelSelector';
 import { ExternalLink, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -19,6 +20,7 @@ interface GeneralSettingsProps {
 
 export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: GeneralSettingsProps) {
     const { t, changeLanguage, getCurrentLanguage, getSupportedLanguages } = useI18n();
+    const { isMac } = usePlatformContext();
     const { providers } = useProviders();
     const acpProviders = providers.filter(provider => provider.type === 'acp');
 
@@ -29,6 +31,15 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                 await window.almaApp.setAutoStart(value);
             } catch (error) {
                 console.error('Failed to set auto-start:', error);
+            }
+        }
+
+        // Handle dock icon visibility via Electron API (macOS only)
+        if (field === 'hideDockIcon' && typeof value === 'boolean') {
+            try {
+                await window.almaApp.setDockVisibility(!value);
+            } catch (error) {
+                console.error('Failed to set dock visibility:', error);
             }
         }
 
@@ -242,6 +253,16 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                         <Checkbox checked={settings.general.closeToTray} onCheckedChange={checked => handleGeneralUpdate('closeToTray', checked)} />
                         <span className="text-sm font-medium">{t('settings.window.closeToTray')}</span>
                     </label>
+
+                    {isMac && (
+                        <div>
+                            <label className="flex items-center gap-3">
+                                <Checkbox checked={settings.general.hideDockIcon} onCheckedChange={checked => handleGeneralUpdate('hideDockIcon', checked)} />
+                                <span className="text-sm font-medium">{t('settings.window.hideDockIcon')}</span>
+                            </label>
+                            <p className="text-xs text-gray-500 ml-7 mt-1">{t('settings.window.hideDockIconDesc')}</p>
+                        </div>
+                    )}
                 </div>
                 <p className="text-xs text-gray-500 mt-2">{t('settings.window.trayDescription')}</p>
             </Card>

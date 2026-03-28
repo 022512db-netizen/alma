@@ -20,6 +20,7 @@ const defaultSettings: AppSettings = {
         minimizeToTray: true,
         closeToTray: false,
         startMinimized: false,
+        hideDockIcon: false,
         quickChatHideOnBlur: false,
         appIcon: 'default',
     },

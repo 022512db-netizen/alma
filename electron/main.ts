@@ -1694,6 +1694,25 @@ ipcMain.handle('get-auto-start', () => {
     }
 });
 
+// IPC handler for setting dock visibility (macOS only)
+ipcMain.handle('set-dock-visibility', (_, visible: boolean) => {
+    if (process.platform !== 'darwin' || !app.dock) {
+        return false;
+    }
+    try {
+        if (visible) {
+            app.dock.show();
+        } else {
+            app.dock.hide();
+        }
+        console.log(`Dock icon ${visible ? 'shown' : 'hidden'}`);
+        return true;
+    } catch (error) {
+        console.error('Failed to set dock visibility:', error);
+        return false;
+    }
+});
+
 // IPC handler for changing app icon at runtime
 ipcMain.handle('set-app-icon', (_, iconKey: string) => {
     try {
@@ -2857,6 +2876,20 @@ app.whenReady().then(async () => {
         const dockIconPath = getAppIconPath('darwin');
         if (fs.existsSync(dockIconPath)) {
             app.dock.setIcon(dockIconPath);
+        }
+
+        // Apply hideDockIcon setting on startup
+        try {
+            const savedSettings = databaseService.getSettings();
+            if (savedSettings?.settingsData) {
+                const parsed = JSON.parse(savedSettings.settingsData);
+                if (parsed?.general?.hideDockIcon) {
+                    app.dock.hide();
+                    logStartup('Dock icon hidden (menu bar only mode)');
+                }
+            }
+        } catch (error) {
+            console.error('Failed to apply hideDockIcon setting on startup:', error);
         }
     }
 

@@ -114,6 +114,7 @@ interface Window {
         onAutoUpdateStatus: (callback: (payload: import('../src/types/auto-update').AutoUpdateStatusPayload) => void) => () => void;
         setAutoStart: (enabled: boolean) => Promise<boolean>;
         getAutoStart: () => Promise<boolean>;
+        setDockVisibility: (visible: boolean) => Promise<boolean>;
         setAppIcon: (iconKey: string) => Promise<boolean>;
     };
     playwright: {

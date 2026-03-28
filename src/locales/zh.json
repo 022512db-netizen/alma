@@ -429,6 +429,8 @@
             "title": "窗口行为",
             "minimizeToTray": "最小化到系统托盘",
             "closeToTray": "关闭到系统托盘",
+            "hideDockIcon": "隐藏 Dock 图标（仅菜单栏模式）",
+            "hideDockIconDesc": "启用后，应用图标将从 Dock 中隐藏，仅显示在菜单栏中（仅限 macOS）",
             "trayDescription": "启用时，点击关闭按钮将隐藏应用到系统托盘而不是退出"
         },
         "quickChat": {
