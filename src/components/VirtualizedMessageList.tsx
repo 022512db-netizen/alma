@@ -46,8 +46,13 @@ export interface VirtualizedMessageListHandle {
     isAtBottom: () => boolean;
 }
 
-// Threshold for considering the user is "at bottom" (matches LobeHub's AT_BOTTOM_THRESHOLD)
-const AT_BOTTOM_THRESHOLD = 100;
+// Hysteresis thresholds for "at bottom" detection.
+// Virtual rendering causes scrollSize to fluctuate as items are mounted/unmounted
+// with different estimated vs actual heights. A single threshold causes isAtBottom
+// to oscillate rapidly, triggering auto-scroll jitter. Using separate enter/leave
+// thresholds creates a dead zone that absorbs these fluctuations.
+const AT_BOTTOM_ENTER_THRESHOLD = 100; // Distance to enter "at bottom" state
+const AT_BOTTOM_LEAVE_THRESHOLD = 200; // Distance to leave "at bottom" state
 
 /**
  * AutoScroll component — handles auto-scrolling logic during AI generation.
@@ -377,7 +382,7 @@ export const VirtualizedMessageList = memo(
                             // After smooth scroll to last message, ensure footer is also visible
                             requestAnimationFrame(() => {
                                 const v = virtuaRef.current;
-                                if (v && v.scrollSize - v.scrollOffset - v.viewportSize > AT_BOTTOM_THRESHOLD) {
+                                if (v && v.scrollSize - v.scrollOffset - v.viewportSize > AT_BOTTOM_ENTER_THRESHOLD) {
                                     v.scrollTo(v.scrollSize);
                                 }
                             });
@@ -414,8 +419,13 @@ export const VirtualizedMessageList = memo(
                     const scrollSize = virtualList.scrollSize;
                     const viewportSize = virtualList.viewportSize;
 
-                    // Check if at bottom
-                    const nearBottom = scrollSize - offset - viewportSize <= AT_BOTTOM_THRESHOLD;
+                    // Check if at bottom using hysteresis to prevent oscillation
+                    // from virtual rendering height fluctuations
+                    const distanceFromBottom = scrollSize - offset - viewportSize;
+                    const threshold = isAtBottomRef.current
+                        ? AT_BOTTOM_LEAVE_THRESHOLD // Harder to leave — absorbs scrollSize fluctuations
+                        : AT_BOTTOM_ENTER_THRESHOLD; // Normal threshold to enter
+                    const nearBottom = distanceFromBottom <= threshold;
 
                     // Log atBottom state changes
                     const prevAtBottom = isAtBottomRef.current;
@@ -569,6 +579,11 @@ export const VirtualizedMessageList = memo(
                         style={{ height: '100%' }}
                         onScroll={handleScroll}
                         onScrollEnd={handleScrollEnd}
+                        // Maintain scroll position from the end when items at the top
+                        // are virtualized/devirtualized. Without this, height estimation
+                        // differences cause scrollSize fluctuations that produce visible
+                        // jitter during scrolling.
+                        shift
                         // Pre-render content for smooth scrolling (in pixels)
                         bufferSize={typeof window !== 'undefined' ? window.innerHeight : 800}
                     >
