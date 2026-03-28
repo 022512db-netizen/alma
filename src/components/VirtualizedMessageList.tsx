@@ -1,5 +1,5 @@
 import { memo, forwardRef, useRef, useImperativeHandle, useCallback, useEffect, useState, ReactNode, useLayoutEffect } from 'react';
-import { VList, VListHandle } from 'virtua';
+import { VList, type VListHandle } from 'virtua';
 import { FileUIPart } from 'ai';
 import { ChatMessageCard } from './ChatMessageCard';
 import type { ChatMessage, RetrievedMemory } from '@/types/chat';
@@ -579,11 +579,6 @@ export const VirtualizedMessageList = memo(
                         style={{ height: '100%' }}
                         onScroll={handleScroll}
                         onScrollEnd={handleScrollEnd}
-                        // Maintain scroll position from the end when items at the top
-                        // are virtualized/devirtualized. Without this, height estimation
-                        // differences cause scrollSize fluctuations that produce visible
-                        // jitter during scrolling.
-                        shift
                         // Pre-render content for smooth scrolling (in pixels)
                         bufferSize={typeof window !== 'undefined' ? window.innerHeight : 800}
                     >
