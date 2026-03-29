@@ -7547,6 +7547,31 @@ export class APIServer {
                 }
             }
 
+            // Fix tool parts stuck in input-streaming/input-available when thread is not generating.
+            // This catches any edge case where the stream completed but tool states weren't properly updated.
+            if (!thread.isGenerating) {
+                for (const msg of thread.messages) {
+                    if (msg.message?.parts) {
+                        let toolsFixed = false;
+                        const fixedParts = msg.message.parts.map((part: any) => {
+                            if (
+                                (part.type?.startsWith('tool-') || part.type === 'dynamic-tool') &&
+                                (part.state === 'input-streaming' || part.state === 'input-available')
+                            ) {
+                                toolsFixed = true;
+                                return { ...part, state: 'output-error' as const, errorText: 'Interrupted' };
+                            }
+                            return part;
+                        });
+                        if (toolsFixed) {
+                            console.log(`[getThread] Fixing stuck tool states in message ${msg.id}`);
+                            databaseService.updateMessageContent(msg.id, { ...msg.message, parts: fixedParts } as any);
+                            msg.message.parts = fixedParts;
+                        }
+                    }
+                }
+            }
+
             // Extract images to HTTP URLs to reduce response size
             const extractStart = Date.now();
             const messagesWithExtractedImages = thread.messages.map(m => this.extractAndPersistImages(m));
@@ -10162,6 +10187,41 @@ export class APIServer {
             }
 
             console.log(`Generation stopped for thread: ${threadId}`);
+        }
+    }
+
+    /**
+     * Fix tool parts stuck in 'input-streaming' or 'input-available' state for a specific message.
+     * Called when a generation fails (timeout, API error, etc.) so tools don't show "Pending" forever.
+     */
+    private fixMessageStuckToolStates(messageId: string, errorText: string): void {
+        try {
+            const msg = databaseService.getMessageById(messageId);
+            if (!msg?.message.parts) return;
+
+            let toolsFixed = false;
+            const fixedParts = msg.message.parts.map(part => {
+                if (
+                    (part.type?.startsWith('tool-') || part.type === 'dynamic-tool') &&
+                    ((part as any).state === 'input-streaming' || (part as any).state === 'input-available')
+                ) {
+                    toolsFixed = true;
+                    console.log(`[fixMessageStuckToolStates] Fixing stuck tool ${(part as any).toolCallId} from ${(part as any).state} to output-error`);
+                    return { ...part, state: 'output-error' as const, errorText };
+                }
+                return part;
+            });
+
+            if (toolsFixed) {
+                const updatedContent = { ...msg.message, parts: fixedParts };
+                const result = databaseService.updateMessageContent(messageId, updatedContent as any);
+                if (result) {
+                    const resultForBroadcast = this.extractAndPersistImages(result);
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(resultForBroadcast));
+                }
+            }
+        } catch (err) {
+            console.error('[fixMessageStuckToolStates] Failed:', err);
         }
     }
 
@@ -15029,6 +15089,14 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 } // End of attemptCompletionRetryLoop while loop
             } catch (error) {
                 console.error('Chat generation error:', error);
+
+                // Fix stuck tool states before any re-throws so tools don't show "Pending" forever.
+                // stopGeneration() handles user-initiated stops, but timeouts/errors are not covered.
+                const stuckToolErrorText =
+                    error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT'
+                        ? 'Stream timed out'
+                        : 'Generation failed';
+                this.fixMessageStuckToolStates(messageStorageId, stuckToolErrorText);
 
                 // Re-throw LLM_EMPTY_STREAM and STREAM_INACTIVITY_TIMEOUT immediately
                 // to let outer retry logic handle them
