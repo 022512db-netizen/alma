@@ -40,6 +40,7 @@ import {
     Wand2,
     Undo2,
     ShieldAlert,
+    ChevronDown,
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -704,9 +705,9 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     onResumeInterruptedTask,
 }: CollapsedToolGroupProps) {
     const stateKey = `${messageId}-toolgroup-${startIndex}`;
-    // Default to collapsed; use persisted state if available
+    // Default: collapse when there are 2+ tool calls
     const [isCollapsed, setIsCollapsed] = useState(() => {
-        return toolGroupCollapsedState.get(stateKey) ?? true;
+        return toolGroupCollapsedState.get(stateKey) ?? (toolParts.length > 1);
     });
 
     // Persist collapsed state
@@ -734,40 +735,41 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
         return { completed, running, error, total: toolParts.length };
     }, [toolParts]);
 
-    if (isCollapsed) {
+    // Show collapsible header when there are 2+ tool calls
+    const showHeader = toolParts.length > 1;
+
+    if (isCollapsed && showHeader) {
         return (
-            <div className="my-3 w-full max-w-xl min-w-[300px]">
-                <button
-                    type="button"
-                    className="flex w-full items-center gap-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2.5 text-sm text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors"
-                    onClick={handleToggle}
-                >
-                    <Wrench className="size-4 shrink-0" />
-                    <span className="font-medium">{summary.total} tool calls</span>
-                    <span className="flex items-center gap-2 text-xs">
-                        {summary.completed > 0 && <span className="text-green-600 dark:text-green-400">✓ {summary.completed}</span>}
-                        {summary.running > 0 && <span className="text-amber-600 dark:text-amber-400">⏳ {summary.running}</span>}
-                        {summary.error > 0 && <span className="text-red-600 dark:text-red-400">✗ {summary.error}</span>}
-                    </span>
-                    <span className="ml-auto text-xs">Click to expand</span>
-                </button>
-            </div>
+            <button
+                type="button"
+                className="group flex w-full items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
+                onClick={handleToggle}
+            >
+                <Wrench className="size-4 shrink-0 text-muted-foreground" />
+                <span className="font-medium">{summary.total} tool calls</span>
+                <span className="flex items-center gap-1.5 text-xs">
+                    {summary.completed > 0 && <span className="inline-flex items-center gap-1 text-emerald-600/60 dark:text-emerald-400/50">✓ {summary.completed}</span>}
+                    {summary.running > 0 && <span className="inline-flex items-center gap-1 text-amber-600/60 dark:text-amber-400/50">⏳ {summary.running}</span>}
+                    {summary.error > 0 && <span className="inline-flex items-center gap-1 text-red-600/60 dark:text-red-400/50">✗ {summary.error}</span>}
+                </span>
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground ml-auto" />
+            </button>
         );
     }
 
     return (
         <div className="space-y-0">
-            <div className="my-3 w-full max-w-xl min-w-[300px]">
+            {showHeader && (
                 <button
                     type="button"
-                    className="flex w-full items-center gap-3 rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-sm text-muted-foreground hover:bg-muted/50 hover:text-foreground transition-colors"
+                    className="group flex w-full items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
                     onClick={handleToggle}
                 >
-                    <Wrench className="size-4 shrink-0" />
+                    <Wrench className="size-4 shrink-0 text-muted-foreground" />
                     <span className="font-medium">{summary.total} tool calls</span>
-                    <span className="ml-auto text-xs">Click to collapse</span>
+                    <ChevronDown className="size-4 shrink-0 text-muted-foreground ml-auto rotate-180" />
                 </button>
-            </div>
+            )}
             {toolParts.map(({ part, index: i }) => {
                 if (!(isToolUIPart(part) || isDynamicToolPart(part))) return null;
                 const toolPart = part as ToolUIPart | DynamicToolUIPart;
