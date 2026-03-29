@@ -38,6 +38,7 @@ import {
 import { motion, LayoutGroup, AnimatePresence } from 'framer-motion';
 
 import { Action } from '@/components/ai-elements/actions';
+import { Tools3DIcon } from '@/components/icons/PromptBarIcons';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
@@ -359,7 +360,7 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                                 : 'text-muted-foreground'
                         )}
                     >
-                        {isAutoMode ? <SparklesIcon className="size-4" /> : <WrenchIcon className="size-4" />}
+                        <Tools3DIcon className="size-4" />
                         {isAutoMode ? (
                             <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] leading-none min-w-3 h-3 flex items-center justify-center font-medium">
                                 A

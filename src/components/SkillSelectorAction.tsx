@@ -3,6 +3,7 @@ import { Wand2, User, FolderGit2, Terminal, Store, Package } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion';
 
 import { Action } from '@/components/ai-elements/actions';
+import { Skills3DIcon } from '@/components/icons/PromptBarIcons';
 import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Badge } from '@/components/ui/badge';
@@ -103,7 +104,7 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                             isAutoMode || hasSelection ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground'
                         )}
                     >
-                        <Wand2 className="size-4" />
+                        <Skills3DIcon className="size-4" />
                         {isAutoMode ? (
                             <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] leading-none min-w-3 h-3 flex items-center justify-center font-medium">
                                 A

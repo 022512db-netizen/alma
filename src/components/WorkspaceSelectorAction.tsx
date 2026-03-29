@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, memo } from 'react';
 import { FolderOpenIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
+import { Workspace3DIcon } from '@/components/icons/PromptBarIcons';
 import { Button } from '@/components/ui/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Switch } from '@/components/ui/switch';
@@ -139,7 +140,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                 <TooltipTrigger asChild>
                     <div>
                         <Action disabled label={t('workspace.locked')} className="bg-primary/10 text-primary opacity-70">
-                            {enableArtifacts ? <Blocks className="size-4" /> : <FolderOpenIcon className="size-4" />}
+                            <Workspace3DIcon className="size-4" />
                             <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center font-serif">
                                 {isDefaultWorkspace ? <CheckIcon className="size-2" /> : currentWorkspace.name.charAt(0).toUpperCase()}
                             </span>
@@ -182,7 +183,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                         disabled={disabled || isLoading}
                         className={cn(isActive ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
                     >
-                        {enableArtifacts ? <Blocks className="size-4" /> : <FolderOpenIcon className="size-4" />}
+                        <Workspace3DIcon className="size-4" />
                         {hasWorkspace && currentWorkspace && (
                             <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center font-serif">
                                 {isDefaultWorkspace ? <CheckIcon className="size-2" /> : currentWorkspace.name.charAt(0).toUpperCase()}
