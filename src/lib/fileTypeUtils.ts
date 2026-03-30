@@ -1,5 +1,5 @@
 // File type categories for preview routing
-export type FilePreviewType = 'text' | 'image' | 'pdf' | 'docx' | 'excel' | 'video' | 'audio' | 'unsupported';
+export type FilePreviewType = 'text' | 'image' | 'pdf' | 'docx' | 'excel' | 'pptx' | 'video' | 'audio' | 'unsupported';
 
 export interface FileTypeInfo {
     type: FilePreviewType;
@@ -116,6 +116,22 @@ export function getFileTypeInfo(filePath: string): FileTypeInfo {
         return {
             type: 'docx',
             mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            extension: ext,
+        };
+    }
+
+    if (ext === 'pptx') {
+        return {
+            type: 'pptx',
+            mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            extension: ext,
+        };
+    }
+
+    if (ext === 'doc' || ext === 'ppt') {
+        return {
+            type: 'unsupported',
+            mimeType: ext === 'doc' ? 'application/msword' : 'application/vnd.ms-powerpoint',
             extension: ext,
         };
     }
