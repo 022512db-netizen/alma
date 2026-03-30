@@ -625,6 +625,88 @@ export async function readWithTimeout(
 }
 
 // ============================================================================
+// SSE Debug Event Emitter — streams raw SSE lines to debug UI
+// ============================================================================
+
+export interface SSEDebugEvent {
+    line: string;
+    source: 'api' | 'injected' | 'delta';
+}
+
+type SSEDebugListener = (event: SSEDebugEvent) => void;
+const _sseDebugListeners = new Set<SSEDebugListener>();
+
+// File logging — only active when debug panel is open (listener connected)
+import * as fs from 'fs';
+import * as path from 'path';
+import { app } from 'electron';
+
+let _sseDebugLogStream: fs.WriteStream | null = null;
+let _sseDebugLogStartTime: number | null = null;
+
+function startDebugLog() {
+    if (_sseDebugLogStream) return;
+    const logDir = app?.getPath?.('userData') ?? '/tmp';
+    const logPath = path.join(logDir, 'sse-debug.log');
+    _sseDebugLogStream = fs.createWriteStream(logPath, { flags: 'w' });
+    _sseDebugLogStartTime = Date.now();
+    _sseDebugLogStream.write(`# SSE Debug Log — started ${new Date().toISOString()}\n`);
+    console.log(`[SSE Debug] Logging to ${logPath}`);
+}
+
+function stopDebugLog() {
+    if (_sseDebugLogStream) {
+        _sseDebugLogStream.end();
+        _sseDebugLogStream = null;
+        _sseDebugLogStartTime = null;
+    }
+}
+
+export function onSSEDebugEvent(listener: SSEDebugListener): () => void {
+    _sseDebugListeners.add(listener);
+    startDebugLog();
+    return () => {
+        _sseDebugListeners.delete(listener);
+        // Stop file logging when no listeners remain (debug panel closed)
+        if (_sseDebugListeners.size === 0) {
+            stopDebugLog();
+        }
+    };
+}
+
+export function emitSSEDebug(line: string, source: SSEDebugEvent['source'] = 'api') {
+    // Only log/emit when debug panel is open (has listeners or log stream active)
+    if (!_sseDebugLogStream && _sseDebugListeners.size === 0) return;
+
+    if (_sseDebugLogStream) {
+        const elapsed = _sseDebugLogStartTime ? ((Date.now() - _sseDebugLogStartTime) / 1000).toFixed(2) : '0.00';
+        _sseDebugLogStream.write(`${elapsed}s [${source}] ${line}\n`);
+    }
+
+    if (_sseDebugListeners.size > 0) {
+        const event: SSEDebugEvent = { line, source };
+        for (const listener of _sseDebugListeners) {
+            listener(event);
+        }
+    }
+}
+
+/** Emit delta tracker output to the debug stream so it appears alongside SSE events */
+export function emitDebugDelta(deltas: Array<{ type: string; partIndex?: number; [k: string]: unknown }>) {
+    if ((_sseDebugListeners.size === 0 && !_sseDebugLogStream) || deltas.length === 0) return;
+    for (const d of deltas) {
+        emitSSEDebug(JSON.stringify(d), 'delta');
+    }
+}
+
+/** Emit a snapshot of current streaming parts for diagnostic purposes */
+export function emitDebugPartsSnapshot(label: string, parts: Array<{ type?: string; state?: string; toolCallId?: string }>) {
+    if (!_sseDebugLogStream) return;
+    const summary = parts.map((p, i) => `[${i}]${p.type || '?'}(${p.state || '-'}${p.toolCallId ? ',' + p.toolCallId.slice(-8) : ''})`).join(' ');
+    emitSSEDebug(`PARTS_SNAPSHOT ${label}: ${parts.length} parts — ${summary}`, 'delta');
+}
+
+// ============================================================================
 // OpenAI Stream Fix Utilities
 // ============================================================================
 
@@ -658,6 +740,14 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
             const lines = buffer.split('\n');
             buffer = lines.pop() || '';
             for (const line of lines) {
+                // Emit every raw SSE line to debug listeners (before any transformation)
+                if (line.length > 0) {
+                    emitSSEDebug(line, 'api');
+                    // Notify that SSE data is flowing — keeps inactivity timer alive
+                    // even when readUIMessageStream isn't yielding UIMessage updates
+                    _onSSEActivity?.();
+                }
+
                 if (!line.startsWith('data: ')) {
                     controller.enqueue(encoder.encode(line + '\n'));
                     continue;
@@ -703,7 +793,20 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
                         }
                     }
 
-                    // 2. Fix Copilot Responses API missing output_item.added for reasoning
+                    // 2. Track reasoning items that were properly added by the API
+                    // so we don't inject duplicates below.
+                    if (
+                        data &&
+                        data.type === 'response.output_item.added' &&
+                        data.item &&
+                        data.item.type === 'reasoning' &&
+                        data.item.id
+                    ) {
+                        seenReasoningItems.add(data.item.id);
+                    }
+
+                    // 3. Fix Copilot Responses API missing output_item.added for reasoning
+                    // Only inject if the API didn't already send a proper output_item.added
                     if (data && data.item_id && typeof data.type === 'string' && data.type.startsWith('response.reasoning_')) {
                         if (!seenReasoningItems.has(data.item_id)) {
                             seenReasoningItems.add(data.item_id);
@@ -716,7 +819,23 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
                                     encrypted_content: '',
                                 },
                             };
-                            controller.enqueue(encoder.encode(`data: ${JSON.stringify(fakeItemAdded)}\n`));
+                            const injectedLine = `data: ${JSON.stringify(fakeItemAdded)}`;
+                            emitSSEDebug(injectedLine, 'injected');
+                            controller.enqueue(encoder.encode(injectedLine + '\n'));
+                        }
+                    }
+
+                    // Notify when function_call_arguments are done (tool call complete)
+                    if (
+                        data &&
+                        data.type === 'response.function_call_arguments.done' &&
+                        data.item_id &&
+                        _onFunctionCallDone
+                    ) {
+                        try {
+                            _onFunctionCallDone(data.item_id);
+                        } catch {
+                            // ignore
                         }
                     }
 
@@ -740,6 +859,21 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
             }
         },
     });
+}
+
+/** Callback set for notifying when function call arguments are done (for flushing) */
+type FunctionCallDoneCallback = (itemId: string) => void;
+let _onFunctionCallDone: FunctionCallDoneCallback | null = null;
+
+export function setOnFunctionCallDone(cb: FunctionCallDoneCallback | null) {
+    _onFunctionCallDone = cb;
+}
+
+/** Callback to notify that raw SSE data is arriving (stream is alive even if readUIMessageStream isn't yielding) */
+let _onSSEActivity: (() => void) | null = null;
+
+export function setOnSSEActivity(cb: (() => void) | null) {
+    _onSSEActivity = cb;
 }
 
 export function wrapFetchWithOpenAIStreamFix(originalFetch: typeof fetch): typeof fetch {

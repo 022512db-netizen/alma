@@ -89,6 +89,12 @@ import {
     normalizeProxySettings,
     wrapFetchWithProxy,
     wrapFetchWithOpenAIStreamFix,
+    onSSEDebugEvent,
+    emitDebugDelta,
+    emitDebugPartsSnapshot,
+    emitSSEDebug,
+    setOnFunctionCallDone,
+    setOnSSEActivity,
 } from './network';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
@@ -259,7 +265,6 @@ async function* withInactivityTimeout<T>(
     }
 
     try {
-        resetTimer();
         for await (const item of source) {
             if (timedOut) break;
 
@@ -269,6 +274,11 @@ async function* withInactivityTimeout<T>(
             } else {
                 exitToolExecution();
             }
+
+            // Reset timer AFTER every yield — the for-await gap measures time waiting
+            // for the next UIMessage. This gap includes AI SDK tool execution time
+            // (which can be long), so we restart the clock after each yield.
+            resetTimer();
 
             yield item;
         }
@@ -1148,6 +1158,7 @@ interface PartSnapshot {
     state?: string;
     input: Record<string, string>;
     output?: unknown;
+    toolCallId?: string;
 }
 
 /** Internal tracking state (replacing StreamingState to avoid lastPartsJson) */
@@ -1319,6 +1330,43 @@ class StreamingDeltaTracker {
             }
         }
 
+        // Fallback: catch tool state changes missed by index-based comparison
+        // (happens when parts shift due to inserted reasoning/text parts)
+        // Build a map of prev tool states by toolCallId, then check current parts
+        const prevToolStates = new Map<string, { state?: string; output?: unknown; index: number }>();
+        for (let i = 0; i < prev.length; i++) {
+            if (prev[i].toolCallId) {
+                prevToolStates.set(prev[i].toolCallId!, { state: prev[i].state, output: prev[i].output, index: i });
+            }
+        }
+        // Track which toolCallIds were already handled by index-based comparison
+        const handledToolCallIds = new Set<string>();
+        for (let i = 0; i < minLen; i++) {
+            const c = currentParts[i] as any;
+            if (c.toolCallId && prev[i].toolCallId === c.toolCallId) {
+                handledToolCallIds.add(c.toolCallId);
+            }
+        }
+        for (let i = 0; i < currentParts.length; i++) {
+            const c = currentParts[i] as any;
+            if (!c.toolCallId || handledToolCallIds.has(c.toolCallId)) continue;
+            const prevTool = prevToolStates.get(c.toolCallId);
+            if (!prevTool) continue; // new tool, already handled by part_add
+            if (prevTool.state !== c.state || prevTool.output !== c.output) {
+                state.lastSeq++;
+                deltas.push({
+                    type: 'tool_output_set',
+                    messageId: deltaMessageId,
+                    threadId,
+                    seq: state.lastSeq,
+                    partIndex: i,
+                    output: c.output,
+                    state: c.state,
+                    errorText: c.errorText,
+                } as ToolOutputSetDelta);
+            }
+        }
+
         // Update snapshot — lightweight: just copy the fields we actually compare
         state.lastParts = this.snapshotParts(currentParts);
 
@@ -1343,6 +1391,7 @@ class StreamingDeltaTracker {
             state: p.state,
             input: p.input ? { ...p.input } : {},
             output: p.output,
+            toolCallId: p.toolCallId,
         }));
     }
 }
@@ -7547,31 +7596,6 @@ export class APIServer {
                 }
             }
 
-            // Fix tool parts stuck in input-streaming/input-available when thread is not generating.
-            // This catches any edge case where the stream completed but tool states weren't properly updated.
-            if (!thread.isGenerating) {
-                for (const msg of thread.messages) {
-                    if (msg.message?.parts) {
-                        let toolsFixed = false;
-                        const fixedParts = msg.message.parts.map((part: any) => {
-                            if (
-                                (part.type?.startsWith('tool-') || part.type === 'dynamic-tool') &&
-                                (part.state === 'input-streaming' || part.state === 'input-available')
-                            ) {
-                                toolsFixed = true;
-                                return { ...part, state: 'output-error' as const, errorText: 'Interrupted' };
-                            }
-                            return part;
-                        });
-                        if (toolsFixed) {
-                            console.log(`[getThread] Fixing stuck tool states in message ${msg.id}`);
-                            databaseService.updateMessageContent(msg.id, { ...msg.message, parts: fixedParts } as any);
-                            msg.message.parts = fixedParts;
-                        }
-                    }
-                }
-            }
-
             // Extract images to HTTP URLs to reduce response size
             const extractStart = Date.now();
             const messagesWithExtractedImages = thread.messages.map(m => this.extractAndPersistImages(m));
@@ -9846,6 +9870,16 @@ export class APIServer {
                     this.mcpResourcesSyncClients.delete(ws);
                     console.log('MCP Resources sync client disconnected');
                 });
+            } else if (path === '/ws/debug-sse') {
+                // Debug SSE WebSocket — streams raw SSE events from LLM API to debug UI
+                const cleanup = onSSEDebugEvent((event) => {
+                    if (ws.readyState === ws.OPEN) {
+                        ws.send(JSON.stringify(event));
+                    }
+                });
+                ws.on('close', () => {
+                    cleanup();
+                });
             } else if (path === '/ws/browser-relay') {
                 // Chrome Browser Relay WebSocket
                 const token = url.searchParams.get('token');
@@ -10199,25 +10233,36 @@ export class APIServer {
             const msg = databaseService.getMessageById(messageId);
             if (!msg?.message.parts) return;
 
-            let toolsFixed = false;
+            let updated = false;
             const fixedParts = msg.message.parts.map(part => {
                 if (
                     (part.type?.startsWith('tool-') || part.type === 'dynamic-tool') &&
                     ((part as any).state === 'input-streaming' || (part as any).state === 'input-available')
                 ) {
-                    toolsFixed = true;
+                    updated = true;
                     console.log(`[fixMessageStuckToolStates] Fixing stuck tool ${(part as any).toolCallId} from ${(part as any).state} to output-error`);
                     return { ...part, state: 'output-error' as const, errorText };
+                }
+                // Also fix reasoning parts stuck in 'streaming' state
+                if (part.type === 'reasoning' && (part as any).state === 'streaming') {
+                    updated = true;
+                    console.log(`[fixMessageStuckToolStates] Fixing stuck reasoning from streaming to done`);
+                    return { ...part, state: 'done' as const };
                 }
                 return part;
             });
 
-            if (toolsFixed) {
+            if (updated) {
                 const updatedContent = { ...msg.message, parts: fixedParts };
+                // Use updateMessageMetadata with a _stuckStateFixed flag so the frontend
+                // unconditionally applies this update (bypasses hasImportantMetadata filter)
                 const result = databaseService.updateMessageContent(messageId, updatedContent as any);
                 if (result) {
-                    const resultForBroadcast = this.extractAndPersistImages(result);
-                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(resultForBroadcast));
+                    // Also set metadata so frontend's hasImportantMetadata check passes
+                    const withMeta = databaseService.updateMessageMetadata(messageId, { _stuckStateFixed: Date.now() });
+                    const toSend = withMeta || result;
+                    const toSendForBroadcast = this.extractAndPersistImages(toSend);
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(toSendForBroadcast));
                 }
             }
         } catch (err) {
@@ -10227,20 +10272,22 @@ export class APIServer {
 
     /**
      * On startup, find any tool parts stuck in 'input-available' or 'input-streaming' state
-     * (from previous crashes/restarts) and mark them as errored so the UI timer stops.
+     * or reasoning parts stuck in 'streaming' state
+     * (from previous crashes/restarts) and mark them as errored/done so the UI stops spinning.
      */
     private cleanupStaleToolStates(): void {
         try {
             const sqlite = databaseService.getSqlite();
             if (!sqlite) return;
 
-            // Find messages with stuck tool states (only recent — within last 30 minutes)
+            // Find messages with stuck tool or reasoning states (only recent — within last 30 minutes)
             const cutoffTime = new Date(Date.now() - 30 * 60 * 1000).toISOString();
             const rows = sqlite
                 .prepare(
                     `SELECT id, message FROM chat_messages
                      WHERE (message LIKE '%"state":"input-available"%'
-                        OR message LIKE '%"state":"input-streaming"%')
+                        OR message LIKE '%"state":"input-streaming"%'
+                        OR (message LIKE '%"type":"reasoning"%' AND message LIKE '%"state":"streaming"%'))
                         AND created_at > ?
                      ORDER BY created_at DESC LIMIT 100`
                 )
@@ -10260,6 +10307,10 @@ export class APIServer {
                         updated = true;
                         return { ...part, state: 'output-error', errorText: 'Interrupted (app restarted)' };
                     }
+                    if (part.type === 'reasoning' && part.state === 'streaming') {
+                        updated = true;
+                        return { ...part, state: 'done' };
+                    }
                     return part;
                 });
                 if (updated) {
@@ -10269,7 +10320,7 @@ export class APIServer {
                 }
             }
             if (fixed > 0) {
-                console.log(`[Startup] Fixed ${fixed} messages with stale tool states`);
+                console.log(`[Startup] Fixed ${fixed} messages with stale tool/reasoning states`);
             }
         } catch (err) {
             console.error('[Startup] Failed to cleanup stale tool states:', err);
@@ -13825,6 +13876,11 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             stepNumber: number;
                             messages: ModelMessage[];
                         }) => {
+                            // Reset inactivity timer — prepareStep runs between steps,
+                            // after tool execution completes. Without this, the 60s timer
+                            // fires during the yield gap caused by tool execution + model thinking.
+                            inactivityTimerResetRef.current?.();
+
                             const result: { messages?: ModelMessage[]; activeTools?: string[] } = {};
 
                             // === TOOL SEARCH DYNAMIC ACTIVATION ===
@@ -14218,9 +14274,10 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                           })
                         : readUIMessageStream({
                               stream: result.toUIMessageStream(),
-                              terminateOnError: true,
+                              terminateOnError: false,
                               onError: streamError => {
                                   console.error('UI message stream error:', streamError);
+                                  emitSSEDebug(`STREAM_ERROR: ${streamError instanceof Error ? streamError.message : String(streamError)}`, 'delta');
                                   if (!capturedStreamError) {
                                       capturedStreamError = streamError;
                                   }
@@ -14279,6 +14336,25 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
                     console.log(`[Stream] Generation started for thread: ${threadId}`);
 
+                    // When a function_call_arguments.done arrives from the SSE stream,
+                    // the AI SDK may not immediately yield a UIMessage update.
+                    // Flush the current message state to the frontend so tools don't appear stuck.
+                    setOnFunctionCallDone(() => {
+                        if (messageStorageId && streamingDeltaTracker.hasMessage(uiMessageId)) {
+                            const msg = databaseService.getMessageById(messageStorageId);
+                            if (msg) {
+                                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(msg));
+                            }
+                        }
+                    });
+
+                    // Keep inactivity timer alive when raw SSE data is flowing.
+                    // readUIMessageStream may not yield for long periods (buffering tool args),
+                    // but the API IS sending data — the stream is alive, don't kill it.
+                    setOnSSEActivity(() => {
+                        inactivityTimerResetRef.current?.();
+                    });
+
                     // Streaming latency profiler — logs every 20th iteration to avoid log spam
                     let _streamPerfPrevYieldTs = performance.now();
                     let _streamPerfLogCounter = 0;
@@ -14290,6 +14366,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
                         // Check if generation was aborted
                         if (abortController.signal.aborted) {
+                            emitSSEDebug(`LOOP_EXIT iter=${streamLoopIterationCount} reason=aborted`, 'delta');
                             console.log(`Generation aborted for thread: ${threadId}, breaking out of stream loop`);
                             break;
                         }
@@ -14302,16 +14379,50 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             const currentActivePath = refreshActivePath();
                             const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
 
-                            if (isInActivePath) {
+                            if (!isInActivePath) {
+                                // Log why we're skipping — this is a common source of "lost" deltas
+                                if (streamLoopIterationCount % 200 === 0) {
+                                    emitSSEDebug(`LOOP_SKIP iter=${streamLoopIterationCount} reason=not_in_active_path msgId=${messageStorageId}`, 'delta');
+                                }
+                            } else {
                                 const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
                                 if (deltas.length > 0) {
+                                    emitDebugDelta(deltas as Array<{ type: string; [k: string]: unknown }>);
                                     this.broadcastThreadSync('message_delta', {
                                         messageId: messageStorageId,
                                         threadId,
                                         deltas,
                                     } as MessageDeltaPayload);
+                                } else {
+                                    // Log every empty-delta iteration — the key diagnostic for "loop runs but no deltas"
+                                    if (streamLoopIterationCount % 50 === 0) {
+                                        // Full parts snapshot with types, states, toolCallIds and input key lengths
+                                        const snapshot = (uiMessage.parts || []).map((p: any, i: number) => {
+                                            const base = `[${i}]${p.type || '?'}(${p.state || '-'})`;
+                                            if (p.toolCallId) {
+                                                const inputKeys = p.input ? Object.keys(p.input).map(k => `${k}:${typeof p.input[k] === 'string' ? p.input[k].length : typeof p.input[k]}`).join(',') : '';
+                                                return `${base}tc=…${p.toolCallId.slice(-8)}{${inputKeys}}`;
+                                            }
+                                            if (p.type === 'text' || p.type === 'reasoning') {
+                                                return `${base}len=${(p.text || '').length}`;
+                                            }
+                                            return base;
+                                        }).join(' ');
+                                        emitSSEDebug(`LOOP_NO_DELTA iter=${streamLoopIterationCount} parts=${(uiMessage.parts || []).length} gap=${_yieldGapMs.toFixed(0)}ms\n  ${snapshot}`, 'delta');
+                                    }
                                 }
                             }
+                        } else {
+                            // First message — log it
+                            emitSSEDebug(`LOOP_FIRST_MSG iter=${streamLoopIterationCount} parts=${(uiMessage.parts || []).length}`, 'delta');
+                        }
+
+                        // Log every iteration to file (compact, one line)
+                        if (streamLoopIterationCount % 10 === 0) {
+                            const partsLen = uiMessage.parts?.length ?? 0;
+                            const lastPart = uiMessage.parts?.[partsLen - 1] as any;
+                            const lastPartInfo = lastPart ? `${lastPart.type}(${lastPart.state || '-'})` : 'none';
+                            emitSSEDebug(`LOOP iter=${streamLoopIterationCount} parts=${partsLen} last=${lastPartInfo} gap=${_yieldGapMs.toFixed(0)}ms`, 'delta');
                         }
 
                         const _broadcastDoneTs = performance.now();
@@ -14484,8 +14595,11 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                         pendingStreamingDbWrite = null;
                     }
 
-                    // Clear watchdog timer now that stream is complete
+                    // Clear watchdog timer and function-call callback now that stream is complete
                     clearTimeout(watchdogTimer);
+                    setOnFunctionCallDone(null);
+                    setOnSSEActivity(null);
+                    emitSSEDebug(`LOOP_DONE iter=${streamLoopIterationCount} aborted=${abortController.signal.aborted}`, 'delta');
                     console.log(`[Stream] Generation stream completed for thread: ${threadId}, iterations: ${streamLoopIterationCount}`);
 
                     // Detect empty stream (LLM returned no content) - will be handled by outer retry logic
@@ -15089,6 +15203,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 } // End of attemptCompletionRetryLoop while loop
             } catch (error) {
                 console.error('Chat generation error:', error);
+                emitSSEDebug(`GENERATION_ERROR: ${error instanceof Error ? error.message : String(error)}\n${error instanceof Error ? error.stack || '' : ''}`, 'delta');
 
                 // Fix stuck tool states before any re-throws so tools don't show "Pending" forever.
                 // stopGeneration() handles user-initiated stops, but timeouts/errors are not covered.

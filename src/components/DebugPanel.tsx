@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useDebugPanelState, setDebugPanelTab, type DebugTab } from '@/hooks/useDebugPanelState';
 import { useScrollDebugState, clearScrollLog, type ScrollDebugEntry } from '@/lib/scrollDebugLog';
 import { useStreamDebugInfo } from '@/lib/streamDebugStore';
+import { useSSEDebugState, connectSSEDebug, disconnectSSEDebug, clearSSELog } from '@/lib/sseDebugStore';
 import type { StreamDebugInfo } from '@/hooks/useSmoothStreamContent';
 
 // ─── Shared ────────────────────────────────────────────────────────
@@ -117,6 +118,7 @@ function usePanelGeometry() {
 const tabs: { key: DebugTab; label: string }[] = [
     { key: 'stream', label: 'Stream' },
     { key: 'scroll', label: 'Scroll' },
+    { key: 'sse', label: 'SSE' },
 ];
 
 // ─── Stream Debug Tab ──────────────────────────────────────────────
@@ -406,6 +408,162 @@ const ScrollDebugTab = memo(() => {
 });
 ScrollDebugTab.displayName = 'ScrollDebugTab';
 
+// ─── SSE Debug Tab ────────────────────────────────────────────────
+
+const eventTypeColors: Record<string, string> = {
+    'response.output_item.added': '#4ade80',
+    'response.output_item.done': '#22c55e',
+    'response.reasoning_summary_text.delta': '#a78bfa',
+    'response.reasoning_summary_text.done': '#8b5cf6',
+    'response.content_part.added': '#60a5fa',
+    'response.content_part.done': '#3b82f6',
+    'response.output_text.delta': '#e5e5e5',
+    'response.output_text.done': '#a3a3a3',
+    'response.function_call_arguments.delta': '#fbbf24',
+    'response.function_call_arguments.done': '#f59e0b',
+    'response.created': '#f472b6',
+    'response.completed': '#ec4899',
+    'response.done': '#ec4899',
+    'response.in_progress': '#fb923c',
+    'chat.completion.chunk': '#94a3b8',
+    '[DONE]': '#ef4444',
+};
+
+const ROW_HEIGHT = 22;
+const OVERSCAN = 10;
+const LIST_HEIGHT = 360;
+
+const SSERow = memo(({ entry, baseTime, isExpanded, onToggle }: {
+    entry: import('@/lib/sseDebugStore').SSEDebugEntry;
+    baseTime: number;
+    isExpanded: boolean;
+    onToggle: () => void;
+}) => {
+    const elapsed = ((entry.t - baseTime) / 1000).toFixed(2);
+    const isInjected = entry.source === 'injected';
+    const isDelta = entry.source === 'delta';
+    const color = isInjected ? '#ef4444' : isDelta ? '#38bdf8' : (eventTypeColors[entry.type || ''] || '#888');
+    const bgColor = isInjected ? 'rgba(239,68,68,0.08)' : isDelta ? 'rgba(56,189,248,0.06)' : undefined;
+
+    return (
+        <div style={{ background: bgColor }}>
+            <div
+                style={{ display: 'flex', gap: 6, cursor: 'pointer', whiteSpace: 'nowrap', height: ROW_HEIGHT, alignItems: 'center' }}
+                onClick={onToggle}
+            >
+                <span style={{ color: '#6b7280', minWidth: 48, textAlign: 'right', flexShrink: 0 }}>{elapsed}s</span>
+                {isInjected && (
+                    <span style={{ color: '#ef4444', fontSize: 9, fontWeight: 700, flexShrink: 0 }}>INJ</span>
+                )}
+                {isDelta && (
+                    <span style={{ color: '#38bdf8', fontSize: 9, fontWeight: 700, flexShrink: 0 }}>Δ</span>
+                )}
+                <span style={{ color, fontWeight: 600, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 260 }}>
+                    {entry.type || '?'}
+                </span>
+                <span style={{ color: '#6b7280', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>
+                    {entry.summary}
+                </span>
+            </div>
+            {isExpanded && (
+                <pre style={{
+                    margin: '0 0 4px 54px', padding: 6, background: 'rgba(255,255,255,0.05)',
+                    borderRadius: 4, whiteSpace: 'pre-wrap', wordBreak: 'break-all',
+                    fontSize: 10, maxHeight: 200, overflow: 'auto', color: '#a3a3a3',
+                }}>
+                    {(() => { try { const d = entry.line.startsWith('data: ') ? entry.line.slice(6) : entry.line; return JSON.stringify(JSON.parse(d), null, 2); } catch { return entry.line; } })()}
+                </pre>
+            )}
+        </div>
+    );
+});
+SSERow.displayName = 'SSERow';
+
+const SSEDebugTab = memo(() => {
+    const { entries, connected } = useSSEDebugState();
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const [scrollTop, setScrollTop] = useState(0);
+    const [autoScroll, setAutoScroll] = useState(true);
+    const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+    const userScrollingRef = useRef(false);
+
+    useEffect(() => {
+        connectSSEDebug();
+        return () => disconnectSSEDebug();
+    }, []);
+
+    // Auto-scroll to bottom when new entries arrive
+    useEffect(() => {
+        if (autoScroll && scrollRef.current) {
+            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
+    }, [entries.length, autoScroll]);
+
+    const onScroll = useCallback(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        setScrollTop(el.scrollTop);
+        // Detect user scrolling away from bottom → disable autoScroll
+        const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
+        if (!atBottom && !userScrollingRef.current) {
+            userScrollingRef.current = true;
+            setAutoScroll(false);
+        } else if (atBottom && userScrollingRef.current) {
+            userScrollingRef.current = false;
+            setAutoScroll(true);
+        }
+    }, []);
+
+    const totalHeight = entries.length * ROW_HEIGHT;
+    const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+    const endIdx = Math.min(entries.length, Math.ceil((scrollTop + LIST_HEIGHT) / ROW_HEIGHT) + OVERSCAN);
+    const baseTime = entries.length > 0 ? entries[0].t : 0;
+
+    return (
+        <>
+            <div style={{ display: 'flex', gap: 10, marginBottom: 6, alignItems: 'center' }}>
+                <span>
+                    Status: <b style={{ color: connected ? '#4ade80' : '#ef4444' }}>{connected ? 'Connected' : 'Disconnected'}</b>
+                </span>
+                <span style={{ color: '#888' }}>{entries.length} events</span>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', color: '#888' }}>
+                    <input type="checkbox" checked={autoScroll} onChange={e => { setAutoScroll(e.target.checked); userScrollingRef.current = !e.target.checked; }} style={{ accentColor: '#4ade80' }} />
+                    Auto-scroll
+                </label>
+            </div>
+            <div
+                ref={scrollRef}
+                onScroll={onScroll}
+                style={{ flex: 1, overflow: 'auto', minHeight: 0, maxHeight: LIST_HEIGHT, borderTop: '1px solid rgba(255,255,255,0.1)' }}
+            >
+                {entries.length === 0 ? (
+                    <div style={{ color: '#6b7280', textAlign: 'center', padding: '16px 0' }}>
+                        Waiting for SSE events… Send a message to start streaming.
+                    </div>
+                ) : (
+                    <div style={{ height: totalHeight, position: 'relative' }}>
+                        <div style={{ position: 'absolute', top: startIdx * ROW_HEIGHT, left: 0, right: 0 }}>
+                            {entries.slice(startIdx, endIdx).map((entry, i) => {
+                                const idx = startIdx + i;
+                                return (
+                                    <SSERow
+                                        key={idx}
+                                        entry={entry}
+                                        baseTime={baseTime}
+                                        isExpanded={expandedIdx === idx}
+                                        onToggle={() => setExpandedIdx(expandedIdx === idx ? null : idx)}
+                                    />
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+            </div>
+        </>
+    );
+});
+SSEDebugTab.displayName = 'SSEDebugTab';
+
 // ─── Unified Debug Panel ───────────────────────────────────────────
 
 const resizeHandleStyle: React.CSSProperties = {
@@ -493,9 +651,9 @@ export const DebugPanel = memo(() => {
                         ))}
                     </div>
                 </div>
-                {activeTab === 'scroll' && (
+                {(activeTab === 'scroll' || activeTab === 'sse') && (
                     <button
-                        onClick={clearScrollLog}
+                        onClick={activeTab === 'scroll' ? clearScrollLog : clearSSELog}
                         style={{
                             background: 'rgba(255,255,255,0.1)',
                             border: 'none',
@@ -512,7 +670,9 @@ export const DebugPanel = memo(() => {
             </div>
 
             {/* Tab content */}
-            {activeTab === 'stream' ? <StreamDebugTab debug={streamDebug} chartWidth={chartWidth} /> : <ScrollDebugTab />}
+            {activeTab === 'stream' && <StreamDebugTab debug={streamDebug} chartWidth={chartWidth} />}
+            {activeTab === 'scroll' && <ScrollDebugTab />}
+            {activeTab === 'sse' && <SSEDebugTab />}
         </div>,
         document.body
     );

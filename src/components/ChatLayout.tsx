@@ -758,6 +758,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     const snapshotIdChanged = messageData.metadata?.snapshotId !== accumulatedMessageBeforeSync.metadata?.snapshotId;
                     const hasImportantMetadata =
                         snapshotIdChanged ||
+                        messageData.metadata?.usage ||
+                        messageData.metadata?.turnEndReason ||
+                        messageData.metadata?._stuckStateFixed ||
                         messageData.metadata?.usedMemories?.length ||
                         messageData.metadata?.autoSelectedTools?.length ||
                         messageData.metadata?.autoSelectedSkills?.length ||
@@ -768,11 +771,17 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     const currentPartsCount = accumulatedMessageBeforeSync?.message.parts?.length || 0;
                     const updatedPartsCount = messageData.message.parts?.length || 0;
                     const hasPartCountChange = updatedPartsCount !== currentPartsCount;
-                    // Check if any tool part state changed (e.g., from running to stopped/error)
-                    const hasToolStateChange = messageData.message.parts?.some((part, idx) => {
-                        if (!part.type?.startsWith('tool-') && part.type !== 'dynamic-tool') return false;
-                        const currentPart = accumulatedMessageBeforeSync?.message.parts?.[idx];
-                        return currentPart && (currentPart as { state?: string }).state !== (part as { state?: string }).state;
+                    // Check if any tool part state changed — match by toolCallId to handle index shifts
+                    const accToolStates = new Map<string, string>();
+                    for (const p of accumulatedMessageBeforeSync?.message.parts ?? []) {
+                        const tcId = (p as { toolCallId?: string }).toolCallId;
+                        if (tcId) accToolStates.set(tcId, (p as { state?: string }).state ?? '');
+                    }
+                    const hasToolStateChange = messageData.message.parts?.some(part => {
+                        const tcId = (part as { toolCallId?: string }).toolCallId;
+                        if (!tcId) return false;
+                        const prev = accToolStates.get(tcId);
+                        return prev !== undefined && prev !== (part as { state?: string }).state;
                     });
                     // Critical fallback: if delta streaming missed content, force full sync on message_updated.
                     const hasTextContentMismatch = getStreamingTextSignature(messageData) !== getStreamingTextSignature(accumulatedMessageBeforeSync);

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-export type DebugTab = 'stream' | 'scroll';
+export type DebugTab = 'stream' | 'scroll' | 'sse';
 
 interface DebugPanelState {
     visible: boolean;

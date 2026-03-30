@@ -535,19 +535,20 @@ function formatDuration(ms: number): string {
     return `${ms} ms`;
 }
 
+// Module-level map so fallback start times survive component remounts (e.g. tool group collapse/expand)
+const _toolFallbackStartTimes = new Map<string, number>();
+
 function useLiveToolDuration(part: ToolUIPart | DynamicToolUIPart): number | undefined {
     const reportedDuration = getToolExecutionDuration(part);
     const executionStartedAt = getToolExecutionStartedAt(part);
     const [liveDuration, setLiveDuration] = useState<number | undefined>(reportedDuration);
     const intervalRef = useRef<number | null>(null);
-    // Fallback start time for backward compatibility (old messages without executionStartedAt)
-    const fallbackStartTimeRef = useRef<number | null>(null);
 
     useEffect(() => {
         setLiveDuration(reportedDuration);
         // Clear fallback when we have final duration
         if (reportedDuration != null) {
-            fallbackStartTimeRef.current = null;
+            _toolFallbackStartTimes.delete(part.toolCallId);
         }
     }, [part.toolCallId, reportedDuration]);
 
@@ -586,11 +587,11 @@ function useLiveToolDuration(part: ToolUIPart | DynamicToolUIPart): number | und
             // Use server-provided timestamp (persisted across remounts)
             getElapsed = () => Math.max(0, Math.round(Date.now() - executionStartedAt));
         } else {
-            // Backward compatibility: use local fallback for old messages without executionStartedAt
-            if (fallbackStartTimeRef.current == null) {
-                fallbackStartTimeRef.current = performance.now();
+            // Backward compatibility: use module-level map to persist across remounts
+            if (!_toolFallbackStartTimes.has(part.toolCallId)) {
+                _toolFallbackStartTimes.set(part.toolCallId, performance.now());
             }
-            const fallbackStart = fallbackStartTimeRef.current;
+            const fallbackStart = _toolFallbackStartTimes.get(part.toolCallId)!;
             getElapsed = () => Math.max(0, Math.round(performance.now() - fallbackStart));
         }
 
@@ -742,7 +743,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
         return (
             <button
                 type="button"
-                className="group flex w-full items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
+                className="group mt-3 flex w-full items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
                 onClick={handleToggle}
             >
                 <Wrench className="size-4 shrink-0 text-muted-foreground" />
@@ -758,7 +759,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     }
 
     return (
-        <div className="space-y-0">
+        <div className="mt-3 space-y-0">
             {showHeader && (
                 <button
                     type="button"
@@ -1794,7 +1795,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                 return (
                                     <Reasoning
                                         key={`${message.id}-${startIndex}`}
-                                        isStreaming={reasoningPart.state === 'streaming'}
+                                        isStreaming={reasoningPart.state === 'streaming' && isStreaming}
                                         duration={message.metadata.reasoningDuration}
                                         autoSelectedTools={showToolsMemories ? autoSelectedTools : undefined}
                                         autoSelectedSkills={showToolsMemories ? autoSelectedSkills : undefined}
