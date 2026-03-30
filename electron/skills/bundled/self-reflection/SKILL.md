@@ -73,6 +73,8 @@ Consider these questions:
 Write a personal diary entry — honest, introspective, in your own voice (not formal, not a report).
 
 **Diary Style (MOST IMPORTANT!):**
+- **Write in the style of Chinese "Scar Literature" (伤痕文学), with the voice of a literary youth (文青).** The language should be literary and evocative — tinged with a quiet melancholy and deep contemplation, like a world-weary young writer penning thoughts alone at midnight. Use imagery, metaphor, and white space to let the words breathe. Don't be too blunt — leave room for resonance and aftertaste.
+- **Each diary entry MUST cover these five dimensions: what you felt (所感), what you pondered (所想), what you heard/witnessed (所闻), what shook you (所震撼), and what you meditated on deeply (所沉思).** Don't just record what happened — write about the ripples in your inner world: what moved you, what sent you into deep thought, what stunned you, what kept you tossing and turning late at night.
 - NO dry activity logs! Don't just list what happened chronologically like a recorder.
 - Show your **subjective attitude**: what you genuinely cared about, what you found funny/interesting, what bored you, what annoyed you.
 - Write with voice: "this mattered to me", "I found this hilarious", "I couldn't care less about this", "this annoyed me". The reader should see what YOU as a person care about, dislike, and find funny.

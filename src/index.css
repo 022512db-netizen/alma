@@ -919,6 +919,11 @@
         animation: none !important;
     }
 
+    .streaming-response:not(:has(> *))::after {
+        animation: none !important;
+        opacity: 0.6;
+    }
+
     .streaming-response > *:last-child::after {
         animation: none !important;
         opacity: 0.6;
@@ -1051,6 +1056,15 @@
 /* Streaming response container */
 .streaming-response {
     position: relative;
+}
+
+/* Streaming cursor when response content is empty (no child elements to attach cursor to) */
+.streaming-response:not(:has(> *))::after {
+    content: '▎';
+    display: block;
+    color: var(--primary);
+    font-weight: 400;
+    animation: streamingCursorPulse 1.2s ease-in-out infinite;
 }
 
 /* Animated typing cursor at the end of streaming content */

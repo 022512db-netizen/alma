@@ -733,12 +733,20 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             if (message.type === 'message_streaming' || message.type === 'message_updated') {
                 const messageData = message.data as ChatMessage;
 
-                // Get accumulated message BEFORE syncing (needed for state comparison)
-                const shouldGetAccumulated = message.type === 'message_updated' && deltaAccumulator.hasMessage(messageData.id);
-                const accumulatedMessageBeforeSync = shouldGetAccumulated ? deltaAccumulator.getMessage(messageData.id) : null;
+                // For message_updated during active delta streaming: do NOT overwrite accumulated
+                // state with a stale DB snapshot. DB writes are throttled (~1s) so the DB version
+                // can be behind the delta-accumulated version. Overwriting causes text to vanish
+                // and only reappear when generation completes.
+                // Only merge metadata + structural changes (new parts, tool states).
+                const isAccumulating = message.type === 'message_updated' && deltaAccumulator.hasMessage(messageData.id);
 
-                // Always sync the accumulator (keeps state current when user switches away and back)
-                deltaAccumulator.syncMessage(messageData);
+                if (isAccumulating) {
+                    // Merge metadata into accumulated message without touching text content
+                    deltaAccumulator.syncMessage(messageData);
+                } else {
+                    // Not actively accumulating — safe to do full sync
+                    deltaAccumulator.syncMessage(messageData);
+                }
 
                 // Only update React state for current thread
                 if (messageData.threadId !== threadId) return;
@@ -751,29 +759,34 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     return;
                 }
 
+                // For message_updated during active streaming, use the accumulated message
+                // (which has preserved text + merged metadata) instead of the stale DB version.
+                // This is the key fix: React state must reflect the accumulated truth,
+                // not the throttled DB snapshot.
+                const messageForState = isAccumulating
+                    ? (deltaAccumulator.getMessage(messageData.id) ?? messageData)
+                    : messageData;
+
                 // For message_updated after delta streaming, check if there are important updates
                 // that need immediate UI refresh (metadata changes or new parts like tool parts)
-                if (message.type === 'message_updated' && accumulatedMessageBeforeSync) {
-                    // Check for snapshotId change (needed for rollback button to appear)
-                    const snapshotIdChanged = messageData.metadata?.snapshotId !== accumulatedMessageBeforeSync.metadata?.snapshotId;
+                if (isAccumulating) {
+                    const accMsg = deltaAccumulator.getMessage(messageData.id);
+                    // Check for meaningful metadata changes
                     const hasImportantMetadata =
-                        snapshotIdChanged ||
                         messageData.metadata?.usage ||
                         messageData.metadata?.turnEndReason ||
                         messageData.metadata?._stuckStateFixed ||
+                        messageData.metadata?.snapshotId !== accMsg?.metadata?.snapshotId ||
                         messageData.metadata?.usedMemories?.length ||
                         messageData.metadata?.autoSelectedTools?.length ||
                         messageData.metadata?.autoSelectedSkills?.length ||
                         messageData.metadata?.createdMemories?.length ||
                         messageData.metadata?.deletedMemories?.length;
-                    // Check if message_updated has new parts (e.g., tool parts added by ensureToolPartInMessage
-                    // when new parts are added by the server)
-                    const currentPartsCount = accumulatedMessageBeforeSync?.message.parts?.length || 0;
+                    const currentPartsCount = accMsg?.message.parts?.length || 0;
                     const updatedPartsCount = messageData.message.parts?.length || 0;
                     const hasPartCountChange = updatedPartsCount !== currentPartsCount;
-                    // Check if any tool part state changed — match by toolCallId to handle index shifts
                     const accToolStates = new Map<string, string>();
-                    for (const p of accumulatedMessageBeforeSync?.message.parts ?? []) {
+                    for (const p of accMsg?.message.parts ?? []) {
                         const tcId = (p as { toolCallId?: string }).toolCallId;
                         if (tcId) accToolStates.set(tcId, (p as { state?: string }).state ?? '');
                     }
@@ -783,10 +796,8 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         const prev = accToolStates.get(tcId);
                         return prev !== undefined && prev !== (part as { state?: string }).state;
                     });
-                    // Critical fallback: if delta streaming missed content, force full sync on message_updated.
-                    const hasTextContentMismatch = getStreamingTextSignature(messageData) !== getStreamingTextSignature(accumulatedMessageBeforeSync);
                     // Skip update only if there are truly no meaningful changes.
-                    if (!hasImportantMetadata && !hasPartCountChange && !hasToolStateChange && !hasTextContentMismatch) {
+                    if (!hasImportantMetadata && !hasPartCountChange && !hasToolStateChange) {
                         return;
                     }
                 }
@@ -797,10 +808,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 startTransition(() => {
                     setCurrentThread(prevThread => {
                         if (!prevThread) return prevThread;
-                        const idx = prevThread.messages.findIndex(m => m.id === messageData.id);
+                        const idx = prevThread.messages.findIndex(m => m.id === messageForState.id);
                         if (idx === -1) return prevThread;
                         const updatedMessages = [...prevThread.messages];
-                        updatedMessages[idx] = messageData;
+                        updatedMessages[idx] = messageForState;
                         return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
                     });
                 });

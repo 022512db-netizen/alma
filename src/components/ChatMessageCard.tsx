@@ -739,22 +739,26 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     // Show collapsible header when there are 2+ tool calls
     const showHeader = toolParts.length > 1;
 
+    const showCollapsedCursor = isStreaming && isLastGroup && messageRole === 'assistant';
+
     if (isCollapsed && showHeader) {
         return (
-            <button
-                type="button"
-                className="group mt-3 flex w-full min-w-[300px] max-w-xl items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
-                onClick={handleToggle}
-            >
-                <Wrench className="size-4 shrink-0 text-muted-foreground" />
-                <span className="font-medium">{summary.total} tool calls</span>
-                <span className="flex items-center gap-1.5 text-xs">
-                    {summary.completed > 0 && <span className="inline-flex items-center gap-1 text-emerald-600/60 dark:text-emerald-400/50">✓ {summary.completed}</span>}
-                    {summary.running > 0 && <span className="inline-flex items-center gap-1 text-amber-600/60 dark:text-amber-400/50">⏳ {summary.running}</span>}
-                    {summary.error > 0 && <span className="inline-flex items-center gap-1 text-red-600/60 dark:text-red-400/50">✗ {summary.error}</span>}
-                </span>
-                <ChevronDown className="size-4 shrink-0 text-muted-foreground ml-auto" />
-            </button>
+            <div className={showCollapsedCursor ? 'with-streaming-cursor' : undefined}>
+                <button
+                    type="button"
+                    className="group mt-3 flex w-full min-w-[300px] max-w-xl items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
+                    onClick={handleToggle}
+                >
+                    <Wrench className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="font-medium">{summary.total} tool calls</span>
+                    <span className="flex items-center gap-1.5 text-xs">
+                        {summary.completed > 0 && <span className="inline-flex items-center gap-1 text-emerald-600/60 dark:text-emerald-400/50">✓ {summary.completed}</span>}
+                        {summary.running > 0 && <span className="inline-flex items-center gap-1 text-amber-600/60 dark:text-amber-400/50">⏳ {summary.running}</span>}
+                        {summary.error > 0 && <span className="inline-flex items-center gap-1 text-red-600/60 dark:text-red-400/50">✗ {summary.error}</span>}
+                    </span>
+                    <ChevronDown className="size-4 shrink-0 text-muted-foreground ml-auto" />
+                </button>
+            </div>
         );
     }
 
@@ -2029,6 +2033,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                     return null;
                             }
                         })}
+                    {/* Fallback streaming cursor when assistant message has no rendered content yet */}
+                    {isStreaming && (!groupedParts || groupedParts.length === 0) && (
+                        <div className="with-streaming-cursor" />
+                    )}
                     {/* Summary of all WebSearch sources at the bottom of assistant messages */}
                     {message.message.role === 'assistant' && allSearchResults.length > 0 && !isStreaming && (
                         <div className="mt-4 pt-3 border-t border-border/50">

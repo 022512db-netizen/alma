@@ -165,17 +165,70 @@ class DeltaAccumulatorClass {
     }
 
     /**
-     * Full sync for recovery - replaces accumulated state with full message
+     * Full sync for recovery - replaces accumulated state with full message.
+     *
+     * IMPORTANT: During active streaming, the DB version (from message_updated) can be
+     * stale because DB writes are throttled (~1s). If the accumulated text is ahead of
+     * the sync message, we preserve accumulated text/reasoning parts and only merge
+     * metadata + structural changes (new tool parts, tool state updates).
+     * This prevents the "text disappears then reappears" bug.
      */
     syncMessage(message: ChatMessage): void {
         const acc = this.accumulators.get(message.id);
         if (acc) {
-            acc.message = structuredClone(message);
+            const accTextLen = this.getTextContentLength(acc.message);
+            const syncTextLen = this.getTextContentLength(message);
+
+            if (accTextLen > syncTextLen && acc.lastSeq > 0) {
+                // Accumulated state is ahead — don't overwrite text content.
+                // Merge metadata and structural changes only.
+                acc.message = {
+                    ...acc.message,
+                    metadata: { ...acc.message.metadata, ...message.metadata },
+                };
+
+                // Merge new parts that don't exist in accumulated state (e.g., tool parts added server-side)
+                const accParts = (acc.message.message.parts || []) as UIPart[];
+                const syncParts = (message.message.parts || []) as UIPart[];
+                if (syncParts.length > accParts.length) {
+                    // The sync message has more parts — append the new ones
+                    const newParts = syncParts.slice(accParts.length);
+                    acc.message.message.parts = [...accParts, ...newParts.map(p => structuredClone(p))];
+                }
+
+                // Update tool part states from sync message (output-available, output-error, etc.)
+                for (const syncPart of syncParts) {
+                    const sp = syncPart as { toolCallId?: string; state?: string; output?: unknown; errorText?: string };
+                    if (!sp.toolCallId) continue;
+                    const accPart = accParts.find(
+                        (p: UIPart) => (p as { toolCallId?: string }).toolCallId === sp.toolCallId
+                    ) as { state?: string; output?: unknown; errorText?: string } | undefined;
+                    if (accPart && sp.state && sp.state !== accPart.state) {
+                        accPart.state = sp.state;
+                        if (sp.output !== undefined) accPart.output = sp.output;
+                        if (sp.errorText !== undefined) accPart.errorText = sp.errorText;
+                    }
+                }
+            } else {
+                acc.message = structuredClone(message);
+            }
             acc.pendingDeltas = [];
             // Note: Don't reset lastSeq to prevent re-applying old deltas
         } else {
             this.initMessage(message);
         }
+    }
+
+    /**
+     * Calculate total text content length for text and reasoning parts
+     */
+    private getTextContentLength(message: ChatMessage): number {
+        return (message.message.parts || [])
+            .filter((p: UIPart) => {
+                const type = (p as { type?: string }).type;
+                return type === 'text' || type === 'reasoning';
+            })
+            .reduce((sum: number, p: UIPart) => sum + ((p as { text?: string }).text || '').length, 0);
     }
 
     /**
