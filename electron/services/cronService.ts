@@ -107,6 +107,7 @@ export class CronService {
     private ws: WebSocket | null = null;
     private wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private sendToTelegram: ((chatId: string, text: string) => Promise<void>) | null = null;
+    private sendToDiscord: ((channelId: string, text: string) => Promise<void>) | null = null;
     // Track active isolated generations: jobId -> threadId
     private activeIsolatedGenerations = new Map<string, { threadId: string; jobId: string; startedAt: number; retryCount: number }>();
     private stuckGenerationCleanupTimer?: ReturnType<typeof setInterval>;
@@ -281,6 +282,10 @@ export class CronService {
      */
     setSendToTelegram(fn: (chatId: string, text: string) => Promise<void>): void {
         this.sendToTelegram = fn;
+    }
+
+    setSendToDiscord(fn: (channelId: string, text: string) => Promise<void>): void {
+        this.sendToDiscord = fn;
     }
 
     /**
