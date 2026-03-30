@@ -143,6 +143,20 @@ export class CronService {
         fs.writeFileSync(JOBS_FILE, JSON.stringify(this.jobs, null, 2), 'utf-8');
     }
 
+    /**
+     * Re-read jobs.json from disk so the in-memory array reflects external changes.
+     * Called before every mutation to prevent overwriting jobs added by other processes.
+     */
+    private reloadJobsFromFile(): void {
+        if (fs.existsSync(JOBS_FILE)) {
+            try {
+                this.jobs = JSON.parse(fs.readFileSync(JOBS_FILE, 'utf-8'));
+            } catch {
+                console.error('[CronService] Failed to reload jobs.json, keeping in-memory state');
+            }
+        }
+    }
+
     private saveRunsSync(): void {
         this.ensureDir();
         // Limit to 100 runs per job
@@ -923,6 +937,7 @@ export class CronService {
      * List all cron jobs.
      */
     listJobs(): CronJobRecord[] {
+        this.reloadJobsFromFile();
         return [...this.jobs];
     }
 
@@ -944,6 +959,7 @@ export class CronService {
         payload?: CronJobPayload;
         enabled?: boolean;
     }): CronJobRecord {
+        this.reloadJobsFromFile();
         const id = randomUUID();
         const now = new Date().toISOString();
 
@@ -977,6 +993,7 @@ export class CronService {
      * Remove a cron job.
      */
     removeJob(id: string): boolean {
+        this.reloadJobsFromFile();
         this.unscheduleJob(id);
 
         // Cancel any in-progress isolated generation for this job
@@ -1011,6 +1028,7 @@ export class CronService {
      * Enable/disable a job.
      */
     updateJob(id: string, patch: Partial<CronJobRecord>): CronJobRecord | null {
+        this.reloadJobsFromFile();
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
 
@@ -1038,6 +1056,7 @@ export class CronService {
     }
 
     toggleJob(id: string, enabled: boolean): CronJobRecord | null {
+        this.reloadJobsFromFile();
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
 
