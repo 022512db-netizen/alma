@@ -743,7 +743,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
         return (
             <button
                 type="button"
-                className="group mt-3 flex w-full items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
+                className="group mt-3 flex w-full min-w-[300px] max-w-xl items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
                 onClick={handleToggle}
             >
                 <Wrench className="size-4 shrink-0 text-muted-foreground" />
@@ -759,7 +759,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     }
 
     return (
-        <div className="mt-3 space-y-0">
+        <div className="mt-3 min-w-[300px] max-w-xl space-y-0">
             {showHeader && (
                 <button
                     type="button"

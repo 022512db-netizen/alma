@@ -10,6 +10,8 @@ export const skillTool = tool({
     description: `Execute a skill within the main conversation
 
 <skills_instructions>
+This tool uses progressive disclosure: the <available_skills> section in the system prompt only contains skill names and brief descriptions (metadata). The full skill content (detailed instructions, templates, workflows) is loaded on-demand only when you invoke this tool. This keeps the prompt compact while allowing rich, detailed skill definitions.
+
 When users ask you to perform tasks, check if any of the available skills below can help complete the task more effectively. Skills provide specialized capabilities and domain knowledge.
 
 How to invoke:

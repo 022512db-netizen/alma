@@ -23,6 +23,7 @@ import {
     BookOpenIcon,
     type LucideIcon,
 } from 'lucide-react';
+import { SkillSparkIcon } from '@/components/icons/ToolIcons';
 import { CodeBlock } from '@/components/ai-elements/code-block';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -231,7 +232,8 @@ const getBashToolSubtitle = (toolName: string | undefined, input: unknown): stri
 };
 
 // Map of tool names to their representative icons
-const toolIconMap: Record<string, LucideIcon> = {
+type ToolIcon = React.ComponentType<React.SVGProps<SVGSVGElement>>;
+const toolIconMap: Record<string, ToolIcon> = {
     // File operations
     Read: FileTextIcon,
     Edit: PencilIcon,
@@ -250,10 +252,12 @@ const toolIconMap: Record<string, LucideIcon> = {
     TodoWrite: ListTodoIcon,
     // Notebook operations
     NotebookEdit: BookOpenIcon,
+    // Skill
+    Skill: SkillSparkIcon,
 };
 
 // Helper to get the icon for a tool
-const getToolIcon = (toolName: string | undefined): LucideIcon => {
+const getToolIcon = (toolName: string | undefined): ToolIcon => {
     if (!toolName) return WrenchIcon;
     return toolIconMap[toolName] ?? WrenchIcon;
 };
