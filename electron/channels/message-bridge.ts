@@ -36,6 +36,142 @@ function debugLog(msg: string, ...args: unknown[]) {
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 
+/** Structured result from voice transcription, preserving spoken language metadata. */
+interface TranscriptionResult {
+    text: string;
+    /** ISO 639-1 language code detected by the STT engine (e.g. 'zh', 'en', 'ja'). */
+    language: string | null;
+}
+
+/** Map common ISO 639-1 codes to human-readable names for LLM prompts. */
+const LANGUAGE_NAMES: Record<string, string> = {
+    af: 'Afrikaans',
+    ar: 'Arabic',
+    bg: 'Bulgarian',
+    bn: 'Bengali',
+    ca: 'Catalan',
+    cs: 'Czech',
+    da: 'Danish',
+    de: 'German',
+    el: 'Greek',
+    en: 'English',
+    es: 'Spanish',
+    et: 'Estonian',
+    fi: 'Finnish',
+    fr: 'French',
+    gu: 'Gujarati',
+    he: 'Hebrew',
+    hi: 'Hindi',
+    hr: 'Croatian',
+    hu: 'Hungarian',
+    id: 'Indonesian',
+    it: 'Italian',
+    ja: 'Japanese',
+    kn: 'Kannada',
+    ko: 'Korean',
+    lt: 'Lithuanian',
+    lv: 'Latvian',
+    mk: 'Macedonian',
+    ml: 'Malayalam',
+    mr: 'Marathi',
+    ms: 'Malay',
+    nl: 'Dutch',
+    no: 'Norwegian',
+    pl: 'Polish',
+    pt: 'Portuguese',
+    ro: 'Romanian',
+    ru: 'Russian',
+    sk: 'Slovak',
+    sl: 'Slovenian',
+    sr: 'Serbian',
+    sv: 'Swedish',
+    sw: 'Swahili',
+    ta: 'Tamil',
+    te: 'Telugu',
+    th: 'Thai',
+    tr: 'Turkish',
+    uk: 'Ukrainian',
+    ur: 'Urdu',
+    vi: 'Vietnamese',
+    zh: 'Chinese',
+};
+
+function getLanguageName(code: string | null): string | null {
+    if (!code) return null;
+    return LANGUAGE_NAMES[code.toLowerCase()] || code;
+}
+
+/**
+ * Normalize Whisper's full language name (e.g. "chinese", "english") to ISO 639-1 code.
+ * Whisper's verbose_json response returns lowercase full names; we map them to short codes.
+ */
+const WHISPER_LANGUAGE_MAP: Record<string, string> = {
+    afrikaans: 'af',
+    arabic: 'ar',
+    armenian: 'hy',
+    azerbaijani: 'az',
+    belarusian: 'be',
+    bosnian: 'bs',
+    bulgarian: 'bg',
+    catalan: 'ca',
+    chinese: 'zh',
+    croatian: 'hr',
+    czech: 'cs',
+    danish: 'da',
+    dutch: 'nl',
+    english: 'en',
+    estonian: 'et',
+    finnish: 'fi',
+    french: 'fr',
+    galician: 'gl',
+    german: 'de',
+    greek: 'el',
+    hebrew: 'he',
+    hindi: 'hi',
+    hungarian: 'hu',
+    icelandic: 'is',
+    indonesian: 'id',
+    italian: 'it',
+    japanese: 'ja',
+    kannada: 'kn',
+    kazakh: 'kk',
+    korean: 'ko',
+    latvian: 'lv',
+    lithuanian: 'lt',
+    macedonian: 'mk',
+    malay: 'ms',
+    marathi: 'mr',
+    maori: 'mi',
+    nepali: 'ne',
+    norwegian: 'no',
+    persian: 'fa',
+    polish: 'pl',
+    portuguese: 'pt',
+    romanian: 'ro',
+    russian: 'ru',
+    serbian: 'sr',
+    slovak: 'sk',
+    slovenian: 'sl',
+    spanish: 'es',
+    swahili: 'sw',
+    swedish: 'sv',
+    tagalog: 'tl',
+    tamil: 'ta',
+    thai: 'th',
+    turkish: 'tr',
+    ukrainian: 'uk',
+    urdu: 'ur',
+    vietnamese: 'vi',
+    welsh: 'cy',
+};
+
+function normalizeWhisperLanguage(whisperLang: string): string {
+    const lower = whisperLang.toLowerCase().trim();
+    // If already a 2-letter code, return as-is
+    if (lower.length <= 3 && LANGUAGE_NAMES[lower]) return lower;
+    return WHISPER_LANGUAGE_MAP[lower] || lower;
+}
+
 interface ActiveGeneration {
     chatId: number;
     threadId: string;
@@ -402,18 +538,21 @@ export class MessageBridge {
         try {
             // If voice message, transcribe first
             let isVoiceInput = false;
+            let voiceSpokenLanguage: string | null = null;
             if (voiceFileId && !text) {
                 isVoiceInput = true;
                 await this.bot?.sendChatAction(chatId, 'typing', topicId);
-                const transcribed = await this.transcribeVoice(voiceFileId);
-                if (!transcribed) {
+                const transcriptionResult = await this.transcribeVoice(voiceFileId);
+                if (!transcriptionResult) {
                     await this.bot?.sendMessage(chatId, '❌ 语音识别失败，请重试', undefined, undefined, topicId);
                     return;
                 }
-                text = transcribed;
-                debugLog('[MessageBridge] Voice transcribed:', text);
-                // Add hint that this was a voice message
-                text = `[Voice message transcription] ${text}`;
+                text = transcriptionResult.text;
+                voiceSpokenLanguage = transcriptionResult.language;
+                debugLog('[MessageBridge] Voice transcribed:', text, '| spoken language:', voiceSpokenLanguage);
+                // Add hint that this was a voice message, including detected language
+                const langTag = voiceSpokenLanguage ? ` | spoken_language: ${voiceSpokenLanguage}` : '';
+                text = `[Voice message transcription${langTag}] ${text}`;
             }
             // Get default model from settings
             const settingsRow = databaseService.getSettings();
@@ -967,7 +1106,17 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 // from persistent user text (the actual message content that should be stored).
                 // This prevents context snowballing where each stored message carries its own copy
                 // of RECENT CHAT HISTORY, PEOPLE PROFILES, etc., causing Request Entity Too Large errors.
-                const ephemeralContext = `${safeStr(platformHint)}${safeStr(groupChatContext)}${safeStr(groupRulesContext)}${safeStr(crossGroupContext)}${safeStr(senderProfileContext)}`;
+                // Build voice language routing hint when spoken language is detected.
+                // This prevents the LLM from defaulting to the transcript language
+                // (e.g. replying in English when the user spoke Chinese but STT returned English text).
+                let voiceLanguageHint = '';
+                if (isVoiceInput && voiceSpokenLanguage) {
+                    const langName = getLanguageName(voiceSpokenLanguage) || voiceSpokenLanguage;
+                    voiceLanguageHint = `\n\nVOICE LANGUAGE ROUTING (CRITICAL): The user sent a voice message. The STT engine detected the spoken language as ${langName} (${voiceSpokenLanguage}). You MUST reply in ${langName} regardless of what language the transcript text appears to be in. The transcript may have been translated or mis-recognized into a different language — trust the detected spoken language, not the transcript language.`;
+                    debugLog('[MessageBridge] Voice language hint injected:', voiceSpokenLanguage, langName);
+                }
+
+                const ephemeralContext = `${safeStr(platformHint)}${safeStr(groupChatContext)}${safeStr(groupRulesContext)}${safeStr(crossGroupContext)}${safeStr(senderProfileContext)}${voiceLanguageHint}`;
 
                 let userText = `${safeStr(text)}${linkContext}`;
                 // If user sent images, include file paths so AI can reference them for editing
@@ -2538,7 +2687,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
      * Tries OpenAI Whisper API first, then falls back to local Whisper
      * via IPC audio decoding (zero-dependency — no ffmpeg needed).
      */
-    private async transcribeVoice(fileId: string): Promise<string | null> {
+    private async transcribeVoice(fileId: string): Promise<TranscriptionResult | null> {
         try {
             // Download file from Telegram
             const fileUrl = await this.bot?.getFileUrl(fileId);
@@ -2575,12 +2724,14 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
     /**
      * Transcribe audio via OpenAI cloud Whisper API.
+     * Uses verbose_json to also retrieve the detected spoken language.
      */
-    private async transcribeVoiceCloud(audioBytes: Buffer, apiKey: string): Promise<string | null> {
+    private async transcribeVoiceCloud(audioBytes: Buffer, apiKey: string): Promise<TranscriptionResult | null> {
         try {
             const formData = new FormData();
             formData.append('file', new Blob([audioBytes], { type: 'audio/ogg' }), 'voice.ogg');
             formData.append('model', 'whisper-1');
+            formData.append('response_format', 'verbose_json');
 
             const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
                 method: 'POST',
@@ -2593,8 +2744,13 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 return null;
             }
 
-            const result = (await resp.json()) as { text: string };
-            return result.text || null;
+            const result = (await resp.json()) as { text: string; language?: string };
+            if (!result.text) return null;
+            // Whisper verbose_json returns full language names like "chinese", "english".
+            // Normalize to ISO 639-1 codes for consistency.
+            const spokenLang = result.language ? normalizeWhisperLanguage(result.language) : null;
+            debugLog('[MessageBridge] Cloud Whisper detected language:', result.language, '→', spokenLang);
+            return { text: result.text, language: spokenLang };
         } catch (err) {
             debugLog('[MessageBridge] Cloud Whisper error:', err instanceof Error ? err.message : err);
             return null;
@@ -2605,7 +2761,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
      * Decode OGG audio via Renderer's Web AudioContext (IPC round-trip),
      * then transcribe with local Whisper. Zero external dependencies.
      */
-    private async transcribeVoiceLocal(audioBytes: Buffer): Promise<string | null> {
+    private async transcribeVoiceLocal(audioBytes: Buffer): Promise<TranscriptionResult | null> {
         const mainWindow = BrowserWindow.getAllWindows()[0];
         if (!mainWindow || mainWindow.isDestroyed()) {
             debugLog('[MessageBridge] No renderer window available for audio decoding');
@@ -2615,25 +2771,31 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         const id = `tg-voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
         const pcmData = await new Promise<Float32Array | null>(resolve => {
-            const timeout = setTimeout(() => {
-                ipcMain.removeAllListeners('telegram-decode-audio-result');
-                debugLog('[MessageBridge] IPC audio decode timed out');
-                resolve(null);
-            }, 15000);
+            let settled = false;
 
-            ipcMain.once('telegram-decode-audio-result', (_event, result: { id: string; pcm: number[] | null; error?: string }) => {
+            const listener = (_event: unknown, result: { id: string; pcm: number[] | null; error?: string }) => {
+                if (result.id !== id) return; // not ours — skip, keep listening
+                ipcMain.removeListener('telegram-decode-audio-result', listener);
                 clearTimeout(timeout);
-                if (result.id !== id) {
-                    resolve(null);
-                    return;
-                }
+                if (settled) return;
+                settled = true;
                 if (!result.pcm) {
                     debugLog('[MessageBridge] Renderer audio decode failed:', result.error);
                     resolve(null);
                     return;
                 }
                 resolve(new Float32Array(result.pcm));
-            });
+            };
+
+            const timeout = setTimeout(() => {
+                ipcMain.removeListener('telegram-decode-audio-result', listener);
+                if (settled) return;
+                settled = true;
+                debugLog('[MessageBridge] IPC audio decode timed out');
+                resolve(null);
+            }, 15000);
+
+            ipcMain.on('telegram-decode-audio-result', listener);
 
             mainWindow.webContents.send('telegram-decode-audio', {
                 id,
@@ -2645,7 +2807,11 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
         debugLog('[MessageBridge] Got PCM from renderer, samples:', pcmData.length);
         const text = await whisperService.transcribe(pcmData, 16000);
-        return text || null;
+        if (!text) return null;
+        // Local Whisper does not reliably report language; return null so caller
+        // falls back to conversation-level language detection.
+        debugLog('[MessageBridge] Local Whisper transcribed:', text);
+        return { text, language: null };
     }
 
     /**
