@@ -50,7 +50,7 @@ jobs:
       - name: Run postmortem check
         id: check
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           # Run the check script and capture exit code
           set +e
@@ -75,7 +75,7 @@ jobs:
           if [[ "${{ steps.check.outputs.issues_found }}" == "true" ]]; then
             echo "⚠️ **Potential issues detected.** Please review the findings above." >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
-            echo "These are AI-analyzed warnings based on historical postmortem reports." >> $GITHUB_STEP_SUMMARY
+            echo "These are LLM-analyzed warnings based on historical postmortem reports." >> $GITHUB_STEP_SUMMARY
             echo "They may not be actual bugs - please evaluate each finding manually." >> $GITHUB_STEP_SUMMARY
           else
             echo "✅ **No potential issues detected.** Safe to proceed with release." >> $GITHUB_STEP_SUMMARY

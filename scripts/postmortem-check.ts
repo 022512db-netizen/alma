@@ -7,13 +7,13 @@
  * issues documented in existing postmortem reports.
  *
  * Usage:
- *   ANTHROPIC_API_KEY=xxx npx tsx scripts/postmortem-check.ts [base_ref] [head_ref]
+ *   OPENAI_API_KEY=xxx npx tsx scripts/postmortem-check.ts [base_ref] [head_ref]
  *
  * Example:
  *   npx tsx scripts/postmortem-check.ts v0.0.200 HEAD
  */
 
-import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -99,7 +99,7 @@ function loadPostmortems(): PostmortemSummary[] {
     return summaries;
 }
 
-async function analyzeWithClaude(
+async function analyzeWithLLM(
     commits: string[],
     commitDiffs: Map<string, string>,
     postmortems: PostmortemSummary[]
@@ -112,7 +112,7 @@ async function analyzeWithClaude(
         recommendation: string;
     }>;
 }> {
-    const client = new Anthropic();
+    const client = new OpenAI();
 
     const postmortemSummary = postmortems
         .map(
@@ -134,10 +134,9 @@ Files: ${pm.filesInvolved.join(', ')}
         })
         .join('\n---\n');
 
-    const response = await client.messages.create({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 4096,
-        messages: [
+    const response = await client.responses.create({
+        model: 'gpt-5.4',
+        input: [
             {
                 role: 'user',
                 content: `You are a code review expert. Analyze the following commits and check if any of them might trigger issues documented in the postmortem reports.
@@ -172,19 +171,16 @@ If no issues found, return {"hasIssues": false, "issues": []}`,
         ],
     });
 
-    const content = response.content[0];
-    if (content.type !== 'text') {
-        return { hasIssues: false, issues: [] };
-    }
+    const text = response.output_text || '';
 
     try {
         // Extract JSON from response
-        const jsonMatch = content.text.match(/\{[\s\S]*\}/);
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
             return JSON.parse(jsonMatch[0]);
         }
     } catch (e) {
-        console.error('Failed to parse Claude response:', e);
+        console.error('Failed to parse LLM response:', e);
     }
 
     return { hasIssues: false, issues: [] };
@@ -224,7 +220,7 @@ async function main() {
 
     // Dry run mode - skip API call
     if (dryRun) {
-        console.log('\n🔍 DRY RUN MODE - Skipping Claude API call');
+        console.log('\n🔍 DRY RUN MODE - Skipping OpenAI API call');
         console.log('\n📋 Would analyze these commits:');
         commits.slice(0, 10).forEach(c => console.log(`   ${c}`));
         if (commits.length > 10) {
@@ -240,15 +236,15 @@ async function main() {
     }
 
     // Check for API key
-    if (!process.env.ANTHROPIC_API_KEY) {
-        console.error('\n❌ ANTHROPIC_API_KEY environment variable is not set');
+    if (!process.env.OPENAI_API_KEY) {
+        console.error('\n❌ OPENAI_API_KEY environment variable is not set');
         console.error('   Use --dry-run to test without API call');
         process.exit(1);
     }
 
-    // Analyze with Claude
-    console.log('🤖 Analyzing with Claude...');
-    const result = await analyzeWithClaude(commits, commitDiffs, postmortems);
+    // Analyze with LLM
+    console.log('🤖 Analyzing with OpenAI...');
+    const result = await analyzeWithLLM(commits, commitDiffs, postmortems);
 
     if (result.hasIssues) {
         console.log('\n⚠️  POTENTIAL ISSUES FOUND:\n');
@@ -262,7 +258,7 @@ async function main() {
         console.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
         console.log(`\n❌ Found ${result.issues.length} potential issue(s). Please review before release.`);
 
-        // Output issues to a file for Claude Code CLI to use
+        // Output issues to a file for CI to use
         const issuesForFix = result.issues.map(issue => {
             const pm = postmortems.find(p => p.id === issue.postmortemId);
             return {

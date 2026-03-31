@@ -6,13 +6,13 @@
  * This script analyzes fix commits in a release and generates new postmortem reports.
  *
  * Usage:
- *   ANTHROPIC_API_KEY=xxx npx tsx scripts/postmortem-generate.ts [base_ref] [head_ref]
+ *   OPENAI_API_KEY=xxx npx tsx scripts/postmortem-generate.ts [base_ref] [head_ref]
  *
  * Example:
  *   npx tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205
  */
 
-import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -132,17 +132,16 @@ interface PostmortemCategoryRaw {
 }
 
 async function categorizeCommits(commits: CommitInfo[]): Promise<(PostmortemCategory & { titleEnglish: string })[]> {
-    const client = new Anthropic();
+    const client = new OpenAI();
 
     const commitsInfo = commits
         .slice(0, 50)
         .map(c => `[${c.shortHash}] ${c.message}\nDate: ${c.date}\nFiles: ${c.files.join(', ')}`)
         .join('\n\n---\n\n');
 
-    const response = await client.messages.create({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 4096,
-        messages: [
+    const response = await client.responses.create({
+        model: 'gpt-5.4',
+        input: [
             {
                 role: 'user',
                 content: `You are an expert at analyzing software fix commits and categorizing them into incident groups.
@@ -188,13 +187,10 @@ Only create categories with 2+ related commits. Single isolated fixes should be 
         ],
     });
 
-    const content = response.content[0];
-    if (content.type !== 'text') {
-        return [];
-    }
+    const text = response.output_text || '';
 
     try {
-        const jsonMatch = content.text.match(/\{[\s\S]*\}/);
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
             const parsed = JSON.parse(jsonMatch[0]);
             const commitMap = new Map(commits.map(c => [c.shortHash, c]));
@@ -214,7 +210,7 @@ Only create categories with 2+ related commits. Single isolated fixes should be 
 }
 
 async function generatePostmortem(category: PostmortemCategory & { titleEnglish: string }, id: number, samplePostmortem: string): Promise<string> {
-    const client = new Anthropic();
+    const client = new OpenAI();
 
     // Prepare detailed commit information with full diffs
     const commitsDetail = category.commits
@@ -240,10 +236,9 @@ ${c.fullDiff}
     // Create commit reference table
     const commitRefTable = category.commits.map(c => `| \`${c.shortHash}\` | ${c.message} |`).join('\n');
 
-    const response = await client.messages.create({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 16384,
-        messages: [
+    const response = await client.responses.create({
+        model: 'gpt-5.4',
+        input: [
             {
                 role: 'user',
                 content: `You are an expert at writing professional, detailed postmortem reports for software incidents.
@@ -371,12 +366,7 @@ Output ONLY the postmortem document, no additional commentary.`,
         ],
     });
 
-    const content = response.content[0];
-    if (content.type !== 'text') {
-        return '';
-    }
-
-    return content.text;
+    return response.output_text || '';
 }
 
 function updateReadme(newReports: Array<{ id: number; title: string; severity: string; count: number }>): void {
@@ -425,7 +415,7 @@ async function main() {
 
     // Dry run mode
     if (dryRun) {
-        console.log('\n🔍 DRY RUN MODE - Skipping Claude API call');
+        console.log('\n🔍 DRY RUN MODE - Skipping OpenAI API call');
         console.log('\n📋 Fix commits to analyze:');
         commits.slice(0, 10).forEach(c => console.log(`   [${c.hash}] ${c.message}`));
         if (commits.length > 10) {
@@ -437,14 +427,14 @@ async function main() {
     }
 
     // Check for API key
-    if (!process.env.ANTHROPIC_API_KEY) {
-        console.error('\n❌ ANTHROPIC_API_KEY environment variable is not set');
+    if (!process.env.OPENAI_API_KEY) {
+        console.error('\n❌ OPENAI_API_KEY environment variable is not set');
         console.error('   Use --dry-run to test without API call');
         process.exit(1);
     }
 
     // Categorize commits
-    console.log('🤖 Categorizing commits with Claude...');
+    console.log('🤖 Categorizing commits with OpenAI...');
     const categories = await categorizeCommits(commits);
     console.log(`📊 Found ${categories.length} incident categories`);
 
