@@ -231,7 +231,8 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                 message.type === 'subagent_message_added' ||
                 message.type === 'subagent_message_completed' ||
                 message.type === 'generation_completed' ||
-                message.type === 'generation_error'
+                message.type === 'generation_error' ||
+                message.type === 'error'
             ) {
                 void mutate();
             }

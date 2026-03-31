@@ -14336,17 +14336,11 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
 
                     console.log(`[Stream] Generation started for thread: ${threadId}`);
 
-                    // When a function_call_arguments.done arrives from the SSE stream,
-                    // the AI SDK may not immediately yield a UIMessage update.
-                    // Flush the current message state to the frontend so tools don't appear stuck.
-                    setOnFunctionCallDone(() => {
-                        if (messageStorageId && streamingDeltaTracker.hasMessage(uiMessageId)) {
-                            const msg = databaseService.getMessageById(messageStorageId);
-                            if (msg) {
-                                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(msg));
-                            }
-                        }
-                    });
+                    // NOTE: We no longer broadcast message_updated from onFunctionCallDone.
+                    // The delta streaming path (message_delta) already handles tool part updates.
+                    // Broadcasting message_updated here read from the throttled DB (~1s writes),
+                    // producing stale snapshots that overwrote delta-accumulated state in the
+                    // frontend, causing tool calls to vanish mid-stream.
 
                     // Keep inactivity timer alive when raw SSE data is flowing.
                     // readUIMessageStream may not yield for long periods (buffering tool args),

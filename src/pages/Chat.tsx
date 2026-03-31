@@ -670,10 +670,6 @@ export function Chat({
                 | undefined;
             const hasPendingState = pendingState && pendingState.threadId === threadId;
 
-            // Load reasoningEffort from persisted thread data if available, otherwise use session state
-            const persistedEffort = isCurrentThreadSynced ? (currentThread?.reasoningEffort as ReasoningEffort | undefined) : undefined;
-            setReasoningEffort(persistedEffort ?? state.reasoningEffort ?? 'medium');
-
             // Load tools from persisted thread data if available, otherwise use session state
             const persistedTools = isCurrentThreadSynced ? currentThread?.tools : undefined;
             const persistedToolsCompactView = isCurrentThreadSynced ? currentThread?.toolsCompactView : undefined;
@@ -682,6 +678,9 @@ export function Chat({
             // This prevents refetch-triggered currentThread updates from resetting localIsLoading
             // while user is in the middle of sending a message
             if (isThreadSwitch) {
+                // Load reasoningEffort from session state on thread switch
+                // (persisted effort from currentThread will be applied by a separate ref-guarded effect)
+                setReasoningEffort(state.reasoningEffort ?? 'medium');
                 setInput(state.input);
                 syncSlashSelectedSkillsFromInput(state.input);
                 // Use server-side isGenerating state only if currentThread matches the new threadId
@@ -749,7 +748,6 @@ export function Chat({
         getThreadState,
         saveThreadState,
         currentThread?.id,
-        currentThread?.reasoningEffort,
         currentThread?.tools,
         currentThread?.toolsCompactView,
         currentThread?.isGenerating,
@@ -757,6 +755,8 @@ export function Chat({
         syncSlashSelectedSkillsFromInput,
     ]);
 
+    // Track if we've already applied persisted reasoning effort / tools for this thread
+    const appliedPersistedReasoningForThreadRef = useRef<string | null>(null);
     // Track if we've already applied persisted tools for this thread to avoid re-applying on every currentThread update
     const appliedPersistedToolsForThreadRef = useRef<string | null>(null);
 
@@ -783,10 +783,25 @@ export function Chat({
         }
     }, [threadId, currentThread?.id, currentThread?.tools, currentThread?.toolsCompactView, saveThreadState]);
 
-    // Reset appliedPersistedToolsForThreadRef when switching to a new thread
+    // Separate effect to apply persisted reasoning effort when currentThread loads for the first time
+    useEffect(() => {
+        if (threadId && currentThread?.id === threadId && appliedPersistedReasoningForThreadRef.current !== threadId) {
+            const persistedEffort = currentThread?.reasoningEffort as ReasoningEffort | undefined;
+            if (persistedEffort !== undefined && persistedEffort !== null) {
+                appliedPersistedReasoningForThreadRef.current = threadId;
+                setReasoningEffort(persistedEffort);
+                saveThreadState(threadId, { reasoningEffort: persistedEffort });
+            }
+        }
+    }, [threadId, currentThread?.id, currentThread?.reasoningEffort, saveThreadState]);
+
+    // Reset ref guards when switching to a new thread
     useEffect(() => {
         if (threadId !== appliedPersistedToolsForThreadRef.current) {
             appliedPersistedToolsForThreadRef.current = null;
+        }
+        if (threadId !== appliedPersistedReasoningForThreadRef.current) {
+            appliedPersistedReasoningForThreadRef.current = null;
         }
     }, [threadId]);
 
@@ -1260,7 +1275,9 @@ export function Chat({
     const handleReasoningEffortChange = useCallback(
         (effort: ReasoningEffort) => {
             setReasoningEffort(effort);
+            // Mark as applied so the persisted-effort effect won't override this user choice
             if (threadId) {
+                appliedPersistedReasoningForThreadRef.current = threadId;
                 saveThreadState(threadId, { reasoningEffort: effort });
                 // Persist to database
                 chatThreadManager.updateThread(threadId, { reasoningEffort: effort });
@@ -1407,7 +1424,7 @@ export function Chat({
                     setMemoryRetrievalMessage(null);
                 }
                 // Don't clear retryingMessageId here - let it clear when message is no longer in the list
-            } else if (message.type === 'generation_error') {
+            } else if (message.type === 'generation_error' || message.type === 'error') {
                 const errorData = message.data as { threadId?: string; error: string };
                 // Always update threadStates for any thread's generation error
                 if (errorData.threadId) {

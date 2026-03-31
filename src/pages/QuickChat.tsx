@@ -378,7 +378,7 @@ export function QuickChat() {
                 return;
             }
 
-            if (message.type === 'generation_error') {
+            if (message.type === 'generation_error' || message.type === 'error') {
                 const errorData = message.data as { threadId?: string; error: string };
                 if (errorData.threadId && errorData.threadId !== threadId) {
                     return;

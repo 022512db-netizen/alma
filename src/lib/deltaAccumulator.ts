@@ -178,8 +178,13 @@ class DeltaAccumulatorClass {
         if (acc) {
             const accTextLen = this.getTextContentLength(acc.message);
             const syncTextLen = this.getTextContentLength(message);
+            const accPartsCount = (acc.message.message.parts || []).length;
+            const syncPartsCount = (message.message.parts || []).length;
 
-            if (accTextLen > syncTextLen && acc.lastSeq > 0) {
+            // During active streaming (lastSeq > 0), the accumulated state may be ahead of
+            // the throttled DB snapshot. Preserve accumulated state if it has more text content
+            // or more parts (e.g., tool parts added via deltas but not yet written to DB).
+            if (acc.lastSeq > 0 && (accTextLen > syncTextLen || accPartsCount > syncPartsCount)) {
                 // Accumulated state is ahead — don't overwrite text content.
                 // Merge metadata and structural changes only.
                 acc.message = {

@@ -111,9 +111,9 @@ export function TypingIndicator({
         <div className={cn('flex items-start justify-start', className)}>
             <div className="flex flex-col gap-1 max-w-[80%] px-4 py-4">
                 <div className="flex items-center gap-2">
-                    <span className="text-sm text-muted-foreground flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground flex items-center gap-2 whitespace-nowrap overflow-hidden">
                         <span
-                            className="fleeting highlight"
+                            className="fleeting highlight truncate"
                             style={{
                                 animationDuration: '1.6s',
                             }}
@@ -123,7 +123,7 @@ export function TypingIndicator({
                         {showMemoriesCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="inline-flex items-center gap-1 text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground">
+                                    <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground">
                                         <Brain className="size-3" />
                                         {t('chat.memory.retrievedCount', { count: retrievedMemories!.length })}
                                     </span>
@@ -145,7 +145,7 @@ export function TypingIndicator({
                         {showToolsCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="inline-flex items-center gap-1 text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground">
+                                    <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground">
                                         <Wrench className="size-3" />
                                         {t('chat.tools.selectedCount', { count: selectedTools.length })}
                                     </span>
@@ -165,7 +165,7 @@ export function TypingIndicator({
                         {showSkillsCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="inline-flex items-center gap-1 text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground">
+                                    <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground">
                                         <Wand2 className="size-3" />
                                         {t('chat.skills.selectedCount', { count: selectedSkills!.length })}
                                     </span>
@@ -185,7 +185,7 @@ export function TypingIndicator({
                         {compactionInfo && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="inline-flex items-center gap-1 text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground">
+                                    <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground/70 cursor-help transition-colors hover:text-muted-foreground">
                                         <Sparkles className="size-3" />
                                         {t('chat.autoCompact.compacted', { count: compactionInfo.compactedCount })}
                                     </span>

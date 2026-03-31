@@ -80,6 +80,7 @@ export interface BroadcastMessage {
         | 'message_deleted'
         | 'message_rollback'
         | 'generation_error'
+        | 'error'
         | 'generation_completed'
         | 'tool_analysis_progress'
         | 'skill_analysis_progress'

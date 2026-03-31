@@ -1795,37 +1795,41 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                 const firstReasoningGroupIndex = groupedParts!.findIndex(g => g.type === 'reasoning-with-images');
                                 const isFirstReasoningGroup = groupIndex === firstReasoningGroupIndex;
                                 const showToolsMemories = isFirstReasoningGroup && isOriginalFirstPartReasoning;
+                                const reasoningIsStreaming = reasoningPart.state === 'streaming' && isStreaming;
+                                // Show streaming cursor after completed reasoning when it's the last group
+                                const showCursorAfterReasoning = isStreaming && isLastGroup && !reasoningIsStreaming && message.message.role === 'assistant';
 
                                 return (
-                                    <Reasoning
-                                        key={`${message.id}-${startIndex}`}
-                                        isStreaming={reasoningPart.state === 'streaming' && isStreaming}
-                                        duration={message.metadata.reasoningDuration}
-                                        autoSelectedTools={showToolsMemories ? autoSelectedTools : undefined}
-                                        autoSelectedSkills={showToolsMemories ? autoSelectedSkills : undefined}
-                                        memories={showToolsMemories ? displayMemories : undefined}
-                                    >
-                                        <ReasoningTrigger />
-                                        <ReasoningContent className="border-l-2 border-gray-300 pl-4" rawContent={hasImages}>
-                                            {hasImages ? (
-                                                <>
-                                                    <Response className="grid gap-2">{reasoningPart.text}</Response>
-                                                    {imageParts.map((imgPart, imgIdx) => (
-                                                        <OptimizedImage
-                                                            key={`${message.id}-${startIndex}-img-${imgIdx}`}
-                                                            src={imgPart.url}
-                                                            alt="Thinking image"
-                                                            className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
-                                                            onClick={() => openImageInLightbox(imgPart.url, imgPart.filename)}
-                                                            onContextMenu={event => handleImageContextMenu(event, imgPart.url, imgPart.filename)}
-                                                        />
-                                                    ))}
-                                                </>
-                                            ) : (
-                                                reasoningPart.text
-                                            )}
-                                        </ReasoningContent>
-                                    </Reasoning>
+                                    <div key={`${message.id}-${startIndex}`} className={showCursorAfterReasoning ? 'with-streaming-cursor' : undefined}>
+                                        <Reasoning
+                                            isStreaming={reasoningIsStreaming}
+                                            duration={message.metadata.reasoningDuration}
+                                            autoSelectedTools={showToolsMemories ? autoSelectedTools : undefined}
+                                            autoSelectedSkills={showToolsMemories ? autoSelectedSkills : undefined}
+                                            memories={showToolsMemories ? displayMemories : undefined}
+                                        >
+                                            <ReasoningTrigger />
+                                            <ReasoningContent className="border-l-2 border-gray-300 pl-4" rawContent={hasImages}>
+                                                {hasImages ? (
+                                                    <>
+                                                        <Response className="grid gap-2">{reasoningPart.text}</Response>
+                                                        {imageParts.map((imgPart, imgIdx) => (
+                                                            <OptimizedImage
+                                                                key={`${message.id}-${startIndex}-img-${imgIdx}`}
+                                                                src={imgPart.url}
+                                                                alt="Thinking image"
+                                                                className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
+                                                                onClick={() => openImageInLightbox(imgPart.url, imgPart.filename)}
+                                                                onContextMenu={event => handleImageContextMenu(event, imgPart.url, imgPart.filename)}
+                                                            />
+                                                        ))}
+                                                    </>
+                                                ) : (
+                                                    reasoningPart.text
+                                                )}
+                                            </ReasoningContent>
+                                        </Reasoning>
+                                    </div>
                                 );
                             }
 

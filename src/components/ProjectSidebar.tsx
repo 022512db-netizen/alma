@@ -685,13 +685,26 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 const thread = await chatThreadManager.createThread();
                 if (workspaceId) {
                     await chatThreadManager.updateThread(thread.id, { workspaceId });
+                    thread.workspaceId = workspaceId;
                 }
+                // Optimistically update SWR cache so the new thread appears instantly
+                await mutate(
+                    (currentThreads: ChatThread[] | undefined) => {
+                        if (!currentThreads) return [thread];
+                        return [thread, ...currentThreads];
+                    },
+                    { revalidate: false }
+                );
                 navigate(`/chat/${thread.id}`);
+                // Trigger highlight animation after navigation completes and new components mount
+                setTimeout(() => {
+                    chatThreadManager.focusThread(thread.id);
+                }, 100);
             } catch (error) {
                 console.error('Failed to create thread:', error);
             }
         },
-        [navigate, collapsedProjects, settings?.ui, updateSettings]
+        [navigate, collapsedProjects, settings?.ui, updateSettings, mutate]
     );
 
     const workspaceById = useMemo(() => {

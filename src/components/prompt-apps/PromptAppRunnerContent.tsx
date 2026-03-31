@@ -307,7 +307,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                 if (!threadData.isGenerating) {
                     setIsGenerating(false);
                 }
-            } else if (message.type === 'generation_error') {
+            } else if (message.type === 'generation_error' || message.type === 'error') {
                 const errorData = message.data as { threadId?: string; error: string };
                 // Ignore AbortError when user clicks stop
                 if (errorData.error?.includes('aborted') || errorData.error?.includes('AbortError')) {
