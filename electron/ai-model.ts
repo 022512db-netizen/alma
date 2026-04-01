@@ -98,7 +98,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const copilot = createOpenAI({
                 name: 'github-copilot',
                 apiKey: copilotToken.token,
-                baseURL: 'https://api.githubcopilot.com',
+                baseURL: provider.baseURL || 'https://api.githubcopilot.com',
                 headers: COPILOT_REQUEST_HEADERS,
                 fetch: openaiNetworkFetch,
             });

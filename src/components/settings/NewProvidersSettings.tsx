@@ -2463,6 +2463,20 @@ export function NewProvidersSettings() {
                                                         </div>
                                                     )}
 
+                                                    {predefinedProvider.type === 'copilot' && (
+                                                        <div>
+                                                            <label className="block text-sm font-medium mb-2">API Proxy Endpoint (Optional)</label>
+                                                            <DebouncedInput
+                                                                value={provider.baseURL || ''}
+                                                                onChange={value => handleBaseURLChange(provider.id, value)}
+                                                                placeholder="https://api.githubcopilot.com"
+                                                            />
+                                                            <p className="text-xs text-muted-foreground mt-1">
+                                                                For inference requests only. Leave empty to use the default GitHub Copilot endpoint.
+                                                            </p>
+                                                        </div>
+                                                    )}
+
                                                     {(predefinedProvider.type === 'openai' ||
                                                         predefinedProvider.type === 'anthropic' ||
                                                         predefinedProvider.type === 'google') && (

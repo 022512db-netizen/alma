@@ -91,6 +91,7 @@ import {
     wrapFetchWithOpenAIStreamFix,
     onSSEDebugEvent,
     emitDebugDelta,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     emitDebugPartsSnapshot,
     emitSSEDebug,
     setOnFunctionCallDone,
@@ -5983,7 +5984,7 @@ export class APIServer {
                 const copilot = createOpenAI({
                     name: 'github-copilot',
                     apiKey: copilotToken.token,
-                    baseURL: 'https://api.githubcopilot.com',
+                    baseURL: provider.baseURL || 'https://api.githubcopilot.com',
                     headers: COPILOT_REQUEST_HEADERS,
                     fetch: openaiNetworkFetch,
                 });
@@ -6336,7 +6337,7 @@ export class APIServer {
                                     baseURL = linkedProvider.baseURL || 'https://api.moonshot.cn/v1';
                                     break;
                                 case 'copilot':
-                                    baseURL = 'https://api.githubcopilot.com';
+                                    baseURL = linkedProvider.baseURL || 'https://api.githubcopilot.com';
                                     break;
                                 case 'custom':
                                     // Custom providers must have baseURL configured
@@ -7148,7 +7149,7 @@ export class APIServer {
                     baseUrl = provider.baseURL || 'https://api.moonshot.cn/v1';
                     break;
                 case 'copilot':
-                    baseUrl = 'https://api.githubcopilot.com';
+                    baseUrl = provider.baseURL || 'https://api.githubcopilot.com';
                     break;
                 case 'custom':
                     baseUrl = provider.baseURL || '';
@@ -9918,7 +9919,7 @@ export class APIServer {
                 });
             } else if (path === '/ws/debug-sse') {
                 // Debug SSE WebSocket — streams raw SSE events from LLM API to debug UI
-                const cleanup = onSSEDebugEvent((event) => {
+                const cleanup = onSSEDebugEvent(event => {
                     if (ws.readyState === ws.OPEN) {
                         ws.send(JSON.stringify(event));
                     }
@@ -14441,18 +14442,27 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                                     // Log every empty-delta iteration — the key diagnostic for "loop runs but no deltas"
                                     if (streamLoopIterationCount % 50 === 0) {
                                         // Full parts snapshot with types, states, toolCallIds and input key lengths
-                                        const snapshot = (uiMessage.parts || []).map((p: any, i: number) => {
-                                            const base = `[${i}]${p.type || '?'}(${p.state || '-'})`;
-                                            if (p.toolCallId) {
-                                                const inputKeys = p.input ? Object.keys(p.input).map(k => `${k}:${typeof p.input[k] === 'string' ? p.input[k].length : typeof p.input[k]}`).join(',') : '';
-                                                return `${base}tc=…${p.toolCallId.slice(-8)}{${inputKeys}}`;
-                                            }
-                                            if (p.type === 'text' || p.type === 'reasoning') {
-                                                return `${base}len=${(p.text || '').length}`;
-                                            }
-                                            return base;
-                                        }).join(' ');
-                                        emitSSEDebug(`LOOP_NO_DELTA iter=${streamLoopIterationCount} parts=${(uiMessage.parts || []).length} gap=${_yieldGapMs.toFixed(0)}ms\n  ${snapshot}`, 'delta');
+                                        const snapshot = (uiMessage.parts || [])
+                                            .map((p: any, i: number) => {
+                                                const base = `[${i}]${p.type || '?'}(${p.state || '-'})`;
+                                                if (p.toolCallId) {
+                                                    const inputKeys = p.input
+                                                        ? Object.keys(p.input)
+                                                              .map(k => `${k}:${typeof p.input[k] === 'string' ? p.input[k].length : typeof p.input[k]}`)
+                                                              .join(',')
+                                                        : '';
+                                                    return `${base}tc=…${p.toolCallId.slice(-8)}{${inputKeys}}`;
+                                                }
+                                                if (p.type === 'text' || p.type === 'reasoning') {
+                                                    return `${base}len=${(p.text || '').length}`;
+                                                }
+                                                return base;
+                                            })
+                                            .join(' ');
+                                        emitSSEDebug(
+                                            `LOOP_NO_DELTA iter=${streamLoopIterationCount} parts=${(uiMessage.parts || []).length} gap=${_yieldGapMs.toFixed(0)}ms\n  ${snapshot}`,
+                                            'delta'
+                                        );
                                     }
                                 }
                             }
@@ -14466,7 +14476,10 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                             const partsLen = uiMessage.parts?.length ?? 0;
                             const lastPart = uiMessage.parts?.[partsLen - 1] as any;
                             const lastPartInfo = lastPart ? `${lastPart.type}(${lastPart.state || '-'})` : 'none';
-                            emitSSEDebug(`LOOP iter=${streamLoopIterationCount} parts=${partsLen} last=${lastPartInfo} gap=${_yieldGapMs.toFixed(0)}ms`, 'delta');
+                            emitSSEDebug(
+                                `LOOP iter=${streamLoopIterationCount} parts=${partsLen} last=${lastPartInfo} gap=${_yieldGapMs.toFixed(0)}ms`,
+                                'delta'
+                            );
                         }
 
                         const _broadcastDoneTs = performance.now();
@@ -15247,14 +15260,14 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 } // End of attemptCompletionRetryLoop while loop
             } catch (error) {
                 console.error('Chat generation error:', error);
-                emitSSEDebug(`GENERATION_ERROR: ${error instanceof Error ? error.message : String(error)}\n${error instanceof Error ? error.stack || '' : ''}`, 'delta');
+                emitSSEDebug(
+                    `GENERATION_ERROR: ${error instanceof Error ? error.message : String(error)}\n${error instanceof Error ? error.stack || '' : ''}`,
+                    'delta'
+                );
 
                 // Fix stuck tool states before any re-throws so tools don't show "Pending" forever.
                 // stopGeneration() handles user-initiated stops, but timeouts/errors are not covered.
-                const stuckToolErrorText =
-                    error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT'
-                        ? 'Stream timed out'
-                        : 'Generation failed';
+                const stuckToolErrorText = error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT' ? 'Stream timed out' : 'Generation failed';
                 this.fixMessageStuckToolStates(messageStorageId, stuckToolErrorText);
 
                 // Re-throw LLM_EMPTY_STREAM and STREAM_INACTIVITY_TIMEOUT immediately
@@ -20446,6 +20459,7 @@ ${result.logs}
             const workspacePath = req.query.workspacePath as string | undefined;
             // Always reload skills fresh from disk
             await skillsManager.loadSkills(workspacePath);
+            // eslint-disable-next-line @typescript-eslint/no-unused-vars
             const skills = skillsManager.getAllSkills().map(({ content, fullContent, ...meta }) => meta);
             res.json({ skills });
         } catch (error) {
@@ -20523,6 +20537,7 @@ ${result.logs}
         try {
             const { workspacePath } = req.body as { workspacePath?: string };
             const rawSkills = await skillsManager.refresh(workspacePath);
+            // eslint-disable-next-line @typescript-eslint/no-unused-vars
             const skills = rawSkills.map(({ content, fullContent, ...meta }: any) => meta);
 
             // Broadcast skills refresh to all connected clients
