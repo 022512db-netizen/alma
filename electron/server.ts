@@ -5087,6 +5087,19 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'kimi-coding-plan': {
+                    // Kimi Coding Plan models are statically defined (same as opencode's models.dev registry)
+                    // The Anthropic-compatible API does not expose a /models endpoint
+                    const kimiModels = ['kimi-k2-thinking', 'k2p5'];
+                    modelsWithCapabilities = await Promise.all(
+                        kimiModels.map(async id => ({
+                            id,
+                            name: id,
+                            capabilities: await getModelCapabilitiesForApi(id, 'moonshot'),
+                        }))
+                    );
+                    break;
+                }
                 case 'copilot': {
                     // GitHub Copilot - dynamically fetch models from API (use provider's linked account if set)
                     const copilotModels = await copilotService.getModels(provider.copilotAccountId ?? undefined);
@@ -5379,6 +5392,14 @@ export class APIServer {
                                         };
                                         break;
                                     }
+                                    case 'kimi-coding-plan':
+                                        // Kimi Coding Plan uses Anthropic-compatible models endpoint
+                                        modelsApiURL = (linkedProvider.baseURL || 'https://api.kimi.com/coding/v1') + '/models';
+                                        headers = {
+                                            'x-api-key': linkedProvider.apiKey,
+                                            'anthropic-version': '2023-06-01',
+                                        };
+                                        break;
                                     case 'aihubmix':
                                         // AiHubMix uses OpenAI-compatible API for model listing
                                         modelsApiURL = (linkedProvider.baseURL || 'https://aihubmix.com/v1') + '/models';
@@ -6122,6 +6143,21 @@ export class APIServer {
                 model = zai(modelId);
                 break;
             }
+            case 'kimi-coding-plan': {
+                // Kimi Coding Plan uses Anthropic-compatible API
+                const kimiBaseURL = provider.baseURL || 'https://api.kimi.com/coding/v1';
+                console.log(`[Kimi Coding Plan] Using baseURL: ${kimiBaseURL}, model: ${modelId}`);
+                const kimi = createAnthropic({
+                    apiKey: provider.apiKey,
+                    baseURL: kimiBaseURL,
+                    fetch: openaiNetworkFetch,
+                    headers: {
+                        'anthropic-beta': 'interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
+                    },
+                });
+                model = kimi(modelId);
+                break;
+            }
             case 'cloudflare-ai-gateway': {
                 const cfGatewayUrl = provider.baseURL?.toLowerCase() || '';
                 if (cfGatewayUrl.includes('/anthropic')) {
@@ -6267,6 +6303,10 @@ export class APIServer {
                                     baseURL = isChina ? 'https://api.moonshot.cn/anthropic' : 'https://api.moonshot.ai/anthropic';
                                     break;
                                 }
+                                case 'kimi-coding-plan':
+                                    // Kimi Coding Plan is natively Anthropic-compatible
+                                    baseURL = linkedProvider.baseURL || 'https://api.kimi.com/coding/v1';
+                                    break;
                                 case 'aihubmix':
                                 case 'openai':
                                 case 'deepseek':
@@ -6283,7 +6323,7 @@ export class APIServer {
 
                             // Determine if we need model mapping and if using OpenAI-compatible proxy
                             const isOpenAICompatible = ['openai', 'deepseek', 'azure', 'custom', 'aihubmix', 'zai-coding-plan'].includes(linkedProvider.type);
-                            const needsModelMapping = linkedProvider.type !== 'anthropic';
+                            const needsModelMapping = linkedProvider.type !== 'anthropic' && linkedProvider.type !== 'kimi-coding-plan';
                             const modelMapping = provider.acpModelMapping;
 
                             // For OpenAI-compatible providers using our proxy, store linkedProviderId for model mapping
@@ -7308,6 +7348,9 @@ export class APIServer {
                     break;
                 case 'zai-coding-plan':
                     baseUrl = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
+                    break;
+                case 'kimi-coding-plan':
+                    baseUrl = provider.baseURL || 'https://api.kimi.com/coding/v1';
                     break;
                 case 'copilot':
                     baseUrl = provider.baseURL || 'https://api.githubcopilot.com';
@@ -13561,7 +13604,7 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                 }
 
                 // Anthropic provider options (extended thinking) - skip for plugin providers
-                if (provider?.type === 'anthropic' && modelSupportsReasoning && reasoningEnabled) {
+                if ((provider?.type === 'anthropic' || provider?.type === 'kimi-coding-plan') && modelSupportsReasoning && reasoningEnabled) {
                     providerOptions.anthropic = {
                         thinking: {
                             type: 'enabled',

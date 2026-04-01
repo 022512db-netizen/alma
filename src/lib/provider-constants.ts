@@ -20,6 +20,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'acp',
     'claude-subscription',
     'zai-coding-plan',
+    'kimi-coding-plan',
     'cloudflare-ai-gateway',
     'ollama',
 ] as const;

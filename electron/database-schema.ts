@@ -37,6 +37,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'acp',
     'claude-subscription',
     'zai-coding-plan',
+    'kimi-coding-plan',
     'cloudflare-ai-gateway',
     'ollama',
 ] as const;
@@ -377,6 +378,7 @@ export const missionSprints = sqliteTable('mission_sprints', {
     sprintNumber: integer('sprint_number').notNull(),
     title: text('title').notNull(),
     description: text('description').notNull(),
+    agentId: text('agent_id'),
     status: text('status').$type<SprintStatus>().notNull().default('pending'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
@@ -474,6 +476,7 @@ export const providers = sqliteTable('providers', {
             'acp',
             'claude-subscription',
             'zai-coding-plan',
+            'kimi-coding-plan',
             'cloudflare-ai-gateway',
             'ollama',
         ],

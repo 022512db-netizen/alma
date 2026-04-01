@@ -201,6 +201,19 @@ export async function getAIModel(provider: Provider, modelId: string) {
             });
             return zai(modelId);
         }
+        case 'kimi-coding-plan': {
+            // Kimi Coding Plan uses Anthropic-compatible API
+            const kimiBaseURL = provider.baseURL || 'https://api.kimi.com/coding/v1';
+            const kimi = createAnthropic({
+                apiKey: provider.apiKey,
+                baseURL: kimiBaseURL,
+                fetch: openaiNetworkFetch,
+                headers: {
+                    'anthropic-beta': 'interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
+                },
+            });
+            return kimi(modelId);
+        }
         case 'ollama': {
             const ollamaBaseURL = provider.baseURL || 'http://localhost:11434/v1';
             const ollama = createOpenAICompatible({

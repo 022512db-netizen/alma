@@ -157,6 +157,10 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
                     baseURL = isChina ? 'https://api.moonshot.cn/anthropic' : 'https://api.moonshot.ai/anthropic';
                     break;
                 }
+                case 'kimi-coding-plan':
+                    // Kimi Coding Plan is natively Anthropic-compatible
+                    baseURL = linkedProvider.baseURL || 'https://api.kimi.com/coding/v1';
+                    break;
                 case 'aihubmix':
                 case 'openai':
                 case 'deepseek':
@@ -172,7 +176,7 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
             }
 
             const isOpenAICompatible = ['openai', 'deepseek', 'azure', 'custom', 'aihubmix', 'zai-coding-plan'].includes(linkedProvider.type);
-            const needsModelMapping = linkedProvider.type !== 'anthropic';
+            const needsModelMapping = linkedProvider.type !== 'anthropic' && linkedProvider.type !== 'kimi-coding-plan';
             const modelMapping = provider.acpModelMapping;
 
             if (isOpenAICompatible) {

@@ -29,7 +29,8 @@ export interface ModelWithProvider {
         | 'moonshot'
         | 'custom'
         | 'acp'
-        | 'zai-coding-plan';
+        | 'zai-coding-plan'
+        | 'kimi-coding-plan';
     id: string;
     name: string;
     capabilities?: ModelCapabilities;
@@ -99,6 +100,7 @@ export interface ProviderConfig {
         | 'acp'
         | 'claude-subscription'
         | 'zai-coding-plan'
+        | 'kimi-coding-plan'
         | 'cloudflare-ai-gateway'
         | 'ollama'
         | 'plugin';

@@ -123,7 +123,7 @@ Create a new provider.
 }
 \`\`\`
 
-**Provider Types:** openai, anthropic, google, aihubmix, openrouter, deepseek, copilot, azure, moonshot, custom, acp, claude-subscription, zai-coding-plan
+**Provider Types:** openai, anthropic, google, aihubmix, openrouter, deepseek, copilot, azure, moonshot, custom, acp, claude-subscription, zai-coding-plan, kimi-coding-plan
 
 **Response:** Created \`Provider\` object (HTTP 201)
 
@@ -474,7 +474,7 @@ interface Provider {
   name: string;
   type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' |
         'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom' | 'acp' |
-        'claude-subscription' | 'zai-coding-plan';
+        'claude-subscription' | 'zai-coding-plan' | 'kimi-coding-plan';
   models: StoredProviderModel[];           // Enabled models
   availableModels: StoredProviderModel[];  // All available models
   apiKey: string;                          // Encrypted, do not expose

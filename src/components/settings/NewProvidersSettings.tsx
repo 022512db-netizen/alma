@@ -379,6 +379,14 @@ const PREDEFINED_PROVIDERS = [
         models: ['glm-4.7', 'glm-4.6', 'glm-4.5'],
     },
     {
+        id: 'kimi-coding-plan',
+        name: 'Kimi Coding Plan',
+        type: 'kimi-coding-plan' as const,
+        description: 'Kimi For Coding - Anthropic-compatible API with K2 models',
+        baseURL: 'https://api.kimi.com/coding/v1',
+        models: ['kimi-k2-thinking', 'k2p5'],
+    },
+    {
         id: 'openrouter',
         name: 'OpenRouter',
         type: 'openrouter' as const,
@@ -482,6 +490,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
     azure: { url: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI', label: 'Azure OpenAI Portal' },
     'zai-coding-plan': { url: 'https://z.ai/manage-apikey/apikey-list', label: 'Z.AI API Keys' },
+    'kimi-coding-plan': { url: 'https://www.kimi.com/code/console', label: 'Kimi Coding Plan Console' },
     'cloudflare-ai-gateway': { url: 'https://dash.cloudflare.com/?to=/:account/ai/ai-gateway/general', label: 'Cloudflare AI Gateway' },
 };
 
@@ -979,6 +988,7 @@ export function NewProvidersSettings() {
                         'deepseek',
                         'azure',
                         'zai-coding-plan',
+                        'kimi-coding-plan',
                         'custom',
                         'cloudflare-ai-gateway',
                     ].includes(p.type) &&
@@ -1643,6 +1653,7 @@ export function NewProvidersSettings() {
             | 'acp'
             | 'claude-subscription'
             | 'zai-coding-plan'
+            | 'kimi-coding-plan'
             | 'cloudflare-ai-gateway'
             | 'ollama';
         baseURL: string;
@@ -2589,6 +2600,20 @@ export function NewProvidersSettings() {
                                                             />
                                                             <p className="text-xs text-muted-foreground mt-1">
                                                                 Z.AI Coding Plan endpoint (default: https://api.z.ai/api/coding/paas/v4)
+                                                            </p>
+                                                        </div>
+                                                    )}
+
+                                                    {predefinedProvider.type === 'kimi-coding-plan' && (
+                                                        <div>
+                                                            <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                            <DebouncedInput
+                                                                value={provider.baseURL || ''}
+                                                                onChange={value => handleBaseURLChange(provider.id, value)}
+                                                                placeholder="https://api.kimi.com/coding/v1"
+                                                            />
+                                                            <p className="text-xs text-muted-foreground mt-1">
+                                                                Kimi Coding Plan endpoint (default: https://api.kimi.com/coding/v1)
                                                             </p>
                                                         </div>
                                                     )}
