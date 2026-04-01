@@ -159,6 +159,7 @@ export const VirtualizedMessageList = memo(
             const hasInitialScrolledRef = useRef(false);
             const [isScrolling, setIsScrolling] = useState(false);
             const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+            const isPointerDownRef = useRef(false);
 
             // Keep ref in sync with state
             useEffect(() => {
@@ -318,7 +319,7 @@ export const VirtualizedMessageList = memo(
 
                 const tick = () => {
                     const vlist = virtuaRef.current;
-                    if (vlist && isAtBottomRef.current) {
+                    if (vlist && isAtBottomRef.current && !isPointerDownRef.current) {
                         const currentScrollSize = vlist.scrollSize;
                         if (currentScrollSize > lastScrollSize) {
                             logScrollEvent(
@@ -487,6 +488,14 @@ export const VirtualizedMessageList = memo(
                 }
             }, []);
 
+            // Suspend auto-scroll while user is pointer-dragging (fixes #208)
+            const handlePointerDown = useCallback(() => {
+                isPointerDownRef.current = true;
+            }, []);
+            const handlePointerUp = useCallback(() => {
+                isPointerDownRef.current = false;
+            }, []);
+
             // Render a single message item
             const renderMessage = useCallback(
                 (message: ChatMessage, index: number) => {
@@ -572,7 +581,13 @@ export const VirtualizedMessageList = memo(
             }
 
             return (
-                <div style={{ height: '100%' }}>
+                <div
+                    style={{ height: '100%' }}
+                    onPointerDown={handlePointerDown}
+                    onPointerUp={handlePointerUp}
+                    onPointerLeave={handlePointerUp}
+                    onPointerCancel={handlePointerUp}
+                >
                     <VList
                         ref={virtuaRef}
                         className={className}

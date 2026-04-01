@@ -832,7 +832,10 @@ async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, option
         tool_choice: convertToolChoice(body.tool_choice),
     });
 
-    const choice = response.choices[0];
+    const choice = response.choices?.[0];
+    if (!choice) {
+        throw new Error('No choices returned from the API');
+    }
     const content: AnthropicContentBlock[] = [];
 
     // Add text content

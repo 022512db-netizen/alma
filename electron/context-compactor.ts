@@ -259,11 +259,24 @@ function formatMessagesForSummary(messages: UIMessage[]): string {
 function createSummaryMessage(summary: string): UIMessage {
     return {
         id: `summary-${Date.now()}`,
-        role: 'assistant',
+        role: 'user',
         parts: [
             {
                 type: 'text',
                 text: `<context_summary>\n${summary}\n</context_summary>\n\n*[This is an auto-generated summary of earlier conversation. The detailed messages have been compacted to save context space.]*`,
+            },
+        ],
+    };
+}
+
+function createSummaryAckMessage(): UIMessage {
+    return {
+        id: `summary-ack-${Date.now()}`,
+        role: 'assistant',
+        parts: [
+            {
+                type: 'text',
+                text: 'Understood. I have reviewed the conversation summary and will continue from here.',
             },
         ],
     };
@@ -324,11 +337,12 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             throw new Error('Generated summary is empty');
         }
 
-        // Create summary message
+        // Create summary message with assistant ack to maintain user/assistant alternation
         const summaryMessage = createSummaryMessage(summary);
+        const summaryAckMessage = createSummaryAckMessage();
 
         // Combine summary with kept messages
-        const compactedMessages = [summaryMessage, ...messagesToKeep];
+        const compactedMessages = [summaryMessage, summaryAckMessage, ...messagesToKeep];
 
         // Calculate new token count
         const compactedTokenCount = estimateMessagesTokens(compactedMessages) + estimateTokensFromText(systemPrompt);
@@ -394,7 +408,7 @@ export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, 
     // Create a simple notice message
     const noticeMessage: UIMessage = {
         id: `truncation-notice-${Date.now()}`,
-        role: 'assistant',
+        role: 'user',
         parts: [
             {
                 type: 'text',
@@ -403,7 +417,8 @@ export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, 
         ],
     };
 
-    const compactedMessages = [noticeMessage, ...keptMessages];
+    const noticeAckMessage = createSummaryAckMessage();
+    const compactedMessages = [noticeMessage, noticeAckMessage, ...keptMessages];
     const compactedTokenCount = estimateMessagesTokens(compactedMessages) + estimateTokensFromText(systemPrompt);
 
     return {
