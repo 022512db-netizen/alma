@@ -60,7 +60,7 @@ export function AdvancedSettings({ settings, onUpdate }: AdvancedSettingsProps) 
                         />
                         <span className="text-sm font-medium">{t('settings.advanced.enableExperimentalFeatures')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.advanced.enableExperimentalFeaturesDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.advanced.enableExperimentalFeaturesDesc')}</p>
                 </div>
             </Card>
 
@@ -72,13 +72,13 @@ export function AdvancedSettings({ settings, onUpdate }: AdvancedSettingsProps) 
                         <Checkbox checked={settings.advanced.debugMode} onCheckedChange={checked => handleAdvancedUpdate('debugMode', checked)} />
                         <span className="text-sm font-medium">{t('settings.advanced.debugMode')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.advanced.debugModeDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.advanced.debugModeDesc')}</p>
 
                     <label className="flex items-center gap-3">
                         <Checkbox checked={settings.advanced.developerMode} onCheckedChange={checked => handleAdvancedUpdate('developerMode', checked)} />
                         <span className="text-sm font-medium">{t('settings.advanced.developerMode')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.advanced.developerModeDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.advanced.developerModeDesc')}</p>
 
                     {(settings.advanced.debugMode || settings.advanced.developerMode) && (
                         <div className="border-l-2 border-blue-200 pl-4 ml-2">
@@ -103,7 +103,7 @@ export function AdvancedSettings({ settings, onUpdate }: AdvancedSettingsProps) 
                             rows={6}
                             className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono text-sm"
                         />
-                        <p className="text-xs text-gray-500 mt-1">{t('settings.advanced.customCssDesc')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.advanced.customCssDesc')}</p>
                     </div>
 
                     <div>
@@ -115,7 +115,7 @@ export function AdvancedSettings({ settings, onUpdate }: AdvancedSettingsProps) 
                             rows={6}
                             className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono text-sm"
                         />
-                        <p className="text-xs text-gray-500 mt-1">{t('settings.advanced.customJsDesc')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.advanced.customJsDesc')}</p>
                         <div className="bg-red-50 border border-red-200 rounded-md p-2 mt-2">
                             <p className="text-xs text-red-600">{t('settings.advanced.customJsWarning')}</p>
                         </div>

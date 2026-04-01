@@ -188,7 +188,7 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                         <div key={config.id} className="flex items-center justify-between p-4 border rounded-lg">
                             <div className="flex-1">
                                 <h4 className="font-medium">{config.label}</h4>
-                                <p className="text-sm text-gray-500">{config.description}</p>
+                                <p className="text-sm text-muted-foreground">{config.description}</p>
                             </div>
                             <div className="flex items-center gap-2">
                                 <Input
@@ -201,7 +201,7 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                                     onClick={() => handleKeyRecord(config.id)}
                                     onKeyDown={e => handleKeyDown(e, config.id)}
                                     onBlur={() => setRecordingKey(null)}
-                                    className={`w-32 text-center cursor-pointer ${recordingKey === config.id ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30' : ''} ${!settings.keybindings[config.id] && recordingKey !== config.id ? 'text-gray-400 dark:text-gray-500' : ''}`}
+                                    className={`w-32 text-center cursor-pointer ${recordingKey === config.id ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30' : ''} ${!settings.keybindings[config.id] && recordingKey !== config.id ? 'text-muted-foreground' : ''}`}
                                     placeholder={t('settings.keybindings.clickToRecord')}
                                 />
                                 {settings.keybindings[config.id] && (
@@ -209,7 +209,7 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => handleClear(config.id)}
-                                        className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+                                        className="text-muted-foreground hover:text-foreground"
                                         title={t('settings.keybindings.clear')}
                                     >
                                         <X size={14} />
@@ -219,7 +219,7 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => handleReset(config.id)}
-                                    className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+                                    className="text-muted-foreground hover:text-foreground"
                                     title={t('settings.keybindings.resetToDefault')}
                                 >
                                     <RotateCcw size={14} />

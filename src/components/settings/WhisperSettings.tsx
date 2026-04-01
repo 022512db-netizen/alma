@@ -212,13 +212,13 @@ export function WhisperSettings({ settings, onUpdate }: WhisperSettingsProps) {
             {/* Enable Whisper */}
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-2">{t('settings.whisper.title')}</h3>
-                <p className="text-xs text-gray-500 mb-4">{t('settings.whisper.description')}</p>
+                <p className="text-xs text-muted-foreground mb-4">{t('settings.whisper.description')}</p>
 
                 <label className="flex items-center gap-3">
                     <Checkbox checked={settings.whisper?.enabled ?? false} onCheckedChange={checked => handleWhisperUpdate('enabled', checked as boolean)} />
                     <span className="text-sm font-medium">{t('settings.whisper.enableWhisper')}</span>
                 </label>
-                <p className="text-xs text-gray-500 ml-7 mt-1">{t('settings.whisper.enableWhisperDesc')}</p>
+                <p className="text-xs text-muted-foreground ml-7 mt-1">{t('settings.whisper.enableWhisperDesc')}</p>
             </Card>
 
             {/* Model Selection */}
@@ -276,7 +276,7 @@ export function WhisperSettings({ settings, onUpdate }: WhisperSettingsProps) {
                                         ))}
                                     </SelectContent>
                                 </Select>
-                                <p className="text-xs text-gray-500 mt-1">{t('settings.whisper.languageDesc')}</p>
+                                <p className="text-xs text-muted-foreground mt-1">{t('settings.whisper.languageDesc')}</p>
                             </div>
                         </div>
                     </Card>
@@ -284,7 +284,7 @@ export function WhisperSettings({ settings, onUpdate }: WhisperSettingsProps) {
                     {/* Model Downloads */}
                     <Card className="p-6">
                         <h3 className="text-lg font-medium mb-2">{t('settings.whisper.availableModels')}</h3>
-                        <p className="text-xs text-gray-500 mb-4">{t('settings.whisper.availableModelsDesc')}</p>
+                        <p className="text-xs text-muted-foreground mb-4">{t('settings.whisper.availableModelsDesc')}</p>
 
                         {isLoading ? (
                             <div className="flex items-center justify-center py-8">
@@ -300,7 +300,7 @@ export function WhisperSettings({ settings, onUpdate }: WhisperSettingsProps) {
                                             <div className="flex-1 min-w-0">
                                                 <div className="flex items-center gap-2">
                                                     <span className="font-medium text-sm">{model.name}</span>
-                                                    <span className="text-xs text-gray-500">({model.size})</span>
+                                                    <span className="text-xs text-muted-foreground">({model.size})</span>
                                                     {model.recommended && (
                                                         <span className="px-1.5 py-0.5 text-[10px] font-medium bg-primary/10 text-primary rounded">
                                                             Recommended
@@ -308,12 +308,12 @@ export function WhisperSettings({ settings, onUpdate }: WhisperSettingsProps) {
                                                     )}
                                                     {status.downloaded && <Check className="w-4 h-4 text-green-500" />}
                                                 </div>
-                                                <p className="text-xs text-gray-500 mt-0.5">{model.description}</p>
+                                                <p className="text-xs text-muted-foreground mt-0.5">{model.description}</p>
 
                                                 {status.downloading && (
                                                     <div className="mt-2">
                                                         <Progress value={status.progress} className="h-1.5" />
-                                                        <div className="flex items-center justify-between text-xs text-gray-500 mt-1">
+                                                        <div className="flex items-center justify-between text-xs text-muted-foreground mt-1">
                                                             <span>{Math.round(status.progress)}%</span>
                                                             <span className="flex items-center gap-2">
                                                                 {status.speed ? (

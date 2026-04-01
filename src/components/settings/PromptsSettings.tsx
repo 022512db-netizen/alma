@@ -159,7 +159,7 @@ export function PromptsSettings() {
     if (isLoading) {
         return (
             <div className="flex items-center justify-center py-8">
-                <div className="text-sm text-gray-500">{t('common.loading')}</div>
+                <div className="text-sm text-muted-foreground">{t('common.loading')}</div>
             </div>
         );
     }
@@ -170,7 +170,7 @@ export function PromptsSettings() {
                 <div className="flex items-center justify-between mb-4">
                     <div>
                         <h3 className="text-lg font-medium">{t('settings.prompts.title')}</h3>
-                        <p className="text-xs text-gray-500 mt-1">{t('settings.prompts.description')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.prompts.description')}</p>
                     </div>
                     <Button onClick={() => handleOpenDialog()} size="sm" className="gap-1.5">
                         <Plus size={16} />
@@ -179,7 +179,7 @@ export function PromptsSettings() {
                 </div>
 
                 {localPrompts.length === 0 ? (
-                    <div className="text-center py-8 text-gray-500">
+                    <div className="text-center py-8 text-muted-foreground">
                         <p className="text-sm">{t('settings.prompts.noPrompts')}</p>
                         <p className="text-xs mt-1">{t('settings.prompts.addFirst')}</p>
                     </div>
@@ -206,7 +206,7 @@ export function PromptsSettings() {
                                         <span className="font-medium text-sm">{prompt.name}</span>
                                         <span className="text-xs text-gray-400 font-mono">/prompts:{prompt.name}</span>
                                     </div>
-                                    <p className="text-xs text-gray-500 mt-1 line-clamp-2">{prompt.content}</p>
+                                    <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{prompt.content}</p>
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
                                     <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => handleOpenDialog(prompt)}>
@@ -244,7 +244,7 @@ export function PromptsSettings() {
                                 }}
                                 placeholder={t('settings.prompts.namePlaceholder')}
                             />
-                            <p className="text-xs text-gray-500 mt-1">{t('settings.prompts.nameHint')}</p>
+                            <p className="text-xs text-muted-foreground mt-1">{t('settings.prompts.nameHint')}</p>
                         </div>
                         <div>
                             <label className="block text-sm font-medium mb-1.5">{t('settings.prompts.content')}</label>

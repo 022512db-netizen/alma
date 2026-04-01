@@ -2094,7 +2094,7 @@ export function NewProvidersSettings() {
                                                                     onChange={value => handleBaseURLChange(provider.id, value)}
                                                                     placeholder="http://localhost:11434/v1"
                                                                 />
-                                                                <p className="text-xs text-gray-500 mt-1">
+                                                                <p className="text-xs text-muted-foreground mt-1">
                                                                     Leave empty to use the default Ollama endpoint (http://localhost:11434/v1)
                                                                 </p>
                                                             </div>
@@ -2479,7 +2479,7 @@ export function NewProvidersSettings() {
                                                                           : 'https://generativelanguage.googleapis.com/v1beta'
                                                                 }
                                                             />
-                                                            <p className="text-xs text-gray-500 mt-1">
+                                                            <p className="text-xs text-muted-foreground mt-1">
                                                                 Leave empty to use the default{' '}
                                                                 {predefinedProvider.type === 'openai'
                                                                     ? 'OpenAI'
@@ -2500,12 +2500,12 @@ export function NewProvidersSettings() {
                                                                     onChange={value => handleBaseURLChange(provider.id, value)}
                                                                     placeholder="https://your-resource-name.openai.azure.com"
                                                                 />
-                                                                <p className="text-xs text-gray-500 mt-1">Your Azure OpenAI resource endpoint URL</p>
+                                                                <p className="text-xs text-muted-foreground mt-1">Your Azure OpenAI resource endpoint URL</p>
                                                             </div>
                                                             <div className="flex items-center justify-between py-2">
                                                                 <div>
                                                                     <label className="block text-sm font-medium">Response API</label>
-                                                                    <p className="text-xs text-gray-500 mt-0.5">
+                                                                    <p className="text-xs text-muted-foreground mt-0.5">
                                                                         Use Azure OpenAI Responses API instead of Chat Completions API
                                                                     </p>
                                                                 </div>
@@ -2522,7 +2522,7 @@ export function NewProvidersSettings() {
                                                                         onChange={value => handleApiVersionChange(provider.id, value)}
                                                                         placeholder="2024-08-01-preview"
                                                                     />
-                                                                    <p className="text-xs text-gray-500 mt-1">
+                                                                    <p className="text-xs text-muted-foreground mt-1">
                                                                         Leave empty to use default (2024-08-01-preview)
                                                                     </p>
                                                                 </div>
@@ -2557,7 +2557,7 @@ export function NewProvidersSettings() {
                                                                     </SelectItem>
                                                                 </SelectContent>
                                                             </Select>
-                                                            <p className="text-xs text-gray-500 mt-1">
+                                                            <p className="text-xs text-muted-foreground mt-1">
                                                                 {t('providers.moonshot.regionHint') ||
                                                                     'Select China for mainland China users, International for users outside China'}
                                                             </p>
@@ -2572,7 +2572,7 @@ export function NewProvidersSettings() {
                                                                 onChange={value => handleBaseURLChange(provider.id, value)}
                                                                 placeholder="https://api.z.ai/api/coding/paas/v4"
                                                             />
-                                                            <p className="text-xs text-gray-500 mt-1">
+                                                            <p className="text-xs text-muted-foreground mt-1">
                                                                 Z.AI Coding Plan endpoint (default: https://api.z.ai/api/coding/paas/v4)
                                                             </p>
                                                         </div>
@@ -2716,7 +2716,7 @@ export function NewProvidersSettings() {
                                                                             Add
                                                                         </Button>
                                                                     </div>
-                                                                    <p className="text-xs text-gray-500 mt-1">
+                                                                    <p className="text-xs text-muted-foreground mt-1">
                                                                         {predefinedProvider.type === 'azure'
                                                                             ? 'Add your Azure OpenAI deployment names'
                                                                             : 'Manually add model IDs if auto-discovery fails'}
@@ -2763,7 +2763,7 @@ export function NewProvidersSettings() {
                                                             {!provider.isLoadingModels &&
                                                                 (provider.availableModels.length > 0 || provider.models.length > 0) && (
                                                                     <div className="space-y-2">
-                                                                        <p className="text-xs text-gray-500">
+                                                                        <p className="text-xs text-muted-foreground">
                                                                             Showing {filteredModels(provider.availableModels, provider.models).length}{' '}
                                                                             {predefinedProvider.type === 'azure' ? 'deployments' : 'models'} (enabled first)
                                                                         </p>
@@ -2787,7 +2787,7 @@ export function NewProvidersSettings() {
                                                                 provider.models.length === 0 &&
                                                                 !provider.modelsError &&
                                                                 predefinedProvider.type !== 'azure' && (
-                                                                    <div className="text-center py-8 text-gray-500">
+                                                                    <div className="text-center py-8 text-muted-foreground">
                                                                         <p>No models available</p>
                                                                         <p className="text-xs mt-1">Please check your API key and try refreshing</p>
                                                                     </div>
@@ -3015,7 +3015,7 @@ export function NewProvidersSettings() {
                                                                 Add
                                                             </Button>
                                                         </div>
-                                                        <p className="text-xs text-gray-500 mt-1">Add models manually or use Fetch to load from API</p>
+                                                        <p className="text-xs text-muted-foreground mt-1">Add models manually or use Fetch to load from API</p>
                                                     </div>
 
                                                     {(provider.availableModels.length > 0 || provider.models.length > 0) && (
@@ -3052,7 +3052,7 @@ export function NewProvidersSettings() {
 
                                                     {!provider.isLoadingModels && (provider.availableModels.length > 0 || provider.models.length > 0) && (
                                                         <div className="space-y-2">
-                                                            <p className="text-xs text-gray-500">
+                                                            <p className="text-xs text-muted-foreground">
                                                                 Showing {filteredModels(provider.availableModels, provider.models).length} models (enabled
                                                                 models shown first)
                                                             </p>
@@ -3437,7 +3437,7 @@ export function NewProvidersSettings() {
                                                                 Add
                                                             </Button>
                                                         </div>
-                                                        <p className="text-xs text-gray-500 mt-1">Manually add model IDs if auto-discovery fails</p>
+                                                        <p className="text-xs text-muted-foreground mt-1">Manually add model IDs if auto-discovery fails</p>
                                                     </div>
 
                                                     {provider.isLoadingModels && (
@@ -3460,7 +3460,7 @@ export function NewProvidersSettings() {
 
                                                     {!provider.isLoadingModels && (provider.availableModels.length > 0 || provider.models.length > 0) && (
                                                         <div className="space-y-2">
-                                                            <p className="text-xs text-gray-500">
+                                                            <p className="text-xs text-muted-foreground">
                                                                 Showing {filteredModels(provider.availableModels, provider.models).length} models (enabled
                                                                 first)
                                                             </p>

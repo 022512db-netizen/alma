@@ -79,12 +79,12 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                             onValueChange={value => handleChatUpdate('temperature', value[0])}
                             className="w-full"
                         />
-                        <div className="flex justify-between text-xs text-gray-500 mt-1">
+                        <div className="flex justify-between text-xs text-muted-foreground mt-1">
                             <span>{t('settings.chat.conservativeDesc')}</span>
                             <span>{t('settings.chat.balancedDesc')}</span>
                             <span>{t('settings.chat.creativeDesc')}</span>
                         </div>
-                        <p className="text-xs text-gray-500 mt-2">{t('settings.chat.temperatureDesc')}</p>
+                        <p className="text-xs text-muted-foreground mt-2">{t('settings.chat.temperatureDesc')}</p>
                     </div>
 
                     <div>
@@ -97,7 +97,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                             onChange={e => handleChatUpdate('maxTokens', parseInt(e.target.value))}
                             className="w-full"
                         />
-                        <p className="text-xs text-gray-500 mt-1">{t('settings.chat.maxTokensDesc')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.chat.maxTokensDesc')}</p>
                     </div>
                 </div>
             </Card>
@@ -110,19 +110,19 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <Checkbox checked={settings.chat.streamResponse} onCheckedChange={checked => handleChatUpdate('streamResponse', checked)} />
                         <span className="text-sm font-medium">{t('settings.enableStreamingResponse')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.streamingResponseDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.chat.streamingResponseDesc')}</p>
 
                     <label className="flex items-center gap-3">
                         <Checkbox checked={settings.chat.showTokenUsage} onCheckedChange={checked => handleChatUpdate('showTokenUsage', checked)} />
                         <span className="text-sm font-medium">{t('settings.chat.showTokenUsage')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.showTokenUsageDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.chat.showTokenUsageDesc')}</p>
 
                     <label className="flex items-center gap-3">
                         <Checkbox checked={settings.chat.enableMarkdown} onCheckedChange={checked => handleChatUpdate('enableMarkdown', checked)} />
                         <span className="text-sm font-medium">{t('settings.enableMarkdownRendering')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.markdownRenderingDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.chat.markdownRenderingDesc')}</p>
 
                     {settings.chat.enableMarkdown && (
                         <>
@@ -133,7 +133,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                 />
                                 <span className="text-sm font-medium">{t('settings.chat.singleDollarTextMath')}</span>
                             </label>
-                            <p className="text-xs text-gray-500 ml-11">{t('settings.chat.singleDollarTextMathDesc')}</p>
+                            <p className="text-xs text-muted-foreground ml-11">{t('settings.chat.singleDollarTextMathDesc')}</p>
 
                             <label className="flex items-center gap-3 ml-4">
                                 <Checkbox
@@ -142,7 +142,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                 />
                                 <span className="text-sm font-medium">{t('settings.chat.infographicEnabled')}</span>
                             </label>
-                            <p className="text-xs text-gray-500 ml-11">{t('settings.chat.infographicEnabledDesc')}</p>
+                            <p className="text-xs text-muted-foreground ml-11">{t('settings.chat.infographicEnabledDesc')}</p>
                         </>
                     )}
 
@@ -153,7 +153,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         />
                         <span className="text-sm font-medium">{t('settings.chat.autoCollapseReasoning')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.autoCollapseReasoningDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.chat.autoCollapseReasoningDesc')}</p>
 
                     <label className="flex items-center gap-3">
                         <Checkbox
@@ -162,7 +162,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         />
                         <span className="text-sm font-medium">{t('settings.chat.autoSuggestions.enable')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.autoSuggestions.enableDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.chat.autoSuggestions.enableDesc')}</p>
                 </div>
             </Card>
 
@@ -179,21 +179,21 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <RadioGroupItem value="auto" id="tool-auto" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultToolSelection.auto')}</span>
-                            <p className="text-xs text-gray-500">{t('settings.chat.defaultToolSelection.autoDesc')}</p>
+                            <p className="text-xs text-muted-foreground">{t('settings.chat.defaultToolSelection.autoDesc')}</p>
                         </div>
                     </label>
                     <label htmlFor="tool-all" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
                         <RadioGroupItem value="all" id="tool-all" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultToolSelection.all')}</span>
-                            <p className="text-xs text-gray-500">{t('settings.chat.defaultToolSelection.allDesc')}</p>
+                            <p className="text-xs text-muted-foreground">{t('settings.chat.defaultToolSelection.allDesc')}</p>
                         </div>
                     </label>
                     <label htmlFor="tool-none" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
                         <RadioGroupItem value="none" id="tool-none" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultToolSelection.none')}</span>
-                            <p className="text-xs text-gray-500">{t('settings.chat.defaultToolSelection.noneDesc')}</p>
+                            <p className="text-xs text-muted-foreground">{t('settings.chat.defaultToolSelection.noneDesc')}</p>
                         </div>
                     </label>
                 </RadioGroup>
@@ -212,21 +212,21 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <RadioGroupItem value="auto" id="skill-auto" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultSkillSelection.auto')}</span>
-                            <p className="text-xs text-gray-500">{t('settings.chat.defaultSkillSelection.autoDesc')}</p>
+                            <p className="text-xs text-muted-foreground">{t('settings.chat.defaultSkillSelection.autoDesc')}</p>
                         </div>
                     </label>
                     <label htmlFor="skill-all" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
                         <RadioGroupItem value="all" id="skill-all" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultSkillSelection.all')}</span>
-                            <p className="text-xs text-gray-500">{t('settings.chat.defaultSkillSelection.allDesc')}</p>
+                            <p className="text-xs text-muted-foreground">{t('settings.chat.defaultSkillSelection.allDesc')}</p>
                         </div>
                     </label>
                     <label htmlFor="skill-none" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
                         <RadioGroupItem value="none" id="skill-none" />
                         <div className="ml-3 grid gap-1.5 leading-none">
                             <span className="text-sm font-medium">{t('settings.chat.defaultSkillSelection.none')}</span>
-                            <p className="text-xs text-gray-500">{t('settings.chat.defaultSkillSelection.noneDesc')}</p>
+                            <p className="text-xs text-muted-foreground">{t('settings.chat.defaultSkillSelection.noneDesc')}</p>
                         </div>
                     </label>
                 </RadioGroup>
@@ -269,7 +269,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <Checkbox checked={settings.chat.soundEffects.enabled} onCheckedChange={checked => handleSoundConfigUpdate({ enabled: !!checked })} />
                         <span className="text-sm font-medium">Enable streaming sound effects</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">Play synthesized sounds during AI response streaming</p>
+                    <p className="text-xs text-muted-foreground ml-7">Play synthesized sounds during AI response streaming</p>
 
                     {settings.chat.soundEffects.enabled && (
                         <div className="space-y-4 ml-7">
@@ -295,7 +295,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                                         <Label htmlFor={`synth-${key}`} className="text-sm font-medium cursor-pointer">
                                                             {preset.name}
                                                         </Label>
-                                                        <p className="text-xs text-gray-500">
+                                                        <p className="text-xs text-muted-foreground">
                                                             {key === 'classic' && 'Warm triangle wave with gentle reverb'}
                                                             {key === 'ethereal' && 'Soft sine wave with spacious atmosphere'}
                                                             {key === 'digital' && 'Crisp square wave with minimal effects'}
@@ -317,7 +317,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                             </div>
                                         ))}
                                 </RadioGroup>
-                                <p className="text-xs text-gray-500 mt-2">Choose a synth preset and click "{t('settings.preview')}" to hear it</p>
+                                <p className="text-xs text-muted-foreground mt-2">Choose a synth preset and click "{t('settings.preview')}" to hear it</p>
                             </div>
 
                             <div>
@@ -343,7 +343,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     onValueChange={value => handleSoundConfigUpdate({ volume: value[0] })}
                                     className="w-full"
                                 />
-                                <p className="text-xs text-gray-500 mt-1">Adjust synth volume</p>
+                                <p className="text-xs text-muted-foreground mt-1">Adjust synth volume</p>
                             </div>
                         </div>
                     )}
@@ -364,7 +364,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         />
                         <span className="text-sm font-medium">{t('settings.chat.autoCompact.enable')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.autoCompact.enableDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.chat.autoCompact.enableDesc')}</p>
 
                     {settings.chat.autoCompact?.enabled && (
                         <div className="space-y-6 ml-7">
@@ -380,11 +380,11 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     onValueChange={value => handleAutoCompactUpdate({ threshold: value[0] })}
                                     className="w-full"
                                 />
-                                <div className="flex justify-between text-xs text-gray-500 mt-1">
+                                <div className="flex justify-between text-xs text-muted-foreground mt-1">
                                     <span>{t('settings.chat.autoCompact.thresholdEarly')}</span>
                                     <span>{t('settings.chat.autoCompact.thresholdLate')}</span>
                                 </div>
-                                <p className="text-xs text-gray-500 mt-2">{t('settings.chat.autoCompact.thresholdDesc')}</p>
+                                <p className="text-xs text-muted-foreground mt-2">{t('settings.chat.autoCompact.thresholdDesc')}</p>
                             </div>
 
                             <div>
@@ -402,7 +402,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     }}
                                     className="w-32"
                                 />
-                                <p className="text-xs text-gray-500 mt-1">{t('settings.chat.autoCompact.keepRecentMessagesDesc')}</p>
+                                <p className="text-xs text-muted-foreground mt-1">{t('settings.chat.autoCompact.keepRecentMessagesDesc')}</p>
                             </div>
                         </div>
                     )}
@@ -428,7 +428,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         {t('settings.chat.hashlineEditLabel', 'Hashline edit mode (experimental)')}
                     </Label>
                 </div>
-                <p className="text-xs text-gray-500 mt-2">
+                <p className="text-xs text-muted-foreground mt-2">
                     {t(
                         'settings.chat.hashlineEditDesc',
                         'When enabled, the Read tool outputs LINE#HASH tags and the Edit tool references them instead of exact string matching. This improves edit reliability across all models by eliminating whitespace/content reproduction errors. Based on the hashline approach from oh-my-pi.'

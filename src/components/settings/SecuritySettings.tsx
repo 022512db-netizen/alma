@@ -56,7 +56,7 @@ export function SecuritySettings({ settings, onUpdate }: SecuritySettingsProps) 
                         <Checkbox checked={settings.security.encryptApiKeys} onCheckedChange={checked => handleSecurityUpdate('encryptApiKeys', checked)} />
                         <span className="text-sm font-medium">{t('settings.encryptApiKeysStorage')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.security.encryptApiKeysStorageDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.security.encryptApiKeysStorageDesc')}</p>
                 </div>
             </Card>
 
@@ -68,7 +68,7 @@ export function SecuritySettings({ settings, onUpdate }: SecuritySettingsProps) 
                         <Checkbox checked={settings.security.requirePassword} onCheckedChange={checked => handleSecurityUpdate('requirePassword', checked)} />
                         <span className="text-sm font-medium">{t('settings.security.enableApplicationPasswordProtection')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.security.enableApplicationPasswordProtectionDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.security.enableApplicationPasswordProtectionDesc')}</p>
 
                     {settings.security.requirePassword && (
                         <div className="border-l-2 border-blue-200 pl-4 ml-2">
@@ -90,12 +90,12 @@ export function SecuritySettings({ settings, onUpdate }: SecuritySettingsProps) 
                             onValueChange={values => handleSecurityUpdate('sessionTimeout', values[0])}
                             className="w-full"
                         />
-                        <div className="flex justify-between text-xs text-gray-500 mt-1">
+                        <div className="flex justify-between text-xs text-muted-foreground mt-1">
                             <span>5 {t('settings.security.minutes')}</span>
                             <span>4 {t('settings.security.minutes')}</span>
                             <span>8 {t('settings.security.minutes')}</span>
                         </div>
-                        <p className="text-xs text-gray-500 mt-1">{t('settings.security.sessionTimeoutDesc')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.security.sessionTimeoutDesc')}</p>
                     </div>
                 </div>
             </Card>
@@ -123,7 +123,7 @@ export function SecuritySettings({ settings, onUpdate }: SecuritySettingsProps) 
                                     <option value="info">{t('settings.security.info')}</option>
                                     <option value="debug">{t('settings.security.debug')}</option>
                                 </select>
-                                <p className="text-xs text-gray-500 mt-1">{t('settings.security.logLevelDesc')}</p>
+                                <p className="text-xs text-muted-foreground mt-1">{t('settings.security.logLevelDesc')}</p>
                             </div>
                         </div>
                     )}
@@ -137,7 +137,7 @@ export function SecuritySettings({ settings, onUpdate }: SecuritySettingsProps) 
                     <div className="flex items-center justify-between">
                         <div>
                             <p className="text-sm font-medium">{t('settings.security.currentSession')}</p>
-                            <p className="text-xs text-gray-500">{t('settings.security.lastActivity')}</p>
+                            <p className="text-xs text-muted-foreground">{t('settings.security.lastActivity')}</p>
                         </div>
                         <Button variant="outline" size="sm" onClick={handleClearSessions}>
                             {t('settings.security.clearAllSessions')}

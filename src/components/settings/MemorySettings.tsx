@@ -510,7 +510,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                         <Checkbox checked={settings.memory.enabled} onCheckedChange={checked => handleMemoryUpdate('enabled', !!checked)} />
                         <span className="text-sm font-medium">{t('settings.memory.enableMemory')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.memory.enableMemoryDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.memory.enableMemoryDesc')}</p>
                 </div>
             </Card>
 
@@ -529,7 +529,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                     />
                                     <span className="text-sm font-medium">{t('settings.memory.autoRetrieve')}</span>
                                 </label>
-                                <p className="text-xs text-gray-500 ml-7">{t('settings.memory.autoRetrieveDesc')}</p>
+                                <p className="text-xs text-muted-foreground ml-7">{t('settings.memory.autoRetrieveDesc')}</p>
                             </div>
 
                             {settings.memory.autoRetrieve && (
@@ -542,7 +542,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                             />
                                             <span className="text-sm font-medium">{t('settings.memory.queryRewriting')}</span>
                                         </label>
-                                        <p className="text-xs text-gray-500 ml-7">{t('settings.memory.queryRewritingDesc')}</p>
+                                        <p className="text-xs text-muted-foreground ml-7">{t('settings.memory.queryRewritingDesc')}</p>
                                     </div>
 
                                     <div>
@@ -557,7 +557,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                             onValueChange={value => handleMemoryUpdate('maxRetrievedMemories', value[0])}
                                             className="w-full"
                                         />
-                                        <p className="text-xs text-gray-500 mt-1">{t('settings.memory.maxRetrievedMemoriesDesc')}</p>
+                                        <p className="text-xs text-muted-foreground mt-1">{t('settings.memory.maxRetrievedMemoriesDesc')}</p>
                                     </div>
 
                                     <div>
@@ -572,11 +572,11 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                             onValueChange={value => handleMemoryUpdate('similarityThreshold', value[0])}
                                             className="w-full"
                                         />
-                                        <div className="flex justify-between text-xs text-gray-500 mt-1">
+                                        <div className="flex justify-between text-xs text-muted-foreground mt-1">
                                             <span>{t('settings.memory.looseMatch')}</span>
                                             <span>{t('settings.memory.strictMatch')}</span>
                                         </div>
-                                        <p className="text-xs text-gray-500 mt-1">{t('settings.memory.similarityThresholdDesc')}</p>
+                                        <p className="text-xs text-muted-foreground mt-1">{t('settings.memory.similarityThresholdDesc')}</p>
                                     </div>
                                 </div>
                             )}
@@ -591,14 +591,14 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                 <Checkbox checked={settings.memory.autoSummarize} onCheckedChange={checked => handleMemoryUpdate('autoSummarize', !!checked)} />
                                 <span className="text-sm font-medium">{t('settings.memory.autoSummarize')}</span>
                             </label>
-                            <p className="text-xs text-gray-500 ml-7">{t('settings.memory.autoSummarizeDesc')}</p>
+                            <p className="text-xs text-muted-foreground ml-7">{t('settings.memory.autoSummarizeDesc')}</p>
                         </div>
                     </Card>
 
                     {/* Memory Tool Model */}
                     <Card className="p-6">
                         <h3 className="text-lg font-medium mb-2">{t('settings.toolModel.memoryToolModel')}</h3>
-                        <p className="text-xs text-gray-500 mb-4">{t('settings.toolModel.memoryToolModelDesc')}</p>
+                        <p className="text-xs text-muted-foreground mb-4">{t('settings.toolModel.memoryToolModelDesc')}</p>
                         <ToolModelSelector
                             value={settings.memory.toolModel}
                             onChange={value => handleMemoryUpdate('toolModel', value || '')}
@@ -611,7 +611,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                     {/* Memory Embedding Model */}
                     <Card className="p-6">
                         <h3 className="text-lg font-medium mb-2">{t('settings.memory.embeddingModel')}</h3>
-                        <p className="text-xs text-gray-500 mb-4">{t('settings.memory.embeddingModelDesc')}</p>
+                        <p className="text-xs text-muted-foreground mb-4">{t('settings.memory.embeddingModelDesc')}</p>
                         <EmbeddingModelSelector value={settings.memory.embeddingModel} onChange={handleEmbeddingModelSelect} />
 
                         {/* Local embedding model download progress */}
@@ -890,11 +890,11 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                         </div>
 
                         {initialLoading ? (
-                            <div className="text-center py-8 text-gray-500">{t('settings.memory.loading')}</div>
+                            <div className="text-center py-8 text-muted-foreground">{t('settings.memory.loading')}</div>
                         ) : memories.length === 0 ? (
                             <div className="text-center py-8">
                                 <Brain className="w-12 h-12 mx-auto text-gray-300 dark:text-gray-600 mb-3" />
-                                <p className="text-gray-500">{t('settings.memory.noMemories')}</p>
+                                <p className="text-muted-foreground">{t('settings.memory.noMemories')}</p>
                             </div>
                         ) : (
                             <>

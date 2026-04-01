@@ -177,7 +177,7 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                             step={5000}
                             className="w-full"
                         />
-                        <div className="flex justify-between text-xs text-gray-500 mt-1">
+                        <div className="flex justify-between text-xs text-muted-foreground mt-1">
                             <span>5 {t('settings.network.seconds')}</span>
                             <span>60 {t('settings.network.seconds')}</span>
                             <span>120 {t('settings.network.seconds')}</span>
@@ -193,7 +193,7 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                             value={settings.network.retryAttempts}
                             onChange={e => handleNetworkUpdate('retryAttempts', parseInt(e.target.value))}
                         />
-                        <p className="text-xs text-gray-500 mt-1">{t('settings.network.retryAttemptsDesc')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.network.retryAttemptsDesc')}</p>
                     </div>
 
                     <div>
@@ -204,7 +204,7 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                             onChange={e => handleNetworkUpdate('userAgent', e.target.value || '')}
                             placeholder={t('settings.network.customUserAgentPlaceholder')}
                         />
-                        <p className="text-xs text-gray-500 mt-1">{t('settings.network.customUserAgentDesc')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{t('settings.network.customUserAgentDesc')}</p>
                     </div>
                 </div>
             </Card>
