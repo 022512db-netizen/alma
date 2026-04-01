@@ -182,9 +182,9 @@ type VirtualItem =
     | { type: 'group-header'; workspaceId: string; workspace: Workspace | null }
     | { type: 'group-empty'; workspaceId: string }
     | { type: 'thread'; thread: ChatThread; workspaceId: string };
-const PROJECT_GROUP_HEADER_HEIGHT = 32;
+const PROJECT_GROUP_HEADER_HEIGHT = 34;
 const PROJECT_EMPTY_ROW_HEIGHT = 28;
-const PROJECT_THREAD_ROW_HEIGHT = 40;
+const PROJECT_THREAD_ROW_HEIGHT = 42;
 
 export function ProjectSidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: ProjectSidebarProps) {
     const { t } = useI18n();
@@ -1451,7 +1451,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                     data-project-group-header-id={item.workspaceId}
                                                     data-index={virtualRow.index}
                                                     ref={rowVirtualizer.measureElement}
-                                                    className="absolute left-0 top-0 w-full pb-0.5"
+                                                    className="absolute left-0 top-0 w-full pb-1"
                                                     style={{ transform: `translateY(${virtualRow.start}px)` }}
                                                 >
                                                     <div className={cn(isStickySource && 'opacity-0 pointer-events-none')}>
@@ -1467,7 +1467,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                     key={`empty-${item.workspaceId}`}
                                                     data-index={virtualRow.index}
                                                     ref={rowVirtualizer.measureElement}
-                                                    className="absolute left-0 top-0 w-full pl-[18px] pr-0.5 pb-0.5"
+                                                    className="absolute left-0 top-0 w-full pl-[18px] pb-0.5"
                                                     style={{ transform: `translateY(${virtualRow.start}px)` }}
                                                 >
                                                     <div className="px-2.5 py-1 text-[11px] text-muted-foreground/65 italic">
@@ -1493,7 +1493,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                 key={thread.id}
                                                 data-index={virtualRow.index}
                                                 ref={rowVirtualizer.measureElement}
-                                                className="absolute left-0 top-0 w-full pl-[18px] pr-0.5 pb-0.5"
+                                                className="absolute left-0 top-0 w-full pl-[18px] pb-1"
                                                 style={{ transform: `translateY(${virtualRow.start}px)` }}
                                             >
                                                 <ContextMenu
