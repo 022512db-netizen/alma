@@ -768,6 +768,8 @@ const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
     try {
         // Load the URL with timeout
         const loadPromise = window.loadURL(result.url);
+        // Suppress unhandled rejection if timeout wins the race and window is destroyed
+        loadPromise.catch(() => {});
         const timeoutPromise = new Promise<void>((_, reject) => {
             setTimeout(() => reject(new Error('Load timeout')), MAX_VISIT_TIMEOUT_MS);
         });
@@ -1108,13 +1110,21 @@ const collectSerpResults = async (url: string, extractorSource: string, waitSele
                         await new Promise(resolve => setTimeout(resolve, 2000));
                     } else {
                         console.log('[WebSearch] Simulation failed, falling back to direct URL');
-                        await searchWindow.loadURL(url);
+                        try {
+                            await searchWindow.loadURL(url);
+                        } catch (fallbackError) {
+                            console.log('[WebSearch] Fallback direct loadURL failed:', fallbackError);
+                        }
                     }
                 }
             } catch (error) {
                 console.log('[WebSearch] Failed to load Google homepage:', error);
                 // Fallback to direct URL
-                await searchWindow.loadURL(url);
+                try {
+                    await searchWindow.loadURL(url);
+                } catch (fallbackError) {
+                    console.log('[WebSearch] Fallback loadURL also failed:', fallbackError);
+                }
             }
         } else {
             // Non-Google: load URL directly

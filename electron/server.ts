@@ -20396,7 +20396,7 @@ ${result.logs}
             const workspacePath = req.query.workspacePath as string | undefined;
             // Always reload skills fresh from disk
             await skillsManager.loadSkills(workspacePath);
-            const skills = skillsManager.getAllSkills();
+            const skills = skillsManager.getAllSkills().map(({ content, fullContent, ...meta }) => meta);
             res.json({ skills });
         } catch (error) {
             console.error('Error getting skills:', error);
@@ -20472,7 +20472,8 @@ ${result.logs}
     private async refreshSkills(req: express.Request, res: express.Response) {
         try {
             const { workspacePath } = req.body as { workspacePath?: string };
-            const skills = await skillsManager.refresh(workspacePath);
+            const rawSkills = await skillsManager.refresh(workspacePath);
+            const skills = rawSkills.map(({ content, fullContent, ...meta }: any) => meta);
 
             // Broadcast skills refresh to all connected clients
             this.broadcastSkillsSync('skills_refreshed', skills);

@@ -2700,22 +2700,28 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             if (!fileResp.ok) return null;
             const audioBytes = Buffer.from(await fileResp.arrayBuffer());
 
-            // Try cloud Whisper API first if API key is available
+            // Respect global whisper toggle
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) as { whisper?: { enabled?: boolean; model?: string; language?: string } } : {};
+            if (settings?.whisper?.enabled === false) return null;
+
+            // Prefer local Whisper when a model is downloaded (same priority as group-chat)
+            const modelId = settings?.whisper?.model || 'base';
+            const language = settings?.whisper?.language || 'auto';
+            if (whisperService.isModelDownloaded(modelId)) {
+                try {
+                    await whisperService.initialize(modelId, language);
+                    const localResult = await this.transcribeVoiceLocal(audioBytes);
+                    if (localResult) return localResult;
+                } catch {
+                    debugLog('[MessageBridge] Local Whisper failed, falling back to cloud');
+                }
+            }
+
+            // Fallback: OpenAI Whisper API
             const apiKey = this.getOpenAIApiKey();
-            if (apiKey) {
-                const cloudResult = await this.transcribeVoiceCloud(audioBytes, apiKey);
-                if (cloudResult) return cloudResult;
-                debugLog('[MessageBridge] Cloud Whisper failed, trying local fallback');
-            }
-
-            // Fallback: decode OGG via Renderer's AudioContext, then local Whisper
-            if (!whisperService.isInitialized()) {
-                debugLog('[MessageBridge] Local Whisper not initialized, cannot fallback');
-                return null;
-            }
-
-            debugLog('[MessageBridge] Using local Whisper fallback via IPC audio decode');
-            return await this.transcribeVoiceLocal(audioBytes);
+            if (!apiKey) return null;
+            return await this.transcribeVoiceCloud(audioBytes, apiKey);
         } catch (err) {
             debugLog('[MessageBridge] transcribeVoice error:', err instanceof Error ? err.message : err);
             return null;

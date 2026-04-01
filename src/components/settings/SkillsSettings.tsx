@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useSkills, useSkillsPath, useI18n } from '@/hooks';
+import { skillsApiClient } from '@/services/skillsApiClient';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -41,8 +42,23 @@ export function SkillsSettings() {
     const [skillToDelete, setSkillToDelete] = useState<Skill | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [expandedSkill, setExpandedSkill] = useState<string | null>(null);
+    const [skillContentCache, setSkillContentCache] = useState<Record<string, string>>({});
+    const [loadingContent, setLoadingContent] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const searchInputRef = useRef<HTMLInputElement>(null);
+
+    // Lazy-load skill content when expanded
+    useEffect(() => {
+        if (!expandedSkill || skillContentCache[expandedSkill]) return;
+        setLoadingContent(expandedSkill);
+        skillsApiClient.getSkill(expandedSkill).then(skill => {
+            setSkillContentCache(prev => ({ ...prev, [expandedSkill]: skill.content || '' }));
+        }).catch(() => {
+            setSkillContentCache(prev => ({ ...prev, [expandedSkill]: '(Failed to load content)' }));
+        }).finally(() => {
+            setLoadingContent(prev => prev === expandedSkill ? null : prev);
+        });
+    }, [expandedSkill, skillContentCache]);
 
     // Keyboard shortcut: "/" or Cmd/Ctrl+F to focus search
     useEffect(() => {
@@ -157,7 +173,13 @@ export function SkillsSettings() {
                         </div>
                     </div>
                     <CollapsibleContent>
-                        <div className="mt-2 p-3 bg-muted/50 rounded text-xs font-mono whitespace-pre-wrap max-h-[200px] overflow-auto">{skill.content}</div>
+                        <div className="mt-2 p-3 bg-muted/50 rounded text-xs font-mono whitespace-pre-wrap max-h-[200px] overflow-auto">
+                            {loadingContent === skill.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                            ) : (
+                                skillContentCache[skill.id] ?? skill.content ?? ''
+                            )}
+                        </div>
                     </CollapsibleContent>
                 </Collapsible>
             </CardContent>
