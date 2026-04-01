@@ -123,7 +123,7 @@ export const Reasoning = memo(
 
         return (
             <ReasoningContext.Provider value={{ isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, autoSelectedSkills, memories }}>
-                <Collapsible className={cn('not-prose mt-4 mb-4', className)} onOpenChange={handleOpenChange} open={isOpen} {...props}>
+                <Collapsible className={cn('not-prose mt-4 first:mt-0 mb-4', className)} onOpenChange={handleOpenChange} open={isOpen} {...props}>
                     {children}
                 </Collapsible>
             </ReasoningContext.Provider>
