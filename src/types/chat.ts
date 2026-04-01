@@ -1,6 +1,21 @@
 import { FileUIPart, TextUIPart, UIMessage, ToolUIPart, DynamicToolUIPart } from 'ai';
 import { ChatMessageMetadata, ReasoningEffort } from 'electron/database-schema';
-import type { AgentCrewTimeline, AgentHandoffPacket, AgentHandoffRecord, AgentMissionRecord, AgentMissionWithTimeline, AgentRunRecord } from '@/lib/agentCrew';
+import type {
+    AgentCrewTimeline,
+    AgentHandoffPacket,
+    AgentHandoffRecord,
+    AgentMissionRecord,
+    AgentMissionWithTimeline,
+    AgentRunRecord,
+    MissionSprintRecord,
+    SprintContractRecord,
+    SprintEvaluationRecord,
+    SprintCriterion,
+    SprintGrade,
+    HarnessPhase,
+    HarnessRole,
+    HarnessProgressEvent,
+} from '@/lib/agentCrew';
 
 export interface GenerationCompletedData {
     threadId: string;
@@ -209,7 +224,22 @@ export interface ThreadSearchResult extends ChatThread {
     messages: ChatMessage[];
 }
 
-export type { AgentCrewTimeline, AgentHandoffPacket, AgentHandoffRecord, AgentMissionRecord, AgentMissionWithTimeline, AgentRunRecord };
+export type {
+    AgentCrewTimeline,
+    AgentHandoffPacket,
+    AgentHandoffRecord,
+    AgentMissionRecord,
+    AgentMissionWithTimeline,
+    AgentRunRecord,
+    MissionSprintRecord,
+    SprintContractRecord,
+    SprintEvaluationRecord,
+    SprintCriterion,
+    SprintGrade,
+    HarnessPhase,
+    HarnessRole,
+    HarnessProgressEvent,
+};
 
 // WebSearch result types
 export interface WebSearchResultItem {

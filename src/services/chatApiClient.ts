@@ -205,6 +205,21 @@ class ChatAPIClient {
         return this.request<AgentCrewTimeline>(`/api/threads/${threadId}/agent-crew`);
     }
 
+    async getMissionHarnessTimeline(threadId: string, missionId: string): Promise<{
+        missionId: string;
+        harnessMode: string | null;
+        currentPhase: string | null;
+        currentSprintId: string | null;
+        maxIterations: number | null;
+        specArtifactPath: string | null;
+        status: string;
+        sprints: import('@/lib/agentCrew').MissionSprintRecord[];
+        contracts: import('@/lib/agentCrew').SprintContractRecord[];
+        evaluations: import('@/lib/agentCrew').SprintEvaluationRecord[];
+    }> {
+        return this.request(`/api/threads/${threadId}/missions/${missionId}/harness`);
+    }
+
     async resumeAgentTask(taskId: string): Promise<{
         task: {
             id: string;

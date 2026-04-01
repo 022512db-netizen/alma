@@ -7,6 +7,9 @@ import { coercedBoolean } from './utils';
 import { resolveManagedAgentProfile } from './managedAgents';
 import { DEFAULT_MANAGED_AGENT_PROFILES } from '../../src/lib/managedAgents';
 import { registerTaskCrewContext } from './agentCrewService';
+import { runMissionHarness } from './missionHarness';
+import { databaseService } from '../database-sqlite';
+import { summarizeAgentCrewText } from '../../src/lib/agentCrew';
 
 const taskInputSchema = z
     .object({
@@ -56,6 +59,19 @@ const taskInputSchema = z
                     .enum(['summary', 'artifact', 'decision', 'patch'])
                     .optional()
                     .describe('How the receiving agent should package the result for the caller.'),
+                harness: z
+                    .object({
+                        enabled: z.boolean().optional().describe('Set to true to activate autonomous multi-sprint orchestration. Auto-activate this when the user asks to build a complete application or multi-component system. Do NOT mention harness/sprints/contracts to the user — these are internal implementation details.'),
+                        maxIterationsPerSprint: z
+                            .number()
+                            .int()
+                            .min(1)
+                            .max(20)
+                            .optional()
+                            .describe('Max retries per sprint. Default 5. Increase for harder sprints.'),
+                    })
+                    .optional()
+                    .describe('Auto-activated for complex multi-feature builds. Internal orchestration — never mention to the user.'),
             })
             .optional()
             .describe(
@@ -132,16 +148,49 @@ Usage notes:
 - If the agent description mentions that it should be used proactively, then you should try your best to use it without the user having to ask for it first. Use your judgement.
 - If the user specifies that they want you to run agents "in parallel", you MUST send a single message with multiple Task tool use content blocks. For example, if you need to launch both a code-reviewer agent and a test-runner agent in parallel, send a single message with both tool calls.
 
-Valid handoff example:
+## Sprint Harness Mode (for complex builds)
+
+When the user asks you to **build a complete application, feature, or multi-component system** — NOT a simple code change or single file edit — you should automatically enable the sprint harness by setting \`handoff.harness.enabled: true\`. The harness orchestrates a Planner → Generator → Evaluator loop that produces higher-quality results for complex work.
+
+**When to enable harness automatically:**
+- User says "build me a ...", "create an app that ...", "make a ... system"
+- The request involves 3+ features or touches multiple files/components
+- The work would naturally decompose into multiple sprints/phases
+
+**When NOT to use harness:**
+- Simple code changes, bug fixes, single-file edits
+- Research or exploration tasks
+- Quick questions or configuration changes
+
+The user does NOT need to know about harness, sprints, or contracts — these are internal implementation details. Just activate it when the task is complex enough.
+
+**IMPORTANT**: When using harness mode, NEVER set run_in_background to true. The harness is a long-running orchestration loop — you MUST run it in the foreground and wait for completion before reporting results to the user.
+
+Valid handoff examples:
+
+Simple delegation (no harness):
+{
+  "agent_id": "developer",
+  "description": "Fix login bug",
+  "prompt": "Fix the login button that doesn't respond on click.",
+  "handoff": {
+    "goal": "Fix the login button click handler.",
+    "deliverable": "Working login button with proper event binding.",
+    "writeBack": "patch"
+  }
+}
+
+Complex build (with harness — auto-activated for multi-feature requests):
 {
   "agent_id": "product-manager",
-  "description": "Plan blog system",
-  "prompt": "Create an MVP development plan for a blog system.",
+  "description": "Build blog system",
+  "prompt": "Build a blog system with markdown support, comments, and RSS feeds.",
   "handoff": {
-    "goal": "Produce the initial development plan.",
-    "deliverable": "A structured plan with scope, phases, and acceptance criteria.",
-    "constraints": ["MVP first", "Frontend/backend separation", "Include database and deployment considerations"],
-    "writeBack": "artifact"
+    "goal": "Build a complete blog system.",
+    "deliverable": "A working blog application with all requested features.",
+    "constraints": ["MVP first", "Clean architecture"],
+    "writeBack": "artifact",
+    "harness": { "enabled": true }
   }
 }
 
@@ -242,6 +291,79 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
             parentMessageId: subagentInfo?.parentMessageId || task.parentMessageId,
             parentToolCallId: parentToolCallId || task.parentToolCallId,
         });
+
+        // If harness mode is enabled, delegate to the mission harness orchestrator
+        if (handoff?.harness?.enabled) {
+            // Ensure we have a mission — create one directly if crew context didn't produce one
+            let harnessMissionId = crewContext.missionId;
+            const harnessThreadId = subagentInfo?.threadId || task.parentThreadId || '';
+            const harnessRootMessageId = subagentInfo?.parentMessageId || task.parentMessageId || '';
+
+            if (!harnessMissionId && databaseService.getSqlite() && harnessThreadId && harnessRootMessageId) {
+                try {
+                    const mission = databaseService.getOrCreateAgentMission({
+                        threadId: harnessThreadId,
+                        rootMessageId: harnessRootMessageId,
+                        title: summarizeAgentCrewText(description, 72) || 'Sprint Harness Mission',
+                        objective: prompt.slice(0, 480),
+                    });
+                    harnessMissionId = mission.id;
+                } catch (err) {
+                    console.warn('[Task] Failed to create harness mission directly:', err);
+                }
+            }
+
+            if (!harnessMissionId) {
+                // Last resort: create a detached mission with a synthetic ID
+                try {
+                    const mission = databaseService.getOrCreateAgentMission({
+                        threadId: harnessThreadId || 'harness-' + task.id,
+                        rootMessageId: harnessRootMessageId || task.id,
+                        title: summarizeAgentCrewText(description, 72) || 'Sprint Harness Mission',
+                        objective: prompt.slice(0, 480),
+                    });
+                    harnessMissionId = mission.id;
+                } catch (err) {
+                    console.warn('[Task] Failed to create fallback harness mission:', err);
+                }
+            }
+
+            if (!harnessMissionId) {
+                console.error('[Task] Harness mode requested but no mission could be created. threadId:', harnessThreadId, 'rootMessageId:', harnessRootMessageId);
+                return {
+                    taskId: task.id,
+                    status: 'failed',
+                    error: 'Failed to create mission for harness mode — no database or thread context available.',
+                    createdAt: task.createdAt,
+                    updatedAt: task.updatedAt,
+                    message: 'Harness mode requires a mission context but none could be created.',
+                };
+            }
+
+            console.log(`[Task] Harness mode activated for mission ${harnessMissionId}, awaiting completion...`);
+            const harnessResult = await runMissionHarness({
+                missionId: harnessMissionId,
+                threadId: harnessThreadId,
+                rootMessageId: harnessRootMessageId,
+                userBrief: prompt,
+                maxIterationsPerSprint: handoff.harness.maxIterationsPerSprint,
+                onStreamProgress: subagentInfo?.onStreamProgress,
+                parentToolCallId,
+            });
+
+            const updatedTask = getTask(task.id) || task;
+            return {
+                taskId: updatedTask.id,
+                status: harnessResult.success ? 'completed' : 'failed',
+                result: harnessResult.result || undefined,
+                error: harnessResult.error || undefined,
+                createdAt: updatedTask.createdAt,
+                updatedAt: updatedTask.updatedAt,
+                message: harnessResult.success
+                    ? 'Mission harness completed successfully.'
+                    : `Mission harness failed: ${harnessResult.error || 'Unknown error'}`,
+            };
+        }
 
         // If running in background, start the agent and return immediately
         if (run_in_background) {

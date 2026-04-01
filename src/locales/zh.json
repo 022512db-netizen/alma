@@ -156,7 +156,21 @@
             "deliverable": "交付物",
             "summary": "{{missions}} 个 mission，{{runs}} 次执行，{{active}} 个活跃",
             "empty": "这个线程里还没有派生出 specialist。",
-            "emptyHint": "当 Alma 把工作委派给 Designer、Developer、Researcher 或其他 specialist 后，这里就会出现 mission graph。"
+            "emptyHint": "当 Alma 把工作委派给 Designer、Developer、Researcher 或其他 specialist 后，这里就会出现 mission graph。",
+            "phase": "阶段",
+            "sprint": "冲刺",
+            "contract": "契约",
+            "evaluation": "评估",
+            "attempt": "尝试",
+            "passed": "通过",
+            "failed": "失败",
+            "criteria": "个标准",
+            "planning": "规划中",
+            "contracting": "订立契约中",
+            "generating": "生成中",
+            "evaluating": "评估中",
+            "iterating": "迭代中",
+            "harnessMode": "冲刺编排"
         },
         "messageMenu": {
             "copy": "复制",

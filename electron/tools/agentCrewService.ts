@@ -1,5 +1,5 @@
 import { databaseService } from '../database-sqlite';
-import { normalizeAgentHandoffPacket, summarizeAgentCrewMarkdown, summarizeAgentCrewText, type AgentHandoffPacket } from '../../src/lib/agentCrew';
+import { normalizeAgentHandoffPacket, summarizeAgentCrewMarkdown, summarizeAgentCrewText, type AgentHandoffPacket, type HarnessPhase, type HarnessRole } from '../../src/lib/agentCrew';
 import { toolHooksContext } from './toolHooks';
 
 function parseParentTaskId(sessionId?: string): string | undefined {
@@ -140,5 +140,45 @@ export function syncTaskResultToCrew(taskId: string, result: { success: boolean;
         });
     } catch (error) {
         console.warn('[AgentCrew] Failed to sync task result:', error);
+    }
+}
+
+export function syncHarnessPhase(missionId: string, phase: HarnessPhase, sprintId?: string): void {
+    if (!databaseService.getSqlite()) {
+        return;
+    }
+
+    try {
+        databaseService.updateAgentMission(missionId, {
+            currentPhase: phase,
+            currentSprintId: sprintId || null,
+        });
+    } catch (error) {
+        console.warn('[AgentCrew] Failed to sync harness phase:', error);
+    }
+}
+
+export function registerHarnessRunContext(params: {
+    taskId: string;
+    missionId: string;
+    harnessRole: HarnessRole;
+    sprintId?: string;
+    attemptNumber?: number;
+}): void {
+    if (!databaseService.getSqlite()) {
+        return;
+    }
+
+    try {
+        const run = databaseService.getAgentRunByTaskId(params.taskId);
+        if (run) {
+            databaseService.updateAgentRun(run.id, {
+                harnessRole: params.harnessRole,
+                sprintId: params.sprintId || null,
+                attemptNumber: params.attemptNumber || null,
+            });
+        }
+    } catch (error) {
+        console.warn('[AgentCrew] Failed to register harness run context:', error);
     }
 }

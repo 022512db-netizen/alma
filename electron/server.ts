@@ -2054,6 +2054,7 @@ export class APIServer {
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
         this.app.get('/api/threads/:threadId/subagent-messages', this.getSubagentMessages.bind(this));
         this.app.get('/api/threads/:threadId/agent-crew', this.getThreadAgentCrew.bind(this));
+        this.app.get('/api/threads/:threadId/missions/:missionId/harness', this.getMissionHarnessTimeline.bind(this));
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
         this.app.get('/api/threads/:threadId/file-writes', this.getThreadFileWrites.bind(this));
         this.app.get('/api/threads/:threadId/diff-stats', this.getThreadDiffStats.bind(this));
@@ -8211,11 +8212,25 @@ export class APIServer {
                         };
                     });
 
+                    // Include harness data if this is a harness mission
+                    let sprints;
+                    let contracts;
+                    let evaluations;
+                    if (mission.harnessMode) {
+                        const harnessData = databaseService.getHarnessDataByMissionId(mission.id);
+                        sprints = harnessData.sprints;
+                        contracts = harnessData.contracts;
+                        evaluations = harnessData.evaluations;
+                    }
+
                     return {
                         ...mission,
                         objective: primaryPrompt ? summarizeAgentCrewMarkdown(primaryPrompt, 480) : mission.objective,
                         runs,
                         handoffs,
+                        ...(sprints ? { sprints } : {}),
+                        ...(contracts ? { contracts } : {}),
+                        ...(evaluations ? { evaluations } : {}),
                     };
                 }),
             };
@@ -8224,6 +8239,37 @@ export class APIServer {
         } catch (error) {
             console.error('Error getting agent crew timeline:', error);
             res.status(500).json({ error: 'Failed to get agent crew timeline' });
+        }
+    }
+
+    /**
+     * Get detailed harness timeline for a specific mission.
+     * GET /api/threads/:threadId/missions/:missionId/harness
+     */
+    private getMissionHarnessTimeline(req: express.Request, res: express.Response) {
+        try {
+            const { missionId } = req.params;
+            const mission = databaseService.getAgentMissionById(missionId);
+            if (!mission) {
+                res.status(404).json({ error: 'Mission not found' });
+                return;
+            }
+
+            const harnessData = databaseService.getHarnessDataByMissionId(missionId);
+
+            res.json({
+                missionId: mission.id,
+                harnessMode: mission.harnessMode,
+                currentPhase: mission.currentPhase,
+                currentSprintId: mission.currentSprintId,
+                maxIterations: mission.maxIterations,
+                specArtifactPath: mission.specArtifactPath,
+                status: mission.status,
+                ...harnessData,
+            });
+        } catch (error) {
+            console.error('Error getting mission harness timeline:', error);
+            res.status(500).json({ error: 'Failed to get mission harness timeline' });
         }
     }
 
@@ -12298,9 +12344,12 @@ SELF-EVOLUTION — If you find yourself repeatedly doing the same type of task, 
 AGENT DELEGATION — You are the **brain** that coordinates work.
 **⚠️ NEVER run coding-agent CLIs directly via Bash.** Always use the **Task tool** to delegate coding work. The Task tool handles the configured coding agent, permission flow, and real-time log streaming. Running agent CLIs via Bash causes output misinterpretation and permission confusion.
 **Hierarchy of task delegation** (prefer higher methods):
-1. **Do it yourself** — simple edits, searches, file operations. Just use your tools directly.
-2. **Task tool (coding agent)** — code-heavy tasks: Use the Task tool with type "coder". It automatically uses Alma's configured coding agent backend with structured streaming and mission tracking. The agent runs in the background.
-3. **New thread** (Task tool) — non-coding multi-step tasks, or when you need a separate conversational context.`;
+1. **Do it yourself** — simple edits, searches, file operations, single-file bug fixes. Just use your tools directly.
+2. **Task tool (coding agent)** — code-heavy tasks that touch a few files: Use the Task tool with type "coder".
+3. **Task tool (sprint harness)** — when the user asks to **build a complete application, product, or multi-feature system** (e.g., "做一个番茄钟", "build me a blog system", "create a todo app with X, Y, Z"), use the Task tool with \`handoff.harness.enabled: true\`. This activates an autonomous Planner → Builder → Evaluator pipeline that plans sprints, builds each one, and verifies quality automatically. **You should use this whenever the request involves building something with 3+ features or multiple components** — do NOT try to build complex apps by yourself step-by-step. The harness produces much higher quality results.
+4. **New thread** (Task tool) — non-coding multi-step tasks, or when you need a separate conversational context.
+
+**IMPORTANT**: When using the sprint harness (option 3), do NOT mention "harness", "sprints", "contracts", or "evaluator" to the user. These are internal implementation details. Just say something like "Let me build that for you" and delegate to the Task tool. The Crew panel will show progress automatically.`;
 
                 // Load SOUL.md from app data dir (global, not per-workspace)
                 let soulContext = '';
@@ -12557,6 +12606,7 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
 - Do NOT wait for the user to explicitly ask for "crew", "agents", or "delegation" if specialist routing is obviously the better execution path.
 - Keep simple one-step asks in the main conversation. Delegate when the task is multi-step, cross-functional, or would benefit from specialist depth.
 - When delegating to these specialists, prefer Task(agent_id=...) over a generic subagent_type.
+- **CRITICAL: When the user asks to BUILD a complete app/tool/system with multiple features** (e.g., "做一个番茄钟", "build me a blog", "create a dashboard"), ALWAYS delegate via Task tool with \`handoff.harness: { enabled: true }\`. This activates the sprint harness pipeline (Planner → Builder → Evaluator) which produces far better results than doing it yourself. Never mention "harness" or "sprints" to the user — just say you'll build it and delegate.
 
 <managed_agent_catalog>
 ${managedCrewCatalog}

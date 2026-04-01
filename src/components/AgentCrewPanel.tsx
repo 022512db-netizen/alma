@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Response } from '@/components/ai-elements/response';
+import { HarnessTimelineView } from '@/components/HarnessTimelineView';
 
 interface AgentCrewPanelProps {
     threadId: string;
@@ -111,6 +112,11 @@ function CrewMissionCard({ mission }: { mission: AgentMissionWithTimeline }) {
     const { t } = useI18n();
     const timelineItems = useMemo(() => buildTimelineItems(mission), [mission]);
 
+    // Delegate to HarnessTimelineView for harness missions
+    if (mission.harnessMode === 'sprint-harness') {
+        return <HarnessTimelineView mission={mission} />;
+    }
+
     return (
         <section className="rounded-[22px] border border-border/60 bg-card p-4 shadow-sm">
             <div className="flex items-start justify-between gap-3">
@@ -210,8 +216,8 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
     const { data, isLoading, mutate } = useSWR(threadId ? `agent-crew-${threadId}` : null, () => fetchCrewTimeline(threadId), {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
-        dedupingInterval: 1500,
-        refreshInterval: 5000,
+        dedupingInterval: 1000,
+        refreshInterval: 2000,
     });
 
     useEffect(() => {

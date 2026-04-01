@@ -156,7 +156,21 @@
             "deliverable": "Deliverable",
             "summary": "{{missions}} missions, {{runs}} runs, {{active}} active",
             "empty": "No delegated specialists have been spawned in this thread yet.",
-            "emptyHint": "Once Alma delegates work to Designer, Developer, Researcher, or another specialist, the mission graph will show up here."
+            "emptyHint": "Once Alma delegates work to Designer, Developer, Researcher, or another specialist, the mission graph will show up here.",
+            "phase": "Phase",
+            "sprint": "Sprint",
+            "contract": "Contract",
+            "evaluation": "Evaluations",
+            "attempt": "Attempt",
+            "passed": "Passed",
+            "failed": "Failed",
+            "criteria": "criteria",
+            "planning": "Planning",
+            "contracting": "Contracting",
+            "generating": "Generating",
+            "evaluating": "Evaluating",
+            "iterating": "Iterating",
+            "harnessMode": "Sprint Harness"
         },
         "messageMenu": {
             "copy": "Copy",

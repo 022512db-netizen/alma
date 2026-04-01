@@ -6,6 +6,80 @@ export type AgentHandoffStatus = 'created' | 'accepted' | 'completed' | 'failed'
 
 export type AgentHandoffWriteBack = 'summary' | 'artifact' | 'decision' | 'patch';
 
+// --- Harness types ---
+
+export type SprintStatus = 'pending' | 'active' | 'passed' | 'failed' | 'skipped';
+
+export type ContractStatus = 'draft' | 'agreed' | 'superseded';
+
+export type HarnessRole = 'planner' | 'generator' | 'evaluator';
+
+export type HarnessPhase = 'planning' | 'contracting' | 'generating' | 'evaluating' | 'completed' | 'failed';
+
+export interface SprintCriterion {
+    id: string;
+    description: string;
+    threshold: number;
+    weight: number;
+}
+
+export interface NegotiationTurn {
+    role: 'generator' | 'evaluator';
+    message: string;
+    proposedCriteria?: SprintCriterion[];
+    timestamp: string;
+}
+
+export interface SprintGrade {
+    criterionId: string;
+    passed: boolean;
+    score: number;
+    feedback: string;
+}
+
+export interface MissionSprintRecord {
+    id: string;
+    missionId: string;
+    sprintNumber: number;
+    title: string;
+    description: string;
+    status: SprintStatus;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface SprintContractRecord {
+    id: string;
+    sprintId: string;
+    version: number;
+    criteria: SprintCriterion[];
+    negotiationLog: NegotiationTurn[] | null;
+    status: ContractStatus;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface SprintEvaluationRecord {
+    id: string;
+    sprintId: string;
+    contractId: string;
+    attemptNumber: number;
+    generatorRunId: string | null;
+    evaluatorRunId: string | null;
+    grades: SprintGrade[];
+    overallPassed: boolean;
+    feedbackSummary: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface HarnessProgressEvent {
+    phase: HarnessPhase;
+    sprintNumber?: number;
+    attemptNumber?: number;
+    detail: string;
+}
+
 export interface AgentHandoffPacket {
     goal: string;
     context: string[];
@@ -31,6 +105,11 @@ export interface AgentMissionRecord {
     objective: string;
     status: AgentMissionStatus;
     sharedSummary?: string | null;
+    harnessMode?: string | null;
+    specArtifactPath?: string | null;
+    maxIterations?: number | null;
+    currentPhase?: HarnessPhase | null;
+    currentSprintId?: string | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -48,6 +127,9 @@ export interface AgentRunRecord {
     status: AgentRunStatus;
     inputSummary: string;
     outputSummary?: string | null;
+    harnessRole?: HarnessRole | null;
+    sprintId?: string | null;
+    attemptNumber?: number | null;
     createdAt: string;
     updatedAt: string;
 }
@@ -70,6 +152,9 @@ export interface AgentMissionWithTimeline extends AgentMissionRecord {
     runs: AgentRunRecord[];
     handoffs: AgentHandoffRecord[];
     summary: AgentMissionTimelineSummary;
+    sprints?: MissionSprintRecord[];
+    contracts?: SprintContractRecord[];
+    evaluations?: SprintEvaluationRecord[];
 }
 
 export interface AgentCrewTimeline {

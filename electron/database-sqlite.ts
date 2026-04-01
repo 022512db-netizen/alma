@@ -15,6 +15,9 @@ import {
     agentMissions,
     agentRuns,
     agentHandoffs,
+    missionSprints,
+    sprintContracts,
+    sprintEvaluations,
     providers,
     modelCapabilitiesCache,
     providerModelsCache,
@@ -91,6 +94,12 @@ import {
     channelMappings,
     type ChannelMapping,
     type NewChannelMapping,
+    type MissionSprint,
+    type InsertMissionSprint,
+    type SprintContract,
+    type InsertSprintContract,
+    type SprintEvaluation,
+    type InsertSprintEvaluation,
 } from './database-schema';
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
@@ -288,6 +297,48 @@ export class DatabaseService {
                 status TEXT NOT NULL DEFAULT 'created',
                 packet TEXT NOT NULL,
                 result_summary TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createMissionSprintsTable = `
+            CREATE TABLE IF NOT EXISTS mission_sprints (
+                id TEXT PRIMARY KEY,
+                mission_id TEXT NOT NULL REFERENCES agent_missions(id) ON DELETE CASCADE,
+                sprint_number INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createSprintContractsTable = `
+            CREATE TABLE IF NOT EXISTS sprint_contracts (
+                id TEXT PRIMARY KEY,
+                sprint_id TEXT NOT NULL REFERENCES mission_sprints(id) ON DELETE CASCADE,
+                version INTEGER NOT NULL DEFAULT 1,
+                criteria TEXT NOT NULL,
+                negotiation_log TEXT,
+                status TEXT NOT NULL DEFAULT 'draft',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createSprintEvaluationsTable = `
+            CREATE TABLE IF NOT EXISTS sprint_evaluations (
+                id TEXT PRIMARY KEY,
+                sprint_id TEXT NOT NULL REFERENCES mission_sprints(id) ON DELETE CASCADE,
+                contract_id TEXT NOT NULL REFERENCES sprint_contracts(id) ON DELETE CASCADE,
+                attempt_number INTEGER NOT NULL DEFAULT 1,
+                generator_run_id TEXT,
+                evaluator_run_id TEXT,
+                grades TEXT NOT NULL,
+                overall_passed INTEGER NOT NULL DEFAULT 0,
+                feedback_summary TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
@@ -646,6 +697,9 @@ export class DatabaseService {
         this.sqlite.exec(createAgentMissionsTable);
         this.sqlite.exec(createAgentRunsTable);
         this.sqlite.exec(createAgentHandoffsTable);
+        this.sqlite.exec(createMissionSprintsTable);
+        this.sqlite.exec(createSprintContractsTable);
+        this.sqlite.exec(createSprintEvaluationsTable);
         this.sqlite.exec(createProvidersTable);
         this.sqlite.exec(createModelCapabilitiesCacheTable);
         this.sqlite.exec(createProviderModelsCacheTable);
@@ -1030,6 +1084,33 @@ export class DatabaseService {
         // Migration: Rename 'capabilities' to 'capabilityOverrides' in availableModels
         // This clarifies that it stores user overrides, not full auto-detected capabilities
         this.migrateCapabilitiesToCapabilityOverrides();
+
+        // Migration: Add harness columns to agent_missions
+        try {
+            this.sqlite.exec('ALTER TABLE agent_missions ADD COLUMN harness_mode TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE agent_missions ADD COLUMN spec_artifact_path TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE agent_missions ADD COLUMN max_iterations INTEGER');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE agent_missions ADD COLUMN current_phase TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE agent_missions ADD COLUMN current_sprint_id TEXT');
+        } catch {}
+        // Migration: Add harness columns to agent_runs
+        try {
+            this.sqlite.exec('ALTER TABLE agent_runs ADD COLUMN harness_role TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE agent_runs ADD COLUMN sprint_id TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE agent_runs ADD COLUMN attempt_number INTEGER');
+        } catch {}
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {
@@ -2519,6 +2600,235 @@ export class DatabaseService {
             })
             .where(eq(agentMissions.id, missionId))
             .run();
+    }
+
+    // =========================================================================
+    // Mission Sprints CRUD
+    // =========================================================================
+
+    createMissionSprint(data: {
+        missionId: string;
+        sprintNumber: number;
+        title: string;
+        description: string;
+        status?: MissionSprint['status'];
+    }): MissionSprint {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newSprint: InsertMissionSprint = {
+            id: this.generateId(),
+            missionId: data.missionId,
+            sprintNumber: data.sprintNumber,
+            title: data.title,
+            description: data.description,
+            status: data.status || 'pending',
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(missionSprints).values(newSprint).returning().get();
+    }
+
+    updateMissionSprint(
+        id: string,
+        updates: Partial<Omit<MissionSprint, 'id' | 'missionId' | 'createdAt'>>
+    ): MissionSprint | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const existing = this.db.select().from(missionSprints).where(eq(missionSprints.id, id)).get();
+        if (!existing) {
+            return undefined;
+        }
+
+        return this.db
+            .update(missionSprints)
+            .set({ ...updates, updatedAt: new Date().toISOString() })
+            .where(eq(missionSprints.id, id))
+            .returning()
+            .get();
+    }
+
+    getSprintsByMissionId(missionId: string): MissionSprint[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select()
+            .from(missionSprints)
+            .where(eq(missionSprints.missionId, missionId))
+            .orderBy(asc(missionSprints.sprintNumber))
+            .all();
+    }
+
+    getMissionSprintById(id: string): MissionSprint | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db.select().from(missionSprints).where(eq(missionSprints.id, id)).get();
+    }
+
+    // =========================================================================
+    // Sprint Contracts CRUD
+    // =========================================================================
+
+    createSprintContract(data: {
+        sprintId: string;
+        version?: number;
+        criteria: SprintContract['criteria'];
+        negotiationLog?: SprintContract['negotiationLog'];
+        status?: SprintContract['status'];
+    }): SprintContract {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newContract: InsertSprintContract = {
+            id: this.generateId(),
+            sprintId: data.sprintId,
+            version: data.version || 1,
+            criteria: data.criteria,
+            negotiationLog: data.negotiationLog || null,
+            status: data.status || 'draft',
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(sprintContracts).values(newContract).returning().get();
+    }
+
+    updateSprintContract(
+        id: string,
+        updates: Partial<Omit<SprintContract, 'id' | 'sprintId' | 'createdAt'>>
+    ): SprintContract | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const existing = this.db.select().from(sprintContracts).where(eq(sprintContracts.id, id)).get();
+        if (!existing) {
+            return undefined;
+        }
+
+        return this.db
+            .update(sprintContracts)
+            .set({ ...updates, updatedAt: new Date().toISOString() })
+            .where(eq(sprintContracts.id, id))
+            .returning()
+            .get();
+    }
+
+    getContractsBySprintId(sprintId: string): SprintContract[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select()
+            .from(sprintContracts)
+            .where(eq(sprintContracts.sprintId, sprintId))
+            .orderBy(desc(sprintContracts.version))
+            .all();
+    }
+
+    getActiveContractForSprint(sprintId: string): SprintContract | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select()
+            .from(sprintContracts)
+            .where(and(eq(sprintContracts.sprintId, sprintId), eq(sprintContracts.status, 'agreed')))
+            .orderBy(desc(sprintContracts.version))
+            .get();
+    }
+
+    // =========================================================================
+    // Sprint Evaluations CRUD
+    // =========================================================================
+
+    createSprintEvaluation(data: {
+        sprintId: string;
+        contractId: string;
+        attemptNumber?: number;
+        generatorRunId?: string | null;
+        evaluatorRunId?: string | null;
+        grades: SprintEvaluation['grades'];
+        overallPassed: boolean;
+        feedbackSummary?: string | null;
+    }): SprintEvaluation {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newEvaluation: InsertSprintEvaluation = {
+            id: this.generateId(),
+            sprintId: data.sprintId,
+            contractId: data.contractId,
+            attemptNumber: data.attemptNumber || 1,
+            generatorRunId: data.generatorRunId || null,
+            evaluatorRunId: data.evaluatorRunId || null,
+            grades: data.grades,
+            overallPassed: data.overallPassed ? 1 : 0,
+            feedbackSummary: data.feedbackSummary || null,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(sprintEvaluations).values(newEvaluation).returning().get();
+    }
+
+    getEvaluationsBySprintId(sprintId: string): SprintEvaluation[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select()
+            .from(sprintEvaluations)
+            .where(eq(sprintEvaluations.sprintId, sprintId))
+            .orderBy(asc(sprintEvaluations.attemptNumber))
+            .all();
+    }
+
+    getHarnessDataByMissionId(missionId: string): {
+        sprints: MissionSprint[];
+        contracts: SprintContract[];
+        evaluations: SprintEvaluation[];
+    } {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const sprints = this.getSprintsByMissionId(missionId);
+        if (sprints.length === 0) {
+            return { sprints: [], contracts: [], evaluations: [] };
+        }
+
+        const sprintIds = sprints.map(s => s.id);
+        const contracts = this.db
+            .select()
+            .from(sprintContracts)
+            .where(inArray(sprintContracts.sprintId, sprintIds))
+            .orderBy(asc(sprintContracts.createdAt))
+            .all();
+        const evaluations = this.db
+            .select()
+            .from(sprintEvaluations)
+            .where(inArray(sprintEvaluations.sprintId, sprintIds))
+            .orderBy(asc(sprintEvaluations.attemptNumber))
+            .all();
+
+        return { sprints, contracts, evaluations };
     }
 
     createThread(title: string, model?: string, workspaceId?: string, enableArtifacts?: boolean, parentThreadId?: string): ChatThread {

@@ -1,7 +1,19 @@
 import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
 import { relations, InferSelectModel, InferInsertModel } from 'drizzle-orm';
 import { UIMessage } from 'ai';
-import type { AgentHandoffPacket, AgentHandoffStatus, AgentMissionStatus, AgentRunStatus } from '../src/lib/agentCrew';
+import type {
+    AgentHandoffPacket,
+    AgentHandoffStatus,
+    AgentMissionStatus,
+    AgentRunStatus,
+    ContractStatus,
+    HarnessPhase,
+    HarnessRole,
+    NegotiationTurn,
+    SprintCriterion,
+    SprintGrade,
+    SprintStatus,
+} from '../src/lib/agentCrew';
 
 // ============================================================================
 // Provider Type Constants
@@ -310,6 +322,11 @@ export const agentMissions = sqliteTable('agent_missions', {
     objective: text('objective').notNull(),
     status: text('status').$type<AgentMissionStatus>().notNull().default('running'),
     sharedSummary: text('shared_summary'),
+    harnessMode: text('harness_mode'),
+    specArtifactPath: text('spec_artifact_path'),
+    maxIterations: integer('max_iterations'),
+    currentPhase: text('current_phase').$type<HarnessPhase>(),
+    currentSprintId: text('current_sprint_id'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
@@ -329,6 +346,9 @@ export const agentRuns = sqliteTable('agent_runs', {
     status: text('status').$type<AgentRunStatus>().notNull().default('queued'),
     inputSummary: text('input_summary').notNull(),
     outputSummary: text('output_summary'),
+    harnessRole: text('harness_role').$type<HarnessRole>(),
+    sprintId: text('sprint_id'),
+    attemptNumber: integer('attempt_number'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
@@ -348,6 +368,57 @@ export const agentHandoffs = sqliteTable('agent_handoffs', {
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
+
+export const missionSprints = sqliteTable('mission_sprints', {
+    id: text('id').primaryKey(),
+    missionId: text('mission_id')
+        .notNull()
+        .references(() => agentMissions.id, { onDelete: 'cascade' }),
+    sprintNumber: integer('sprint_number').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    status: text('status').$type<SprintStatus>().notNull().default('pending'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export const sprintContracts = sqliteTable('sprint_contracts', {
+    id: text('id').primaryKey(),
+    sprintId: text('sprint_id')
+        .notNull()
+        .references(() => missionSprints.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull().default(1),
+    criteria: text('criteria', { mode: 'json' }).$type<SprintCriterion[]>().notNull(),
+    negotiationLog: text('negotiation_log', { mode: 'json' }).$type<NegotiationTurn[] | null>(),
+    status: text('status').$type<ContractStatus>().notNull().default('draft'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export const sprintEvaluations = sqliteTable('sprint_evaluations', {
+    id: text('id').primaryKey(),
+    sprintId: text('sprint_id')
+        .notNull()
+        .references(() => missionSprints.id, { onDelete: 'cascade' }),
+    contractId: text('contract_id')
+        .notNull()
+        .references(() => sprintContracts.id, { onDelete: 'cascade' }),
+    attemptNumber: integer('attempt_number').notNull().default(1),
+    generatorRunId: text('generator_run_id'),
+    evaluatorRunId: text('evaluator_run_id'),
+    grades: text('grades', { mode: 'json' }).$type<SprintGrade[]>().notNull(),
+    overallPassed: integer('overall_passed').notNull().default(0),
+    feedbackSummary: text('feedback_summary'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type MissionSprint = InferSelectModel<typeof missionSprints>;
+export type InsertMissionSprint = InferInsertModel<typeof missionSprints>;
+export type SprintContract = InferSelectModel<typeof sprintContracts>;
+export type InsertSprintContract = InferInsertModel<typeof sprintContracts>;
+export type SprintEvaluation = InferSelectModel<typeof sprintEvaluations>;
+export type InsertSprintEvaluation = InferInsertModel<typeof sprintEvaluations>;
 
 // Pricing information for a model (costs are per million tokens in USD)
 export interface StoredModelPricing {

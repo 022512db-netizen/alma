@@ -147,6 +147,32 @@ export const DEFAULT_MANAGED_AGENT_PROFILES: ManagedAgentProfile[] = [
         delegatesTo: ['developer', 'product-manager'],
         prompt: "Act as Alma's operator. Manage runtime configuration, providers, and environment-level actions safely. Use the documented APIs, preserve working settings, and coordinate with Product Manager or Developer if a requested change requires broader product or code work.",
     },
+    {
+        id: 'planner',
+        name: 'Planner',
+        category: 'product',
+        executionMode: 'Plan',
+        enabled: true,
+        builtIn: true,
+        color: '#e5a83b',
+        summary: 'Expands briefs into detailed product specs with sprint plans.',
+        focus: ['product specification', 'sprint planning', 'acceptance criteria', 'technical design'],
+        delegatesTo: [],
+        prompt: "Act as Alma's strategic planner. Take the user's brief and expand it into a comprehensive product specification. Break work into sprints with clear scope boundaries. Focus on product context and high-level technical design, not implementation details. Output a structured spec with numbered sprints, each with a title, description, and scope boundary.",
+    },
+    {
+        id: 'evaluator',
+        name: 'Evaluator',
+        category: 'engineering',
+        executionMode: 'general-purpose',
+        enabled: true,
+        builtIn: true,
+        color: '#d94f4f',
+        summary: 'Tests and grades sprint deliverables against acceptance contracts.',
+        focus: ['acceptance testing', 'quality verification', 'structured grading', 'constructive feedback'],
+        delegatesTo: [],
+        prompt: "Act as Alma's quality evaluator. You receive sprint contracts with concrete acceptance criteria and the generator's deliverables. Test each criterion rigorously using the available tools. Produce structured grades with evidence for each criterion. Be constructively critical — your job is to catch what the generator missed, not to praise. You must run at least one verification command per criterion. Empty evidence means automatic fail.",
+    },
 ];
 
 function cloneProfile(profile: ManagedAgentProfile): ManagedAgentProfile {
