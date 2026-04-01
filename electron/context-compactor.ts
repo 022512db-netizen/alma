@@ -266,6 +266,7 @@ function createSummaryMessage(summary: string): UIMessage {
                 text: `<context_summary>\n${summary}\n</context_summary>\n\n*[This is an auto-generated summary of earlier conversation. The detailed messages have been compacted to save context space.]*`,
             },
         ],
+        metadata: { isCompactionSummary: true },
     };
 }
 
@@ -279,6 +280,7 @@ function createSummaryAckMessage(): UIMessage {
                 text: 'Understood. I have reviewed the conversation summary and will continue from here.',
             },
         ],
+        metadata: { isCompactionSummary: true },
     };
 }
 
@@ -415,6 +417,7 @@ export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, 
                 text: `*[Earlier messages (${messagesToCompact.length} messages) have been removed to save context space. Recent conversation continues below.]*`,
             },
         ],
+        metadata: { isCompactionSummary: true },
     };
 
     const noticeAckMessage = createSummaryAckMessage();
