@@ -743,7 +743,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
 
     if (isCollapsed && showHeader) {
         return (
-            <div className={showCollapsedCursor ? 'with-streaming-cursor' : undefined}>
+            <div className={cn('mb-2', showCollapsedCursor && 'with-streaming-cursor')}>
                 <button
                     type="button"
                     className="group mt-3 flex w-full min-w-[300px] max-w-xl items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
@@ -763,7 +763,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     }
 
     return (
-        <div className="mt-3 min-w-[300px] max-w-xl space-y-0">
+        <div className="mt-3 mb-2 min-w-[300px] max-w-xl space-y-0">
             {showHeader && (
                 <button
                     type="button"
@@ -916,7 +916,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
     );
 
     return (
-        <div className="space-y-2 min-w-[300px] max-w-xl">
+        <div className="mb-2 space-y-2 min-w-[300px] max-w-xl">
             <ToolCollapsible defaultOpen={shouldAutoExpand}>
                 <ToolHeader
                     type={toolName}
