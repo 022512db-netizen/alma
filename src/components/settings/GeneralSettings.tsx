@@ -103,7 +103,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             {/* Tool Model Settings */}
             <Card id="settings-general-tool-model" className="p-6">
                 <h3 className="text-lg font-medium mb-2">{t('settings.toolModel.title')}</h3>
-                <div className="text-xs text-gray-500 mb-4">
+                <div className="text-xs text-muted-foreground mb-4">
                     <p>{t('settings.toolModel.description')}</p>
                     <a
                         href="#"
@@ -127,7 +127,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
 
             <Card id="settings-general-coding-agent" className="p-6">
                 <h3 className="text-lg font-medium mb-2">{t('settings.codingAgent.title')}</h3>
-                <p className="text-xs text-gray-500 mb-4">{t('settings.codingAgent.description')}</p>
+                <p className="text-xs text-muted-foreground mb-4">{t('settings.codingAgent.description')}</p>
                 <div className="space-y-4">
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.codingAgent.selectLabel')}</label>
@@ -148,7 +148,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                         </Select>
                     </div>
 
-                    <div className="space-y-1 text-xs text-gray-500">
+                    <div className="space-y-1 text-xs text-muted-foreground">
                         <p>{t('settings.codingAgent.autoDesc')}</p>
                         <p>{t('settings.codingAgent.claudeCodeDesc')}</p>
                         <p>{t('settings.codingAgent.builtinDesc')}</p>
@@ -156,7 +156,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                     </div>
 
                     <div className="flex items-center justify-between gap-3 rounded-md border border-border/50 px-3 py-2">
-                        <p className="text-xs text-gray-500">
+                        <p className="text-xs text-muted-foreground">
                             {acpProviders.length > 0
                                 ? `${t('settings.codingAgent.acpProviderGroup')}: ${acpProviders.length}`
                                 : t('settings.codingAgent.noAcpProviders')}
@@ -195,7 +195,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             {/* App Icon */}
             <Card id="settings-general-app-icon" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.appIcon.title')}</h3>
-                <p className="text-xs text-gray-500 mb-4">{t('settings.appIcon.description')}</p>
+                <p className="text-xs text-muted-foreground mb-4">{t('settings.appIcon.description')}</p>
                 <div className="flex gap-4">
                     {[
                         { key: 'default', src: almaLogo, label: 'Default' },
@@ -260,11 +260,11 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                                 <Checkbox checked={settings.general.hideDockIcon} onCheckedChange={checked => handleGeneralUpdate('hideDockIcon', checked)} />
                                 <span className="text-sm font-medium">{t('settings.window.hideDockIcon')}</span>
                             </label>
-                            <p className="text-xs text-gray-500 ml-7 mt-1">{t('settings.window.hideDockIconDesc')}</p>
+                            <p className="text-xs text-muted-foreground ml-7 mt-1">{t('settings.window.hideDockIconDesc')}</p>
                         </div>
                     )}
                 </div>
-                <p className="text-xs text-gray-500 mt-2">{t('settings.window.trayDescription')}</p>
+                <p className="text-xs text-muted-foreground mt-2">{t('settings.window.trayDescription')}</p>
             </Card>
 
             {/* Quick Chat */}
@@ -278,7 +278,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                         />
                         <span className="text-sm font-medium">{t('settings.quickChat.hideOnBlur')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.quickChat.hideOnBlurDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.quickChat.hideOnBlurDesc')}</p>
                 </div>
             </Card>
 
@@ -289,7 +289,7 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                     <div className="flex items-center justify-between">
                         <div className="flex-1 mr-4">
                             <span className="text-sm font-medium">{t('settings.general.permissionRequest.autoApprove')}</span>
-                            <p className="text-xs text-gray-500 mt-1">{t('settings.general.permissionRequest.autoApproveDesc')}</p>
+                            <p className="text-xs text-muted-foreground mt-1">{t('settings.general.permissionRequest.autoApproveDesc')}</p>
                         </div>
                         <Switch
                             checked={settings.security?.autoApproveToolRequests ?? false}
