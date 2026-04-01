@@ -13,11 +13,15 @@ import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
 import { networkFetch, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from './network';
-import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
+import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
+
+// Cached Copilot SDK instances keyed by "providerId:accountId:baseURL"
+// Token is refreshed per-request inside the fetch wrapper, so the SDK can be long-lived.
+const copilotSdkCache = new Map<string, ReturnType<typeof createOpenAI>>();
 
 /**
  * Create an AI model instance for the given provider and model ID.
@@ -93,15 +97,20 @@ export async function getAIModel(provider: Provider, modelId: string) {
             return provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
         }
         case 'copilot': {
-            // GitHub Copilot uses OpenAI SDK with dynamic token
-            const copilotToken = await copilotService.getToken();
-            const copilot = createOpenAI({
-                name: 'github-copilot',
-                apiKey: copilotToken.token,
-                baseURL: provider.baseURL || 'https://api.githubcopilot.com',
-                headers: COPILOT_REQUEST_HEADERS,
-                fetch: openaiNetworkFetch,
-            });
+            // Cached SDK instance — token is refreshed per-request inside the fetch wrapper
+            const accountId = provider.copilotAccountId ?? undefined;
+            const cacheKey = `${provider.id}:${accountId || ''}:${provider.baseURL || ''}`;
+            let copilot = copilotSdkCache.get(cacheKey);
+            if (!copilot) {
+                copilot = createOpenAI({
+                    name: 'github-copilot',
+                    apiKey: 'copilot-dynamic', // placeholder; real token set in fetch wrapper
+                    baseURL: provider.baseURL || 'https://api.githubcopilot.com',
+                    headers: COPILOT_REQUEST_HEADERS,
+                    fetch: createCopilotFetch(openaiNetworkFetch, accountId),
+                });
+                copilotSdkCache.set(cacheKey, copilot);
+            }
             const useResponses = await copilotService.isModelUsingResponses(modelId);
             return useResponses ? copilot.responses(modelId) : copilot.chat(modelId);
         }

@@ -136,7 +136,7 @@ import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
 import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
-import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
+import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
@@ -1425,6 +1425,8 @@ export class APIServer {
     // Cache for usage stats to avoid recomputing on every request
     private usageStatsCache: { data: any; timestamp: number; key: string } | null = null;
     private static USAGE_STATS_CACHE_TTL = 60000; // 60 seconds
+    // Cached Copilot SDK instances — token is refreshed per-request in fetch wrapper
+    private copilotSdkCache = new Map<string, ReturnType<typeof createOpenAI>>();
     // Thread diff stats cache is now persisted in the database (via databaseService.getThreadDiffStatsCache/setThreadDiffStatsCache)
     // Background migration state
     private usageMigrationRunning = false;
@@ -5976,18 +5978,20 @@ export class APIServer {
                 break;
             }
             case 'copilot': {
-                // GitHub Copilot uses OpenAI SDK with dynamic token
-                // Use provider's linked account if set, otherwise fall back to first available
-                const copilotToken = provider.copilotAccountId
-                    ? await copilotService.getTokenForAccount(provider.copilotAccountId)
-                    : await copilotService.getToken();
-                const copilot = createOpenAI({
-                    name: 'github-copilot',
-                    apiKey: copilotToken.token,
-                    baseURL: provider.baseURL || 'https://api.githubcopilot.com',
-                    headers: COPILOT_REQUEST_HEADERS,
-                    fetch: openaiNetworkFetch,
-                });
+                // Cached SDK instance — token is refreshed per-request inside the fetch wrapper
+                const copilotAccountId = provider.copilotAccountId ?? undefined;
+                const copilotCacheKey = `${provider.id}:${copilotAccountId || ''}:${provider.baseURL || ''}`;
+                let copilot = this.copilotSdkCache.get(copilotCacheKey);
+                if (!copilot) {
+                    copilot = createOpenAI({
+                        name: 'github-copilot',
+                        apiKey: 'copilot-dynamic', // placeholder; real token set in fetch wrapper
+                        baseURL: provider.baseURL || 'https://api.githubcopilot.com',
+                        headers: COPILOT_REQUEST_HEADERS,
+                        fetch: createCopilotFetch(openaiNetworkFetch, copilotAccountId),
+                    });
+                    this.copilotSdkCache.set(copilotCacheKey, copilot);
+                }
                 const useResponses = await copilotService.isModelUsingResponses(modelId);
                 model = useResponses ? copilot.responses(modelId) : copilot.chat(modelId);
                 break;
@@ -7215,7 +7219,20 @@ export class APIServer {
 
             console.log(`[Responses API] Proxying to ${baseUrl} (provider: ${provider.name}, model: ${targetModel})`);
 
-            await handleResponsesApiRequest(req, res, baseUrl, apiKey);
+            if (provider.type === 'copilot') {
+                const proxyOptions: ProxyOptions = {
+                    baseUrl,
+                    apiKey,
+                    headers: {
+                        ...COPILOT_REQUEST_HEADERS,
+                        'x-initiator': 'agent',
+                        'Openai-Intent': 'conversation-edits',
+                    },
+                };
+                await handleResponsesApiRequest(req, res, proxyOptions);
+            } else {
+                await handleResponsesApiRequest(req, res, baseUrl, apiKey);
+            }
         } catch (error) {
             console.error('[Responses API] Error:', error);
             res.status(500).json({
@@ -7292,6 +7309,9 @@ export class APIServer {
                 case 'zai-coding-plan':
                     baseUrl = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
                     break;
+                case 'copilot':
+                    baseUrl = provider.baseURL || 'https://api.githubcopilot.com';
+                    break;
                 case 'custom':
                     baseUrl = provider.baseURL || '';
                     break;
@@ -7311,7 +7331,15 @@ export class APIServer {
             // Use the provider's API key from database (not the request header)
             // The request header contains ANTHROPIC_AUTH_TOKEN which is for Claude Code auth,
             // but we need the actual provider's API key to call the OpenAI-compatible API
-            const apiKey = provider.apiKey;
+            // NOTE: For Copilot we ignore the stored API key and fetch a short-lived OAuth token.
+            let apiKey: string | undefined = provider.apiKey;
+
+            if (provider.type === 'copilot') {
+                const copilotToken = provider.copilotAccountId
+                    ? await copilotService.getTokenForAccount(provider.copilotAccountId)
+                    : await copilotService.getToken();
+                apiKey = copilotToken.token;
+            }
 
             if (!apiKey) {
                 return res.status(401).json({
@@ -7357,6 +7385,17 @@ export class APIServer {
                     apiKey,
                 };
                 await handleAnthropicApiViaGoogle(req, res, proxyOptions);
+            } else if (provider.type === 'copilot') {
+                const proxyOptions: ProxyOptions = {
+                    baseUrl,
+                    apiKey,
+                    headers: {
+                        ...COPILOT_REQUEST_HEADERS,
+                        'x-initiator': 'agent',
+                        'Openai-Intent': 'conversation-edits',
+                    },
+                };
+                await handleAnthropicApiRequest(req, res, proxyOptions);
             } else {
                 await handleAnthropicApiRequest(req, res, baseUrl, apiKey);
             }

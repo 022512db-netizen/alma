@@ -37,7 +37,6 @@ export const COPILOT_REQUEST_HEADERS = {
     'Editor-Plugin-Version': 'copilot-chat/0.26.7',
     'editor-version': 'vscode/1.104.1',
     'editor-plugin-version': 'copilot-chat/0.26.7',
-    'copilot-vision-request': 'true',
 } as const;
 
 export interface AuthResponse {
@@ -720,3 +719,72 @@ class CopilotService {
 
 // Export singleton instance
 export const copilotService = new CopilotService();
+
+/**
+ * Create a fetch wrapper that adds dynamic Copilot-specific headers and
+ * refreshes the bearer token on every request (like OpenCode does).
+ *
+ * This allows the SDK instance to be cached and reused — the token is always
+ * fresh because it's resolved per-request inside the fetch wrapper, not baked
+ * into the SDK at creation time.
+ *
+ * Headers added:
+ * - Authorization: Bearer <fresh-copilot-token>
+ * - x-initiator: "agent" or "user" based on message context (affects quota)
+ * - Openai-Intent: conversation-edits
+ * - Copilot-Vision-Request: only when images are present
+ *
+ * @param baseFetch  - The underlying fetch function to wrap (e.g. networkFetch)
+ * @param accountId  - Optional GitHub account ID for multi-account support
+ */
+export function createCopilotFetch(baseFetch: typeof fetch, accountId?: string): typeof fetch {
+    return async (input, init) => {
+        // Get fresh Copilot API token on every request (cached internally with 5-min buffer)
+        const copilotToken = accountId
+            ? await copilotService.getTokenForAccount(accountId)
+            : await copilotService.getToken();
+
+        const url = input instanceof URL ? input.href : input instanceof Request ? input.url : input.toString();
+        let isVision = false;
+        let isAgent = false;
+
+        if (init?.body) {
+            try {
+                const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
+                const body = JSON.parse(bodyStr);
+
+                if (body.messages && url.includes('completions')) {
+                    // Chat Completions API
+                    const last = body.messages[body.messages.length - 1];
+                    isVision = body.messages.some(
+                        (msg: any) =>
+                            Array.isArray(msg.content) && msg.content.some((part: any) => part.type === 'image_url')
+                    );
+                    isAgent = last?.role !== 'user';
+                } else if (body.input) {
+                    // Responses API
+                    const last = body.input[body.input.length - 1];
+                    isVision = body.input.some(
+                        (item: any) =>
+                            Array.isArray(item?.content) &&
+                            item.content.some((part: any) => part.type === 'input_image')
+                    );
+                    isAgent = last?.role !== 'user';
+                }
+            } catch {
+                // Ignore parse errors
+            }
+        }
+
+        const headers = new Headers(init?.headers as HeadersInit);
+        // Override auth with fresh token (replaces SDK's placeholder apiKey)
+        headers.set('Authorization', `Bearer ${copilotToken.token}`);
+        headers.set('x-initiator', isAgent ? 'agent' : 'user');
+        headers.set('Openai-Intent', 'conversation-edits');
+        if (isVision) {
+            headers.set('Copilot-Vision-Request', 'true');
+        }
+
+        return baseFetch(input, { ...init, headers });
+    };
+}
