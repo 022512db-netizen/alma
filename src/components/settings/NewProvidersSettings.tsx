@@ -677,6 +677,7 @@ const OPENAI_COMPATIBLE_PROVIDER_TYPES = [
     'custom',
     'cloudflare-ai-gateway',
     'plugin',
+    'copilot',
 ] as const;
 
 // Proxy Endpoints Section Component for OpenAI-compatible Providers
