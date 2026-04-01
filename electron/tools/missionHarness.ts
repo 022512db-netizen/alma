@@ -40,6 +40,7 @@ import {
     writeSummaryArtifact,
 } from './harnessArtifacts';
 import type { SubagentStreamCallback } from './subagentStreaming';
+import { resolveManagedAgentProfile, getManagedAgentCatalogPrompt } from './managedAgents';
 import * as fs from 'fs';
 
 const DEFAULT_MAX_ITERATIONS = 5;
@@ -87,20 +88,30 @@ async function executeHarnessAgent(
         description: string;
         prompt: string;
         subagentType: SubagentType;
+        agentProfileId?: string;
         harnessRole: 'planner' | 'generator' | 'evaluator';
         sprintId?: string;
         attemptNumber?: number;
     },
     abortSignal?: AbortSignal
 ): Promise<{ task: TaskRecord; result: TaskResult }> {
+    // Resolve managed agent profile if specified
+    const managedAgent = params.agentProfileId
+        ? resolveManagedAgentProfile(params.agentProfileId)
+        : null;
+    const effectiveSubagentType = (managedAgent?.executionMode || params.subagentType) as SubagentType;
+
     const task = createTask(
         params.description,
         params.prompt,
-        params.subagentType,
-        undefined,
+        effectiveSubagentType,
+        managedAgent?.model,
         undefined,
         false,
         {
+            agentProfileId: managedAgent?.id,
+            agentProfileName: managedAgent?.name,
+            agentExecutionMode: managedAgent?.executionMode as SubagentType | undefined,
             parentThreadId: config.threadId,
             parentMessageId: config.rootMessageId,
             missionId: config.missionId,
@@ -167,12 +178,14 @@ async function runPlanningPhase(
     emitProgress(config, 'planning', 'Running planner agent to produce product specification');
 
     const artifactDir = getMissionArtifactDir(config.missionId);
-    const plannerPrompt = buildPlannerPrompt(config.userBrief, artifactDir);
+    const agentCatalog = getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false });
+    const plannerPrompt = buildPlannerPrompt(config.userBrief, artifactDir, agentCatalog);
 
     const { result } = await executeHarnessAgent(config, {
         description: 'Plan product specification',
         prompt: plannerPrompt,
         subagentType: 'Plan',
+        agentProfileId: 'planner',
         harnessRole: 'planner',
     }, abortSignal);
 
@@ -186,6 +199,7 @@ async function runPlanningPhase(
         number: number;
         title: string;
         description: string;
+        agent_id?: string;
         criteria?: SprintCriterion[];
     }>>(sprintsFilePath);
 
@@ -204,6 +218,7 @@ async function runPlanningPhase(
             sprintNumber: s.number,
             title: s.title,
             description: s.description,
+            agentId: s.agent_id || null,
         });
         sprintRecords.push({
             id: record.id,
@@ -211,6 +226,7 @@ async function runPlanningPhase(
             sprintNumber: record.sprintNumber,
             title: record.title,
             description: record.description,
+            agentId: record.agentId,
             status: record.status as MissionSprintRecord['status'],
             createdAt: record.createdAt,
             updatedAt: record.updatedAt,
@@ -296,6 +312,7 @@ async function runGeneration(
         description: `Build Sprint ${sprint.sprintNumber} (attempt ${attemptNumber})`,
         prompt: generatorPrompt,
         subagentType: 'coder',
+        agentProfileId: sprint.agentId || 'developer',
         harnessRole: 'generator',
         sprintId: sprint.id,
         attemptNumber,
@@ -343,6 +360,7 @@ async function runEvaluation(
         description: `Evaluate Sprint ${sprint.sprintNumber} (attempt ${attemptNumber})`,
         prompt: evaluatorPrompt,
         subagentType: 'general-purpose',
+        agentProfileId: 'evaluator',
         harnessRole: 'evaluator',
         sprintId: sprint.id,
         attemptNumber,

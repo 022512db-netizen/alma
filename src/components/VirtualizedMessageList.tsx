@@ -160,6 +160,8 @@ export const VirtualizedMessageList = memo(
             const [isScrolling, setIsScrolling] = useState(false);
             const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
             const isPointerDownRef = useRef(false);
+            const isWheelScrollingRef = useRef(false);
+            const wheelScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
             // Keep ref in sync with state
             useEffect(() => {
@@ -319,7 +321,7 @@ export const VirtualizedMessageList = memo(
 
                 const tick = () => {
                     const vlist = virtuaRef.current;
-                    if (vlist && isAtBottomRef.current && !isPointerDownRef.current) {
+                    if (vlist && isAtBottomRef.current && !isPointerDownRef.current && !isWheelScrollingRef.current) {
                         const currentScrollSize = vlist.scrollSize;
                         if (currentScrollSize > lastScrollSize) {
                             logScrollEvent(
@@ -351,11 +353,14 @@ export const VirtualizedMessageList = memo(
                 };
             }, [isLoading]);
 
-            // Cleanup scroll-end timer on unmount
+            // Cleanup timers on unmount
             useEffect(() => {
                 return () => {
                     if (scrollEndTimerRef.current) {
                         clearTimeout(scrollEndTimerRef.current);
+                    }
+                    if (wheelScrollTimerRef.current) {
+                        clearTimeout(wheelScrollTimerRef.current);
                     }
                 };
             }, []);
@@ -496,6 +501,23 @@ export const VirtualizedMessageList = memo(
                 isPointerDownRef.current = false;
             }, []);
 
+            // Suspend auto-scroll while user is wheel-scrolling upward.
+            // Wheel events don't trigger pointer down/up, so without this
+            // the RAF loop forces the view back to bottom during streaming.
+            const handleWheel = useCallback((e: React.WheelEvent) => {
+                if (e.deltaY < 0) {
+                    // Scrolling up — pause auto-scroll
+                    isWheelScrollingRef.current = true;
+                    if (wheelScrollTimerRef.current) {
+                        clearTimeout(wheelScrollTimerRef.current);
+                    }
+                    wheelScrollTimerRef.current = setTimeout(() => {
+                        isWheelScrollingRef.current = false;
+                        wheelScrollTimerRef.current = null;
+                    }, 300);
+                }
+            }, []);
+
             // Render a single message item
             const renderMessage = useCallback(
                 (message: ChatMessage, index: number) => {
@@ -587,6 +609,7 @@ export const VirtualizedMessageList = memo(
                     onPointerUp={handlePointerUp}
                     onPointerLeave={handlePointerUp}
                     onPointerCancel={handlePointerUp}
+                    onWheel={handleWheel}
                 >
                     <VList
                         ref={virtuaRef}

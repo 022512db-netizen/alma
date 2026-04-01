@@ -6,7 +6,19 @@ import type { SprintCriterion, SprintGrade, MissionSprintRecord } from '../../sr
  * The planner takes a brief user prompt and expands it into a comprehensive
  * product specification broken into sequenced sprints.
  */
-export function buildPlannerPrompt(userBrief: string, artifactDir: string): string {
+export function buildPlannerPrompt(userBrief: string, artifactDir: string, agentCatalog?: string): string {
+    const agentSection = agentCatalog
+        ? `## Available Specialist Agents
+
+The following managed agents are available. Assign the best-fit agent to each sprint based on its work type:
+
+${agentCatalog}
+
+When assigning sprints, choose the agent whose focus areas best match the sprint's work. Use the agent's "id" value (e.g., "developer", "designer", "researcher"). Default to "developer" if unsure.`
+        : `## Agent Assignment
+
+Assign \`"agent_id": "developer"\` to each sprint (no specialist roster configured).`;
+
     return `You are a strategic product planner. Your job is to take a user's brief and produce a comprehensive product specification with a sprint plan.
 
 ## User Brief
@@ -22,6 +34,8 @@ ${userBrief}
 5. Look for opportunities to weave AI-powered features into the product where they add genuine value.
 6. You may use Glob and Read to explore the existing codebase, and WebSearch/WebFetch for external research if needed.
 
+${agentSection}
+
 ## Required Output
 
 You MUST do TWO things:
@@ -31,13 +45,14 @@ Use the **Write** tool to create this file:
 
 **Path:** \`${artifactDir}/sprints.json\`
 
-**Content:** A JSON array of sprint objects. Each sprint MUST include acceptance criteria — concrete checks that an evaluator agent can verify with tools:
+**Content:** A JSON array of sprint objects. Each sprint MUST include an \`agent_id\` field and acceptance criteria — concrete checks that an evaluator agent can verify with tools:
 \`\`\`
 [
   {
     "number": 1,
     "title": "Short sprint title",
     "description": "What this sprint delivers and why it comes at this position",
+    "agent_id": "developer",
     "criteria": [
       { "id": "c1", "description": "Concrete, testable acceptance criterion", "threshold": 80, "weight": 2 },
       { "id": "c2", "description": "Another criterion verifiable by running commands or reading files", "threshold": 70, "weight": 1 }
@@ -52,6 +67,7 @@ Guidelines for criteria:
 - Each must be verifiable with tools (shell commands, file reads, HTTP requests)
 - Focus on observable behavior, not implementation details
 - Threshold: minimum score (0-100) to pass. Use 70-80 for most criteria.
+- Each sprint MUST include an "agent_id" matching one of the available specialist agents. Default to "developer" if unsure.
 
 ### Step 2: Present the spec to the user
 After writing the file, present a clean, polished markdown summary of the product spec. This is shown directly to the user — make it look good. Include:

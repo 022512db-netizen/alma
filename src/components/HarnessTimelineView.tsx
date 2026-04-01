@@ -263,6 +263,11 @@ function SprintCard({
                                     S{sprint.sprintNumber}
                                 </span>
                                 <p className="truncate text-sm font-semibold text-foreground">{sprint.title}</p>
+                                {sprint.agentId && (
+                                    <span className="shrink-0 rounded bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                        {sprint.agentId}
+                                    </span>
+                                )}
                             </div>
                             {criteriaCount > 0 && (
                                 <p className="mt-0.5 text-[11px] text-muted-foreground/70">

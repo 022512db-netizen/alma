@@ -43,6 +43,7 @@ export interface MissionSprintRecord {
     sprintNumber: number;
     title: string;
     description: string;
+    agentId?: string | null;
     status: SprintStatus;
     createdAt: string;
     updatedAt: string;

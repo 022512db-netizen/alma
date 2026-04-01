@@ -309,6 +309,7 @@ export class DatabaseService {
                 sprint_number INTEGER NOT NULL,
                 title TEXT NOT NULL,
                 description TEXT NOT NULL,
+                agent_id TEXT,
                 status TEXT NOT NULL DEFAULT 'pending',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
@@ -1110,6 +1111,11 @@ export class DatabaseService {
         } catch {}
         try {
             this.sqlite.exec('ALTER TABLE agent_runs ADD COLUMN attempt_number INTEGER');
+        } catch {}
+
+        // Migration: Add agent_id column to mission_sprints for managed agent routing
+        try {
+            this.sqlite.exec('ALTER TABLE mission_sprints ADD COLUMN agent_id TEXT');
         } catch {}
     }
 
@@ -2611,6 +2617,7 @@ export class DatabaseService {
         sprintNumber: number;
         title: string;
         description: string;
+        agentId?: string | null;
         status?: MissionSprint['status'];
     }): MissionSprint {
         if (!this.db) {
@@ -2624,6 +2631,7 @@ export class DatabaseService {
             sprintNumber: data.sprintNumber,
             title: data.title,
             description: data.description,
+            agentId: data.agentId || null,
             status: data.status || 'pending',
             createdAt: now,
             updatedAt: now,
