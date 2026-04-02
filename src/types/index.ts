@@ -208,6 +208,13 @@ export interface AppSettings {
         channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
     };
 
+    // WeChat (微信) settings
+    weixin?: {
+        enabled: boolean;
+        defaultModel?: string;
+        channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
+    };
+
     // TTS settings (for text-to-speech in Telegram)
     tts: {
         provider: 'elevenlabs' | 'openai' | 'local';

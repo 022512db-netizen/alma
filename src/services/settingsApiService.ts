@@ -265,6 +265,43 @@ export class SettingsAPIService {
         return await response.json();
     }
 
+    async getWeixinStatus(): Promise<{
+        running: boolean;
+        loggedIn: boolean;
+        startedAt: number | null;
+        lastEventTime: number | null;
+        logFile: string;
+        bridgeLogFile: string;
+    }> {
+        await this.ensureInitialized();
+        const response = await fetch(`${this.baseURL}/api/weixin/status`);
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return await response.json();
+    }
+
+    async getWeixinQRCode(): Promise<{
+        qrcode: string | null;
+        expired: boolean;
+        loggedIn: boolean;
+    }> {
+        await this.ensureInitialized();
+        const response = await fetch(`${this.baseURL}/api/weixin/qrcode`);
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return await response.json();
+    }
+
+    async logoutWeixin(): Promise<void> {
+        await this.ensureInitialized();
+        const response = await fetch(`${this.baseURL}/api/weixin/logout`, { method: 'POST' });
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+    }
+
     async testProxy(proxy: AppSettings['network']['proxy']): Promise<ProxyTestResult> {
         await this.ensureInitialized();
         const response = await fetch(`${this.baseURL}/api/settings/test-proxy`, {

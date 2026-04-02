@@ -3,6 +3,7 @@ import { AppSettings } from '@/types';
 import { TelegramSettings } from '@/components/settings/TelegramSettings';
 import { DiscordSettings } from '@/components/settings/DiscordSettings';
 import { FeishuSettings } from '@/components/settings/FeishuSettings';
+import { WeixinSettings } from '@/components/settings/WeixinSettings';
 
 interface ChannelsSettingsProps {
     settings: AppSettings;
@@ -12,10 +13,11 @@ interface ChannelsSettingsProps {
 export function ChannelsSettings({ settings, onUpdate }: ChannelsSettingsProps) {
     return (
         <Tabs defaultValue="telegram" className="w-full">
-            <TabsList className="grid w-full grid-cols-3">
+            <TabsList className="grid w-full grid-cols-4">
                 <TabsTrigger value="telegram">Telegram</TabsTrigger>
                 <TabsTrigger value="discord">Discord</TabsTrigger>
                 <TabsTrigger value="feishu">飞书</TabsTrigger>
+                <TabsTrigger value="weixin">WeChat</TabsTrigger>
             </TabsList>
             <TabsContent value="telegram" className="mt-4">
                 <TelegramSettings settings={settings} onUpdate={onUpdate} />
@@ -25,6 +27,9 @@ export function ChannelsSettings({ settings, onUpdate }: ChannelsSettingsProps) 
             </TabsContent>
             <TabsContent value="feishu" className="mt-4">
                 <FeishuSettings settings={settings} onUpdate={onUpdate} />
+            </TabsContent>
+            <TabsContent value="weixin" className="mt-4">
+                <WeixinSettings settings={settings} onUpdate={onUpdate} />
             </TabsContent>
         </Tabs>
     );

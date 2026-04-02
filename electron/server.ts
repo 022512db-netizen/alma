@@ -127,6 +127,7 @@ import { themeManager } from './plugins/themeManager';
 import { MessageBridge } from './channels/message-bridge';
 import { DiscordBridge } from './channels/discord-bridge';
 import { FeishuBridge } from './channels/feishu-bridge';
+import { WeixinBridge } from './channels/weixin-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { CronService } from './services/cronService';
@@ -1441,9 +1442,10 @@ export class APIServer {
     private messageBridge: MessageBridge | null = null;
     private discordBridge: DiscordBridge | null = null;
     private feishuBridge: FeishuBridge | null = null;
+    private weixinBridge: WeixinBridge | null = null;
 
     /** Detect platform for a chatId by checking channel_mappings */
-    private detectPlatformForChatId(chatId: string): 'telegram' | 'discord' | 'feishu' {
+    private detectPlatformForChatId(chatId: string): 'telegram' | 'discord' | 'feishu' | 'weixin' {
         try {
             const sqlite = databaseService.getSqlite();
             if (sqlite) {
@@ -1452,6 +1454,7 @@ export class APIServer {
                     | undefined;
                 if (row?.platform === 'discord') return 'discord';
                 if (row?.platform === 'feishu') return 'feishu';
+                if (row?.platform === 'weixin') return 'weixin';
             }
         } catch {
             // ignore lookup errors
@@ -2671,6 +2674,80 @@ export class APIServer {
             }
         });
 
+        // ── WeChat status endpoint ──
+        this.app.get('/api/weixin/status', (_req, res) => {
+            if (!this.weixinBridge) {
+                return res.json({
+                    running: false,
+                    loggedIn: false,
+                    startedAt: null,
+                    lastEventTime: null,
+                    logFile: '',
+                    bridgeLogFile: '',
+                });
+            }
+            res.json(this.weixinBridge.getStatus());
+        });
+
+        // ── WeChat QR code endpoint ──
+        this.app.get('/api/weixin/qrcode', async (_req, res) => {
+            try {
+                if (!this.weixinBridge) {
+                    // Lazy-initialize the bridge for login flow
+                    const settingsRow = databaseService.getSettings();
+                    const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                    const weixin = settings?.weixin || {};
+                    this.weixinBridge = new WeixinBridge({ enabled: true, defaultModel: weixin.defaultModel }, this.port);
+                }
+
+                const bot = this.weixinBridge.getBot();
+
+                // If already logged in, no QR needed
+                if (bot?.isUserLoggedIn()) {
+                    return res.json({ qrcode: null, expired: false, loggedIn: true });
+                }
+
+                // Start login if not already in progress
+                if (!bot?.isLoginInProgress()) {
+                    await this.weixinBridge.startLogin();
+                    this.weixinBridge.waitForLoginAndStart().catch(err => {
+                        console.error('[WeixinBot] waitForLoginAndStart error:', err);
+                    });
+                }
+
+                // Get captured QR URL and convert to base64 PNG
+                const qrUrl = this.weixinBridge.getQrCodeUrl();
+                const expired = this.weixinBridge.isQrExpired();
+
+                if (qrUrl) {
+                    // Generate QR code as base64 data URL
+                    const { default: QRCode } = await import('qrcode' as string).catch(() => ({ default: null }));
+                    if (QRCode) {
+                        const qrDataUrl = await QRCode.toDataURL(qrUrl, { width: 256, margin: 2 });
+                        return res.json({ qrcode: qrDataUrl, expired: false, loggedIn: false });
+                    }
+                    // Fallback: return the raw URL for the frontend to render
+                    return res.json({ qrcode: qrUrl, expired: false, loggedIn: false });
+                }
+
+                res.json({ qrcode: null, expired, loggedIn: false });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        // ── WeChat logout endpoint ──
+        this.app.post('/api/weixin/logout', async (_req, res) => {
+            try {
+                if (this.weixinBridge) {
+                    await this.weixinBridge.doLogout();
+                }
+                res.json({ ok: true });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
         // ── Thread-local send endpoint (GUI thread delivery) ──
         this.app.post('/api/threads/:threadId/send-photo', async (req, res) => {
             try {
@@ -2706,6 +2783,9 @@ export class APIServer {
                     const messageId = await this.discordBridge.sendPhoto(rawChatId, filePath, caption);
                     return res.json({ ok: true, messageId });
                 }
+                if (platform === 'weixin') {
+                    return res.status(400).json({ error: 'WeChat does not support sending photos via this endpoint' });
+                }
                 // Default: Telegram
                 const chatId = Number(rawChatId);
                 if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
@@ -2730,6 +2810,9 @@ export class APIServer {
                     const messageId = await this.discordBridge.sendFile(rawChatId, filePath, caption);
                     return res.json({ ok: true, messageId });
                 }
+                if (platform === 'weixin') {
+                    return res.status(400).json({ error: 'WeChat does not support sending documents via this endpoint' });
+                }
                 const chatId = Number(rawChatId);
                 if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!this.messageBridge) return res.status(400).json({ error: 'Telegram bot not active' });
@@ -2752,6 +2835,9 @@ export class APIServer {
                     if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
                     const messageId = await this.discordBridge.sendFile(rawChatId, filePath, caption);
                     return res.json({ ok: true, messageId });
+                }
+                if (platform === 'weixin') {
+                    return res.status(400).json({ error: 'WeChat does not support sending videos via this endpoint' });
                 }
                 const chatId = Number(rawChatId);
                 if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
@@ -3176,6 +3262,9 @@ export class APIServer {
                     if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
                     const messageId = await this.discordBridge.sendFile(rawChatId, filePath, undefined);
                     return res.json({ ok: true, messageId });
+                }
+                if (platform === 'weixin') {
+                    return res.status(400).json({ error: 'WeChat does not support sending voice via this endpoint' });
                 }
                 const chatId = Number(rawChatId);
                 if (!chatId || isNaN(chatId)) return res.status(400).json({ error: 'Invalid chatId' });
@@ -9511,6 +9600,13 @@ export class APIServer {
             if (mergedSettings.feishu) {
                 this.restartFeishuBot().catch(err => {
                     console.error('[FeishuBot] Failed to restart:', err);
+                });
+            }
+
+            // Restart WeChat bot if weixin settings changed
+            if (mergedSettings.weixin) {
+                this.restartWeixinBot().catch(err => {
+                    console.error('[WeixinBot] Failed to restart:', err);
                 });
             }
 
@@ -16763,6 +16859,9 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     // Start Feishu bot if enabled
                     this.initializeFeishuBot();
 
+                    // Start WeChat bot if enabled
+                    this.initializeWeixinBot();
+
                     // Start heartbeat agent service
                     try {
                         this.initializeHeartbeatService();
@@ -21205,6 +21304,38 @@ ${result.logs}
             this.feishuBridge = null;
         }
         this.initializeFeishuBot();
+    }
+
+    // ── WeChat (微信) Bot ─────────────────────────────
+    private initializeWeixinBot(): void {
+        try {
+            const settingsRow = databaseService.getSettings();
+            if (!settingsRow) return;
+            const settings = JSON.parse(settingsRow.settingsData);
+            const weixin = settings?.weixin;
+            if (!weixin?.enabled) return;
+
+            this.weixinBridge = new WeixinBridge(
+                {
+                    enabled: weixin.enabled,
+                    defaultModel: weixin.defaultModel,
+                },
+                this.port
+            );
+            this.weixinBridge.start().catch(err => {
+                console.error('[WeixinBot] Failed to start:', err);
+            });
+        } catch (err) {
+            console.error('[WeixinBot] Init error:', err);
+        }
+    }
+
+    async restartWeixinBot(): Promise<void> {
+        if (this.weixinBridge) {
+            await this.weixinBridge.stop();
+            this.weixinBridge = null;
+        }
+        this.initializeWeixinBot();
     }
 
     // ── Heartbeat Agent Service ─────────────────────────────
