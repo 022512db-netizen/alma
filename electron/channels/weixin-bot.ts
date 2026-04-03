@@ -30,7 +30,7 @@ export interface WeixinReply {
     text?: string;
     /** File paths of media to send back (image/video/file) */
     mediaFiles?: string[];
-    /** Audio buffer to send as voice file (.ogg) */
+    /** Audio buffer to send as MP3 file attachment (voice bubbles not supported by iLink Bot API) */
     voiceBuffer?: Buffer;
 }
 
@@ -745,11 +745,11 @@ export class WeixinBot {
         const mime = getMimeFromFilename(filePath);
         const fileName = path.basename(filePath);
 
-        // Determine upload media type
-        let mediaType: number; // 1=IMAGE, 2=VIDEO, 3=FILE
+        // Determine upload media type (1=IMAGE, 2=VIDEO, 3=FILE)
+        let mediaType: number;
         if (mime.startsWith('image/')) mediaType = 1;
         else if (mime.startsWith('video/')) mediaType = 2;
-        else mediaType = 3; // FILE
+        else mediaType = 3;
 
         debugLog('[WeixinBot] Uploading media:', fileName, 'type:', mediaType, 'mime:', mime);
 
@@ -799,22 +799,47 @@ export class WeixinBot {
 
     /**
      * Send a voice message to a WeChat user.
-     * Saves audio to temp file and sends as FILE attachment (ogg).
-     * WeChat iLink Bot API doesn't reliably support VOICE type for outbound,
-     * so we send as a downloadable audio file instead.
+     * iLink Bot API does not support outbound VOICE type (silently dropped),
+     * so we convert to MP3 and send as a playable file attachment.
      */
     async sendVoiceMessage(toUserID: string, audioBuffer: Buffer): Promise<void> {
         if (!this.credentials) return;
 
-        // Save audio to temp file and send as regular file
-        const tmpPath = path.join(os.tmpdir(), `alma-voice-${Date.now()}.ogg`);
-        fs.writeFileSync(tmpPath, audioBuffer);
+        // Try converting to MP3 for better compatibility
+        const ts = Date.now();
+        const tmpInput = path.join(os.tmpdir(), `alma-voice-in-${ts}`);
+        const tmpMp3 = path.join(os.tmpdir(), `alma-voice-${ts}.mp3`);
+
+        fs.writeFileSync(tmpInput, audioBuffer);
         try {
-            await this.sendMediaMessage(toUserID, tmpPath);
-            debugLog('[WeixinBot] Voice file sent to', toUserID);
+            const { execFileSync } = await import('child_process');
+            execFileSync('ffmpeg', ['-i', tmpInput, '-c:a', 'libmp3lame', '-b:a', '128k', '-y', tmpMp3], {
+                timeout: 30_000,
+            });
+            await this.sendMediaMessage(toUserID, tmpMp3);
+            debugLog('[WeixinBot] Voice MP3 sent to', toUserID);
+        } catch {
+            // ffmpeg unavailable — send original audio as-is
+            const tmpOgg = path.join(os.tmpdir(), `alma-voice-${ts}.ogg`);
+            fs.writeFileSync(tmpOgg, audioBuffer);
+            try {
+                await this.sendMediaMessage(toUserID, tmpOgg);
+                debugLog('[WeixinBot] Voice file sent to', toUserID);
+            } finally {
+                try {
+                    fs.unlinkSync(tmpOgg);
+                } catch {
+                    /* ignore */
+                }
+            }
         } finally {
             try {
-                fs.unlinkSync(tmpPath);
+                fs.unlinkSync(tmpInput);
+            } catch {
+                /* ignore */
+            }
+            try {
+                fs.unlinkSync(tmpMp3);
             } catch {
                 /* ignore */
             }
