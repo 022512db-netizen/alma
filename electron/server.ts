@@ -471,77 +471,88 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
     const usedToolCallIds = new Set<string>();
     let duplicateCounter = 0;
 
-    return messages.map(message => {
-        if (!message.parts || message.role !== 'assistant') {
-            return message;
-        }
+    return messages
+        .filter(message => {
+            // Skip messages with missing role or parts (corrupted data from channel bridges)
+            if (!message.role || !message.parts) {
+                console.warn(`[normalizeMessagesForConversion] Skipping invalid message: id=${message.id} role=${message.role}`);
+                return false;
+            }
+            return true;
+        })
+        .map(message => {
+            if (!message.parts || message.role !== 'assistant') {
+                return message;
+            }
 
-        const normalizedParts = message.parts
-            .map(part => {
-                // Normalize Responses-style output_text parts into regular text parts
-                // so downstream channels (Telegram/Discord/Feishu) can render consistently.
-                if ((part as any)?.type === 'output_text' && typeof (part as any).text === 'string') {
-                    return {
-                        type: 'text',
-                        text: (part as any).text,
-                    } as TextPart;
-                }
-
-                // Check if this is a tool part that needs normalization
-                if (isToolUIPart(part)) {
-                    const toolPart = part as any;
-                    const state = toolPart.state;
-                    let modifiedPart = toolPart;
-
-                    // Truncate tool output if too large
-                    if (modifiedPart.output !== undefined) {
-                        modifiedPart = { ...modifiedPart, output: truncateToolOutput(modifiedPart.output) };
-                    }
-                    if (modifiedPart.result !== undefined) {
-                        modifiedPart = { ...modifiedPart, result: truncateToolOutput(modifiedPart.result) };
-                    }
-
-                    // Ensure unique toolCallId
-                    if (toolPart.toolCallId) {
-                        if (usedToolCallIds.has(toolPart.toolCallId)) {
-                            // Duplicate detected! Generate unique id
-                            duplicateCounter++;
-                            const uniqueId = `${toolPart.toolCallId}_dup_${duplicateCounter}`;
-                            console.warn(`[normalizeMessagesForConversion] Duplicate toolCallId detected: ${toolPart.toolCallId}, using ${uniqueId} instead`);
-                            modifiedPart = { ...toolPart, toolCallId: uniqueId };
-                        }
-                        usedToolCallIds.add(modifiedPart.toolCallId);
-                    }
-
-                    // Convert incomplete tool states to output-error
-                    if (state === 'input-streaming' || state === 'input-available') {
+            const normalizedParts = message.parts
+                .map(part => {
+                    // Normalize Responses-style output_text parts into regular text parts
+                    // so downstream channels (Telegram/Discord/Feishu) can render consistently.
+                    if ((part as any)?.type === 'output_text' && typeof (part as any).text === 'string') {
                         return {
-                            ...modifiedPart,
-                            state: 'output-error',
-                            errorText: 'Tool execution was interrupted',
-                        };
+                            type: 'text',
+                            text: (part as any).text,
+                        } as TextPart;
                     }
 
-                    return modifiedPart;
-                }
-                return part;
-            })
-            // Filter out empty text parts to avoid "text content blocks must be non-empty" error
-            // This can happen when assistant message only has tool_use without any text content
-            .filter(part => {
-                if (part.type === 'text') {
-                    const textPart = part as { text?: string };
-                    // Remove text parts that are empty or only whitespace
-                    return textPart.text && textPart.text.trim().length > 0;
-                }
-                return true;
-            });
+                    // Check if this is a tool part that needs normalization
+                    if (isToolUIPart(part)) {
+                        const toolPart = part as any;
+                        const state = toolPart.state;
+                        let modifiedPart = toolPart;
 
-        return {
-            ...message,
-            parts: normalizedParts,
-        };
-    });
+                        // Truncate tool output if too large
+                        if (modifiedPart.output !== undefined) {
+                            modifiedPart = { ...modifiedPart, output: truncateToolOutput(modifiedPart.output) };
+                        }
+                        if (modifiedPart.result !== undefined) {
+                            modifiedPart = { ...modifiedPart, result: truncateToolOutput(modifiedPart.result) };
+                        }
+
+                        // Ensure unique toolCallId
+                        if (toolPart.toolCallId) {
+                            if (usedToolCallIds.has(toolPart.toolCallId)) {
+                                // Duplicate detected! Generate unique id
+                                duplicateCounter++;
+                                const uniqueId = `${toolPart.toolCallId}_dup_${duplicateCounter}`;
+                                console.warn(
+                                    `[normalizeMessagesForConversion] Duplicate toolCallId detected: ${toolPart.toolCallId}, using ${uniqueId} instead`
+                                );
+                                modifiedPart = { ...toolPart, toolCallId: uniqueId };
+                            }
+                            usedToolCallIds.add(modifiedPart.toolCallId);
+                        }
+
+                        // Convert incomplete tool states to output-error
+                        if (state === 'input-streaming' || state === 'input-available') {
+                            return {
+                                ...modifiedPart,
+                                state: 'output-error',
+                                errorText: 'Tool execution was interrupted',
+                            };
+                        }
+
+                        return modifiedPart;
+                    }
+                    return part;
+                })
+                // Filter out empty text parts to avoid "text content blocks must be non-empty" error
+                // This can happen when assistant message only has tool_use without any text content
+                .filter(part => {
+                    if (part.type === 'text') {
+                        const textPart = part as { text?: string };
+                        // Remove text parts that are empty or only whitespace
+                        return textPart.text && textPart.text.trim().length > 0;
+                    }
+                    return true;
+                });
+
+            return {
+                ...message,
+                parts: normalizedParts,
+            };
+        });
 };
 
 /**
@@ -2710,12 +2721,13 @@ export class APIServer {
                 // Start login if not already in progress
                 if (!bot?.isLoginInProgress()) {
                     await this.weixinBridge.startLogin();
+                    // Poll for scan and start message loop in background
                     this.weixinBridge.waitForLoginAndStart().catch(err => {
                         console.error('[WeixinBot] waitForLoginAndStart error:', err);
                     });
                 }
 
-                // Get captured QR URL and convert to base64 PNG
+                // QR URL is available immediately after startLogin()
                 const qrUrl = this.weixinBridge.getQrCodeUrl();
                 const expired = this.weixinBridge.isQrExpired();
 
@@ -13259,6 +13271,20 @@ Do NOT memorize or cache group member lists — always query fresh when needed.`
                     if (telegramGroupList) {
                         dynamicContext += telegramGroupList;
                     }
+                }
+
+                // Inject WeChat-specific capabilities when message comes from WeChat
+                const isWeixinSource = opts?.source === 'weixin';
+                if (isWeixinSource) {
+                    systemPrompt += `\n\nWECHAT CHANNEL — The user is chatting via WeChat (微信). You have FULL multimedia capability:
+
+FILE SENDING: You CAN send ANY file type (images, videos, PDFs, documents, spreadsheets, ZIP, etc.). Create the file using your tools, then include the absolute file path in your reply. The bridge will AUTOMATICALLY upload it via WeChat CDN and deliver it. Do NOT mention the file path to the user — just say "Here is the file".
+
+VOICE MESSAGES: You CAN send voice messages! To send a voice message, generate audio using \`alma tts "<text>"\` which outputs a .wav file. Include the .wav file path in your reply — the bridge will AUTOMATICALLY convert it to SILK format and send it as a WeChat voice bubble. When the user asks for voice/语音, ALWAYS use alma tts to generate and send it. Do NOT say you cannot send voice messages.
+
+CHAT STYLE — Keep responses concise. Plain text only — WeChat does NOT render Markdown. No **bold**, no \`code blocks\`, no # headers.
+
+NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I can't send voice", "WeChat doesn't support X". You CAN send files, images, voice, video — everything. When unsure how to do something: run \`alma skill search <keyword>\`.`;
                 }
 
                 // Keep messages as-is (no longer injecting system messages into the array)

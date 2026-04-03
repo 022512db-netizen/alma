@@ -89,10 +89,9 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
         }
     }, [fetchStatus]);
 
-    // Poll QR code status while waiting for scan
+    // Poll QR code status while waiting for scan or QR generation
     useEffect(() => {
         if (!weixin.enabled || !qrCode || qrCode.loggedIn || qrCode.expired) return;
-        if (!qrCode.qrcode) return; // no QR code yet
 
         const timer = setInterval(async () => {
             try {
@@ -243,6 +242,14 @@ export function WeixinSettings({ settings, onUpdate }: WeixinSettingsProps) {
                                                 <Button variant="outline" size="sm" className="gap-1" onClick={fetchQrCode} disabled={qrLoading}>
                                                     <RefreshCw size={14} />
                                                     Refresh
+                                                </Button>
+                                            </div>
+                                        ) : qrCode && !qrCode.qrcode && !qrCode.expired && !qrCode.loggedIn ? (
+                                            <div className="flex flex-col items-center gap-2">
+                                                <p className="text-sm text-muted-foreground">Generating QR code...</p>
+                                                <Button variant="outline" size="sm" className="gap-1" onClick={fetchQrCode} disabled={qrLoading}>
+                                                    <RefreshCw size={14} />
+                                                    {qrLoading ? 'Loading...' : 'Retry'}
                                                 </Button>
                                             </div>
                                         ) : (

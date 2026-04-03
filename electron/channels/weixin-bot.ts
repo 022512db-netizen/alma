@@ -2,29 +2,125 @@
 /**
  * WeChat (微信) Bot Adapter for Alma
  *
- * Uses weixin-agent-sdk for personal WeChat integration via long polling.
- * No public IP or webhook required.
+ * Direct iLink Bot API integration — no SDK dependency.
+ * Based on the wails-gui WeChat integration pattern.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import * as crypto from 'crypto';
 import { app } from 'electron';
-import { login, logout, isLoggedIn, start } from 'weixin-agent-sdk';
-import type { Agent, ChatRequest, ChatResponse } from 'weixin-agent-sdk';
+
+// ── Types ──
 
 export interface WeixinSettings {
     enabled: boolean;
     defaultModel?: string;
 }
 
-export interface WeixinMessageHandler {
-    (
-        conversationId: string,
-        text: string,
-        media?: { type: 'image' | 'audio' | 'video' | 'file'; filePath: string; mimeType: string; fileName?: string }
-    ): Promise<ChatResponse>;
+export interface MediaAttachment {
+    type: 'image' | 'audio' | 'video' | 'file';
+    buffer: Buffer;
+    mimeType: string;
+    fileName?: string;
 }
+
+export interface WeixinReply {
+    text?: string;
+    /** File paths of media to send back (image/video/file) */
+    mediaFiles?: string[];
+    /** Audio buffer to send as voice file (.ogg) */
+    voiceBuffer?: Buffer;
+}
+
+export interface WeixinMessageHandler {
+    (conversationId: string, text: string, contextToken: string, media?: MediaAttachment[]): Promise<WeixinReply>;
+}
+
+interface WeixinCredentials {
+    bot_token: string;
+    base_url: string;
+    bot_id: string;
+    user_id: string;
+}
+
+interface QrCodeResponse {
+    ret: number;
+    qrcode: string;
+    qrcode_img_content: string;
+}
+
+interface QrStatusResponse {
+    errcode: number;
+    errmsg: string;
+    status: string; // "wait" | "scaned" | "confirmed" | "expired"
+    bot_token?: string;
+    ilink_bot_id?: string;
+    baseurl?: string;
+    ilink_user_id?: string;
+}
+
+interface GetUpdatesResponse {
+    errcode: number;
+    errmsg: string;
+    get_updates_buf: string;
+    sync_buf: string;
+    msgs: WeixinMessage[];
+}
+
+interface WeixinMessage {
+    seq: number;
+    message_id: number;
+    message_type: number; // 1=USER, 2=SYSTEM
+    from_user_id: string;
+    to_user_id: string;
+    client_id: string;
+    create_time_ms: number;
+    item_list: WeixinMessageItem[];
+    context_token: string;
+}
+
+interface CDNMedia {
+    encrypt_query_param?: string;
+    aes_key?: string;
+    full_url?: string;
+}
+
+interface RefMessage {
+    message_item?: WeixinMessageItem;
+    title?: string;
+}
+
+interface WeixinMessageItem {
+    type: number; // 1=TEXT, 2=IMAGE, 3=VOICE, 4=VIDEO, 5=FILE
+    text_item?: { text: string };
+    image_item?: {
+        media?: CDNMedia;
+        aeskey?: string; // hex string, preferred over media.aes_key
+    };
+    voice_item?: { media?: CDNMedia; text?: string };
+    file_item?: { media?: CDNMedia; file_name?: string };
+    video_item?: { media?: CDNMedia };
+    ref_msg?: RefMessage;
+    file_name?: string;
+    file_size?: number;
+}
+
+// ── Constants ──
+
+const WEIXIN_API_BASE = 'https://ilinkai.weixin.qq.com';
+const CDN_BASE_URL = 'https://novac2c.cdn.weixin.qq.com/c2c';
+const BASE_INFO = { channel_version: '0.1.0' };
+const MSG_TYPE_USER = 1;
+const ITEM_TYPE_TEXT = 1;
+const ITEM_TYPE_IMAGE = 2;
+const ITEM_TYPE_VOICE = 3;
+const ITEM_TYPE_FILE = 4;
+const ITEM_TYPE_VIDEO = 5;
+const QR_FETCH_TIMEOUT_MS = 15_000;
+
+// ── Logging ──
 
 function debugLog(msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
@@ -32,19 +128,22 @@ function debugLog(msg: string, ...args: unknown[]) {
         const logDir = path.join(os.tmpdir(), 'alma-logs');
         if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
         const date = new Date().toISOString().slice(0, 10);
-        const logFile = path.join(logDir, `weixin-bot-${date}.log`);
-        fs.appendFileSync(logFile, line);
+        fs.appendFileSync(path.join(logDir, `weixin-bot-${date}.log`), line);
     } catch {
         /* ignore */
     }
     console.log(msg, ...args);
 }
 
-/**
- * Resolve the state directory for weixin-agent-sdk credentials.
- * Uses Electron's userData path to avoid conflicts with other tools.
- */
-function getWeixinStateDir(): string {
+// ── Helpers ──
+
+function randomWechatUIN(): string {
+    const buf = crypto.randomBytes(4);
+    const n = buf.readUInt32LE(0);
+    return Buffer.from(String(n), 'utf-8').toString('base64');
+}
+
+function stateDir(): string {
     try {
         return path.join(app.getPath('userData'), 'weixin-state');
     } catch {
@@ -52,187 +151,887 @@ function getWeixinStateDir(): string {
     }
 }
 
+// ── Credential persistence ──
+
+function saveCredentials(creds: WeixinCredentials): void {
+    const dir = stateDir();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'credentials.json'), JSON.stringify(creds, null, 2), 'utf-8');
+    try {
+        fs.chmodSync(path.join(dir, 'credentials.json'), 0o600);
+    } catch {
+        /* ignore */
+    }
+}
+
+function loadCredentials(): WeixinCredentials | null {
+    try {
+        const data = fs.readFileSync(path.join(stateDir(), 'credentials.json'), 'utf-8');
+        const creds = JSON.parse(data) as WeixinCredentials;
+        return creds.bot_token ? creds : null;
+    } catch {
+        return null;
+    }
+}
+
+function clearCredentials(): void {
+    try {
+        fs.unlinkSync(path.join(stateDir(), 'credentials.json'));
+    } catch {
+        /* ignore */
+    }
+    try {
+        fs.unlinkSync(path.join(stateDir(), 'cursor.json'));
+    } catch {
+        /* ignore */
+    }
+}
+
+function saveCursor(cursor: string): void {
+    const dir = stateDir();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'cursor.json'), JSON.stringify({ cursor }), 'utf-8');
+}
+
+function loadCursor(): string {
+    try {
+        const data = fs.readFileSync(path.join(stateDir(), 'cursor.json'), 'utf-8');
+        return JSON.parse(data).cursor || '';
+    } catch {
+        return '';
+    }
+}
+
+// ── API Client ──
+
+async function apiGet(url: string, headers?: Record<string, string>): Promise<any> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), QR_FETCH_TIMEOUT_MS);
+    try {
+        const res = await fetch(url, {
+            method: 'GET',
+            headers: { 'X-WECHAT-UIN': randomWechatUIN(), ...headers },
+            signal: controller.signal,
+        });
+        const text = await res.text();
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${text}`);
+        return JSON.parse(text);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function apiPost(baseUrl: string, endpoint: string, body: any, token: string): Promise<any> {
+    const bodyStr = JSON.stringify(body);
+    const url = `${baseUrl}${endpoint}`;
+    const verbose = !endpoint.includes('getupdates');
+    if (verbose) debugLog('[WeixinAPI] POST', endpoint);
+    const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${token}`,
+            AuthorizationType: 'ilink_bot_token',
+            'X-WECHAT-UIN': randomWechatUIN(),
+            'Content-Type': 'application/json',
+        },
+        body: bodyStr,
+    });
+    const text = await res.text();
+    if (verbose) debugLog('[WeixinAPI] POST', endpoint, '->', res.status, text.substring(0, 300));
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${text}`);
+    return JSON.parse(text);
+}
+
+// ── CDN media download (images are AES-128-ECB encrypted) ──
+
+function parseAesKey(aesKeyRaw: string): Buffer {
+    // Direct hex string (32 hex chars = 16 bytes) — most common for image_item.aeskey
+    if (/^[0-9a-fA-F]{32}$/.test(aesKeyRaw)) {
+        return Buffer.from(aesKeyRaw, 'hex');
+    }
+    // base64-encoded raw 16 bytes
+    const decoded = Buffer.from(aesKeyRaw, 'base64');
+    if (decoded.length === 16) return decoded;
+    // base64(hex string of 16 bytes)
+    if (decoded.length === 32 && /^[0-9a-fA-F]{32}$/.test(decoded.toString('ascii'))) {
+        return Buffer.from(decoded.toString('ascii'), 'hex');
+    }
+    throw new Error(`Invalid AES key: ${aesKeyRaw}`);
+}
+
+function encryptAesEcb(plaintext: Buffer, key: Buffer): Buffer {
+    const cipher = crypto.createCipheriv('aes-128-ecb', key, null);
+    return Buffer.concat([cipher.update(plaintext), cipher.final()]);
+}
+
+function decryptAesEcb(ciphertext: Buffer, key: Buffer): Buffer {
+    const decipher = crypto.createDecipheriv('aes-128-ecb', key, null);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
+/**
+ * Download and decrypt an image from WeChat CDN.
+ * Matches the SDK's downloadMediaFromItem logic for IMAGE type.
+ */
+async function downloadCdnMedia(media: CDNMedia | undefined, hexAesKey?: string): Promise<Buffer | null> {
+    if (!media) return null;
+    if (!media.encrypt_query_param && !media.full_url) return null;
+
+    try {
+        // Build download URL: prefer full_url, fallback to CDN base + encrypt_query_param
+        const url = media.full_url || `${CDN_BASE_URL}/download?encrypted_query_param=${encodeURIComponent(media.encrypt_query_param!)}`;
+
+        // Resolve AES key: prefer hex aeskey from image_item, fallback to media.aes_key (base64)
+        const aesKeyBase64 = hexAesKey ? Buffer.from(hexAesKey, 'hex').toString('base64') : media.aes_key;
+
+        debugLog('[WeixinBot] CDN downloading:', url.substring(0, 120));
+        const res = await fetch(url);
+        if (!res.ok) {
+            const body = await res.text().catch(() => '');
+            debugLog('[WeixinBot] CDN download failed:', res.status, body.substring(0, 200));
+            return null;
+        }
+        const encrypted = Buffer.from(await res.arrayBuffer());
+        debugLog('[WeixinBot] CDN downloaded:', encrypted.length, 'bytes');
+
+        if (aesKeyBase64) {
+            const key = parseAesKey(aesKeyBase64);
+            const decrypted = decryptAesEcb(encrypted, key);
+            debugLog('[WeixinBot] CDN decrypted:', decrypted.length, 'bytes, magic:', decrypted.slice(0, 4).toString('hex'));
+            return decrypted;
+        }
+        return encrypted;
+    } catch (err) {
+        debugLog('[WeixinBot] CDN error:', err instanceof Error ? err.message : err);
+        return null;
+    }
+}
+
+// ── MIME helpers ──
+
+function getMimeFromFilename(filename?: string): string {
+    if (!filename) return 'application/octet-stream';
+    const ext = filename.split('.').pop()?.toLowerCase();
+    const mimeMap: Record<string, string> = {
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        png: 'image/png',
+        gif: 'image/gif',
+        webp: 'image/webp',
+        mp4: 'video/mp4',
+        mov: 'video/quicktime',
+        avi: 'video/x-msvideo',
+        webm: 'video/webm',
+        mp3: 'audio/mpeg',
+        wav: 'audio/wav',
+        ogg: 'audio/ogg',
+        m4a: 'audio/mp4',
+        pdf: 'application/pdf',
+        doc: 'application/msword',
+        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        xls: 'application/vnd.ms-excel',
+        xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ppt: 'application/vnd.ms-powerpoint',
+        pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        txt: 'text/plain',
+        csv: 'text/csv',
+        json: 'application/json',
+        xml: 'application/xml',
+        zip: 'application/zip',
+        rar: 'application/x-rar-compressed',
+        '7z': 'application/x-7z-compressed',
+    };
+    return mimeMap[ext || ''] || 'application/octet-stream';
+}
+
+// ── Markdown → plain text (WeChat can't render markdown) ──
+
+function markdownToPlainText(md: string): string {
+    let s = md;
+    s = s.replace(/^```[a-zA-Z]*\s*$/gm, '');
+    s = s.replace(/^#{1,6}\s+(.+)$/gm, '$1');
+    s = s.replace(/\*{1,3}([^*]+)\*{1,3}/g, '$1');
+    s = s.replace(/_{1,3}([^_]+)_{1,3}/g, '$1');
+    s = s.replace(/`([^`]+)`/g, '$1');
+    s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)');
+    s = s.replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1');
+    s = s.replace(/\n{3,}/g, '\n\n');
+    return s.trim();
+}
+
+// ── WeixinBot ──
+
 export class WeixinBot {
     private running = false;
     private loggedIn = false;
     private startedAt: number | null = null;
     private lastEventTime: number | null = null;
     private abortController: AbortController | null = null;
-    private loginPromise: Promise<string> | null = null;
-    private capturedQrUrl: string | null = null;
+    private loginInProgress = false;
+    private qrUrl: string | null = null;
+    private qrToken: string | null = null;
     private qrExpired = false;
+    private credentials: WeixinCredentials | null = null;
+    private contextTokens = new Map<string, string>(); // userID → contextToken
     private onMessage: WeixinMessageHandler;
+    // Message merging: buffer consecutive messages from the same user
+    private pendingMessages = new Map<string, { msgs: WeixinMessage[]; timer: ReturnType<typeof setTimeout>; hasMedia: boolean; hasText: boolean }>();
+    private static readonly DEBOUNCE_MS = 1500; // base debounce for rapid messages
+    private static readonly MEDIA_WAIT_MS = 15_000; // longer wait when media has no text yet
 
     constructor(onMessage: WeixinMessageHandler) {
         this.onMessage = onMessage;
-        // Set state directory via env var before any SDK calls
-        const stateDir = getWeixinStateDir();
-        if (!fs.existsSync(stateDir)) fs.mkdirSync(stateDir, { recursive: true });
-        process.env.OPENCLAW_STATE_DIR = stateDir;
+        this.credentials = loadCredentials();
+        if (this.credentials) this.loggedIn = true;
     }
 
-    /**
-     * Start the QR login flow. Non-blocking — returns immediately.
-     * The QR URL is captured from the SDK's log callback and available via getCapturedQrUrl().
-     */
+    // ── Login flow ──
+
     async startLogin(): Promise<void> {
-        if (this.loginPromise) {
+        if (this.loginInProgress) {
             debugLog('[WeixinBot] Login already in progress');
             return;
         }
 
-        this.capturedQrUrl = null;
+        this.qrUrl = null;
+        this.qrToken = null;
         this.qrExpired = false;
+        this.loginInProgress = true;
 
-        // The SDK's login() calls qrcode-terminal.generate(qrcodeUrl, ...) to display
-        // the QR code in terminal. We monkey-patch generate() to intercept the URL,
-        // then convert it to a base64 PNG for the Settings UI.
-        // Patch is restored inside the interceptor (one-shot) so it only captures once.
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const qrTerminal = require('qrcode-terminal');
-        const target = qrTerminal.default ?? qrTerminal;
-        const origGenerate = target.generate;
-        target.generate = (text: string, opts: unknown, cb?: (qr: string) => void) => {
-            this.capturedQrUrl = text;
-            debugLog('[WeixinBot] Captured QR URL:', text);
-            // Restore original inside interceptor (one-shot patch)
-            target.generate = origGenerate;
-            origGenerate.call(target, text, opts, cb);
-        };
+        try {
+            debugLog('[WeixinBot] Fetching QR code...');
+            const resp: QrCodeResponse = await apiGet(`${WEIXIN_API_BASE}/ilink/bot/get_bot_qrcode?bot_type=3`);
+            if (resp.ret !== 0) throw new Error(`QR fetch ret=${resp.ret}`);
+            this.qrUrl = resp.qrcode_img_content;
+            this.qrToken = resp.qrcode;
+            debugLog('[WeixinBot] QR fetched:', this.qrUrl);
+        } catch (err) {
+            this.loginInProgress = false;
+            this.qrExpired = true;
+            debugLog('[WeixinBot] QR fetch failed:', err);
+            throw err;
+        }
+    }
 
-        this.loginPromise = login({
-            log: (msg: string) => debugLog('[WeixinBot:login]', msg),
+    async pollLoginStatus(): Promise<QrStatusResponse> {
+        if (!this.qrToken) throw new Error('No QR token');
+        const resp: QrStatusResponse = await apiGet(`${WEIXIN_API_BASE}/ilink/bot/get_qrcode_status?qrcode=${encodeURIComponent(this.qrToken)}`, {
+            'iLink-App-ClientVersion': '1',
         });
 
-        this.loginPromise
-            .then(() => {
-                target.generate = origGenerate; // ensure restored
-                this.loggedIn = true;
-                this.loginPromise = null;
-                debugLog('[WeixinBot] Login successful');
-            })
-            .catch(err => {
-                target.generate = origGenerate; // ensure restored
-                this.loginPromise = null;
+        if (resp.status === 'confirmed') {
+            const creds: WeixinCredentials = {
+                bot_token: resp.bot_token || '',
+                base_url: resp.baseurl || WEIXIN_API_BASE,
+                bot_id: resp.ilink_bot_id || '',
+                user_id: resp.ilink_user_id || '',
+            };
+            saveCredentials(creds);
+            this.credentials = creds;
+            this.loggedIn = true;
+            this.loginInProgress = false;
+            debugLog('[WeixinBot] Login confirmed, bot:', creds.bot_id);
+        } else if (resp.status === 'expired') {
+            // Try to refresh QR
+            try {
+                const qr: QrCodeResponse = await apiGet(`${WEIXIN_API_BASE}/ilink/bot/get_bot_qrcode?bot_type=3`);
+                if (qr.ret === 0) {
+                    this.qrUrl = qr.qrcode_img_content;
+                    this.qrToken = qr.qrcode;
+                    debugLog('[WeixinBot] QR refreshed');
+                }
+            } catch {
                 this.qrExpired = true;
-                debugLog('[WeixinBot] Login failed:', err instanceof Error ? err.message : err);
-            });
+                this.loginInProgress = false;
+            }
+        }
+
+        return resp;
+    }
+
+    // ── Message loop ──
+
+    async start(): Promise<void> {
+        if (this.running) return;
+        if (!this.credentials) {
+            debugLog('[WeixinBot] No credentials, cannot start');
+            return;
+        }
+
+        this.running = true;
+        this.startedAt = Date.now();
+        this.abortController = new AbortController();
+
+        const { base_url, bot_token } = this.credentials;
+        let cursor = loadCursor();
+        let consecutiveErrors = 0;
+
+        debugLog('[WeixinBot] Starting poll loop, base:', base_url);
+
+        const loop = async () => {
+            while (this.running && !this.abortController?.signal.aborted) {
+                try {
+                    const resp: GetUpdatesResponse = await apiPost(
+                        base_url,
+                        '/ilink/bot/getupdates',
+                        { get_updates_buf: cursor, base_info: BASE_INFO },
+                        bot_token
+                    );
+                    consecutiveErrors = 0;
+
+                    // errcode -14 = long-poll timeout (no messages), just retry
+                    if (resp.errcode === -14) continue;
+
+                    // Log responses that have messages (skip empty polls)
+                    if (resp.msgs?.length > 0) {
+                        debugLog('[WeixinBot] getUpdates:', resp.msgs.length, 'msgs, raw:', JSON.stringify(resp.msgs).substring(0, 1000));
+                    }
+
+                    // errcode undefined or 0 = success; non-zero = error
+                    const errcode = resp.errcode ?? 0;
+                    if (errcode !== 0) {
+                        debugLog('[WeixinBot] getUpdates errcode:', errcode, resp.errmsg);
+                        await this.sleep(5000);
+                        continue;
+                    }
+
+                    if (resp.get_updates_buf) {
+                        cursor = resp.get_updates_buf;
+                        saveCursor(cursor);
+                    }
+
+                    for (const msg of resp.msgs) {
+                        if (msg.message_type !== MSG_TYPE_USER) continue;
+                        this.lastEventTime = Date.now();
+                        this.enqueueMessage(msg);
+                    }
+                } catch (err: any) {
+                    consecutiveErrors++;
+                    if (consecutiveErrors >= 3) {
+                        debugLog('[WeixinBot] 3 consecutive errors, pausing 30s:', err?.message);
+                        await this.sleep(30_000);
+                        consecutiveErrors = 0;
+                    } else {
+                        debugLog('[WeixinBot] getUpdates error:', err?.message);
+                        await this.sleep(2000);
+                    }
+                }
+            }
+            debugLog('[WeixinBot] Poll loop ended');
+            this.running = false;
+        };
+
+        loop();
     }
 
     /**
-     * Start the message processing loop. Must be logged in first.
+     * Smart message merging:
+     * - Rapid consecutive messages (within 1.5s) are always merged.
+     * - Media-only messages (image/video/file with no text) wait up to 15s for follow-up text.
+     * - Once text arrives alongside media, flush immediately (no need to wait more).
      */
-    async start(): Promise<void> {
-        if (this.running) {
-            debugLog('[WeixinBot] Already running');
-            return;
-        }
+    private enqueueMessage(msg: WeixinMessage): void {
+        const userId = msg.from_user_id;
+        const msgHasText = msg.item_list.some(
+            i => (i.type === ITEM_TYPE_TEXT && i.text_item?.text?.trim()) || (i.type === ITEM_TYPE_VOICE && i.voice_item?.text?.trim())
+        );
+        const msgHasMedia = msg.item_list.some(
+            i => i.type === ITEM_TYPE_IMAGE || i.type === ITEM_TYPE_VIDEO || i.type === ITEM_TYPE_FILE || (i.type === ITEM_TYPE_VOICE && !i.voice_item?.text)
+        );
 
-        // Check if already logged in from persisted credentials
-        if (isLoggedIn()) {
-            this.loggedIn = true;
-        }
+        const pending = this.pendingMessages.get(userId);
 
-        if (!this.loggedIn) {
-            debugLog('[WeixinBot] Not logged in, call startLogin() first');
-            return;
-        }
+        if (pending) {
+            clearTimeout(pending.timer);
+            pending.msgs.push(msg);
+            if (msgHasText) pending.hasText = true;
+            if (msgHasMedia) pending.hasMedia = true;
 
-        this.abortController = new AbortController();
-        this.running = true;
-        this.startedAt = Date.now();
-
-        const agent: Agent = {
-            chat: async (request: ChatRequest): Promise<ChatResponse> => {
-                this.lastEventTime = Date.now();
-                debugLog('[WeixinBot] Received message:', {
-                    conversationId: request.conversationId,
-                    text: request.text?.substring(0, 100),
-                    hasMedia: !!request.media,
-                    mediaType: request.media?.type,
-                });
-
-                try {
-                    return await this.onMessage(request.conversationId, request.text, request.media);
-                } catch (err) {
-                    debugLog('[WeixinBot] Handler error:', err instanceof Error ? err.message : err);
-                    return { text: 'Sorry, an error occurred while processing your message.' };
-                }
-            },
-        };
-
-        debugLog('[WeixinBot] Starting message loop...');
-
-        // Run start() in background — it blocks until abort
-        start(agent, {
-            abortSignal: this.abortController.signal,
-            log: (msg: string) => debugLog('[WeixinBot:loop]', msg),
-        }).catch(err => {
-            if (err?.name === 'AbortError' || this.abortController?.signal.aborted) {
-                debugLog('[WeixinBot] Message loop stopped (aborted)');
+            if (pending.hasMedia && pending.hasText) {
+                // Got both media and text — flush now, the user is done composing
+                this.flushMessages(userId);
             } else {
-                debugLog('[WeixinBot] Message loop error:', err instanceof Error ? err.message : err);
+                // Still waiting — use appropriate timeout
+                const waitMs = pending.hasMedia && !pending.hasText ? WeixinBot.MEDIA_WAIT_MS : WeixinBot.DEBOUNCE_MS;
+                pending.timer = setTimeout(() => this.flushMessages(userId), waitMs);
             }
-            this.running = false;
+        } else {
+            // First message from this user
+            const waitMs = msgHasMedia && !msgHasText ? WeixinBot.MEDIA_WAIT_MS : WeixinBot.DEBOUNCE_MS;
+            const timer = setTimeout(() => this.flushMessages(userId), waitMs);
+            this.pendingMessages.set(userId, { msgs: [msg], timer, hasMedia: msgHasMedia, hasText: msgHasText });
+        }
+    }
+
+    /** Flush all buffered messages from a user and process them as one combined message. */
+    private flushMessages(userId: string): void {
+        const pending = this.pendingMessages.get(userId);
+        if (!pending) return;
+        this.pendingMessages.delete(userId);
+
+        this.processMessages(userId, pending.msgs).catch(err => {
+            debugLog('[WeixinBot] processMessages error:', err);
         });
     }
 
+    /** Process one or more messages from the same user as a single combined request. */
+    private async processMessages(userId: string, msgs: WeixinMessage[]): Promise<void> {
+        // Merge all items from all messages, cache latest context token
+        let latestContextToken = '';
+        const allItems: WeixinMessageItem[] = [];
+        for (const msg of msgs) {
+            if (msg.context_token) {
+                this.contextTokens.set(userId, msg.context_token);
+                latestContextToken = msg.context_token;
+            }
+            allItems.push(...msg.item_list);
+        }
+
+        // Extract text (including voice transcription and quoted message context)
+        let text = '';
+        for (const item of allItems) {
+            if (item.type === ITEM_TYPE_TEXT && item.text_item?.text) {
+                let itemText = item.text_item.text;
+                // Handle quoted/replied message (ref_msg)
+                const ref = item.ref_msg;
+                if (ref && ref.message_item && !this.isMediaItem(ref.message_item)) {
+                    // Quoted text: prepend [引用: ...] context
+                    const refParts: string[] = [];
+                    if (ref.title) refParts.push(ref.title);
+                    if (ref.message_item.text_item?.text) refParts.push(ref.message_item.text_item.text);
+                    if (refParts.length > 0) {
+                        itemText = `[引用: ${refParts.join(' | ')}]\n${itemText}`;
+                    }
+                }
+                text += itemText;
+            } else if (item.type === ITEM_TYPE_VOICE && item.voice_item?.text) {
+                text += item.voice_item.text;
+            }
+        }
+
+        // Find all downloadable media items (including quoted media from ref_msg)
+        const hasDownloadable = (m?: CDNMedia) => m?.encrypt_query_param || m?.full_url;
+        const mediaItems: WeixinMessageItem[] = [];
+        for (const item of allItems) {
+            // Direct media
+            if (
+                (item.type === ITEM_TYPE_IMAGE && hasDownloadable(item.image_item?.media)) ||
+                (item.type === ITEM_TYPE_VIDEO && hasDownloadable(item.video_item?.media)) ||
+                (item.type === ITEM_TYPE_FILE && hasDownloadable(item.file_item?.media)) ||
+                (item.type === ITEM_TYPE_VOICE && hasDownloadable(item.voice_item?.media) && !item.voice_item?.text)
+            ) {
+                mediaItems.push(item);
+            }
+            // Quoted media: if user quotes an image/video/file and says something about it
+            if (item.type === ITEM_TYPE_TEXT && item.ref_msg?.message_item && this.isMediaItem(item.ref_msg.message_item)) {
+                mediaItems.push(item.ref_msg.message_item);
+            }
+        }
+
+        if (!text.trim() && mediaItems.length === 0) return;
+
+        // Download all media from CDN
+        const mediaAttachments: MediaAttachment[] = [];
+        for (const item of mediaItems) {
+            const attachment = await this.downloadMediaItem(item);
+            if (attachment) mediaAttachments.push(attachment);
+        }
+
+        debugLog(
+            '[WeixinBot] Message from',
+            userId,
+            ':',
+            text.substring(0, 100),
+            `media: ${mediaAttachments.length}`,
+            `(merged ${msgs.length} msgs)`,
+            mediaAttachments.map(m => `${m.type}/${m.mimeType}`).join(',')
+        );
+
+        // Start continuous typing indicator
+        const stopTyping = this.startTypingLoop(userId);
+
+        // Route to handler (bridge), get response
+        try {
+            const reply = await this.onMessage(userId, text, latestContextToken, mediaAttachments.length > 0 ? mediaAttachments : undefined);
+
+            stopTyping();
+
+            // Send text reply
+            if (reply.text) {
+                await this.sendTextMessage(userId, reply.text);
+            }
+
+            // Send voice as audio file
+            if (reply.voiceBuffer) {
+                try {
+                    await this.sendVoiceMessage(userId, reply.voiceBuffer);
+                } catch (err) {
+                    debugLog('[WeixinBot] sendVoiceMessage failed:', err instanceof Error ? err.message : err);
+                }
+            }
+
+            // Send media files (images/videos/files via CDN upload)
+            if (reply.mediaFiles) {
+                for (const filePath of reply.mediaFiles) {
+                    try {
+                        await this.sendMediaMessage(userId, filePath);
+                    } catch (err) {
+                        debugLog('[WeixinBot] sendMediaMessage failed:', filePath, err instanceof Error ? err.message : err);
+                    }
+                }
+            }
+        } catch (err: any) {
+            stopTyping();
+            const errMsg = err instanceof Error ? err.stack || err.message : String(err);
+            debugLog('[WeixinBot] Handler error:', errMsg);
+            await this.sendTextMessage(userId, `⚠️ Error:\n${errMsg}`);
+        }
+    }
+
+    // ── Media helpers ──
+
+    private isMediaItem(item: WeixinMessageItem): boolean {
+        return item.type === ITEM_TYPE_IMAGE || item.type === ITEM_TYPE_VIDEO || item.type === ITEM_TYPE_FILE || item.type === ITEM_TYPE_VOICE;
+    }
+
+    /** Download and decrypt a media item from CDN */
+    private async downloadMediaItem(item: WeixinMessageItem): Promise<MediaAttachment | null> {
+        try {
+            if (item.type === ITEM_TYPE_IMAGE) {
+                const img = item.image_item!;
+                const buf = await downloadCdnMedia(img.media, img.aeskey);
+                if (buf) return { type: 'image', buffer: buf, mimeType: 'image/jpeg' };
+            } else if (item.type === ITEM_TYPE_VIDEO) {
+                const vid = item.video_item!;
+                const buf = await downloadCdnMedia(vid.media, undefined);
+                if (buf) return { type: 'video', buffer: buf, mimeType: 'video/mp4' };
+            } else if (item.type === ITEM_TYPE_FILE) {
+                const file = item.file_item!;
+                const buf = await downloadCdnMedia(file.media, undefined);
+                if (buf) return { type: 'file', buffer: buf, mimeType: getMimeFromFilename(file.file_name), fileName: file.file_name };
+            } else if (item.type === ITEM_TYPE_VOICE) {
+                const voice = item.voice_item!;
+                const buf = await downloadCdnMedia(voice.media, undefined);
+                if (buf) return { type: 'audio', buffer: buf, mimeType: 'audio/silk' };
+            }
+        } catch (err) {
+            debugLog('[WeixinBot] Media download failed:', err instanceof Error ? err.message : err);
+        }
+        return null;
+    }
+
+    // ── Sending ──
+
+    async sendTextMessage(toUserID: string, text: string): Promise<void> {
+        if (!this.credentials) return;
+        const contextToken = this.contextTokens.get(toUserID) || '';
+        const plain = markdownToPlainText(text);
+
+        debugLog('[WeixinBot] Sending text to', toUserID, ':', plain.substring(0, 100));
+
+        await this.sendMessageItem(toUserID, contextToken, {
+            type: ITEM_TYPE_TEXT,
+            text_item: { text: plain },
+        });
+    }
+
+    /**
+     * Send a media file (image/video/file) to a WeChat user.
+     * Flow: AES-128-ECB encrypt → getUploadUrl → POST to CDN → sendMessage with CDN reference.
+     */
+    async sendMediaMessage(toUserID: string, filePath: string, text?: string): Promise<void> {
+        if (!this.credentials) return;
+        const contextToken = this.contextTokens.get(toUserID) || '';
+        const mime = getMimeFromFilename(filePath);
+        const fileName = path.basename(filePath);
+
+        // Determine upload media type
+        let mediaType: number; // 1=IMAGE, 2=VIDEO, 3=FILE
+        if (mime.startsWith('image/')) mediaType = 1;
+        else if (mime.startsWith('video/')) mediaType = 2;
+        else mediaType = 3; // FILE
+
+        debugLog('[WeixinBot] Uploading media:', fileName, 'type:', mediaType, 'mime:', mime);
+
+        try {
+            const uploaded = await this.uploadToCdn(filePath, toUserID, mediaType);
+
+            // Send text caption first (if any)
+            if (text) {
+                const plain = markdownToPlainText(text);
+                if (plain.trim()) {
+                    await this.sendMessageItem(toUserID, contextToken, {
+                        type: ITEM_TYPE_TEXT,
+                        text_item: { text: plain },
+                    });
+                }
+            }
+
+            // Build media item based on type
+            // SDK uses Buffer.from(hexStr).toString('base64') — base64 of the hex STRING bytes,
+            // NOT base64 of the parsed hex bytes. WeChat expects this format for decryption.
+            const aesKeyBase64 = Buffer.from(uploaded.aeskey).toString('base64');
+            const cdnMedia = {
+                encrypt_query_param: uploaded.downloadParam,
+                aes_key: aesKeyBase64,
+                encrypt_type: 1,
+            };
+
+            let mediaItem: any;
+            if (mediaType === 1) {
+                // IMAGE
+                mediaItem = { type: ITEM_TYPE_IMAGE, image_item: { media: cdnMedia, mid_size: uploaded.ciphertextSize } };
+            } else if (mediaType === 2) {
+                // VIDEO
+                mediaItem = { type: ITEM_TYPE_VIDEO, video_item: { media: cdnMedia, video_size: uploaded.ciphertextSize } };
+            } else {
+                // FILE
+                mediaItem = { type: ITEM_TYPE_FILE, file_item: { media: cdnMedia, file_name: fileName, len: String(uploaded.plaintextSize) } };
+            }
+
+            await this.sendMessageItem(toUserID, contextToken, mediaItem);
+            debugLog('[WeixinBot] Media sent:', fileName);
+        } catch (err) {
+            debugLog('[WeixinBot] sendMediaMessage failed:', err instanceof Error ? err.message : err);
+            throw err;
+        }
+    }
+
+    /**
+     * Send a voice message to a WeChat user.
+     * Saves audio to temp file and sends as FILE attachment (ogg).
+     * WeChat iLink Bot API doesn't reliably support VOICE type for outbound,
+     * so we send as a downloadable audio file instead.
+     */
+    async sendVoiceMessage(toUserID: string, audioBuffer: Buffer): Promise<void> {
+        if (!this.credentials) return;
+
+        // Save audio to temp file and send as regular file
+        const tmpPath = path.join(os.tmpdir(), `alma-voice-${Date.now()}.ogg`);
+        fs.writeFileSync(tmpPath, audioBuffer);
+        try {
+            await this.sendMediaMessage(toUserID, tmpPath);
+            debugLog('[WeixinBot] Voice file sent to', toUserID);
+        } finally {
+            try {
+                fs.unlinkSync(tmpPath);
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+
+    /** Low-level: send a single message item */
+    private async sendMessageItem(toUserID: string, contextToken: string, item: any): Promise<void> {
+        if (!this.credentials) return;
+        await apiPost(
+            this.credentials.base_url,
+            '/ilink/bot/sendmessage',
+            {
+                msg: {
+                    to_user_id: toUserID,
+                    from_user_id: '',
+                    client_id: crypto.randomUUID(),
+                    message_type: 2,
+                    message_state: 2,
+                    context_token: contextToken,
+                    item_list: [item],
+                },
+                base_info: BASE_INFO,
+            },
+            this.credentials.bot_token
+        );
+    }
+
+    /**
+     * Upload a file to WeChat CDN.
+     * Flow: read file → MD5 → gen AES key → getUploadUrl → encrypt + POST to CDN → return download param.
+     */
+    private async uploadToCdn(
+        filePath: string,
+        toUserID: string,
+        mediaType: number
+    ): Promise<{
+        downloadParam: string;
+        aeskey: string;
+        plaintextSize: number;
+        ciphertextSize: number;
+    }> {
+        if (!this.credentials) throw new Error('No credentials');
+
+        const plaintext = fs.readFileSync(filePath);
+        const rawsize = plaintext.length;
+        const rawfilemd5 = crypto.createHash('md5').update(plaintext).digest('hex');
+        const ciphertextSize = Math.ceil((rawsize + 1) / 16) * 16; // AES-128-ECB PKCS7 padded size
+        const filekey = crypto.randomBytes(16).toString('hex');
+        const aeskey = crypto.randomBytes(16);
+
+        debugLog('[WeixinBot] CDN upload: rawsize=', rawsize, 'cipherSize=', ciphertextSize);
+
+        // Step 1: Get upload URL
+        const uploadResp = await apiPost(
+            this.credentials.base_url,
+            '/ilink/bot/getuploadurl',
+            {
+                filekey,
+                media_type: mediaType,
+                to_user_id: toUserID,
+                rawsize,
+                rawfilemd5,
+                filesize: ciphertextSize,
+                no_need_thumb: true,
+                aeskey: aeskey.toString('hex'),
+                base_info: BASE_INFO,
+            },
+            this.credentials.bot_token
+        );
+
+        const uploadFullUrl = uploadResp.upload_full_url?.trim();
+        const uploadParam = uploadResp.upload_param;
+        if (!uploadFullUrl && !uploadParam) {
+            throw new Error('getUploadUrl returned no upload URL');
+        }
+
+        // Step 2: Encrypt and upload to CDN
+        const ciphertext = encryptAesEcb(plaintext, aeskey);
+        const cdnUrl =
+            uploadFullUrl || `${CDN_BASE_URL}/upload?encrypted_query_param=${encodeURIComponent(uploadParam)}&filekey=${encodeURIComponent(filekey)}`;
+
+        debugLog('[WeixinBot] CDN uploading to:', cdnUrl.substring(0, 120));
+
+        let downloadParam: string | undefined;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            const res = await fetch(cdnUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/octet-stream' },
+                body: new Uint8Array(ciphertext),
+            });
+            if (res.status >= 400 && res.status < 500) {
+                const err = res.headers.get('x-error-message') || (await res.text());
+                throw new Error(`CDN upload client error ${res.status}: ${err}`);
+            }
+            if (res.status === 200) {
+                downloadParam = res.headers.get('x-encrypted-param') || undefined;
+                if (downloadParam) break;
+                throw new Error('CDN response missing x-encrypted-param header');
+            }
+            debugLog('[WeixinBot] CDN upload attempt', attempt, 'failed:', res.status);
+        }
+
+        if (!downloadParam) throw new Error('CDN upload failed after 3 attempts');
+
+        return {
+            downloadParam,
+            aeskey: aeskey.toString('hex'),
+            plaintextSize: rawsize,
+            ciphertextSize,
+        };
+    }
+
+    private async sendTyping(userID: string): Promise<void> {
+        if (!this.credentials) return;
+        const contextToken = this.contextTokens.get(userID) || '';
+        if (!contextToken) return;
+
+        try {
+            const cfg = await apiPost(
+                this.credentials.base_url,
+                '/ilink/bot/getconfig',
+                {
+                    ilink_user_id: userID,
+                    context_token: contextToken,
+                    base_info: BASE_INFO,
+                },
+                this.credentials.bot_token
+            );
+
+            if (cfg.typing_ticket) {
+                await apiPost(
+                    this.credentials.base_url,
+                    '/ilink/bot/sendtyping',
+                    {
+                        ilink_user_id: userID,
+                        typing_ticket: cfg.typing_ticket,
+                        status: 1,
+                        base_info: BASE_INFO,
+                    },
+                    this.credentials.bot_token
+                );
+            }
+        } catch {
+            /* ignore typing errors */
+        }
+    }
+
+    /** Start a repeating typing indicator. Returns a stop function. */
+    startTypingLoop(userID: string, intervalMs = 10_000): () => void {
+        let stopped = false;
+        const startTime = Date.now();
+        const MAX_MS = 10 * 60 * 1000; // 10 min safety cap
+        const send = () => {
+            if (stopped || Date.now() - startTime > MAX_MS) {
+                stopped = true;
+                clearInterval(timer);
+                return;
+            }
+            this.sendTyping(userID).catch(() => {});
+        };
+        send();
+        const timer = setInterval(send, intervalMs);
+        return () => {
+            stopped = true;
+            clearInterval(timer);
+        };
+    }
+
+    // ── Lifecycle ──
+
     async stop(): Promise<void> {
         debugLog('[WeixinBot] Stopping...');
+        this.running = false;
         this.abortController?.abort();
         this.abortController = null;
-        this.running = false;
         this.startedAt = null;
     }
 
     async doLogout(): Promise<void> {
         await this.stop();
-        try {
-            logout({ log: (msg: string) => debugLog('[WeixinBot:logout]', msg) });
-        } catch (err) {
-            debugLog('[WeixinBot] Logout error:', err);
-        }
+        clearCredentials();
+        this.credentials = null;
         this.loggedIn = false;
-        this.capturedQrUrl = null;
+        this.qrUrl = null;
+        this.qrToken = null;
+        this.contextTokens.clear();
     }
+
+    // ── State queries ──
 
     isRunning(): boolean {
         return this.running;
     }
 
     isUserLoggedIn(): boolean {
-        // Check both our state and SDK's persisted state
         if (this.loggedIn) return true;
-        try {
-            if (isLoggedIn()) {
-                this.loggedIn = true;
-                return true;
-            }
-        } catch {
-            // ignore
+        const creds = loadCredentials();
+        if (creds) {
+            this.credentials = creds;
+            this.loggedIn = true;
+            return true;
         }
         return false;
     }
 
     getCapturedQrUrl(): string | null {
-        return this.capturedQrUrl;
+        return this.qrUrl;
     }
-
     isQrExpired(): boolean {
         return this.qrExpired;
     }
-
     isLoginInProgress(): boolean {
-        return this.loginPromise !== null;
+        return this.loginInProgress;
     }
 
-    getStatus(): {
-        running: boolean;
-        loggedIn: boolean;
-        startedAt: number | null;
-        lastEventTime: number | null;
-        logFile: string;
-    } {
+    getStatus() {
         const date = new Date().toISOString().slice(0, 10);
         return {
             running: this.running,
@@ -241,5 +1040,19 @@ export class WeixinBot {
             lastEventTime: this.lastEventTime,
             logFile: path.join(os.tmpdir(), 'alma-logs', `weixin-bot-${date}.log`),
         };
+    }
+
+    private sleep(ms: number): Promise<void> {
+        return new Promise(resolve => {
+            const timer = setTimeout(resolve, ms);
+            this.abortController?.signal.addEventListener(
+                'abort',
+                () => {
+                    clearTimeout(timer);
+                    resolve();
+                },
+                { once: true }
+            );
+        });
     }
 }
