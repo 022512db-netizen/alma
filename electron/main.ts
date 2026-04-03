@@ -60,9 +60,22 @@ let pathFixed = false;
 function ensurePathFixed() {
     if (pathFixed) return;
     pathFixed = true;
+    const pathBefore = process.env.PATH || '';
     const pathFixStart = Date.now();
     fixPath();
-    console.log(`[Startup] PATH fixed in ${Date.now() - pathFixStart}ms`);
+    const pathAfter = process.env.PATH || '';
+    const elapsed = Date.now() - pathFixStart;
+    if (pathBefore === pathAfter) {
+        console.warn(`[Startup] fixPath() did NOT change PATH (${elapsed}ms). This may cause 'command not found' errors.`);
+        console.warn(`[Startup] Current PATH: ${pathAfter}`);
+    } else {
+        console.log(`[Startup] PATH fixed in ${elapsed}ms`);
+        // Log new entries for diagnostic purposes
+        const newEntries = pathAfter.split(':').filter(p => !pathBefore.split(':').includes(p));
+        if (newEntries.length > 0) {
+            console.log(`[Startup] New PATH entries: ${newEntries.join(', ')}`);
+        }
+    }
 }
 
 // Single instance lock - prevent multiple instances of the app

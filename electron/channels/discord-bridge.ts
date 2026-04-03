@@ -70,6 +70,8 @@ export class DiscordBridge {
     private port: number;
     private activeGenerations = new Map<string, ActiveGeneration>();
     private recentlySentThreads = new Set<string>();
+    /** Tracks untracked threadIds we've already logged about — avoids 26K+ synchronous debugLog writes */
+    private _loggedUntrackedThreads = new Set<string>();
 
     // Guard against duplicate sends caused by Discord gateway reconnect/replay, retries,
     // or multiple completion events in a short window.
@@ -1187,14 +1189,18 @@ When someone talks to you, check their profile if you need context about them.${
                 const gen = this.activeGenerations.get(threadId);
                 if (gen && gen.accumulatedText.length === 0) {
                     debugLog(`[DiscordBridge] WS event: ${type} ${threadId} tracked=${tracked} (first delta)`);
+                } else if (!tracked && !this._loggedUntrackedThreads.has(threadId)) {
+                    // Log once per untracked thread to avoid 26K+ synchronous file writes
+                    this._loggedUntrackedThreads.add(threadId);
+                    debugLog(`[DiscordBridge] WS event message_delta for UNTRACKED thread ${threadId} — further deltas will be silently skipped`);
                 }
             } else {
                 debugLog(
                     `[DiscordBridge] WS event: ${type} ${threadId} tracked=${tracked} activeKeys=[${Array.from(this.activeGenerations.keys()).join(', ')}]`
                 );
-            }
-            if (!tracked) {
-                debugLog(`[DiscordBridge] WS event ${type} for UNTRACKED thread ${threadId} — event will still be processed`);
+                if (!tracked) {
+                    debugLog(`[DiscordBridge] WS event ${type} for UNTRACKED thread ${threadId} — event will still be processed`);
+                }
             }
         }
 

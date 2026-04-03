@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -7,7 +8,84 @@ import { fileURLToPath } from 'node:url';
 import { getWorkspaceRoot } from './utils';
 import { getShellInfo } from '../shellDetector';
 
-// Ensure alma CLI is in PATH
+/**
+ * Detect common developer tool directories that might contain `node` and other CLIs.
+ * In packaged Electron apps, process.env.PATH is minimal and fixPath() may fail silently,
+ * so we proactively add well-known paths as a fallback.
+ */
+function getCommonDevToolDirs(): string[] {
+    if (process.platform === 'win32') return [];
+
+    const home = os.homedir();
+    const dirs: string[] = [];
+
+    // Homebrew (Apple Silicon + Intel)
+    dirs.push('/opt/homebrew/bin', '/opt/homebrew/sbin');
+    dirs.push('/usr/local/bin', '/usr/local/sbin');
+
+    // nvm: detect the default or current node version
+    const nvmDir = process.env.NVM_DIR || path.join(home, '.nvm');
+    try {
+        const versionsDir = path.join(nvmDir, 'versions', 'node');
+        if (fs.existsSync(versionsDir)) {
+            // Try to read the default alias to find the preferred version
+            let targetPrefix: string | undefined;
+            try {
+                const alias = fs.readFileSync(path.join(nvmDir, 'alias', 'default'), 'utf8').trim();
+                // alias could be "20", "lts/*", "v20.11.0", etc. — use numeric prefix for matching
+                const numMatch = alias.match(/(\d+)/);
+                if (numMatch) targetPrefix = `v${numMatch[1]}`;
+            } catch {
+                // no default alias
+            }
+
+            const versions = fs
+                .readdirSync(versionsDir)
+                .filter(v => v.startsWith('v'))
+                .sort();
+            if (versions.length > 0) {
+                let chosen: string | undefined;
+                if (targetPrefix) {
+                    // Find latest version matching the alias prefix (e.g. v20 → v20.19.0)
+                    chosen = versions.filter(v => v.startsWith(targetPrefix!)).pop();
+                }
+                // Fall back to latest installed version
+                if (!chosen) chosen = versions[versions.length - 1];
+                dirs.push(path.join(versionsDir, chosen, 'bin'));
+            }
+        }
+    } catch {
+        // nvm not installed or unreadable
+    }
+
+    // fnm
+    dirs.push(
+        path.join(home, 'Library', 'Application Support', 'fnm', 'aliases', 'default', 'bin'),
+        path.join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin')
+    );
+
+    // volta
+    dirs.push(path.join(home, '.volta', 'bin'));
+
+    // asdf
+    dirs.push(path.join(home, '.asdf', 'shims'));
+
+    // mise (formerly rtx)
+    dirs.push(path.join(home, '.local', 'share', 'mise', 'shims'));
+
+    // proto
+    dirs.push(path.join(home, '.proto', 'shims'), path.join(home, '.proto', 'bin'));
+
+    // cargo / rust
+    dirs.push(path.join(home, '.cargo', 'bin'));
+
+    // go
+    dirs.push(path.join(home, 'go', 'bin'), '/usr/local/go/bin');
+
+    return dirs;
+}
+
+// Ensure alma CLI and common dev tools are in PATH
 function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
     const isWin = process.platform === 'win32';
     const sep = isWin ? ';' : ':';
@@ -23,8 +101,11 @@ function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
     // Also add the alma bin dir from the running app (dev mode or packaged)
     const appBinDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin');
 
+    // Common developer tool directories (homebrew, nvm, volta, fnm, etc.)
+    const devToolDirs = getCommonDevToolDirs();
+
     const envPath = process.env.PATH || '';
-    const dirsToAdd = [...almaDirs, appBinDir].filter(d => !envPath.includes(d));
+    const dirsToAdd = [...almaDirs, appBinDir, ...devToolDirs].filter(d => !envPath.includes(d));
     const enhancedPath = dirsToAdd.length > 0 ? `${dirsToAdd.join(sep)}${sep}${envPath}` : envPath;
     return {
         ...process.env,

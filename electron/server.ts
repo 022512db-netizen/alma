@@ -1164,13 +1164,17 @@ import type {
     ToolOutputSetDelta,
 } from './streaming-delta-types';
 
-/** Lightweight snapshot of a part — only the fields needed for delta comparison */
+/**
+ * Lightweight snapshot of a part — stores only LENGTHS and IDs for delta comparison.
+ * CRITICAL: Must NOT hold references to large data (text strings, input values, output objects)
+ * to avoid OOM during long-running streams (26K+ iterations with 170+ parts).
+ */
 interface PartSnapshot {
     type: string;
-    text: string;
+    textLen: number; // length of text — NOT the text itself
     state?: string;
-    input: Record<string, string>;
-    output?: unknown;
+    inputLens: Record<string, number>; // key → string length (NOT the string values)
+    outputId: number; // identity-based tracking — NOT the output object
     toolCallId?: string;
 }
 
@@ -1186,15 +1190,43 @@ interface DeltaTrackerState {
  * StreamingDeltaTracker computes deltas between consecutive streaming updates.
  * Instead of sending full messages, we send only the changes (deltas).
  *
- * Optimized: uses field-level comparison (text length, state identity) instead
- * of JSON.stringify per part. This keeps per-token cost O(parts) not O(totalTextSize).
+ * Memory-optimized: snapshots store only lengths and IDs, never references to
+ * large strings or output objects. Uses WeakMap for output identity tracking
+ * so tool outputs can be GC'd when no longer referenced by the stream.
  */
 class StreamingDeltaTracker {
     private states = new Map<string, DeltaTrackerState>();
     private syncInterval: number;
 
+    /** WeakMap-based output identity tracking — avoids retaining large output objects */
+    private outputIds = new WeakMap<object, number>();
+    private nextOutputId = 1;
+
+    /** Reusable containers for fallback comparison — avoids allocation per iteration */
+    private _prevToolStates = new Map<string, { state?: string; outputId: number; index: number }>();
+    private _handledToolCallIds = new Set<string>();
+
     constructor(syncInterval = 20) {
         this.syncInterval = syncInterval;
+    }
+
+    /**
+     * Get a stable numeric ID for an output object (for identity comparison).
+     * Uses WeakMap so the output can be GC'd when the stream moves on.
+     */
+    private getOutputId(output: unknown): number {
+        if (output == null) return 0;
+        if (typeof output !== 'object') {
+            // Primitive output — use a negative hash-like ID so it always triggers a delta.
+            // Primitives are rare for tool output; this conservative approach avoids missed changes.
+            return -this.nextOutputId++;
+        }
+        let id = this.outputIds.get(output as object);
+        if (id === undefined) {
+            id = this.nextOutputId++;
+            this.outputIds.set(output as object, id);
+        }
+        return id;
     }
 
     /**
@@ -1266,16 +1298,17 @@ class StreamingDeltaTracker {
 
         // Detect changes in existing parts — O(1) fast-path for text, no JSON.stringify
         const minLen = Math.min(prev.length, currentParts.length);
+        // Track whether any tool parts are misaligned (for fallback comparison)
+        let hasToolMismatch = false;
         for (let i = 0; i < minLen; i++) {
             const p = prev[i];
             const c = currentParts[i] as any;
 
             // Text / reasoning: compare text length + state (cheapest possible check)
             if ((c.type === 'text' || c.type === 'reasoning') && p.type === c.type) {
-                const prevText: string = p.text;
                 const currText: string = c.text || '';
 
-                if (currText.length > prevText.length) {
+                if (currText.length > p.textLen) {
                     state.lastSeq++;
                     deltas.push({
                         type: 'text_append',
@@ -1284,7 +1317,7 @@ class StreamingDeltaTracker {
                         seq: state.lastSeq,
                         partIndex: i,
                         partType: c.type,
-                        text: currText.slice(prevText.length),
+                        text: currText.slice(p.textLen),
                     } as TextAppendDelta);
                 }
 
@@ -1304,14 +1337,14 @@ class StreamingDeltaTracker {
 
             // Tool parts: compare input strings by length, state by identity
             if (c.type?.startsWith?.('tool-') && p.type === c.type) {
-                const prevInput = p.input;
+                const prevInputLens = p.inputLens;
                 const currInput = c.input || {};
 
                 for (const key of Object.keys(currInput)) {
-                    const prevVal: string = prevInput?.[key] ?? '';
+                    const prevLen: number = prevInputLens[key] ?? 0;
                     const currVal: string = typeof currInput[key] === 'string' ? currInput[key] : '';
 
-                    if (currVal.length > prevVal.length) {
+                    if (currVal.length > prevLen) {
                         state.lastSeq++;
                         deltas.push({
                             type: 'tool_input_append',
@@ -1320,13 +1353,14 @@ class StreamingDeltaTracker {
                             seq: state.lastSeq,
                             partIndex: i,
                             inputKey: key,
-                            text: currVal.slice(prevVal.length),
+                            text: currVal.slice(prevLen),
                         } as ToolInputAppendDelta);
                     }
                 }
 
-                // Tool output/state: compare by reference/identity instead of JSON.stringify
-                if (p.state !== c.state || p.output !== c.output) {
+                // Tool output/state: compare by identity (outputId) instead of reference
+                const currOutputId = this.getOutputId(c.output);
+                if (p.state !== c.state || p.outputId !== currOutputId) {
                     state.lastSeq++;
                     deltas.push({
                         type: 'tool_output_set',
@@ -1341,47 +1375,56 @@ class StreamingDeltaTracker {
                 }
                 continue;
             }
+
+            // Type mismatch at same index — parts may have shifted
+            if (c.toolCallId && p.toolCallId !== c.toolCallId) {
+                hasToolMismatch = true;
+            }
         }
 
         // Fallback: catch tool state changes missed by index-based comparison
-        // (happens when parts shift due to inserted reasoning/text parts)
-        // Build a map of prev tool states by toolCallId, then check current parts
-        const prevToolStates = new Map<string, { state?: string; output?: unknown; index: number }>();
-        for (let i = 0; i < prev.length; i++) {
-            if (prev[i].toolCallId) {
-                prevToolStates.set(prev[i].toolCallId!, { state: prev[i].state, output: prev[i].output, index: i });
+        // Only runs when parts actually shifted (type/toolCallId mismatch detected)
+        if (hasToolMismatch) {
+            const prevToolStates = this._prevToolStates;
+            const handledToolCallIds = this._handledToolCallIds;
+            prevToolStates.clear();
+            handledToolCallIds.clear();
+
+            for (let i = 0; i < prev.length; i++) {
+                if (prev[i].toolCallId) {
+                    prevToolStates.set(prev[i].toolCallId!, { state: prev[i].state, outputId: prev[i].outputId, index: i });
+                }
             }
-        }
-        // Track which toolCallIds were already handled by index-based comparison
-        const handledToolCallIds = new Set<string>();
-        for (let i = 0; i < minLen; i++) {
-            const c = currentParts[i] as any;
-            if (c.toolCallId && prev[i].toolCallId === c.toolCallId) {
-                handledToolCallIds.add(c.toolCallId);
+            for (let i = 0; i < minLen; i++) {
+                const c = currentParts[i] as any;
+                if (c.toolCallId && prev[i].toolCallId === c.toolCallId) {
+                    handledToolCallIds.add(c.toolCallId);
+                }
             }
-        }
-        for (let i = 0; i < currentParts.length; i++) {
-            const c = currentParts[i] as any;
-            if (!c.toolCallId || handledToolCallIds.has(c.toolCallId)) continue;
-            const prevTool = prevToolStates.get(c.toolCallId);
-            if (!prevTool) continue; // new tool, already handled by part_add
-            if (prevTool.state !== c.state || prevTool.output !== c.output) {
-                state.lastSeq++;
-                deltas.push({
-                    type: 'tool_output_set',
-                    messageId: deltaMessageId,
-                    threadId,
-                    seq: state.lastSeq,
-                    partIndex: i,
-                    output: c.output,
-                    state: c.state,
-                    errorText: c.errorText,
-                } as ToolOutputSetDelta);
+            for (let i = 0; i < currentParts.length; i++) {
+                const c = currentParts[i] as any;
+                if (!c.toolCallId || handledToolCallIds.has(c.toolCallId)) continue;
+                const prevTool = prevToolStates.get(c.toolCallId);
+                if (!prevTool) continue; // new tool, already handled by part_add
+                const currOutputId = this.getOutputId(c.output);
+                if (prevTool.state !== c.state || prevTool.outputId !== currOutputId) {
+                    state.lastSeq++;
+                    deltas.push({
+                        type: 'tool_output_set',
+                        messageId: deltaMessageId,
+                        threadId,
+                        seq: state.lastSeq,
+                        partIndex: i,
+                        output: c.output,
+                        state: c.state,
+                        errorText: c.errorText,
+                    } as ToolOutputSetDelta);
+                }
             }
         }
 
-        // Update snapshot — lightweight: just copy the fields we actually compare
-        state.lastParts = this.snapshotParts(currentParts);
+        // Update snapshot in place — reuse existing objects to reduce GC pressure
+        this.updateSnapshot(state, currentParts);
 
         return deltas;
     }
@@ -1394,18 +1437,92 @@ class StreamingDeltaTracker {
     }
 
     /**
-     * Snapshot only the fields we need for delta comparison.
-     * Avoids JSON.parse(JSON.stringify()) deep clone — O(parts) not O(totalSize).
+     * Create initial snapshot for new parts.
+     * Stores only lengths and IDs — no references to text content or output objects.
      */
     private snapshotParts(parts: UIPart[]): PartSnapshot[] {
         return parts.map((p: any) => ({
             type: p.type,
-            text: p.text ?? '',
+            textLen: (p.text ?? '').length,
             state: p.state,
-            input: p.input ? { ...p.input } : {},
-            output: p.output,
+            inputLens: this.captureInputLens(p.input),
+            outputId: this.getOutputId(p.output),
             toolCallId: p.toolCallId,
         }));
+    }
+
+    /**
+     * Update snapshot in place — mutates existing PartSnapshot objects to avoid allocation.
+     * Only creates new objects for newly added parts.
+     */
+    private updateSnapshot(state: DeltaTrackerState, currentParts: UIPart[]): void {
+        const prev = state.lastParts;
+        const newLen = currentParts.length;
+
+        // Update existing snapshot entries in place
+        const reuseLen = Math.min(prev.length, newLen);
+        for (let i = 0; i < reuseLen; i++) {
+            const snap = prev[i];
+            const c = currentParts[i] as any;
+            snap.type = c.type;
+            snap.textLen = (c.text ?? '').length;
+            snap.state = c.state;
+            snap.toolCallId = c.toolCallId;
+            snap.outputId = this.getOutputId(c.output);
+            // Update input lengths — reuse object if possible
+            this.updateInputLens(snap.inputLens, c.input);
+        }
+
+        // Append new parts
+        if (newLen > prev.length) {
+            for (let i = prev.length; i < newLen; i++) {
+                const c = currentParts[i] as any;
+                prev.push({
+                    type: c.type,
+                    textLen: (c.text ?? '').length,
+                    state: c.state,
+                    inputLens: this.captureInputLens(c.input),
+                    outputId: this.getOutputId(c.output),
+                    toolCallId: c.toolCallId,
+                });
+            }
+        }
+
+        // Trim removed parts (rare but possible)
+        if (newLen < prev.length) {
+            prev.length = newLen;
+        }
+    }
+
+    /** Capture input field lengths without retaining the actual string values */
+    private captureInputLens(input: any): Record<string, number> {
+        if (!input) return {};
+        const lens: Record<string, number> = {};
+        for (const key of Object.keys(input)) {
+            lens[key] = typeof input[key] === 'string' ? input[key].length : 0;
+        }
+        return lens;
+    }
+
+    /** Update input lengths in place */
+    private updateInputLens(lens: Record<string, number>, input: any): void {
+        if (!input) {
+            // Clear all existing keys
+            for (const key of Object.keys(lens)) {
+                delete lens[key];
+            }
+            return;
+        }
+        // Update/add keys
+        for (const key of Object.keys(input)) {
+            lens[key] = typeof input[key] === 'string' ? input[key].length : 0;
+        }
+        // Remove stale keys
+        for (const key of Object.keys(lens)) {
+            if (!(key in input)) {
+                delete lens[key];
+            }
+        }
     }
 }
 
