@@ -214,10 +214,14 @@ export class DiscordBridge {
                     const mapping = channelMappingService.getActiveMapping('discord', dm.id, userId);
                     if (mapping?.threadId) {
                         // Add as assistant message to the thread
-                        databaseService.addMessage(mapping.threadId, {
-                            role: 'assistant',
-                            content: text,
-                        });
+                        databaseService.addMessage(
+                            mapping.threadId,
+                            {
+                                role: 'assistant',
+                                content: text,
+                            },
+                            { appendToActivePath: true }
+                        );
                     }
                 }
             } catch {

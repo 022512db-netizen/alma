@@ -2332,7 +2332,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                         role: 'user' as const,
                         parts: [{ type: 'text' as const, text: gen.userMessageText }],
                     };
-                    databaseService.addMessage(newThread.id, userMessage);
+                    databaseService.addMessage(newThread.id, userMessage, { appendToActivePath: true });
                     this.activeGenerations.set(newThread.id, {
                         ...gen,
                         accumulatedText: '',
@@ -2702,7 +2702,9 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
             // Respect global whisper toggle
             const settingsRow = databaseService.getSettings();
-            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) as { whisper?: { enabled?: boolean; model?: string; language?: string } } : {};
+            const settings = settingsRow
+                ? (JSON.parse(settingsRow.settingsData) as { whisper?: { enabled?: boolean; model?: string; language?: string } })
+                : {};
             if (settings?.whisper?.enabled === false) return null;
 
             // Prefer local Whisper when a model is downloaded (same priority as group-chat)

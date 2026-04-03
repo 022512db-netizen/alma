@@ -2210,6 +2210,46 @@ export class DatabaseService {
             this.updateThread(thread.id, { metadata: newMeta });
         }
 
+        // Integrity check: find top-level messages missing from activePath and repair
+        // (Subagent messages with parentToolCallId are intentionally excluded from activePath)
+        const activePathSet = new Set(activePath);
+        const allTopLevel = this.db
+            .select({ id: chatMessages.id, timestamp: chatMessages.timestamp, parentToolCallId: chatMessages.parentToolCallId })
+            .from(chatMessages)
+            .where(eq(chatMessages.threadId, id))
+            .orderBy(asc(chatMessages.timestamp))
+            .all()
+            .filter(m => !m.parentToolCallId);
+        const missingMessages = allTopLevel.filter(m => !activePathSet.has(m.id));
+
+        if (missingMessages.length > 0) {
+            console.warn(`[getThreadWithMessages] Repairing activePath for thread ${id}: ${missingMessages.length} missing message(s)`);
+            // Build timestamp map from the same query for existing activePath entries
+            const timestampMap = new Map(allTopLevel.map(m => [m.id, m.timestamp]));
+            const allWithTimestamp = activePath.map(mid => ({
+                id: mid,
+                timestamp: timestampMap.get(mid) ?? '',
+            }));
+            for (const missing of missingMessages) {
+                // Find insertion index: after the last message with timestamp <= missing.timestamp
+                let insertIdx = allWithTimestamp.length;
+                for (let i = allWithTimestamp.length - 1; i >= 0; i--) {
+                    if (allWithTimestamp[i].timestamp <= missing.timestamp) {
+                        insertIdx = i + 1;
+                        break;
+                    }
+                    if (i === 0) {
+                        insertIdx = 0;
+                    }
+                }
+                allWithTimestamp.splice(insertIdx, 0, { id: missing.id, timestamp: missing.timestamp });
+            }
+            activePath = allWithTimestamp.map(m => m.id);
+            // Persist the repaired activePath
+            const repairedMeta = { ...(thread.metadata || {}), activePath } as any;
+            this.updateThread(thread.id, { metadata: repairedMeta });
+        }
+
         // First, fetch lightweight version info for ALL messages (only id, slotId, createdAt - no content)
         const t2 = Date.now();
         const versionInfo = this.db
@@ -2640,10 +2680,7 @@ export class DatabaseService {
         return this.db.insert(missionSprints).values(newSprint).returning().get();
     }
 
-    updateMissionSprint(
-        id: string,
-        updates: Partial<Omit<MissionSprint, 'id' | 'missionId' | 'createdAt'>>
-    ): MissionSprint | undefined {
+    updateMissionSprint(id: string, updates: Partial<Omit<MissionSprint, 'id' | 'missionId' | 'createdAt'>>): MissionSprint | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -2666,12 +2703,7 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
-        return this.db
-            .select()
-            .from(missionSprints)
-            .where(eq(missionSprints.missionId, missionId))
-            .orderBy(asc(missionSprints.sprintNumber))
-            .all();
+        return this.db.select().from(missionSprints).where(eq(missionSprints.missionId, missionId)).orderBy(asc(missionSprints.sprintNumber)).all();
     }
 
     getMissionSprintById(id: string): MissionSprint | undefined {
@@ -2712,10 +2744,7 @@ export class DatabaseService {
         return this.db.insert(sprintContracts).values(newContract).returning().get();
     }
 
-    updateSprintContract(
-        id: string,
-        updates: Partial<Omit<SprintContract, 'id' | 'sprintId' | 'createdAt'>>
-    ): SprintContract | undefined {
+    updateSprintContract(id: string, updates: Partial<Omit<SprintContract, 'id' | 'sprintId' | 'createdAt'>>): SprintContract | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -2738,12 +2767,7 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
-        return this.db
-            .select()
-            .from(sprintContracts)
-            .where(eq(sprintContracts.sprintId, sprintId))
-            .orderBy(desc(sprintContracts.version))
-            .all();
+        return this.db.select().from(sprintContracts).where(eq(sprintContracts.sprintId, sprintId)).orderBy(desc(sprintContracts.version)).all();
     }
 
     getActiveContractForSprint(sprintId: string): SprintContract | undefined {
@@ -2800,12 +2824,7 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
-        return this.db
-            .select()
-            .from(sprintEvaluations)
-            .where(eq(sprintEvaluations.sprintId, sprintId))
-            .orderBy(asc(sprintEvaluations.attemptNumber))
-            .all();
+        return this.db.select().from(sprintEvaluations).where(eq(sprintEvaluations.sprintId, sprintId)).orderBy(asc(sprintEvaluations.attemptNumber)).all();
     }
 
     getHarnessDataByMissionId(missionId: string): {
