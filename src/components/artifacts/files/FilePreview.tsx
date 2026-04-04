@@ -20,6 +20,7 @@ const PdfPreview = lazy(() => import('./previews/PdfPreview').then(m => ({ defau
 const DocxPreview = lazy(() => import('./previews/DocxPreview').then(m => ({ default: m.DocxPreview })));
 const ExcelPreview = lazy(() => import('./previews/ExcelPreview').then(m => ({ default: m.ExcelPreview })));
 const PptxPreview = lazy(() => import('./previews/PptxPreview').then(m => ({ default: m.PptxPreview })));
+const ZipPreview = lazy(() => import('./previews/ZipPreview').then(m => ({ default: m.ZipPreview })));
 const UnsupportedPreview = lazy(() => import('./previews/UnsupportedPreview').then(m => ({ default: m.UnsupportedPreview })));
 
 // Custom link component that opens URLs in the default browser
@@ -223,6 +224,8 @@ export const FilePreview = memo(function FilePreview() {
                 return <ExcelPreview src={binaryUrl} filePath={selectedFilePath} />;
             case 'pptx':
                 return <PptxPreview src={binaryUrl} filePath={selectedFilePath} />;
+            case 'zip':
+                return <ZipPreview src={binaryUrl} filePath={selectedFilePath} />;
             case 'video':
                 return <VideoPreview src={binaryUrl} filePath={selectedFilePath} mimeType={fileTypeInfo?.mimeType || 'video/mp4'} />;
             case 'audio':
