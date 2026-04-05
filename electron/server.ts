@@ -2441,7 +2441,7 @@ export class APIServer {
                         parts: parts || [],
                         createdAt: new Date(),
                     };
-                    const [savedMsg] = databaseService.addMessage(threadId, uiMessage as any, { appendToActivePath: true });
+                    const [savedMsg] = databaseService.addMessage(threadId, uiMessage as any);
                     this.broadcast({
                         type: 'message_added',
                         data: savedMsg,
