@@ -2210,44 +2210,93 @@ export class DatabaseService {
             this.updateThread(thread.id, { metadata: newMeta });
         }
 
-        // Integrity check: find top-level messages missing from activePath and repair
-        // (Subagent messages with parentToolCallId are intentionally excluded from activePath)
-        const activePathSet = new Set(activePath);
-        const allTopLevel = this.db
-            .select({ id: chatMessages.id, timestamp: chatMessages.timestamp, parentToolCallId: chatMessages.parentToolCallId })
-            .from(chatMessages)
-            .where(eq(chatMessages.threadId, id))
-            .orderBy(asc(chatMessages.timestamp))
-            .all()
-            .filter(m => !m.parentToolCallId);
-        const missingMessages = allTopLevel.filter(m => !activePathSet.has(m.id));
+        // One-time migration: rebuild activePath from message tree to fix corruption
+        // caused by a removed integrity check that re-added retry siblings and old
+        // branch tails. Uses metadata flag to run only once per thread.
+        if (!metadata._activePathRebuilt) {
+            const topLevel = this.db
+                .select({
+                    id: chatMessages.id,
+                    slotId: chatMessages.slotId,
+                    parentId: chatMessages.parentId,
+                    parentToolCallId: chatMessages.parentToolCallId,
+                    createdAt: chatMessages.createdAt,
+                })
+                .from(chatMessages)
+                .where(eq(chatMessages.threadId, id))
+                .all()
+                .filter(m => !m.parentToolCallId);
 
-        if (missingMessages.length > 0) {
-            console.warn(`[getThreadWithMessages] Repairing activePath for thread ${id}: ${missingMessages.length} missing message(s)`);
-            // Build timestamp map from the same query for existing activePath entries
-            const timestampMap = new Map(allTopLevel.map(m => [m.id, m.timestamp]));
-            const allWithTimestamp = activePath.map(mid => ({
-                id: mid,
-                timestamp: timestampMap.get(mid) ?? '',
-            }));
-            for (const missing of missingMessages) {
-                // Find insertion index: after the last message with timestamp <= missing.timestamp
-                let insertIdx = allWithTimestamp.length;
-                for (let i = allWithTimestamp.length - 1; i >= 0; i--) {
-                    if (allWithTimestamp[i].timestamp <= missing.timestamp) {
-                        insertIdx = i + 1;
-                        break;
-                    }
-                    if (i === 0) {
-                        insertIdx = 0;
-                    }
+            // Safety check: verify the message tree is well-formed before rebuilding.
+            // Group root messages (parentId=null) by slotId. A well-formed tree has
+            // exactly one root slot. Legacy threads without parentId would have ALL
+            // messages as roots (multiple slots) — rebuilding those would destroy data.
+            const roots = topLevel.filter(m => m.parentId == null);
+            const rootSlots = new Set(roots.map(m => m.slotId || m.id));
+            const treeIsReliable = rootSlots.size === 1;
+
+            if (treeIsReliable) {
+                // Build parent → children map
+                const activePathSet = new Set(activePath);
+                const childrenOf = new Map<string | null, (typeof topLevel)[number][]>();
+                for (const m of topLevel) {
+                    if (!childrenOf.has(m.parentId)) childrenOf.set(m.parentId, []);
+                    childrenOf.get(m.parentId)!.push(m);
                 }
-                allWithTimestamp.splice(insertIdx, 0, { id: missing.id, timestamp: missing.timestamp });
+
+                // Walk tree from root, picking active retry version at each slot
+                const rebuilt: string[] = [];
+                let currentParent: string | null = null;
+
+                // eslint-disable-next-line no-constant-condition
+                while (true) {
+                    const children = childrenOf.get(currentParent);
+                    if (!children || children.length === 0) break;
+
+                    // Group children by slot (retries share a slot)
+                    const bySlot = new Map<string, (typeof topLevel)[number][]>();
+                    for (const c of children) {
+                        const slot = c.slotId || c.id;
+                        if (!bySlot.has(slot)) bySlot.set(slot, []);
+                        bySlot.get(slot)!.push(c);
+                    }
+
+                    // Pick the active version for each slot
+                    const picks: (typeof topLevel)[number][] = [];
+                    for (const siblings of bySlot.values()) {
+                        if (siblings.length === 1) {
+                            picks.push(siblings[0]);
+                        } else {
+                            // Multiple retries: prefer the one in activePath, else latest
+                            const inPath = siblings.filter(s => activePathSet.has(s.id));
+                            if (inPath.length === 1) {
+                                picks.push(inPath[0]);
+                            } else {
+                                const pool = inPath.length > 1 ? inPath : siblings;
+                                picks.push(pool.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]);
+                            }
+                        }
+                    }
+
+                    // Normally one slot per parent; if multiple, prefer in-path or latest
+                    const pick =
+                        picks.length === 1
+                            ? picks[0]
+                            : (picks.find(p => activePathSet.has(p.id)) ?? picks.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]);
+
+                    rebuilt.push(pick.id);
+                    currentParent = pick.id;
+                }
+
+                const changed = rebuilt.length !== activePath.length || rebuilt.some((mid, i) => mid !== activePath[i]);
+                if (changed) {
+                    console.warn(`[getThreadWithMessages] Rebuilt corrupted activePath for thread ${id}: ${activePath.length} → ${rebuilt.length} messages`);
+                    activePath = rebuilt;
+                }
             }
-            activePath = allWithTimestamp.map(m => m.id);
-            // Persist the repaired activePath
-            const repairedMeta = { ...(thread.metadata || {}), activePath } as any;
-            this.updateThread(thread.id, { metadata: repairedMeta });
+
+            const migratedMeta = { ...metadata, activePath, _activePathRebuilt: true } as any;
+            this.updateThread(thread.id, { metadata: migratedMeta });
         }
 
         // First, fetch lightweight version info for ALL messages (only id, slotId, createdAt - no content)
