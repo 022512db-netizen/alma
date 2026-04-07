@@ -57,6 +57,10 @@ mac:
       to: rtk
       filter:
         - "**/*"
+    - from: caltool/CalTool.app
+      to: CalTool.app
+      filter:
+        - "**/*"
   icon: public/AppIcons/alma.icns
   identity: EFC178AB995E84BF989204E183F764BD8FCB9BB6
   notarize: true
@@ -66,6 +70,8 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSMicrophoneUsageDescription: "Alma needs access to the microphone for speech-to-text transcription using Whisper."
+    NSCalendarsUsageDescription: "Alma needs access to your calendars to query and manage events."
+    NSCalendarsFullAccessUsageDescription: "Alma needs full access to your calendars to query and manage events."
   target:
     - dmg
     - zip

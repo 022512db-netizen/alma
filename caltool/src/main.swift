@@ -1,0 +1,404 @@
+import EventKit
+import Foundation
+
+// MARK: - Argument Parsing
+
+struct Args {
+    var subcommand: String = "events"
+    var fromDate: String?
+    var toDate: String?
+    var json: Bool = false
+    var calendarFilter: [String] = []
+    // For 'add' subcommand
+    var title: String?
+    var startDateTime: String?
+    var endDateTime: String?
+    var location: String?
+    var notes: String?
+    var allDay: Bool = false
+}
+
+func parseArgs() -> Args {
+    var args = Args()
+    let argv = CommandLine.arguments.dropFirst() // skip binary name
+    var iter = argv.makeIterator()
+
+    // First non-flag argument is the subcommand
+    if let first = argv.first, !first.hasPrefix("-") {
+        args.subcommand = first
+        _ = iter.next() // consume it
+    }
+
+    while let arg = iter.next() {
+        switch arg {
+        case "--from":
+            args.fromDate = iter.next()
+        case "--to":
+            args.toDate = iter.next()
+        case "--json":
+            args.json = true
+        case "--calendar":
+            if let cal = iter.next() { args.calendarFilter.append(cal) }
+        case "--title":
+            args.title = iter.next()
+        case "--start":
+            args.startDateTime = iter.next()
+        case "--end":
+            args.endDateTime = iter.next()
+        case "--location":
+            args.location = iter.next()
+        case "--notes":
+            args.notes = iter.next()
+        case "--all-day":
+            args.allDay = true
+        case "help", "--help", "-h":
+            printUsage()
+            exit(0)
+        default:
+            // If it matches the subcommand we already parsed, skip
+            if arg == args.subcommand { continue }
+            break
+        }
+    }
+
+    return args
+}
+
+func printUsage() {
+    let usage = """
+    CalTool - macOS Calendar Query Tool (powered by EventKit)
+
+    Usage:
+      CalTool [events] [options]       Query calendar events (default: today)
+      CalTool add [options]            Create a new calendar event
+      CalTool calendars [--json]       List available calendars
+      CalTool help                     Show this help
+
+    Query options:
+      --from YYYY-MM-DD               Start date (default: today)
+      --to YYYY-MM-DD                 End date (default: same as --from)
+      --calendar "name"               Filter by calendar name (repeatable)
+      --json                          Output as JSON
+
+    Add options:
+      --title "Meeting"               Event title (required)
+      --start "YYYY-MM-DD HH:mm"     Start datetime (required)
+      --end "YYYY-MM-DD HH:mm"       End datetime (required)
+      --calendar "name"               Target calendar (optional, uses default)
+      --location "place"              Location (optional)
+      --notes "text"                  Notes (optional)
+      --all-day                       Create as all-day event
+      --json                          Output result as JSON
+
+    Examples:
+      CalTool                                            # Today's events
+      CalTool events --from 2026-04-07 --to 2026-04-11 --json
+      CalTool add --title "Lunch" --start "2026-04-08 12:00" --end "2026-04-08 13:00"
+      CalTool calendars --json
+    """
+    print(usage)
+}
+
+// MARK: - Date Helpers
+
+func parseDate(_ str: String) -> Date? {
+    let fmts = [
+        "yyyy-MM-dd HH:mm",
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd",
+    ]
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    for fmt in fmts {
+        formatter.dateFormat = fmt
+        if let d = formatter.date(from: str) { return d }
+    }
+    return nil
+}
+
+func startOfDay(_ date: Date) -> Date {
+    return Calendar.current.startOfDay(for: date)
+}
+
+func endOfDay(_ date: Date) -> Date {
+    var comps = DateComponents()
+    comps.day = 1
+    comps.second = -1
+    return Calendar.current.date(byAdding: comps, to: startOfDay(date))!
+}
+
+func isoString(_ date: Date) -> String {
+    let fmt = ISO8601DateFormatter()
+    fmt.formatOptions = [.withInternetDateTime]
+    return fmt.string(from: date)
+}
+
+// MARK: - Output Helpers
+
+func printError(_ message: String, json: Bool) {
+    if json {
+        let escaped = message.replacingOccurrences(of: "\"", with: "\\\"")
+        print("{\"status\":\"error\",\"error\":\"\(escaped)\"}")
+    } else {
+        fputs("Error: \(message)\n", stderr)
+    }
+}
+
+// MARK: - Event Querying
+
+func queryEvents(store: EKEventStore, args: Args) {
+    let today = Date()
+    let start: Date
+    let end: Date
+
+    if let fromStr = args.fromDate {
+        guard let d = parseDate(fromStr) else {
+            printError("Invalid --from date: \(fromStr). Use YYYY-MM-DD format.", json: args.json)
+            exit(2)
+        }
+        start = startOfDay(d)
+    } else {
+        start = startOfDay(today)
+    }
+
+    if let toStr = args.toDate {
+        guard let d = parseDate(toStr) else {
+            printError("Invalid --to date: \(toStr). Use YYYY-MM-DD format.", json: args.json)
+            exit(2)
+        }
+        end = endOfDay(d)
+    } else {
+        end = endOfDay(start)
+    }
+
+    // Filter calendars if requested
+    var calendars: [EKCalendar]? = nil
+    if !args.calendarFilter.isEmpty {
+        let allCals = store.calendars(for: .event)
+        calendars = allCals.filter { cal in
+            args.calendarFilter.contains { filter in
+                cal.title.localizedCaseInsensitiveCompare(filter) == .orderedSame
+            }
+        }
+        if calendars?.isEmpty == true {
+            printError("No calendars found matching: \(args.calendarFilter.joined(separator: ", "))", json: args.json)
+            exit(2)
+        }
+    }
+
+    let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
+    let events = store.events(matching: predicate).sorted { $0.startDate < $1.startDate }
+
+    if args.json {
+        printEventsJSON(events)
+    } else {
+        printEventsHuman(events)
+    }
+}
+
+func printEventsJSON(_ events: [EKEvent]) {
+    let timeFmt = DateFormatter()
+    timeFmt.dateFormat = "HH:mm"
+
+    var items: [String] = []
+    for event in events {
+        var fields: [String] = []
+        let title = (event.title ?? "Untitled").replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        fields.append("\"title\":\"\(title)\"")
+        fields.append("\"startDate\":\"\(isoString(event.startDate))\"")
+        fields.append("\"endDate\":\"\(isoString(event.endDate))\"")
+        fields.append("\"isAllDay\":\(event.isAllDay)")
+        if let loc = event.location, !loc.isEmpty {
+            let escaped = loc.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            fields.append("\"location\":\"\(escaped)\"")
+        }
+        if let cal = event.calendar?.title {
+            let escaped = cal.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            fields.append("\"calendar\":\"\(escaped)\"")
+        }
+        fields.append("\"recurrent\":\(event.hasRecurrenceRules || event.occurrenceDate != event.startDate ? "true" : "false")")
+        if let notes = event.notes, !notes.isEmpty {
+            let escaped = notes.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+                .replacingOccurrences(of: "\n", with: "\\n")
+                .replacingOccurrences(of: "\r", with: "\\r")
+                .replacingOccurrences(of: "\t", with: "\\t")
+            fields.append("\"notes\":\"\(escaped)\"")
+        }
+        items.append("{\(fields.joined(separator: ","))}")
+    }
+    print("{\"status\":\"ok\",\"count\":\(events.count),\"events\":[\(items.joined(separator: ","))]}")
+}
+
+func printEventsHuman(_ events: [EKEvent]) {
+    if events.isEmpty {
+        print("No events found.")
+        return
+    }
+
+    let timeFmt = DateFormatter()
+    timeFmt.dateFormat = "HH:mm"
+    let dateFmt = DateFormatter()
+    dateFmt.dateFormat = "yyyy-MM-dd"
+
+    var currentDay = ""
+    for event in events {
+        let day = dateFmt.string(from: event.startDate)
+        if day != currentDay {
+            if !currentDay.isEmpty { print("") }
+            print("=== \(day) ===")
+            currentDay = day
+        }
+        let timeStr = event.isAllDay ? "All day" : "\(timeFmt.string(from: event.startDate)) - \(timeFmt.string(from: event.endDate))"
+        print("\u{1F4C5} \(event.title ?? "Untitled")")
+        print("   Time: \(timeStr)")
+        if let loc = event.location, !loc.isEmpty {
+            print("   Location: \(loc)")
+        }
+        if let cal = event.calendar?.title {
+            print("   Calendar: \(cal)")
+        }
+    }
+    print("\nTotal: \(events.count) event\(events.count == 1 ? "" : "s")")
+}
+
+// MARK: - Event Creation
+
+func addEvent(store: EKEventStore, args: Args) {
+    guard let title = args.title else {
+        printError("--title is required for add", json: args.json)
+        exit(2)
+    }
+    guard let startStr = args.startDateTime else {
+        printError("--start is required for add", json: args.json)
+        exit(2)
+    }
+    guard let endStr = args.endDateTime else {
+        printError("--end is required for add", json: args.json)
+        exit(2)
+    }
+    guard let startDate = parseDate(startStr) else {
+        printError("Invalid --start date: \(startStr). Use 'YYYY-MM-DD HH:mm' format.", json: args.json)
+        exit(2)
+    }
+    guard let endDate = parseDate(endStr) else {
+        printError("Invalid --end date: \(endStr). Use 'YYYY-MM-DD HH:mm' format.", json: args.json)
+        exit(2)
+    }
+
+    let event = EKEvent(eventStore: store)
+    event.title = title
+    event.startDate = startDate
+    event.endDate = endDate
+    event.isAllDay = args.allDay
+
+    if let loc = args.location {
+        event.location = loc
+    }
+    if let notes = args.notes {
+        event.notes = notes
+    }
+
+    // Set calendar
+    if let calName = args.calendarFilter.first {
+        let allCals = store.calendars(for: .event)
+        if let cal = allCals.first(where: { $0.title.localizedCaseInsensitiveCompare(calName) == .orderedSame }) {
+            event.calendar = cal
+        } else {
+            printError("Calendar not found: \(calName)", json: args.json)
+            exit(2)
+        }
+    } else {
+        event.calendar = store.defaultCalendarForNewEvents
+    }
+
+    do {
+        try store.save(event, span: .thisEvent)
+        if args.json {
+            let escaped = title.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            print("{\"status\":\"ok\",\"eventId\":\"\(event.eventIdentifier ?? "")\",\"title\":\"\(escaped)\"}")
+        } else {
+            print("Event created: \(title)")
+            print("  Start: \(startStr)")
+            print("  End: \(endStr)")
+            if let cal = event.calendar?.title {
+                print("  Calendar: \(cal)")
+            }
+        }
+    } catch {
+        printError("Failed to save event: \(error.localizedDescription)", json: args.json)
+        exit(1)
+    }
+}
+
+// MARK: - List Calendars
+
+func listCalendars(store: EKEventStore, json: Bool) {
+    let calendars = store.calendars(for: .event)
+    if json {
+        var items: [String] = []
+        for cal in calendars {
+            let title = cal.title.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            let source = (cal.source?.title ?? "Unknown").replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            let typeStr: String
+            switch cal.type {
+            case .local: typeStr = "local"
+            case .calDAV: typeStr = "calDAV"
+            case .exchange: typeStr = "exchange"
+            case .subscription: typeStr = "subscription"
+            case .birthday: typeStr = "birthday"
+            @unknown default: typeStr = "unknown"
+            }
+            items.append("{\"title\":\"\(title)\",\"source\":\"\(source)\",\"type\":\"\(typeStr)\",\"allowsModify\":\(cal.allowsContentModifications)}")
+        }
+        print("{\"status\":\"ok\",\"count\":\(calendars.count),\"calendars\":[\(items.joined(separator: ","))]}")
+    } else {
+        if calendars.isEmpty {
+            print("No calendars found.")
+            return
+        }
+        for cal in calendars {
+            let modifiable = cal.allowsContentModifications ? "writable" : "read-only"
+            print("\u{1F4C6} \(cal.title) [\(cal.source?.title ?? "Unknown")] (\(modifiable))")
+        }
+        print("\nTotal: \(calendars.count) calendar\(calendars.count == 1 ? "" : "s")")
+    }
+}
+
+// MARK: - Main
+
+let store = EKEventStore()
+let semaphore = DispatchSemaphore(value: 0)
+let args = parseArgs()
+
+func runWithAccess() {
+    switch args.subcommand {
+    case "events":
+        queryEvents(store: store, args: args)
+    case "add":
+        addEvent(store: store, args: args)
+    case "calendars":
+        listCalendars(store: store, json: args.json)
+    default:
+        printError("Unknown subcommand: \(args.subcommand). Use 'events', 'add', or 'calendars'.", json: args.json)
+        exit(2)
+    }
+    semaphore.signal()
+}
+
+func handleDenied() {
+    printError("ACCESS_DENIED: Calendar access was denied. Please grant permission in System Settings > Privacy & Security > Calendars.", json: args.json)
+    semaphore.signal()
+}
+
+if #available(macOS 14.0, *) {
+    store.requestFullAccessToEvents { granted, _ in
+        if granted { runWithAccess() } else { handleDenied(); exit(1) }
+    }
+} else {
+    store.requestAccess(to: .event) { granted, _ in
+        if granted { runWithAccess() } else { handleDenied(); exit(1) }
+    }
+}
+
+semaphore.wait()

@@ -297,6 +297,11 @@ Usage:
   alma browser back <tabId>             Go back in history
   alma browser forward <tabId>          Go forward in history
 
+  alma calendar [events] [options]      Query calendar events (macOS only)
+  alma calendar add [options]           Create a calendar event
+  alma calendar calendars [--json]      List available calendars
+  alma calendar help                    Show calendar help
+
   alma tui                              Launch interactive TUI (Terminal UI)
   alma run [options] [prompt]           AI completion via full chat pipeline (memory, tools, SOUL, plugins)
     -m, --model <provider:model>        Override default model (provider can be name, type, or ID)
@@ -3544,6 +3549,107 @@ Environment:
 
         console.error('Usage: alma people <list|show|set|append|delete|dir> [name] [content]');
         process.exit(1);
+    }
+
+    if (cmd === 'calendar') {
+        if (process.platform !== 'darwin') {
+            console.error('alma calendar is only available on macOS.');
+            process.exit(1);
+        }
+
+        const sub = args[1];
+        if (sub === 'help' || sub === '--help' || sub === '-h') {
+            console.log(`Alma Calendar — query and manage macOS calendar events via EventKit
+
+Usage:
+  alma calendar [events] [options]       Query calendar events (default: today)
+  alma calendar add [options]            Create a new calendar event
+  alma calendar calendars [--json]       List available calendars
+  alma calendar help                     Show this help
+
+Query options:
+  --from YYYY-MM-DD               Start date (default: today)
+  --to YYYY-MM-DD                 End date (default: same as --from)
+  --calendar "name"               Filter by calendar name (repeatable)
+  --json                          Output as JSON
+
+Add options:
+  --title "Meeting"               Event title (required)
+  --start "YYYY-MM-DD HH:mm"     Start datetime (required)
+  --end "YYYY-MM-DD HH:mm"       End datetime (required)
+  --calendar "name"               Target calendar (optional)
+  --location "place"              Location (optional)
+  --notes "text"                  Notes (optional)
+  --all-day                       Create as all-day event
+  --json                          Output result as JSON
+
+Examples:
+  alma calendar                                            # Today's events
+  alma calendar events --from 2026-04-07 --to 2026-04-11 --json
+  alma calendar add --title "Lunch" --start "2026-04-08 12:00" --end "2026-04-08 13:00"
+  alma calendar calendars --json`);
+            process.exit(0);
+        }
+
+        // Resolve CalTool.app path
+        const calToolCandidates = [
+            // Packaged app: bin/alma is at Resources/cli/alma, CalTool.app at Resources/CalTool.app
+            _path.join(__alma_dirname, '..', 'Resources', 'CalTool.app'),
+            // Dev mode: bin/alma is at bin/alma, CalTool.app at caltool/CalTool.app
+            _path.join(__alma_dirname, '..', 'caltool', 'CalTool.app'),
+        ];
+        let calToolPath = null;
+        for (const p of calToolCandidates) {
+            if (_fs.existsSync(p)) { calToolPath = p; break; }
+        }
+        if (!calToolPath) {
+            console.error('CalTool.app not found. Run "pnpm build:caltool" to build it.');
+            process.exit(1);
+        }
+
+        // Pass all args after 'calendar' to CalTool
+        const calArgs = args.slice(1);
+
+        // Use temp files for stdout/stderr capture (open -W --stdout writes to file)
+        const tmpOut = `/tmp/alma-cal-${process.pid}.txt`;
+        const tmpErr = `/tmp/alma-cal-${process.pid}-err.txt`;
+
+        try {
+            const { execSync: calExec } = await import('child_process');
+            const openArgs = ['-W', calToolPath, '--stdout', tmpOut, '--stderr', tmpErr];
+            if (calArgs.length > 0) {
+                openArgs.push('--args', ...calArgs);
+            }
+            calExec(`open ${openArgs.map(a => `"${a}"`).join(' ')}`, {
+                stdio: 'pipe',
+                timeout: 30000,
+            });
+            // Read and print output
+            if (_fs.existsSync(tmpOut)) {
+                const output = _fs.readFileSync(tmpOut, 'utf-8');
+                if (output) process.stdout.write(output);
+            }
+            if (_fs.existsSync(tmpErr)) {
+                const errOutput = _fs.readFileSync(tmpErr, 'utf-8');
+                if (errOutput) process.stderr.write(errOutput);
+            }
+        } catch (err) {
+            // Read output even on error (CalTool may have printed error JSON)
+            if (_fs.existsSync(tmpOut)) {
+                const output = _fs.readFileSync(tmpOut, 'utf-8');
+                if (output) process.stdout.write(output);
+            }
+            if (_fs.existsSync(tmpErr)) {
+                const errOutput = _fs.readFileSync(tmpErr, 'utf-8');
+                if (errOutput) process.stderr.write(errOutput);
+            }
+            process.exit(1);
+        } finally {
+            // Clean up temp files
+            try { _fs.unlinkSync(tmpOut); } catch {}
+            try { _fs.unlinkSync(tmpErr); } catch {}
+        }
+        process.exit(0);
     }
 
     if (cmd === 'tts') {

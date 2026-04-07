@@ -41,6 +41,9 @@ claude-output.log
 # Vendor binaries (downloaded during build)
 vendor/
 
+# CalTool compiled binary (built via pnpm build:caltool)
+caltool/CalTool.app/Contents/MacOS/
+
 # VitePress
 .vitepress/dist
 .vitepress/cache
