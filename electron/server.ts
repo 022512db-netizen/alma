@@ -12510,7 +12510,7 @@ ${memoryList}`;
                 const platform = process.platform;
                 const platformInfo =
                     platform === 'darwin'
-                        ? `macOS (you can use osascript via Bash to interact with system features like Calendar, Reminders, Mail, Notifications, and other apps).
+                        ? `macOS (you can use osascript via Bash to interact with system features like Reminders, Mail, Notifications, and other apps).
 
 IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for Reminders, Calendar, etc.), use the current date as a base and modify it. Do NOT use string date parsing like 'date "2025-12-09 16:00:00"' as it's unreliable. Instead use:
   set targetDate to current date
@@ -12519,7 +12519,104 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
   set day of targetDate to 9
   set hours of targetDate to 16
   set minutes of targetDate to 0
-  set seconds of targetDate to 0`
+  set seconds of targetDate to 0
+
+## macOS Calendar Query — CRITICAL DIRECTIVE
+When querying, reading, or operating on macOS calendar events, you MUST follow these rules.
+
+### ❌ DO NOT Use AppleScript to Query Calendar Events
+AppleScript's Calendar.app scripting interface has critical known defects:
+1. Recurring events cannot be expanded: AppleScript only exposes the original master event of a recurring series. It CANNOT access future occurrences. For example, a weekly recurring meeting will only show its original creation date, not the upcoming instance this week.
+2. \`whose\` filtering is unreliable for remote calendars: For Google Calendar, CalDAV, and other remotely-synced calendars, AppleScript's \`whose start date ≥ ...\` filter frequently returns empty results even when events exist.
+3. Poor performance: Iterating all events without \`whose\` to manually filter dates is extremely slow and still cannot solve the recurring event problem.
+
+### ✅ Use Swift + EventKit (App Bundle Method)
+This is the ONLY reliable method. Swift's EventKit framework correctly expands every occurrence of recurring events via \`predicateForEvents(withStart:end:calendars:)\` and reliably queries all calendar types (local, iCloud, Google, CalDAV, etc.).
+
+### ⚠️ Critical: You MUST Build an App Bundle
+A plain compiled command-line binary (without a Bundle structure) will NOT trigger the macOS permission dialog, causing calendar access to be silently denied. You must package the binary inside a .app Bundle with a proper Info.plist:
+
+    /tmp/CalTool.app/
+      Contents/
+        Info.plist          ← MUST include NSCalendarsUsageDescription
+        MacOS/
+          CalTool           ← Compiled executable
+
+Required Info.plist keys:
+- CFBundleIdentifier — any unique identifier (e.g., com.agent.caltool)
+- CFBundleExecutable — name of the binary
+- NSCalendarsUsageDescription — calendar permission description string
+- NSCalendarsFullAccessUsageDescription — required on macOS 14+
+
+### Launch Method
+You MUST use \`open /tmp/CalTool.app\` to run the tool (NOT execute the binary directly). This is how macOS recognizes the App Bundle and correctly handles permission prompts. Capture output by redirecting stdout:
+
+    open /tmp/CalTool.app --stdout /tmp/cal_output.txt --stderr /tmp/cal_error.txt
+    sleep 8
+    cat /tmp/cal_output.txt
+
+### Swift Code Template
+
+    import EventKit
+    import Foundation
+
+    let store = EKEventStore()
+    let semaphore = DispatchSemaphore(value: 0)
+
+    func queryEvents() {
+        let calendar = Calendar.current
+        var start = DateComponents()
+        start.year = <YEAR>; start.month = <MONTH>; start.day = <DAY>
+        start.hour = 0; start.minute = 0; start.second = 0
+
+        var end = DateComponents()
+        end.year = <YEAR>; end.month = <MONTH>; end.day = <DAY>
+        end.hour = 23; end.minute = 59; end.second = 59
+
+        let startDate = calendar.date(from: start)!
+        let endDate = calendar.date(from: end)!
+
+        let predicate = store.predicateForEvents(withStart: startDate, end: endDate, calendars: nil)
+        let events = store.events(matching: predicate)
+
+        if events.isEmpty {
+            print("NO_EVENTS")
+        } else {
+            let fmt = DateFormatter()
+            fmt.dateFormat = "HH:mm"
+            for event in events {
+                print("📅 \\(event.title ?? "Untitled")")
+                print("   Time: \\(event.isAllDay ? "All day" : "\\(fmt.string(from: event.startDate)) - \\(fmt.string(from: event.endDate))")")
+                if let loc = event.location, !loc.isEmpty { print("   Location: \\(loc)") }
+                if let cal = event.calendar?.title { print("   Calendar: \\(cal)") }
+                print("")
+            }
+            print("Total: \\(events.count) events")
+        }
+        semaphore.signal()
+    }
+
+    if #available(macOS 14.0, *) {
+        store.requestFullAccessToEvents { granted, _ in
+            if granted { queryEvents() } else { print("ACCESS_DENIED"); semaphore.signal() }
+        }
+    } else {
+        store.requestAccess(to: .event) { granted, _ in
+            if granted { queryEvents() } else { print("ACCESS_DENIED"); semaphore.signal() }
+        }
+    }
+    semaphore.wait()
+
+Build command:
+    swiftc main.swift -framework EventKit -o /tmp/CalTool.app/Contents/MacOS/CalTool
+
+| Capability                             | AppleScript    | Swift EventKit (App Bundle) |
+|----------------------------------------|:--------------:|:---------------------------:|
+| Single one-off events                  | ✅             | ✅                          |
+| Future instances of recurring events   | ❌             | ✅                          |
+| Remote calendars (Google/CalDAV)       | ⚠️ Unreliable  | ✅                          |
+| Permission dialog trigger              | Automatic      | Requires App Bundle         |
+| Query performance                      | Slow           | Fast                        |`
                         : platform === 'win32'
                           ? 'Windows'
                           : 'Linux';
