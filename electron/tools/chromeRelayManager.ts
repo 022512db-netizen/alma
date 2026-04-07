@@ -92,7 +92,8 @@ class ChromeRelayManager {
             clearTimeout(pending.timer);
 
             if (data.error) {
-                pending.reject(new Error(data.error.message || JSON.stringify(data.error)));
+                const msg = typeof data.error === 'string' ? data.error : data.error.message || JSON.stringify(data.error);
+                pending.reject(new Error(msg));
             } else {
                 pending.resolve(data.result);
             }

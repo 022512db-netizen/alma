@@ -277,7 +277,7 @@ async function handleMessage(raw) {
             const result = await executeCommand(msg.method, msg.params || {});
             send({ id: msg.id, result });
         } catch (e) {
-            send({ id: msg.id, error: e.message || String(e) });
+            send({ id: msg.id, error: { message: e.message || String(e) } });
         }
     }
 }
@@ -354,12 +354,55 @@ async function handleTabsNavigate(params) {
 }
 
 async function handleTabsScreenshot(params) {
-    const windowId = params.windowId || undefined;
-    const dataUrl = await chrome.tabs.captureVisibleTab(windowId, {
-        format: params.format || 'png',
-        quality: params.quality || 80,
+    let tabId = params.tabId;
+
+    // If no tabId, find the active tab
+    if (!tabId) {
+        const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!activeTab?.id) {
+            throw new Error('No active tab found');
+        }
+        tabId = activeTab.id;
+    }
+
+    // Use CDP Page.captureScreenshot — works without activeTab permission
+    if (!attachedTabs.has(tabId)) {
+        await chrome.debugger.attach({ tabId }, '1.3');
+        attachedTabs.add(tabId);
+        try {
+            await chrome.debugger.sendCommand({ tabId }, 'Page.enable', {});
+        } catch (_) {
+            /* ignore */
+        }
+        sendStatus();
+    }
+
+    const result = await chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', {
+        format: 'jpeg',
+        quality: 80,
     });
-    return { dataUrl };
+
+    const tab = await chrome.tabs.get(tabId);
+
+    // Get viewport dimensions
+    let width = 0;
+    let height = 0;
+    try {
+        const metrics = await chrome.debugger.sendCommand({ tabId }, 'Page.getLayoutMetrics', {});
+        width = metrics.cssVisualViewport?.clientWidth || metrics.visualViewport?.clientWidth || 0;
+        height = metrics.cssVisualViewport?.clientHeight || metrics.visualViewport?.clientHeight || 0;
+    } catch (_) {
+        /* ignore */
+    }
+
+    return {
+        success: true,
+        image_base64: result.data,
+        width,
+        height,
+        url: tab.url || '',
+        title: tab.title || '',
+    };
 }
 
 async function handleDebuggerAttach(params) {
