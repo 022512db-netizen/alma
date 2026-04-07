@@ -161,18 +161,7 @@ const OptimizedImage = ({
     const [blobUrl, setBlobUrl] = useState<string | null>(cachedUrl || null);
     const srcRef = useRef<string>(src);
 
-    // Debug: log image mount/unmount with timing
-    const mountTimeRef = useRef<number>(0);
-    useEffect(() => {
-        mountTimeRef.current = performance.now();
-        const srcPreview = src.slice(0, 80);
-        console.log('[OptimizedImage] Mount:', { isDataUrl, srcPreview, time: mountTimeRef.current.toFixed(0) });
-        return () => {
-            console.log('[OptimizedImage] Unmount:', { srcPreview });
-        };
-    }, [src, isDataUrl]);
-
-    // Convert data URL to blob URL (for legacy support)
+    // Convert data URL to blob URL to avoid blocking the main thread
     useEffect(() => {
         if (!isDataUrl) return;
         if (srcRef.current === src && blobUrl) return;
@@ -203,29 +192,15 @@ const OptimizedImage = ({
         };
     }, []);
 
+    // For data URLs, don't render <img> until blob URL is ready to avoid
+    // blocking the main thread with inline base64 decoding (causes spinning wait cursor)
+    if (isDataUrl && !blobUrl) {
+        return <div className={cn('animate-pulse bg-muted rounded-lg', className)} style={{ width: 256, height: 192 }} />;
+    }
+
     const displaySrc = blobUrl || src;
 
-    // Debug: Track when React actually renders the img tag
-    useEffect(() => {
-        console.log('[OptimizedImage] img element rendered, starting fetch for:', src.slice(0, 80));
-    }, [src]);
-
-    return (
-        <img
-            src={displaySrc}
-            alt={alt}
-            className={className}
-            onClick={onClick}
-            onContextMenu={onContextMenu}
-            loading="eager" // Force eager loading to test if lazy loading causes delay
-            decoding="async"
-            onLoad={() => {
-                const loadTime = performance.now();
-                const duration = loadTime - mountTimeRef.current;
-                console.log('[OptimizedImage] Loaded:', { srcPreview: src.slice(0, 80), duration: duration.toFixed(0) + 'ms' });
-            }}
-        />
-    );
+    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} decoding="async" />;
 };
 
 /**
@@ -708,7 +683,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     const stateKey = `${messageId}-toolgroup-${startIndex}`;
     // Default: collapse when there are 2+ tool calls
     const [isCollapsed, setIsCollapsed] = useState(() => {
-        return toolGroupCollapsedState.get(stateKey) ?? (toolParts.length > 1);
+        return toolGroupCollapsedState.get(stateKey) ?? toolParts.length > 1;
     });
 
     // Persist collapsed state
@@ -752,8 +727,12 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
                     <Wrench className="size-4 shrink-0 text-muted-foreground" />
                     <span className="font-medium">{summary.total} tool calls</span>
                     <span className="flex items-center gap-1.5 text-xs">
-                        {summary.completed > 0 && <span className="inline-flex items-center gap-1 text-emerald-600/60 dark:text-emerald-400/50">✓ {summary.completed}</span>}
-                        {summary.running > 0 && <span className="inline-flex items-center gap-1 text-amber-600/60 dark:text-amber-400/50">⏳ {summary.running}</span>}
+                        {summary.completed > 0 && (
+                            <span className="inline-flex items-center gap-1 text-emerald-600/60 dark:text-emerald-400/50">✓ {summary.completed}</span>
+                        )}
+                        {summary.running > 0 && (
+                            <span className="inline-flex items-center gap-1 text-amber-600/60 dark:text-amber-400/50">⏳ {summary.running}</span>
+                        )}
                         {summary.error > 0 && <span className="inline-flex items-center gap-1 text-red-600/60 dark:text-red-400/50">✗ {summary.error}</span>}
                     </span>
                     <ChevronDown className="size-4 shrink-0 text-muted-foreground ml-auto" />
@@ -2038,9 +2017,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             }
                         })}
                     {/* Fallback streaming cursor when assistant message has no rendered content yet */}
-                    {isStreaming && (!groupedParts || groupedParts.length === 0) && (
-                        <div className="with-streaming-cursor" />
-                    )}
+                    {isStreaming && (!groupedParts || groupedParts.length === 0) && <div className="with-streaming-cursor" />}
                     {/* Summary of all WebSearch sources at the bottom of assistant messages */}
                     {message.message.role === 'assistant' && allSearchResults.length > 0 && !isStreaming && (
                         <div className="mt-4 pt-3 border-t border-border/50">
