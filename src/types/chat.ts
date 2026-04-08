@@ -58,6 +58,25 @@ export interface SkillAnalysisProgressData {
     selectedSkills?: string[];
 }
 
+// Skill extraction (auto-extract skills from long conversations)
+export type SkillExtractionStage = 'analyzing' | 'extracting' | 'saving' | 'done' | 'skipped';
+
+export interface ExtractedSkillInfo {
+    id: string;
+    name: string;
+    description: string;
+    path: string;
+    action: 'created' | 'updated';
+}
+
+export interface SkillExtractionProgressData {
+    threadId: string;
+    messageId: string;
+    stage: SkillExtractionStage;
+    message: string;
+    extractedSkill?: ExtractedSkillInfo;
+}
+
 export type MemoryRetrievalStage = 'retrieving' | 'ready';
 
 export interface RetrievedMemory {
@@ -100,6 +119,7 @@ export interface BroadcastMessage {
         | 'tool_analysis_progress'
         | 'skill_analysis_progress'
         | 'memory_retrieval_progress'
+        | 'skill_extraction_progress'
         | 'context_compaction_started'
         | 'context_compacted'
         | 'context_usage_update'

@@ -19,9 +19,18 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Sparkles, Trash2, RefreshCw, FolderOpen, Loader2, ChevronDown, User, FolderGit2, Terminal, Store, Search, Package } from 'lucide-react';
+import { Slider } from '@/components/ui/slider';
+import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import type { Skill } from '@/types/skill';
+import type { AppSettings } from '@/types';
 
-export function SkillsSettings() {
+interface SkillsSettingsProps {
+    settings?: AppSettings;
+    onUpdate?: (updates: Partial<AppSettings>) => void;
+}
+
+export function SkillsSettings({ settings, onUpdate }: SkillsSettingsProps) {
     const { t } = useI18n();
     const {
         skills,
@@ -51,13 +60,17 @@ export function SkillsSettings() {
     useEffect(() => {
         if (!expandedSkill || skillContentCache[expandedSkill]) return;
         setLoadingContent(expandedSkill);
-        skillsApiClient.getSkill(expandedSkill).then(skill => {
-            setSkillContentCache(prev => ({ ...prev, [expandedSkill]: skill.content || '' }));
-        }).catch(() => {
-            setSkillContentCache(prev => ({ ...prev, [expandedSkill]: '(Failed to load content)' }));
-        }).finally(() => {
-            setLoadingContent(prev => prev === expandedSkill ? null : prev);
-        });
+        skillsApiClient
+            .getSkill(expandedSkill)
+            .then(skill => {
+                setSkillContentCache(prev => ({ ...prev, [expandedSkill]: skill.content || '' }));
+            })
+            .catch(() => {
+                setSkillContentCache(prev => ({ ...prev, [expandedSkill]: '(Failed to load content)' }));
+            })
+            .finally(() => {
+                setLoadingContent(prev => (prev === expandedSkill ? null : prev));
+            });
     }, [expandedSkill, skillContentCache]);
 
     // Keyboard shortcut: "/" or Cmd/Ctrl+F to focus search
@@ -177,7 +190,7 @@ export function SkillsSettings() {
                             {loadingContent === skill.id ? (
                                 <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                             ) : (
-                                skillContentCache[skill.id] ?? skill.content ?? ''
+                                (skillContentCache[skill.id] ?? skill.content ?? '')
                             )}
                         </div>
                     </CollapsibleContent>
@@ -194,8 +207,56 @@ export function SkillsSettings() {
         );
     }
 
+    const skillExtractionEnabled = settings?.skillExtraction?.enabled ?? true;
+    const skillExtractionMinToolCalls = settings?.skillExtraction?.minToolCalls ?? 5;
+
+    const handleSkillExtractionUpdate = (field: string, value: boolean | number) => {
+        if (!onUpdate) return;
+        onUpdate({
+            skillExtraction: {
+                ...settings?.skillExtraction,
+                enabled: settings?.skillExtraction?.enabled ?? true,
+                minToolCalls: settings?.skillExtraction?.minToolCalls ?? 5,
+                [field]: value,
+            },
+        });
+    };
+
     return (
         <div className="space-y-4">
+            {/* Auto Skill Extraction Settings */}
+            {settings && onUpdate && (
+                <Card id="skill-extraction" className="mr-4">
+                    <CardHeader className="pb-3">
+                        <div className="flex items-center justify-between">
+                            <div className="space-y-1">
+                                <CardTitle className="text-sm">{t('settings.skills.extraction.title')}</CardTitle>
+                                <CardDescription className="text-xs">{t('settings.skills.extraction.description')}</CardDescription>
+                            </div>
+                            <Checkbox checked={skillExtractionEnabled} onCheckedChange={checked => handleSkillExtractionUpdate('enabled', !!checked)} />
+                        </div>
+                    </CardHeader>
+                    {skillExtractionEnabled && (
+                        <CardContent className="pt-0 space-y-4">
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <Label className="text-xs text-muted-foreground">{t('settings.skills.extraction.minToolCalls')}</Label>
+                                    <span className="text-xs font-medium tabular-nums">{skillExtractionMinToolCalls}</span>
+                                </div>
+                                <Slider
+                                    min={3}
+                                    max={15}
+                                    step={1}
+                                    value={[skillExtractionMinToolCalls]}
+                                    onValueChange={value => handleSkillExtractionUpdate('minToolCalls', value[0])}
+                                />
+                                <p className="text-[11px] text-muted-foreground">{t('settings.skills.extraction.minToolCallsHint')}</p>
+                            </div>
+                        </CardContent>
+                    )}
+                </Card>
+            )}
+
             {/* Header */}
             <div className="flex items-center justify-between pr-4">
                 <div>

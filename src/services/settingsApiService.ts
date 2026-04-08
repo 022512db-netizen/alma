@@ -128,6 +128,10 @@ const defaultSettings: AppSettings = {
         maxRetrievedMemories: 5,
         similarityThreshold: 0.1,
     },
+    skillExtraction: {
+        enabled: true,
+        minToolCalls: 5,
+    },
     toolModel: {},
     onboarding: {
         dismissed: false,

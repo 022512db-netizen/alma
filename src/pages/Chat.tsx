@@ -18,6 +18,9 @@ import type {
     MemoryRetrievalProgressData,
     RetrievedMemory,
     QueuedMessage,
+    SkillExtractionStage,
+    SkillExtractionProgressData,
+    ExtractedSkillInfo,
 } from '@/types/chat';
 import { useI18n, useSettings, usePrompts, useSkills, useMCPServers, useMCPClientTools, useThreadTodos } from '@/hooks';
 import { TypingIndicator } from '@/components/TypingIndicator';
@@ -320,6 +323,10 @@ export function Chat({
     const [memoryRetrievalStage, setMemoryRetrievalStage] = useState<MemoryRetrievalStage | null>(null);
     const [memoryRetrievalMessage, setMemoryRetrievalMessage] = useState<string | null>(null);
     const [retrievedMemories, setRetrievedMemories] = useState<RetrievedMemory[]>([]);
+    // Skill extraction state (auto-extract skills from long tasks)
+    const [skillExtractionByMessageId, setSkillExtractionByMessageId] = useState<
+        Map<string, { stage: SkillExtractionStage; message: string; extractedSkill?: ExtractedSkillInfo }>
+    >(new Map());
     // Context compaction state
     const [isCompacting, setIsCompacting] = useState(false);
     const [compactionInfo, setCompactionInfo] = useState<{ compactedCount: number; savedTokens: number } | null>(null);
@@ -1362,6 +1369,14 @@ export function Chat({
         [handleIsLoadingChange]
     );
 
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const handleViewExtractedSkill = useCallback((_skillId: string) => {
+        // Open the settings window to the skills tab
+        if (window.settingsWindow) {
+            window.settingsWindow.open('skills').catch(console.error);
+        }
+    }, []);
+
     useEffect(() => {
         const inputContainer = inputContainerRef.current;
         if (!inputContainer) return;
@@ -1465,6 +1480,18 @@ export function Chat({
                 setMemoryRetrievalStage(progressData.stage);
                 setMemoryRetrievalMessage(progressData.message);
                 setRetrievedMemories(progressData.retrievedMemories ?? []);
+            } else if (message.type === 'skill_extraction_progress') {
+                const progressData = message.data as SkillExtractionProgressData;
+                if (progressData.threadId !== threadId) return;
+                setSkillExtractionByMessageId(prev => {
+                    const next = new Map(prev);
+                    next.set(progressData.messageId, {
+                        stage: progressData.stage,
+                        message: progressData.message,
+                        extractedSkill: progressData.extractedSkill,
+                    });
+                    return next;
+                });
             } else if (message.type === 'context_compaction_started') {
                 // Handle context compaction started
                 const startData = message.data as { threadId: string; messageCount: number };
@@ -2295,6 +2322,8 @@ export function Chat({
                     toolAnalysisSelectedTools={toolAnalysisSelectedTools}
                     skillAnalysisSelectedSkills={skillAnalysisSelectedSkills}
                     retrievedMemories={retrievedMemories}
+                    skillExtractionByMessageId={skillExtractionByMessageId}
+                    onViewExtractedSkill={handleViewExtractedSkill}
                     subagentMessages={subagentMessages}
                     deletingMessageIds={deletingMessageIds}
                     onEditRequest={handleEditRequest}

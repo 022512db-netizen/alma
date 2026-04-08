@@ -382,6 +382,15 @@
             "retrievedCount": "{{count}} 条记忆",
             "retrievedMemories": "检索到的记忆"
         },
+        "skillExtraction": {
+            "title": "技能已提取",
+            "analyzing": "正在分析对话中的可复用模式...",
+            "extracting": "正在生成新技能...",
+            "saving": "正在保存技能...",
+            "created": "新建",
+            "updated": "更新",
+            "viewSkill": "查看技能"
+        },
         "incognito": {
             "button": "隐身模式",
             "enabled": "隐身模式已开启 - 此对话的记忆功能已禁用",
@@ -1416,7 +1425,13 @@
             "deleteConfirmTitle": "删除技能",
             "deleteConfirmDesc": "确定要删除 \"{{name}}\" 吗？此操作无法撤销。",
             "searchPlaceholder": "搜索技能名称、描述或路径…（/ 或 ⌘F）",
-            "noResults": "没有匹配的技能"
+            "noResults": "没有匹配的技能",
+            "extraction": {
+                "title": "自动技能提取",
+                "description": "从长对话中自动提取可复用的技能",
+                "minToolCalls": "最少工具调用次数",
+                "minToolCallsHint": "工具调用次数低于此值的对话将被跳过"
+            }
         },
         "hooks": {
             "title": "钩子",

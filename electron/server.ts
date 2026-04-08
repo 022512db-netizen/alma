@@ -117,6 +117,13 @@ import { parseModelString, extractModelId } from './model-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
+import {
+    analyzeConversationForSkill,
+    generateSkillContent,
+    saveExtractedSkill,
+    buildConversationSummary,
+    type SkillExtractionProgress,
+} from './skill-extraction';
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
@@ -11102,6 +11109,155 @@ Do NOT include any explanation, just output the title directly.`,
         }
     }
 
+    // ─── Auto Skill Extraction ─────────────────────────────────────────────
+    // Analyzes completed conversations for reusable patterns and extracts them as skills
+    private getSkillExtractionSettings(): { enabled: boolean; minToolCalls: number } {
+        const defaults = { enabled: true, minToolCalls: 5 };
+        const settingsResult = databaseService.getSettings();
+        if (!settingsResult) return defaults;
+        try {
+            const parsed = JSON.parse(settingsResult.settingsData);
+            return {
+                enabled: parsed.skillExtraction?.enabled ?? defaults.enabled,
+                minToolCalls: parsed.skillExtraction?.minToolCalls ?? defaults.minToolCalls,
+            };
+        } catch {
+            return defaults;
+        }
+    }
+
+    private async analyzeAndExtractSkill(
+        threadId: string,
+        messages: Array<{ role: string; parts?: Array<{ type: string; text?: string; toolName?: string; result?: unknown }> }>,
+        toolCallsCount: number,
+        messageStorageId: string
+    ): Promise<void> {
+        const startTime = performance.now();
+
+        // Check settings
+        const settings = this.getSkillExtractionSettings();
+        if (!settings.enabled) {
+            console.log('[SkillExtraction] Disabled in settings');
+            return;
+        }
+
+        // Only trigger for "long tasks" with enough tool calls
+        if (toolCallsCount < settings.minToolCalls) {
+            console.log(`[SkillExtraction] Skipping - only ${toolCallsCount} tool calls (min: ${settings.minToolCalls})`);
+            return;
+        }
+
+        // Check if thread is incognito
+        const thread = databaseService.getThreadById(threadId);
+        if (thread?.isIncognito) {
+            console.log('[SkillExtraction] Skipping - incognito thread');
+            return;
+        }
+
+        // Check if already analyzed for this message
+        const existingMessage = databaseService.getMessageById(messageStorageId);
+        if (existingMessage?.metadata?.skillExtractionAnalyzed) {
+            console.log(`[SkillExtraction] Skipping - already analyzed for message ${messageStorageId}`);
+            return;
+        }
+
+        console.log(`[SkillExtraction] Starting analysis for thread ${threadId} (${toolCallsCount} tool calls)`);
+
+        const onProgress = (progress: SkillExtractionProgress) => {
+            this.broadcastThreadSync('skill_extraction_progress', {
+                threadId,
+                messageId: messageStorageId,
+                stage: progress.stage,
+                message: progress.message,
+                extractedSkill: progress.extractedSkill,
+            });
+        };
+
+        try {
+            // Build conversation summary
+            const summary = buildConversationSummary(messages);
+
+            // Phase 1: Analyze with tool model
+            const analysis = await analyzeConversationForSkill(summary, toolCallsCount, onProgress);
+
+            if (!analysis || !analysis.worthy) {
+                console.log(`[SkillExtraction] Not worthy: ${analysis?.reasoning || 'analysis failed'}`);
+                onProgress({ stage: 'skipped', message: 'No reusable patterns found' });
+
+                // Mark as analyzed to prevent re-analysis
+                databaseService.updateMessageMetadata(messageStorageId, {
+                    skillExtractionAnalyzed: true,
+                    skillExtractionAnalyzedAt: new Date().toISOString(),
+                });
+                return;
+            }
+
+            // Phase 2: Check for existing skill to update
+            let existingSkillContent: string | undefined;
+            let existingSkillPath: string | undefined;
+            if (analysis.existingSkillToUpdate) {
+                const existingSkill = skillsManager.getSkillByName(analysis.existingSkillToUpdate);
+                if (existingSkill) {
+                    existingSkillContent = existingSkill.fullContent;
+                    existingSkillPath = existingSkill.path;
+                }
+            }
+
+            // Phase 3: Generate skill content
+            const skillContent = await generateSkillContent(summary, analysis, existingSkillContent, onProgress);
+            if (!skillContent) {
+                console.log('[SkillExtraction] Failed to generate skill content');
+                databaseService.updateMessageMetadata(messageStorageId, {
+                    skillExtractionAnalyzed: true,
+                    skillExtractionAnalyzedAt: new Date().toISOString(),
+                });
+                return;
+            }
+
+            // Phase 4: Save skill
+            const extracted = await saveExtractedSkill(analysis.skillName, skillContent, existingSkillPath, onProgress);
+
+            if (extracted) {
+                const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+                console.log(`[SkillExtraction] Successfully ${extracted.action} skill "${extracted.name}" in ${duration}s`);
+
+                // Update message metadata
+                const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, {
+                    skillExtractionAnalyzed: true,
+                    skillExtractionAnalyzedAt: new Date().toISOString(),
+                    extractedSkill: {
+                        id: extracted.id,
+                        name: extracted.name,
+                        description: extracted.description,
+                        path: extracted.path,
+                        action: extracted.action,
+                    },
+                });
+
+                if (updatedMsg) {
+                    const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
+                }
+
+                // Also broadcast skills refresh so the sidebar/settings pick up the new skill
+                // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                const allSkillsMeta = skillsManager.getAllSkills().map(({ content, fullContent, ...meta }) => meta);
+                this.broadcastSkillsSync('skills_refreshed', allSkillsMeta);
+            } else {
+                databaseService.updateMessageMetadata(messageStorageId, {
+                    skillExtractionAnalyzed: true,
+                    skillExtractionAnalyzedAt: new Date().toISOString(),
+                });
+            }
+        } catch (error) {
+            console.error('[SkillExtraction] Failed:', error);
+            databaseService.updateMessageMetadata(messageStorageId, {
+                skillExtractionAnalyzed: true,
+                skillExtractionAnalyzedAt: new Date().toISOString(),
+            });
+        }
+    }
+
     // Summarize conversation, store new memories, and delete memories as requested
     // Returns both created and deleted memories for tracking in message metadata
     private async summarizeAndStoreMemories(
@@ -15548,6 +15704,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                 });
                         }
                     }
+
+                    // === AUTO SKILL EXTRACTION: Analyze conversation for reusable patterns ===
+                    // Runs asynchronously after generation, similar to memory extraction
+                    this.analyzeAndExtractSkill(threadId, freshMessages, toolTimingTracker.durations.size, messageStorageId).catch(err => {
+                        console.error('[SkillExtraction] Background skill extraction failed:', err);
+                    });
 
                     // Check if an error was captured during streaming but not thrown
                     // This can happen when the stream ends normally but onError was called

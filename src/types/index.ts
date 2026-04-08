@@ -160,6 +160,12 @@ export interface AppSettings {
         embeddingModel?: string; // Optional embedding model override (default: text-embedding-3-small)
     };
 
+    // Skill extraction settings
+    skillExtraction: {
+        enabled: boolean; // Master toggle for auto skill extraction
+        minToolCalls: number; // Minimum tool calls to trigger analysis (default: 5)
+    };
+
     // Tool model settings
     toolModel: {
         model?: string; // Tool model for fast operations like title generation (format: providerId:modelId)

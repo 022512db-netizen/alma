@@ -2,7 +2,7 @@ import { memo, forwardRef, useRef, useImperativeHandle, useCallback, useEffect, 
 import { VList, type VListHandle } from 'virtua';
 import { FileUIPart } from 'ai';
 import { ChatMessageCard } from './ChatMessageCard';
-import type { ChatMessage, RetrievedMemory } from '@/types/chat';
+import type { ChatMessage, RetrievedMemory, SkillExtractionStage, ExtractedSkillInfo } from '@/types/chat';
 import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
@@ -21,6 +21,8 @@ export interface VirtualizedMessageListProps {
     toolAnalysisSelectedTools: string[];
     skillAnalysisSelectedSkills: string[];
     retrievedMemories: RetrievedMemory[];
+    skillExtractionByMessageId?: Map<string, { stage: SkillExtractionStage; message: string; extractedSkill?: ExtractedSkillInfo }>;
+    onViewExtractedSkill?: (skillId: string) => void;
     subagentMessages?: Map<string, SubagentMessage>;
     deletingMessageIds?: Set<string>;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
@@ -136,6 +138,8 @@ export const VirtualizedMessageList = memo(
                 toolAnalysisSelectedTools,
                 skillAnalysisSelectedSkills,
                 retrievedMemories,
+                skillExtractionByMessageId,
+                onViewExtractedSkill,
                 subagentMessages,
                 deletingMessageIds,
                 onEditRequest,
@@ -566,6 +570,13 @@ export const VirtualizedMessageList = memo(
                                 autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
                                 autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
                                 retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
+                                skillExtraction={
+                                    skillExtractionByMessageId?.get(message.id) ??
+                                    (message.metadata?.extractedSkill
+                                        ? { stage: 'done' as const, message: '', extractedSkill: message.metadata.extractedSkill }
+                                        : undefined)
+                                }
+                                onViewExtractedSkill={onViewExtractedSkill}
                                 subagentMessages={subagentMessages}
                                 isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                                 onEditRequest={onEditRequest}
@@ -589,6 +600,8 @@ export const VirtualizedMessageList = memo(
                     toolAnalysisSelectedTools,
                     skillAnalysisSelectedSkills,
                     retrievedMemories,
+                    skillExtractionByMessageId,
+                    onViewExtractedSkill,
                     subagentMessages,
                     deletingMessageIds,
                     onEditRequest,

@@ -1,6 +1,7 @@
 import { chatApiClient, type ChatMessage } from '@/services';
 import { useSettings } from '@/hooks/useSettings';
 import isEqual from 'react-fast-compare';
+import { SkillExtractionCard } from '@/components/SkillExtractionCard';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
@@ -2046,6 +2047,8 @@ interface ChatMessageProps {
     autoSelectedTools?: string[];
     autoSelectedSkills?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
+    skillExtraction?: { stage: import('@/types/chat').SkillExtractionStage; message: string; extractedSkill?: import('@/types/chat').ExtractedSkillInfo };
+    onViewExtractedSkill?: (skillId: string) => void;
     subagentMessages?: Map<string, SubagentMessage>;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
@@ -2069,6 +2072,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     autoSelectedTools,
     autoSelectedSkills,
     retrievedMemories,
+    skillExtraction,
+    onViewExtractedSkill,
     subagentMessages,
     onEditRequest,
     onBranchRequest,
@@ -2707,6 +2712,18 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 subagentMessages={subagentMessages}
                 onResumeInterruptedTask={handleResumeInterruptedTask}
             />
+
+            {/* Skill extraction card for assistant messages */}
+            {!isUser && skillExtraction && skillExtraction.stage !== 'skipped' && (
+                <div className="px-4 mt-2 max-w-[min(85%,640px)]">
+                    <SkillExtractionCard
+                        stage={skillExtraction.stage}
+                        message={skillExtraction.message}
+                        extractedSkill={skillExtraction.extractedSkill}
+                        onViewSkill={onViewExtractedSkill}
+                    />
+                </div>
+            )}
 
             {/* Hover toolbar below the bubble */}
             <div

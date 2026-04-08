@@ -352,6 +352,15 @@
             "retrievedCount": "{{count}} 件のメモリ",
             "retrievedMemories": "取得したメモリ"
         },
+        "skillExtraction": {
+            "title": "スキルを抽出しました",
+            "analyzing": "再利用可能なパターンを分析中...",
+            "extracting": "新しいスキルを作成中...",
+            "saving": "スキルを保存中...",
+            "created": "新規",
+            "updated": "更新",
+            "viewSkill": "スキルを表示"
+        },
         "incognito": {
             "button": "シークレットモード",
             "enabled": "シークレットモードがON - このチャットのメモリ機能は無効です",
@@ -1314,7 +1323,13 @@
             "deleteConfirmTitle": "スキルを削除",
             "deleteConfirmDesc": "\"{{name}}\"を削除してもよろしいですか？この操作は取り消せません。",
             "searchPlaceholder": "名前、説明、パスでスキルを検索…（/ または ⌘F）",
-            "noResults": "一致するスキルがありません"
+            "noResults": "一致するスキルがありません",
+            "extraction": {
+                "title": "自動スキル抽出",
+                "description": "長い会話から再利用可能なスキルを自動的に抽出",
+                "minToolCalls": "最小ツール呼び出し回数",
+                "minToolCallsHint": "ツール呼び出しがこの数未満の会話はスキップされます"
+            }
         },
         "hooks": {
             "title": "フック",

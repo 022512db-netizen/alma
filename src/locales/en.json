@@ -382,6 +382,15 @@
             "retrievedCount": "{{count}} memories",
             "retrievedMemories": "Retrieved Memories"
         },
+        "skillExtraction": {
+            "title": "Skill Extracted",
+            "analyzing": "Analyzing conversation for reusable patterns...",
+            "extracting": "Crafting a new skill...",
+            "saving": "Saving skill...",
+            "created": "New",
+            "updated": "Updated",
+            "viewSkill": "View Skill"
+        },
         "incognito": {
             "button": "Incognito Mode",
             "enabled": "Incognito mode is ON - Memory features are disabled for this chat",
@@ -1416,7 +1425,13 @@
             "deleteConfirmTitle": "Delete Skill",
             "deleteConfirmDesc": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
             "searchPlaceholder": "Search skills by name, description, or path... (/ or ⌘F)",
-            "noResults": "No skills match your search"
+            "noResults": "No skills match your search",
+            "extraction": {
+                "title": "Auto Skill Extraction",
+                "description": "Automatically extract reusable skills from long conversations",
+                "minToolCalls": "Minimum tool calls to trigger",
+                "minToolCallsHint": "Conversations with fewer tool calls will be skipped"
+            }
         },
         "hooks": {
             "title": "Hooks",
