@@ -177,6 +177,7 @@ export interface ChatMessageMetadata {
     // Auto skill extraction
     skillExtractionAnalyzed?: boolean;
     skillExtractionAnalyzedAt?: string;
+    skillExtractionToolCallCount?: number; // cumulative tool calls at time of analysis
     extractedSkill?: {
         id: string;
         name: string;

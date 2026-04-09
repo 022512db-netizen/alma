@@ -361,34 +361,62 @@ export async function saveExtractedSkill(
 
 /**
  * Build a conversation summary from messages for analysis.
- * Extracts the key content while keeping it concise.
+ * Uses recency weighting: recent messages get full detail, older ones are condensed.
  */
 export function buildConversationSummary(
     messages: Array<{ role: string; parts?: Array<{ type: string; text?: string; toolName?: string; result?: unknown }> }>
 ): string {
-    const lines: string[] = [];
+    // Split into earlier context and recent conversation
+    const RECENT_COUNT = 8;
+    const splitAt = Math.max(0, messages.length - RECENT_COUNT);
+    const earlier = messages.slice(0, splitAt);
+    const recent = messages.slice(splitAt);
 
-    for (const msg of messages) {
-        if (!msg.parts) continue;
+    const sections: string[] = [];
 
-        for (const part of msg.parts) {
-            if (part.type === 'text' && part.text) {
-                const role = msg.role === 'user' ? 'User' : 'Assistant';
-                // Truncate very long text parts
-                const text = part.text.length > 2000 ? part.text.substring(0, 2000) + '...' : part.text;
-                lines.push(`**${role}:** ${text}`);
-            } else if (part.type === 'tool-invocation' || part.type === 'tool-result') {
-                if (part.toolName) {
-                    lines.push(`**Tool:** ${part.toolName}`);
+    // Earlier context — condensed: short text excerpts + tool names only
+    if (earlier.length > 0) {
+        const earlyLines: string[] = [];
+        for (const msg of earlier) {
+            if (!msg.parts) continue;
+            for (const part of msg.parts) {
+                if (part.type === 'text' && part.text) {
+                    const role = msg.role === 'user' ? 'User' : 'Assistant';
+                    const text = part.text.length > 300 ? part.text.substring(0, 300) + '...' : part.text;
+                    earlyLines.push(`${role}: ${text}`);
+                } else if (part.type === 'tool-invocation' && part.toolName) {
+                    earlyLines.push(`[Tool: ${part.toolName}]`);
                 }
             }
         }
+        if (earlyLines.length > 0) {
+            const earlyText = earlyLines.join('\n');
+            const capped = earlyText.length > 3000 ? earlyText.substring(0, 3000) + '\n...' : earlyText;
+            sections.push(`## Earlier Context (${earlier.length} messages, condensed)\n\n${capped}`);
+        }
     }
 
-    // Cap total summary length
-    const summary = lines.join('\n\n');
-    if (summary.length > 15000) {
-        return summary.substring(0, 15000) + '\n\n...(truncated)';
+    // Recent conversation — full detail
+    if (recent.length > 0) {
+        const recentLines: string[] = [];
+        for (const msg of recent) {
+            if (!msg.parts) continue;
+            for (const part of msg.parts) {
+                if (part.type === 'text' && part.text) {
+                    const role = msg.role === 'user' ? 'User' : 'Assistant';
+                    const text = part.text.length > 3000 ? part.text.substring(0, 3000) + '...' : part.text;
+                    recentLines.push(`**${role}:** ${text}`);
+                } else if (part.type === 'tool-invocation' && part.toolName) {
+                    recentLines.push(`**Tool:** ${part.toolName}`);
+                }
+            }
+        }
+        sections.push(`## Recent Conversation (${recent.length} messages)\n\n${recentLines.join('\n\n')}`);
+    }
+
+    const summary = sections.join('\n\n---\n\n');
+    if (summary.length > 18000) {
+        return summary.substring(0, 18000) + '\n\n...(truncated)';
     }
     return summary;
 }
