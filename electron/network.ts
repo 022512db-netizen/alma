@@ -795,13 +795,7 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
 
                     // 2. Track reasoning items that were properly added by the API
                     // so we don't inject duplicates below.
-                    if (
-                        data &&
-                        data.type === 'response.output_item.added' &&
-                        data.item &&
-                        data.item.type === 'reasoning' &&
-                        data.item.id
-                    ) {
+                    if (data && data.type === 'response.output_item.added' && data.item && data.item.type === 'reasoning' && data.item.id) {
                         seenReasoningItems.add(data.item.id);
                     }
 
@@ -825,13 +819,32 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
                         }
                     }
 
-                    // Notify when function_call_arguments are done (tool call complete)
+                    // 4. Fix Copilot Responses API sending output_item.done for reasoning
+                    // without a preceding output_item.added — inject the missing added event.
                     if (
                         data &&
-                        data.type === 'response.function_call_arguments.done' &&
-                        data.item_id &&
-                        _onFunctionCallDone
+                        data.type === 'response.output_item.done' &&
+                        data.item &&
+                        data.item.type === 'reasoning' &&
+                        data.item.id &&
+                        !seenReasoningItems.has(data.item.id)
                     ) {
+                        seenReasoningItems.add(data.item.id);
+                        const fakeItemAdded = {
+                            type: 'response.output_item.added',
+                            item: {
+                                id: data.item.id,
+                                type: 'reasoning',
+                                encrypted_content: '',
+                            },
+                        };
+                        const injectedLine = `data: ${JSON.stringify(fakeItemAdded)}`;
+                        emitSSEDebug(injectedLine, 'injected');
+                        controller.enqueue(encoder.encode(injectedLine + '\n'));
+                    }
+
+                    // Notify when function_call_arguments are done (tool call complete)
+                    if (data && data.type === 'response.function_call_arguments.done' && data.item_id && _onFunctionCallDone) {
                         try {
                             _onFunctionCallDone(data.item_id);
                         } catch {
