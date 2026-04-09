@@ -3594,7 +3594,7 @@ Examples:
         // Resolve CalTool.app path
         const calToolCandidates = [
             // Packaged app: bin/alma is at Resources/cli/alma, CalTool.app at Resources/CalTool.app
-            _path.join(__alma_dirname, '..', 'Resources', 'CalTool.app'),
+            _path.join(__alma_dirname, '..', 'CalTool.app'),
             // Dev mode: bin/alma is at bin/alma, CalTool.app at caltool/CalTool.app
             _path.join(__alma_dirname, '..', 'caltool', 'CalTool.app'),
         ];
