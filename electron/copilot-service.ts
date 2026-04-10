@@ -740,9 +740,7 @@ export const copilotService = new CopilotService();
 export function createCopilotFetch(baseFetch: typeof fetch, accountId?: string): typeof fetch {
     return async (input, init) => {
         // Get fresh Copilot API token on every request (cached internally with 5-min buffer)
-        const copilotToken = accountId
-            ? await copilotService.getTokenForAccount(accountId)
-            : await copilotService.getToken();
+        const copilotToken = accountId ? await copilotService.getTokenForAccount(accountId) : await copilotService.getToken();
 
         const url = input instanceof URL ? input.href : input instanceof Request ? input.url : input.toString();
         let isVision = false;
@@ -756,19 +754,14 @@ export function createCopilotFetch(baseFetch: typeof fetch, accountId?: string):
                 if (body.messages && url.includes('completions')) {
                     // Chat Completions API
                     const last = body.messages[body.messages.length - 1];
-                    isVision = body.messages.some(
-                        (msg: any) =>
-                            Array.isArray(msg.content) && msg.content.some((part: any) => part.type === 'image_url')
-                    );
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    isVision = body.messages.some((msg: any) => Array.isArray(msg.content) && msg.content.some((part: any) => part.type === 'image_url'));
                     isAgent = last?.role !== 'user';
                 } else if (body.input) {
                     // Responses API
                     const last = body.input[body.input.length - 1];
-                    isVision = body.input.some(
-                        (item: any) =>
-                            Array.isArray(item?.content) &&
-                            item.content.some((part: any) => part.type === 'input_image')
-                    );
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    isVision = body.input.some((item: any) => Array.isArray(item?.content) && item.content.some((part: any) => part.type === 'input_image'));
                     isAgent = last?.role !== 'user';
                 }
             } catch {
@@ -777,6 +770,8 @@ export function createCopilotFetch(baseFetch: typeof fetch, accountId?: string):
         }
 
         const headers = new Headers(init?.headers as HeadersInit);
+        // Remove conflicting auth headers (matching opencode's pattern)
+        headers.delete('x-api-key');
         // Override auth with fresh token (replaces SDK's placeholder apiKey)
         headers.set('Authorization', `Bearer ${copilotToken.token}`);
         headers.set('x-initiator', isAgent ? 'agent' : 'user');

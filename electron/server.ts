@@ -14124,20 +14124,22 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             store: false,
                             ...(openaiReasoningEffort ? { reasoningEffort: openaiReasoningEffort } : {}),
                         };
-                        // GPT-5+ models (except gpt-5-mini) use Responses API and need reasoning options
-                        const isCopilotResponsesModel = (() => {
-                            const match = /^gpt-(\d+)/.exec(modelId);
-                            if (!match) return false;
-                            return Number(match[1]) >= 5 && !modelId.startsWith('gpt-5-mini');
-                        })();
-                        if (isCopilotResponsesModel) {
+                        // GPT-5+ models use Responses API and need reasoning options
+                        // Reference: opencode transform.ts lines 478-487
+                        const isGpt5Model = modelId.startsWith('gpt-5');
+                        if (isGpt5Model) {
                             providerOptions.copilot = {
                                 ...providerOptions.copilot,
                                 include: ['reasoning.encrypted_content'],
                                 reasoningSummary: 'auto',
                             };
+                            // GPT-5.x models get textVerbosity: "low"
+                            // Reference: opencode transform.ts (implied by codex/5.2/5.3 handling)
+                            if (/^gpt-5\.\d/.test(modelId)) {
+                                providerOptions.copilot.textVerbosity = 'low';
+                            }
                         }
-                        console.log(`[ProviderOptions] Set Copilot SDK options for model: ${modelId}, responses: ${isCopilotResponsesModel}`);
+                        console.log(`[ProviderOptions] Set Copilot SDK options for model: ${modelId}`);
                     }
                 }
 
