@@ -15,6 +15,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { createOpenaiCompatible as createCopilotSDK, type OpenaiCompatibleProvider as CopilotSDKProvider } from './copilot-sdk';
 import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
@@ -1562,7 +1563,7 @@ export class APIServer {
     private usageStatsCache: { data: any; timestamp: number; key: string } | null = null;
     private static USAGE_STATS_CACHE_TTL = 60000; // 60 seconds
     // Cached Copilot SDK instances — token is refreshed per-request in fetch wrapper
-    private copilotSdkCache = new Map<string, ReturnType<typeof createOpenAI>>();
+    private copilotSdkCache = new Map<string, CopilotSDKProvider>();
     // Thread diff stats cache is now persisted in the database (via databaseService.getThreadDiffStatsCache/setThreadDiffStatsCache)
     // Background migration state
     private usageMigrationRunning = false;
@@ -6224,22 +6225,32 @@ export class APIServer {
                 break;
             }
             case 'copilot': {
-                // Cached SDK instance — token is refreshed per-request inside the fetch wrapper
+                // Custom Copilot SDK (ported from opencode) that properly handles
+                // Copilot's non-standard Responses API and Chat Completions quirks.
                 const copilotAccountId = provider.copilotAccountId ?? undefined;
                 const copilotCacheKey = `${provider.id}:${copilotAccountId || ''}:${provider.baseURL || ''}`;
                 let copilot = this.copilotSdkCache.get(copilotCacheKey);
                 if (!copilot) {
-                    copilot = createOpenAI({
+                    // Use networkFetch (not openaiNetworkFetch) to bypass createOpenAIStreamFixTransform.
+                    // The custom Copilot SDK handles Copilot's stream quirks natively —
+                    // the stream fix transform was designed for @ai-sdk/openai and would
+                    // corrupt the stream by injecting malformed SSE events.
+                    copilot = createCopilotSDK({
                         name: 'github-copilot',
                         apiKey: 'copilot-dynamic', // placeholder; real token set in fetch wrapper
                         baseURL: provider.baseURL || 'https://api.githubcopilot.com',
                         headers: COPILOT_REQUEST_HEADERS,
-                        fetch: createCopilotFetch(openaiNetworkFetch, copilotAccountId),
+                        fetch: createCopilotFetch(networkFetch, copilotAccountId),
                     });
                     this.copilotSdkCache.set(copilotCacheKey, copilot);
                 }
-                const useResponses = await copilotService.isModelUsingResponses(modelId);
-                model = useResponses ? copilot.responses(modelId) : copilot.chat(modelId);
+                // Use Responses API for GPT-5+ (except gpt-5-mini), matching opencode's logic
+                const shouldUseResponses = (() => {
+                    const match = /^gpt-(\d+)/.exec(modelId);
+                    if (!match) return false;
+                    return Number(match[1]) >= 5 && !modelId.startsWith('gpt-5-mini');
+                })();
+                model = shouldUseResponses ? copilot.responses(modelId) : copilot.chat(modelId);
                 break;
             }
             case 'claude-subscription': {
@@ -14105,18 +14116,28 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         console.log(`[ProviderOptions] Set OpenAI Responses API options for openai gpt-5 model: ${modelId}`);
                     }
 
-                    // Additional options for Copilot providers using Responses API
+                    // Copilot uses a custom SDK with providerOptions key "copilot"
+                    // (matching opencode's transform.ts sdkKey mapping)
                     if (provider?.type === 'copilot') {
-                        const copilotUseResponses = await copilotService.isModelUsingResponses(modelId);
-                        if (copilotUseResponses) {
-                            providerOptions.openai = {
-                                ...providerOptions.openai,
-                                store: false,
+                        providerOptions.copilot = {
+                            ...(providerOptions.copilot || {}),
+                            store: false,
+                            ...(openaiReasoningEffort ? { reasoningEffort: openaiReasoningEffort } : {}),
+                        };
+                        // GPT-5+ models (except gpt-5-mini) use Responses API and need reasoning options
+                        const isCopilotResponsesModel = (() => {
+                            const match = /^gpt-(\d+)/.exec(modelId);
+                            if (!match) return false;
+                            return Number(match[1]) >= 5 && !modelId.startsWith('gpt-5-mini');
+                        })();
+                        if (isCopilotResponsesModel) {
+                            providerOptions.copilot = {
+                                ...providerOptions.copilot,
                                 include: ['reasoning.encrypted_content'],
                                 reasoningSummary: 'auto',
                             };
-                            console.log(`[ProviderOptions] Set OpenAI Responses API options for copilot model: ${modelId}`);
                         }
+                        console.log(`[ProviderOptions] Set Copilot SDK options for model: ${modelId}, responses: ${isCopilotResponsesModel}`);
                     }
                 }
 

@@ -731,9 +731,6 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
 
-    // State to track if we've initialized active reasoning for an item_id
-    const seenReasoningItems = new Set<string>();
-
     return new TransformStream({
         transform(chunk, controller) {
             buffer += decoder.decode(chunk, { stream: true });
@@ -763,84 +760,12 @@ export function createOpenAIStreamFixTransform(): TransformStream<Uint8Array, Ui
                 try {
                     const data = JSON.parse(dataStr);
 
-                    // 1. Fix missing choices for standard chat completions
+                    // Fix missing choices for standard chat completions
                     if (data && typeof data === 'object' && data.object === 'chat.completion.chunk') {
                         if (!data.choices) {
                             data.choices = [];
                             modified = true;
-                        } else if (Array.isArray(data.choices)) {
-                            // Fix for Copilot custom delta fields like reasoning-delta
-                            for (const choice of data.choices) {
-                                if (choice.delta && typeof choice.delta === 'object') {
-                                    if ('reasoning-delta' in choice.delta) {
-                                        choice.delta.reasoning_content = choice.delta['reasoning-delta'];
-                                        delete choice.delta['reasoning-delta'];
-                                        modified = true;
-                                    }
-                                    if ('summaryParts' in choice.delta) {
-                                        // Some copilot streams send summaryParts in standard chat delta
-                                        if (Array.isArray(choice.delta.summaryParts) && choice.delta.summaryParts.length > 0) {
-                                            const summaryText = choice.delta.summaryParts.map((p: Record<string, unknown>) => p.text || '').join('');
-                                            if (summaryText) {
-                                                choice.delta.reasoning_content = (choice.delta.reasoning_content || '') + summaryText;
-                                            }
-                                        }
-                                        delete choice.delta.summaryParts;
-                                        modified = true;
-                                    }
-                                }
-                            }
                         }
-                    }
-
-                    // 2. Track reasoning items that were properly added by the API
-                    // so we don't inject duplicates below.
-                    if (data && data.type === 'response.output_item.added' && data.item && data.item.type === 'reasoning' && data.item.id) {
-                        seenReasoningItems.add(data.item.id);
-                    }
-
-                    // 3. Fix Copilot Responses API missing output_item.added for reasoning
-                    // Only inject if the API didn't already send a proper output_item.added
-                    if (data && data.item_id && typeof data.type === 'string' && data.type.startsWith('response.reasoning_')) {
-                        if (!seenReasoningItems.has(data.item_id)) {
-                            seenReasoningItems.add(data.item_id);
-                            // Inject the missing item added chunk BEFORE the reasoning delta
-                            const fakeItemAdded = {
-                                type: 'response.output_item.added',
-                                item: {
-                                    id: data.item_id,
-                                    type: 'reasoning',
-                                    encrypted_content: '',
-                                },
-                            };
-                            const injectedLine = `data: ${JSON.stringify(fakeItemAdded)}`;
-                            emitSSEDebug(injectedLine, 'injected');
-                            controller.enqueue(encoder.encode(injectedLine + '\n'));
-                        }
-                    }
-
-                    // 4. Fix Copilot Responses API sending output_item.done for reasoning
-                    // without a preceding output_item.added — inject the missing added event.
-                    if (
-                        data &&
-                        data.type === 'response.output_item.done' &&
-                        data.item &&
-                        data.item.type === 'reasoning' &&
-                        data.item.id &&
-                        !seenReasoningItems.has(data.item.id)
-                    ) {
-                        seenReasoningItems.add(data.item.id);
-                        const fakeItemAdded = {
-                            type: 'response.output_item.added',
-                            item: {
-                                id: data.item.id,
-                                type: 'reasoning',
-                                encrypted_content: '',
-                            },
-                        };
-                        const injectedLine = `data: ${JSON.stringify(fakeItemAdded)}`;
-                        emitSSEDebug(injectedLine, 'injected');
-                        controller.enqueue(encoder.encode(injectedLine + '\n'));
                     }
 
                     // Notify when function_call_arguments are done (tool call complete)
