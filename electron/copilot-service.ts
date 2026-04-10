@@ -745,11 +745,13 @@ export function createCopilotFetch(baseFetch: typeof fetch, accountId?: string):
         const url = input instanceof URL ? input.href : input instanceof Request ? input.url : input.toString();
         let isVision = false;
         let isAgent = false;
+        let modelName = '';
 
         if (init?.body) {
             try {
                 const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
                 const body = JSON.parse(bodyStr);
+                modelName = body.model || '';
 
                 if (body.messages && url.includes('completions')) {
                     // Chat Completions API
@@ -778,6 +780,11 @@ export function createCopilotFetch(baseFetch: typeof fetch, accountId?: string):
         headers.set('Openai-Intent', 'conversation-edits');
         if (isVision) {
             headers.set('Copilot-Vision-Request', 'true');
+        }
+        // Add anthropic-beta header for Claude models on Copilot
+        // Reference: opencode copilot.ts chat.headers hook (line 323-325)
+        if (modelName.includes('claude')) {
+            headers.set('anthropic-beta', 'interleaved-thinking-2025-05-14');
         }
 
         return baseFetch(input, { ...init, headers });

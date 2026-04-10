@@ -6245,12 +6245,18 @@ export class APIServer {
                     this.copilotSdkCache.set(copilotCacheKey, copilot);
                 }
                 // Use Responses API for GPT-5+ (except gpt-5-mini), matching opencode's logic
+                // Reference: opencode provider.ts shouldUseCopilotResponsesApi + loader
                 const shouldUseResponses = (() => {
                     const match = /^gpt-(\d+)/.exec(modelId);
                     if (!match) return false;
                     return Number(match[1]) >= 5 && !modelId.startsWith('gpt-5-mini');
                 })();
-                model = shouldUseResponses ? copilot.responses(modelId) : copilot.chat(modelId);
+                // Fallback to languageModel() if chat/responses not available (opencode pattern)
+                if (!copilot.responses || !copilot.chat) {
+                    model = copilot(modelId);
+                } else {
+                    model = shouldUseResponses ? copilot.responses(modelId) : copilot.chat(modelId);
+                }
                 break;
             }
             case 'claude-subscription': {
@@ -14359,7 +14365,13 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 const shouldSetMaxOutputTokens =
                     (provider && PROVIDERS_NEEDING_EXPLICIT_MAX_TOKENS.includes(provider.type)) ||
                     enabledModel?.capabilityOverrides?.maxOutputTokens !== undefined;
-                const maxOutputTokens = shouldSetMaxOutputTokens ? mergedModelCapabilities?.maxOutputTokens : undefined;
+                let maxOutputTokens = shouldSetMaxOutputTokens ? mergedModelCapabilities?.maxOutputTokens : undefined;
+
+                // Match opencode copilot.ts chat.params hook: omit maxOutputTokens for Copilot GPT models
+                if (provider?.type === 'copilot' && modelId.includes('gpt')) {
+                    maxOutputTokens = undefined;
+                }
+
                 if (provider) {
                     console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (explicit=${shouldSetMaxOutputTokens})`);
                 }
