@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/ban-types, @typescript-eslint/no-this-alias */
 import { z } from 'zod/v4';
 import { createJsonErrorResponseHandler } from '@ai-sdk/provider-utils';
 
