@@ -47,10 +47,7 @@ let cachedSettings: NetworkSettings = defaultNetworkSettings;
 let lastLoadedAt = 0;
 let cachedProxyDispatcher: Dispatcher | undefined;
 let cachedDispatcherKey: string | undefined;
-
-let cachedDnsLookup:
-    | ((hostname: string, options: dns.LookupOneOptions, callback: (err: NodeJS.ErrnoException | null, address: string, family: number) => void) => void)
-    | undefined;
+let cachedIpv4Agent: Agent | undefined;
 
 export function normalizeProxySettings(proxy: unknown): ProxySettings {
     if (!proxy || typeof proxy !== 'object') {
@@ -121,7 +118,16 @@ function disposeCachedDispatcher(): void {
             .finally(() => undefined);
     }
 
-    cachedDnsLookup = undefined;
+    if (cachedIpv4Agent) {
+        const agent = cachedIpv4Agent;
+        cachedIpv4Agent = undefined;
+        agent
+            .close()
+            .catch(error => {
+                console.warn('Failed to close IPv4 agent', error);
+            })
+            .finally(() => undefined);
+    }
 }
 
 export function invalidateNetworkSettingsCache(): void {
@@ -217,11 +223,42 @@ function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     cachedDispatcherKey = key;
     cachedProxyDispatcher = createProxyDispatcher(proxy);
 
-    if (settings.preferIpv4) {
-        cachedDnsLookup = (hostname, options, callback) => dns.lookup(hostname, { ...options, family: 4, verbatim: true }, callback);
-    }
-
     return cachedProxyDispatcher;
+}
+
+/**
+ * Get or create a plain undici Agent that forces IPv4 DNS resolution.
+ * Used when preferIpv4 is enabled but no proxy is configured.
+ * The dns option on fetch() is not supported by globalThis.fetch (Chromium/Node native),
+ * so we must use an undici Agent with a custom connect.lookup to force IPv4.
+ */
+function getIpv4Agent(): Agent {
+    if (!cachedIpv4Agent) {
+        cachedIpv4Agent = new Agent({
+            connect: {
+                lookup: (hostname, options, callback) => {
+                    dns.lookup(hostname, { ...options, family: 4, verbatim: true }, callback);
+                },
+            },
+        });
+    }
+    return cachedIpv4Agent;
+}
+
+/**
+ * Get the appropriate undici Dispatcher for the current network settings.
+ * Returns a proxy dispatcher if proxy is enabled, an IPv4-only agent if
+ * preferIpv4 is enabled, or undefined to use the default fetch behavior.
+ */
+function getDispatcher(settings: NetworkSettings): Dispatcher | undefined {
+    const proxyDispatcher = getProxyDispatcher(settings);
+    if (proxyDispatcher) {
+        return proxyDispatcher;
+    }
+    if (settings.preferIpv4) {
+        return getIpv4Agent();
+    }
+    return undefined;
 }
 
 /**
@@ -324,15 +361,7 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
         headers.set('User-Agent', settings.userAgent);
     }
 
-    const dispatcher = getProxyDispatcher(settings);
-    // Ensure IPv4 DNS lookup is initialized when preferIpv4 is enabled,
-    // even without a proxy — getProxyDispatcher only sets it when proxy is active.
-    if (settings.preferIpv4 && !cachedDnsLookup) {
-        cachedDnsLookup = (hostname, options, callback) => dns.lookup(hostname, { ...options, family: 4, verbatim: true }, callback);
-    } else if (!settings.preferIpv4 && cachedDnsLookup) {
-        cachedDnsLookup = undefined;
-    }
-    const dnsLookup = settings.preferIpv4 ? cachedDnsLookup : undefined;
+    const dispatcher = getDispatcher(settings);
     const retries = clamp(settings.retryAttempts, 0, 10);
     const timeoutMs = clamp(settings.timeout, 1_000, 300_000);
 
@@ -346,7 +375,6 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
                 ...init,
                 headers,
                 dispatcher,
-                dns: dnsLookup ? { lookup: dnsLookup } : undefined,
                 signal: abortController.signal,
             } as InternalRequestInit);
 
@@ -391,7 +419,7 @@ export function wrapFetchWithProxy(customFetch?: typeof fetch): typeof fetch {
 
     return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         const settings = getNetworkSettings();
-        const dispatcher = getProxyDispatcher(settings);
+        const dispatcher = getDispatcher(settings);
 
         // Add User-Agent if configured
         const headers = new Headers(init?.headers ?? undefined);
@@ -399,7 +427,7 @@ export function wrapFetchWithProxy(customFetch?: typeof fetch): typeof fetch {
             headers.set('User-Agent', settings.userAgent);
         }
 
-        // Call the custom fetch with the proxy dispatcher
+        // Call the custom fetch with the dispatcher (proxy or IPv4 agent)
         return customFetch(input, {
             ...init,
             headers,
