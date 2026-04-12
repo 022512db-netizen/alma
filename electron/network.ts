@@ -325,6 +325,13 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
     }
 
     const dispatcher = getProxyDispatcher(settings);
+    // Ensure IPv4 DNS lookup is initialized when preferIpv4 is enabled,
+    // even without a proxy — getProxyDispatcher only sets it when proxy is active.
+    if (settings.preferIpv4 && !cachedDnsLookup) {
+        cachedDnsLookup = (hostname, options, callback) => dns.lookup(hostname, { ...options, family: 4, verbatim: true }, callback);
+    } else if (!settings.preferIpv4 && cachedDnsLookup) {
+        cachedDnsLookup = undefined;
+    }
     const dnsLookup = settings.preferIpv4 ? cachedDnsLookup : undefined;
     const retries = clamp(settings.retryAttempts, 0, 10);
     const timeoutMs = clamp(settings.timeout, 1_000, 300_000);

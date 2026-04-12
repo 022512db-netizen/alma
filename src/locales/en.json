@@ -929,6 +929,8 @@
             "customUserAgent": "Custom User-Agent (Optional)",
             "customUserAgentPlaceholder": "Leave empty to use default",
             "customUserAgentDesc": "Custom User-Agent identifier for HTTP requests",
+            "preferIpv4": "Prefer IPv4",
+            "preferIpv4Desc": "Force DNS resolution to use IPv4 addresses. Enable this if you experience 'fetch failed' errors due to unreachable IPv6 addresses.",
             "testProxy": "Test Proxy",
             "testingProxy": "Testing...",
             "testProxySuccess": "Proxy OK · {{latency}} ms {{ip}}",

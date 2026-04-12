@@ -86,6 +86,7 @@ const defaultSettings: AppSettings = {
         },
         timeout: 30000,
         retryAttempts: 3,
+        preferIpv4: false,
     },
     data: {
         dataPath: '',

@@ -835,6 +835,8 @@
             "customUserAgent": "カスタムUser-Agent（オプション）",
             "customUserAgentPlaceholder": "空白の場合はデフォルトを使用",
             "customUserAgentDesc": "HTTPリクエストのカスタムUser-Agent識別子",
+            "preferIpv4": "IPv4を優先",
+            "preferIpv4Desc": "DNS解決でIPv4アドレスを強制的に使用します。IPv6アドレスに到達できず「fetch failed」エラーが発生する場合に有効にしてください。",
             "testProxy": "プロキシをテスト",
             "testingProxy": "テスト中...",
             "testProxySuccess": "プロキシ正常 · {{latency}} ms {{ip}}",

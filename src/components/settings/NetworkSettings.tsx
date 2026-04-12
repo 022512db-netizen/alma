@@ -161,6 +161,20 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                 </div>
             </Card>
 
+            {/* IPv4 Preference */}
+            <Card id="settings-network-ipv4" className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.network.preferIpv4')}</h3>
+                <div className="space-y-4">
+                    <label className="flex items-center gap-3">
+                        <Checkbox checked={settings.network.preferIpv4 ?? false} onCheckedChange={checked => handleNetworkUpdate('preferIpv4', checked)} />
+                        <div>
+                            <span className="text-sm font-medium">{t('settings.network.preferIpv4')}</span>
+                            <p className="text-xs text-muted-foreground">{t('settings.network.preferIpv4Desc')}</p>
+                        </div>
+                    </label>
+                </div>
+            </Card>
+
             {/* Network Parameters */}
             <Card id="settings-network-parameters" className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.network.networkParameters')}</h3>

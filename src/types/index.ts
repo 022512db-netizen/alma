@@ -97,6 +97,7 @@ export interface AppSettings {
         timeout: number;
         retryAttempts: number;
         userAgent?: string;
+        preferIpv4?: boolean;
     };
 
     // Data settings

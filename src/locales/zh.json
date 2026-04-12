@@ -929,6 +929,8 @@
             "customUserAgent": "自定义 User-Agent（可选）",
             "customUserAgentPlaceholder": "留空使用默认值",
             "customUserAgentDesc": "HTTP 请求的自定义 User-Agent 标识符",
+            "preferIpv4": "优先使用 IPv4",
+            "preferIpv4Desc": "强制 DNS 解析使用 IPv4 地址。如果遇到因 IPv6 地址不可达导致的 'fetch failed' 错误，请启用此选项。",
             "testProxy": "测试代理",
             "testingProxy": "正在测试...",
             "testProxySuccess": "代理正常 · {{latency}} ms {{ip}}",
