@@ -12230,6 +12230,8 @@ ${memoryList}`;
 
         // Execute the generation within the workspace context
         const executeGeneration = async () => {
+            // Declare messageStorageId before try so it's accessible in catch for stuck tool cleanup
+            let messageStorageId: string | undefined;
             try {
                 // Parse model string to get provider ID and model name (needed before conversion for normalization)
                 console.log(`[Generation] Model string received: "${model}" (type: ${typeof model})`);
@@ -14396,7 +14398,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // Generate message ID before the retry loop - all iterations use the same message
                 // unless ACP auto-continuation creates a new message after permission denial
                 let uiMessageId = databaseService.generateId();
-                let messageStorageId = `${threadId}--${uiMessageId}`;
+                messageStorageId = `${threadId}--${uiMessageId}`;
 
                 // Debug: Log the actual tools being passed to the LLM
                 console.log(`[Tools Debug] modelId: ${modelId}`);
@@ -15804,7 +15806,9 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // Fix stuck tool states before any re-throws so tools don't show "Pending" forever.
                 // stopGeneration() handles user-initiated stops, but timeouts/errors are not covered.
                 const stuckToolErrorText = error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT' ? 'Stream timed out' : 'Generation failed';
-                this.fixMessageStuckToolStates(messageStorageId, stuckToolErrorText);
+                if (messageStorageId) {
+                    this.fixMessageStuckToolStates(messageStorageId, stuckToolErrorText);
+                }
 
                 // Re-throw LLM_EMPTY_STREAM and STREAM_INACTIVITY_TIMEOUT immediately
                 // to let outer retry logic handle them
