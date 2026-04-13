@@ -712,12 +712,46 @@ const buildSystemWithCacheControl = (systemPrompt: string, providerType: string)
 };
 
 /**
+ * Wraps an AsyncIterable to catch errors during iteration and continue processing.
+ * When the AI SDK encounters unknown chunk types from ACP providers (e.g. agent_thought_chunk,
+ * tool_call_update, _meta), it throws errors like "Unknown chunk type" or "Unhandled chunk type".
+ * This wrapper catches such errors and allows the stream to terminate gracefully instead of
+ * crashing the entire generation.
+ */
+async function* resilientAsyncIterable<T>(source: AsyncIterable<T>, onError?: (error: unknown) => void): AsyncGenerator<T> {
+    const iterator = source[Symbol.asyncIterator]();
+    while (true) {
+        try {
+            const result = await iterator.next();
+            if (result.done) break;
+            yield result.value;
+        } catch (error) {
+            const errorMsg = error instanceof Error ? error.message : String(error);
+            // Known benign errors from AI SDK encountering unknown ACP message types
+            if (errorMsg.includes('Unknown chunk type') || errorMsg.includes('Unhandled chunk type')) {
+                console.warn(`[resilientAsyncIterable] Skipping AI SDK error (ACP intermediate message): ${errorMsg}`);
+                onError?.(error);
+                // Stream is terminated after an error in ReadableStream, so we must stop
+                break;
+            }
+            // For other errors, re-throw to let outer handlers deal with them
+            throw error;
+        }
+    }
+}
+
+/**
  * Custom stream processor for ACP providers.
  * The AI SDK's readUIMessageStream has a bug where it merges all text into a single part,
  * ignoring tool call boundaries. This causes text after tool calls to be merged into text
  * before tool calls, making tools appear at the end of the message.
  *
  * This processor correctly maintains separate text parts before and after tool calls.
+ *
+ * Additionally, this processor wraps the fullStream with resilient error handling to
+ * gracefully handle unknown ACP intermediate message types (tool_call, tool_call_update,
+ * agent_thought_chunk, _meta in end_turn) that may cause the AI SDK's exhaustive type
+ * checks to throw errors.
  */
 async function* processACPFullStream(
     fullStream: AsyncIterable<TextStreamPart<ToolSet>>,
@@ -847,7 +881,7 @@ async function* processACPFullStream(
     };
 
     try {
-        for await (const part of fullStream) {
+        for await (const part of resilientAsyncIterable(fullStream, options?.onError)) {
             switch (part.type) {
                 case 'start-step':
                     // Add step-start part
@@ -1121,6 +1155,14 @@ async function* processACPFullStream(
 
                 case 'abort':
                     return;
+
+                default:
+                    // Gracefully skip unknown stream part types (e.g. ACP intermediate
+                    // messages like agent_thought_chunk, tool_call_update, _meta, etc.
+                    // that may not be fully mapped by the ACP SDK or AI SDK).
+                    // Log once per type for debugging but don't crash the stream.
+                    console.log(`[processACPFullStream] Skipping unknown stream part type: ${(part as any).type}`);
+                    break;
             }
         }
 
@@ -1156,6 +1198,15 @@ async function* processACPFullStream(
 
         yield buildUIMessage();
     } catch (error) {
+        // Gracefully handle stream errors: yield whatever content has been
+        // accumulated so far instead of losing everything. This prevents ACP
+        // intermediate messages (tool_call, tool_call_update, agent_thought_chunk,
+        // _meta in end_turn, etc.) from crashing the entire generation when the
+        // AI SDK or ACP SDK encounters unknown event types.
+        console.error('[processACPFullStream] Stream error (yielding accumulated content):', error instanceof Error ? error.message : error);
+        flushCurrentText();
+        flushCurrentReasoning();
+        yield buildUIMessage();
         options?.onError?.(error);
         throw error;
     }
