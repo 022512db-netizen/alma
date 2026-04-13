@@ -3436,7 +3436,7 @@ export class APIServer {
                 res.json({ fonts: cleanedFonts });
             } catch (error) {
                 console.error('Error getting system fonts:', error);
-                res.status(500).json({ error: 'Failed to get system fonts' });
+                res.status(500).json({ error: `Failed to get system fonts: ${error instanceof Error ? error.message : String(error)}` });
             }
         });
 
@@ -3845,7 +3845,7 @@ export class APIServer {
             res.json(results);
         } catch (error) {
             console.error('Error searching threads:', error);
-            res.status(500).json({ error: 'Failed to search threads' });
+            res.status(500).json({ error: `Failed to search threads: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -3892,7 +3892,7 @@ export class APIServer {
             res.json([...processedProviders, ...pluginProviders]);
         } catch (error) {
             console.error('Error loading providers:', error);
-            res.status(500).json({ error: 'Failed to load providers' });
+            res.status(500).json({ error: `Failed to load providers: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4051,7 +4051,7 @@ export class APIServer {
             res.json(result);
         } catch (error) {
             console.error('Error authenticating plugin provider:', error);
-            res.status(500).json({ error: 'Failed to authenticate provider' });
+            res.status(500).json({ error: `Failed to authenticate provider: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4075,7 +4075,7 @@ export class APIServer {
             res.json({ success: true });
         } catch (error) {
             console.error('Error logging out plugin provider:', error);
-            res.status(500).json({ error: 'Failed to logout from provider' });
+            res.status(500).json({ error: `Failed to logout from provider: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4100,7 +4100,7 @@ export class APIServer {
             res.json({ accounts });
         } catch (error) {
             console.error('Error getting provider accounts:', error);
-            res.status(500).json({ error: 'Failed to get provider accounts' });
+            res.status(500).json({ error: `Failed to get provider accounts: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4129,7 +4129,7 @@ export class APIServer {
             res.json({ success: true });
         } catch (error) {
             console.error('Error removing provider account:', error);
-            res.status(500).json({ error: 'Failed to remove provider account' });
+            res.status(500).json({ error: `Failed to remove provider account: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4158,7 +4158,7 @@ export class APIServer {
             res.json({ success: true });
         } catch (error) {
             console.error('Error refreshing provider quotas:', error);
-            res.status(500).json({ error: 'Failed to refresh provider quotas' });
+            res.status(500).json({ error: `Failed to refresh provider quotas: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4219,7 +4219,7 @@ export class APIServer {
             res.status(201).json(newProvider);
         } catch (error) {
             console.error('Error creating provider:', error);
-            res.status(500).json({ error: 'Failed to create provider' });
+            res.status(500).json({ error: `Failed to create provider: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4249,7 +4249,7 @@ export class APIServer {
             res.json(updatedProvider);
         } catch (error) {
             console.error('Error updating provider:', error);
-            res.status(500).json({ error: 'Failed to update provider' });
+            res.status(500).json({ error: `Failed to update provider: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4268,7 +4268,7 @@ export class APIServer {
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting provider:', error);
-            res.status(500).json({ error: 'Failed to delete provider' });
+            res.status(500).json({ error: `Failed to delete provider: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4429,7 +4429,7 @@ export class APIServer {
             res.json(testResult);
         } catch (error) {
             console.error('Error testing provider:', error);
-            res.status(500).json({ error: 'Failed to test provider connection' });
+            res.status(500).json({ error: `Failed to test provider connection: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4578,7 +4578,7 @@ export class APIServer {
             res.json({ data: [...models, ...pluginProviderModels] });
         } catch (error) {
             console.error('Error getting models:', error);
-            res.status(500).json({ error: 'Failed to get models' });
+            res.status(500).json({ error: `Failed to get models: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4610,7 +4610,7 @@ export class APIServer {
                     });
                 } catch (error) {
                     console.error('Error getting plugin provider models:', error);
-                    return res.status(500).json({ error: 'Failed to get plugin provider models' });
+                    return res.status(500).json({ error: `Failed to get plugin provider models: ${error instanceof Error ? error.message : String(error)}` });
                 }
             }
 
@@ -4653,7 +4653,7 @@ export class APIServer {
             });
         } catch (error) {
             console.error('Error getting provider models:', error);
-            res.status(500).json({ error: 'Failed to get provider models' });
+            res.status(500).json({ error: `Failed to get provider models: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -4850,7 +4850,7 @@ export class APIServer {
             });
         } catch (error) {
             console.error('Error getting ACP commands:', error);
-            res.status(500).json({ error: 'Failed to get ACP commands' });
+            res.status(500).json({ error: `Failed to get ACP commands: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -6012,7 +6012,7 @@ export class APIServer {
             });
         } catch (error) {
             console.error('Error fetching provider models:', error);
-            res.status(500).json({ error: 'Failed to fetch provider models' });
+            res.status(500).json({ error: `Failed to fetch provider models: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -6105,7 +6105,7 @@ export class APIServer {
             res.json(updatedProvider);
         } catch (error) {
             console.error('Error updating provider models:', error);
-            res.status(500).json({ error: 'Failed to update provider models' });
+            res.status(500).json({ error: `Failed to update provider models: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -7896,7 +7896,7 @@ export class APIServer {
             res.json(threads.filter(t => !isCronThread(t)));
         } catch (error) {
             console.error('Error getting threads:', error);
-            res.status(500).json({ error: 'Failed to get threads' });
+            res.status(500).json({ error: `Failed to get threads: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -7932,7 +7932,7 @@ export class APIServer {
             res.json({ ...thread, messages: messagesWithExtractedImages });
         } catch (error) {
             console.error('Error getting thread:', error);
-            res.status(500).json({ error: 'Failed to get thread' });
+            res.status(500).json({ error: `Failed to get thread: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -7980,7 +7980,7 @@ export class APIServer {
             res.status(201).json(thread);
         } catch (error) {
             console.error('Error creating thread:', error);
-            res.status(500).json({ error: 'Failed to create thread' });
+            res.status(500).json({ error: `Failed to create thread: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8000,7 +8000,7 @@ export class APIServer {
             res.json(thread);
         } catch (error) {
             console.error('Error updating thread:', error);
-            res.status(500).json({ error: 'Failed to update thread' });
+            res.status(500).json({ error: `Failed to update thread: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8026,7 +8026,7 @@ export class APIServer {
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting thread:', error);
-            res.status(500).json({ error: 'Failed to delete thread' });
+            res.status(500).json({ error: `Failed to delete thread: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8103,7 +8103,7 @@ export class APIServer {
             res.status(201).json(hydratedBranch);
         } catch (error) {
             console.error('Error branching thread:', error);
-            res.status(500).json({ error: 'Failed to branch thread' });
+            res.status(500).json({ error: `Failed to branch thread: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8184,7 +8184,7 @@ export class APIServer {
             res.json({ success: true });
         } catch (error) {
             console.error('Error activating thread:', error);
-            res.status(500).json({ error: 'Failed to activate thread' });
+            res.status(500).json({ error: `Failed to activate thread: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8227,7 +8227,7 @@ export class APIServer {
             });
         } catch (error) {
             console.error('Error switching thread:', error);
-            res.status(500).json({ error: 'Failed to switch thread' });
+            res.status(500).json({ error: `Failed to switch thread: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8479,7 +8479,7 @@ export class APIServer {
             res.json(messages);
         } catch (error) {
             console.error('Error getting messages:', error);
-            res.status(500).json({ error: 'Failed to get messages' });
+            res.status(500).json({ error: `Failed to get messages: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8490,7 +8490,7 @@ export class APIServer {
             res.json(messages);
         } catch (error) {
             console.error('Error getting subagent messages:', error);
-            res.status(500).json({ error: 'Failed to get subagent messages' });
+            res.status(500).json({ error: `Failed to get subagent messages: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8563,7 +8563,7 @@ export class APIServer {
             res.json(hydratedTimeline);
         } catch (error) {
             console.error('Error getting agent crew timeline:', error);
-            res.status(500).json({ error: 'Failed to get agent crew timeline' });
+            res.status(500).json({ error: `Failed to get agent crew timeline: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8594,7 +8594,7 @@ export class APIServer {
             });
         } catch (error) {
             console.error('Error getting mission harness timeline:', error);
-            res.status(500).json({ error: 'Failed to get mission harness timeline' });
+            res.status(500).json({ error: `Failed to get mission harness timeline: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8720,7 +8720,7 @@ export class APIServer {
             res.json({ fileWrites: fileChanges });
         } catch (error) {
             console.error('Error getting thread file writes:', error);
-            res.status(500).json({ error: 'Failed to get thread file writes' });
+            res.status(500).json({ error: `Failed to get thread file writes: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -8830,7 +8830,7 @@ export class APIServer {
             res.json(result);
         } catch (error) {
             console.error('Error getting thread diff stats:', error);
-            res.status(500).json({ error: 'Failed to get thread diff stats' });
+            res.status(500).json({ error: `Failed to get thread diff stats: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -9312,7 +9312,7 @@ export class APIServer {
             });
         } catch (error) {
             console.error('Error getting thread context usage:', error);
-            res.status(500).json({ error: 'Failed to get context usage' });
+            res.status(500).json({ error: `Failed to get context usage: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -9335,7 +9335,7 @@ export class APIServer {
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting message:', error);
-            res.status(500).json({ error: 'Failed to delete message' });
+            res.status(500).json({ error: `Failed to delete message: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -9434,7 +9434,7 @@ export class APIServer {
             });
         } catch (error) {
             console.error('Error rolling back to message:', error);
-            res.status(500).json({ error: 'Failed to rollback to message' });
+            res.status(500).json({ error: `Failed to rollback to message: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -9461,7 +9461,7 @@ export class APIServer {
             res.json({ activePath: newActive });
         } catch (error) {
             console.error('Error switching message version:', error);
-            res.status(500).json({ error: 'Failed to switch version' });
+            res.status(500).json({ error: `Failed to switch version: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -9493,7 +9493,7 @@ export class APIServer {
             res.json({ ...settingsData, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error getting settings:', error);
-            res.status(500).json({ error: 'Failed to get settings' });
+            res.status(500).json({ error: `Failed to get settings: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -9766,7 +9766,7 @@ export class APIServer {
             res.json({ ...result, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error updating settings:', error);
-            res.status(500).json({ error: 'Failed to update settings' });
+            res.status(500).json({ error: `Failed to update settings: ${error instanceof Error ? error.message : String(error)}` });
         } finally {
             releaseLock();
         }
@@ -9782,7 +9782,7 @@ export class APIServer {
             res.status(204).send();
         } catch (error) {
             console.error('Error resetting settings:', error);
-            res.status(500).json({ error: 'Failed to reset settings' });
+            res.status(500).json({ error: `Failed to reset settings: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -9793,7 +9793,7 @@ export class APIServer {
             res.json(result);
         } catch (error) {
             console.error('Error getting tool model:', error);
-            res.status(500).json({ error: 'Failed to get tool model' });
+            res.status(500).json({ error: `Failed to get tool model: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -9803,7 +9803,7 @@ export class APIServer {
             res.json(result);
         } catch (error) {
             console.error('Error getting memory tool model:', error);
-            res.status(500).json({ error: 'Failed to get memory tool model' });
+            res.status(500).json({ error: `Failed to get memory tool model: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -10027,7 +10027,7 @@ export class APIServer {
             res.json({ installed: !!bunPath, path: bunPath ?? undefined });
         } catch (error) {
             console.error('Error getting Bun status:', error);
-            res.status(500).json({ error: 'Failed to get Bun status' });
+            res.status(500).json({ error: `Failed to get Bun status: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -10074,7 +10074,7 @@ export class APIServer {
             res.json(session);
         } catch (error) {
             console.error('Error getting Bun execution:', error);
-            res.status(500).json({ error: 'Failed to get execution status' });
+            res.status(500).json({ error: `Failed to get execution status: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -10090,7 +10090,7 @@ export class APIServer {
             res.json({ cancelled: true });
         } catch (error) {
             console.error('Error cancelling Bun execution:', error);
-            res.status(500).json({ error: 'Failed to cancel execution' });
+            res.status(500).json({ error: `Failed to cancel execution: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -10171,7 +10171,7 @@ export class APIServer {
                         ws.send(
                             JSON.stringify({
                                 type: 'error',
-                                data: { error: 'Invalid message format' },
+                                data: { error: error instanceof Error ? error.message : String(error) },
                                 timestamp: new Date().toISOString(),
                             })
                         );
@@ -16326,7 +16326,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(memory);
         } catch (error) {
             console.error('Error getting memory:', error);
-            res.status(500).json({ error: 'Failed to get memory' });
+            res.status(500).json({ error: `Failed to get memory: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16359,7 +16359,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ model: storedModel });
         } catch (error: any) {
             console.error('Error getting stored embedding model:', error);
-            res.status(500).json({ error: 'Failed to get stored embedding model' });
+            res.status(500).json({ error: `Failed to get stored embedding model: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16369,7 +16369,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(progress);
         } catch (error: any) {
             console.error('Error getting rebuild progress:', error);
-            res.status(500).json({ error: 'Failed to get rebuild progress' });
+            res.status(500).json({ error: `Failed to get rebuild progress: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16406,7 +16406,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true, message: 'Rebuild cancelled' });
         } catch (error: any) {
             console.error('Error cancelling rebuild:', error);
-            res.status(500).json({ error: 'Failed to cancel rebuild' });
+            res.status(500).json({ error: `Failed to cancel rebuild: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16769,7 +16769,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(updated);
         } catch (error) {
             console.error('Error updating memory:', error);
-            res.status(500).json({ error: 'Failed to update memory' });
+            res.status(500).json({ error: `Failed to update memory: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16785,7 +16785,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting memory:', error);
-            res.status(500).json({ error: 'Failed to delete memory' });
+            res.status(500).json({ error: `Failed to delete memory: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16802,7 +16802,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             }
         } catch (error) {
             console.error('Error clearing memories:', error);
-            res.status(500).json({ error: 'Failed to clear memories' });
+            res.status(500).json({ error: `Failed to clear memories: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16884,7 +16884,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(people);
         } catch (error) {
             console.error('Error getting people:', error);
-            res.status(500).json({ error: 'Failed to get people' });
+            res.status(500).json({ error: `Failed to get people: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16896,7 +16896,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(person);
         } catch (error) {
             console.error('Error getting person:', error);
-            res.status(500).json({ error: 'Failed to get person' });
+            res.status(500).json({ error: `Failed to get person: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16911,7 +16911,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(this.readPersonFile(name));
         } catch (error) {
             console.error('Error saving person:', error);
-            res.status(500).json({ error: 'Failed to save person' });
+            res.status(500).json({ error: `Failed to save person: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16929,7 +16929,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error deleting person:', error);
-            res.status(500).json({ error: 'Failed to delete person' });
+            res.status(500).json({ error: `Failed to delete person: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16942,7 +16942,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.send(fs.readFileSync(avatarPath));
         } catch (error) {
             console.error('Error getting avatar:', error);
-            res.status(500).json({ error: 'Failed to get avatar' });
+            res.status(500).json({ error: `Failed to get avatar: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16959,7 +16959,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error uploading avatar:', error);
-            res.status(500).json({ error: 'Failed to upload avatar' });
+            res.status(500).json({ error: `Failed to upload avatar: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -16975,7 +16975,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error deleting avatar:', error);
-            res.status(500).json({ error: 'Failed to delete avatar' });
+            res.status(500).json({ error: `Failed to delete avatar: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -17456,7 +17456,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             }
         } catch (error) {
             console.error('Error getting gallery images:', error);
-            res.status(500).json({ error: 'Failed to get gallery images' });
+            res.status(500).json({ error: `Failed to get gallery images: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -17521,7 +17521,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(404).json({ error: 'Image not found' });
         } catch (error) {
             console.error('Error getting gallery image:', error);
-            res.status(500).json({ error: 'Failed to get gallery image' });
+            res.status(500).json({ error: `Failed to get gallery image: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -17598,7 +17598,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             });
         } catch (error) {
             console.error('Error getting agents:', error);
-            res.status(500).json({ error: 'Failed to get agents' });
+            res.status(500).json({ error: `Failed to get agents: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -17898,7 +17898,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             });
         } catch (error) {
             console.error('Error getting agent task detail:', error);
-            res.status(500).json({ error: 'Failed to get task detail' });
+            res.status(500).json({ error: `Failed to get task detail: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -17909,7 +17909,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(apps);
         } catch (error) {
             console.error('Error getting prompt apps:', error);
-            res.status(500).json({ error: 'Failed to get prompt apps' });
+            res.status(500).json({ error: `Failed to get prompt apps: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -17925,7 +17925,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(app);
         } catch (error) {
             console.error('Error getting prompt app:', error);
-            res.status(500).json({ error: 'Failed to get prompt app' });
+            res.status(500).json({ error: `Failed to get prompt app: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -17956,7 +17956,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(201).json(newApp);
         } catch (error) {
             console.error('Error creating prompt app:', error);
-            res.status(500).json({ error: 'Failed to create prompt app' });
+            res.status(500).json({ error: `Failed to create prompt app: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -17974,7 +17974,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(updatedApp);
         } catch (error) {
             console.error('Error updating prompt app:', error);
-            res.status(500).json({ error: 'Failed to update prompt app' });
+            res.status(500).json({ error: `Failed to update prompt app: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -17990,7 +17990,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting prompt app:', error);
-            res.status(500).json({ error: 'Failed to delete prompt app' });
+            res.status(500).json({ error: `Failed to delete prompt app: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18006,7 +18006,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error reordering prompt apps:', error);
-            res.status(500).json({ error: 'Failed to reorder prompt apps' });
+            res.status(500).json({ error: `Failed to reorder prompt apps: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18017,7 +18017,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(promptsList);
         } catch (error) {
             console.error('Error getting prompts:', error);
-            res.status(500).json({ error: 'Failed to get prompts' });
+            res.status(500).json({ error: `Failed to get prompts: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18033,7 +18033,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(prompt);
         } catch (error) {
             console.error('Error getting prompt:', error);
-            res.status(500).json({ error: 'Failed to get prompt' });
+            res.status(500).json({ error: `Failed to get prompt: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18055,7 +18055,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(201).json(newPrompt);
         } catch (error) {
             console.error('Error creating prompt:', error);
-            res.status(500).json({ error: 'Failed to create prompt' });
+            res.status(500).json({ error: `Failed to create prompt: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18081,7 +18081,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(updatedPrompt);
         } catch (error) {
             console.error('Error updating prompt:', error);
-            res.status(500).json({ error: 'Failed to update prompt' });
+            res.status(500).json({ error: `Failed to update prompt: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18097,7 +18097,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting prompt:', error);
-            res.status(500).json({ error: 'Failed to delete prompt' });
+            res.status(500).json({ error: `Failed to delete prompt: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18113,7 +18113,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error reordering prompts:', error);
-            res.status(500).json({ error: 'Failed to reorder prompts' });
+            res.status(500).json({ error: `Failed to reorder prompts: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18124,7 +18124,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(labels);
         } catch (error) {
             console.error('Error getting thread labels:', error);
-            res.status(500).json({ error: 'Failed to get thread labels' });
+            res.status(500).json({ error: `Failed to get thread labels: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18140,7 +18140,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(label);
         } catch (error) {
             console.error('Error getting thread label:', error);
-            res.status(500).json({ error: 'Failed to get thread label' });
+            res.status(500).json({ error: `Failed to get thread label: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18160,7 +18160,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(201).json(newLabel);
         } catch (error) {
             console.error('Error creating thread label:', error);
-            res.status(500).json({ error: 'Failed to create thread label' });
+            res.status(500).json({ error: `Failed to create thread label: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18181,7 +18181,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(updatedLabel);
         } catch (error) {
             console.error('Error updating thread label:', error);
-            res.status(500).json({ error: 'Failed to update thread label' });
+            res.status(500).json({ error: `Failed to update thread label: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18200,7 +18200,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting thread label:', error);
-            res.status(500).json({ error: 'Failed to delete thread label' });
+            res.status(500).json({ error: `Failed to delete thread label: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18220,7 +18220,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error reordering thread labels:', error);
-            res.status(500).json({ error: 'Failed to reorder thread labels' });
+            res.status(500).json({ error: `Failed to reorder thread labels: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18231,7 +18231,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(themes);
         } catch (error) {
             console.error('Error getting custom themes:', error);
-            res.status(500).json({ error: 'Failed to get custom themes' });
+            res.status(500).json({ error: `Failed to get custom themes: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18247,7 +18247,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(theme);
         } catch (error) {
             console.error('Error getting custom theme:', error);
-            res.status(500).json({ error: 'Failed to get custom theme' });
+            res.status(500).json({ error: `Failed to get custom theme: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18282,7 +18282,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(201).json(newTheme);
         } catch (error) {
             console.error('Error creating custom theme:', error);
-            res.status(500).json({ error: 'Failed to create custom theme' });
+            res.status(500).json({ error: `Failed to create custom theme: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18313,7 +18313,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(updatedTheme);
         } catch (error) {
             console.error('Error updating custom theme:', error);
-            res.status(500).json({ error: 'Failed to update custom theme' });
+            res.status(500).json({ error: `Failed to update custom theme: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18329,7 +18329,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting custom theme:', error);
-            res.status(500).json({ error: 'Failed to delete custom theme' });
+            res.status(500).json({ error: `Failed to delete custom theme: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18343,7 +18343,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(executions);
         } catch (error) {
             console.error('Error getting prompt app executions:', error);
-            res.status(500).json({ error: 'Failed to get prompt app executions' });
+            res.status(500).json({ error: `Failed to get prompt app executions: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18400,7 +18400,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             });
         } catch (error) {
             console.error('Error executing prompt app:', error);
-            res.status(500).json({ error: 'Failed to execute prompt app' });
+            res.status(500).json({ error: `Failed to execute prompt app: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18416,7 +18416,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(execution);
         } catch (error) {
             console.error('Error getting prompt app execution:', error);
-            res.status(500).json({ error: 'Failed to get prompt app execution' });
+            res.status(500).json({ error: `Failed to get prompt app execution: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18432,7 +18432,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting prompt app execution:', error);
-            res.status(500).json({ error: 'Failed to delete prompt app execution' });
+            res.status(500).json({ error: `Failed to delete prompt app execution: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18461,7 +18461,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(servers);
         } catch (error) {
             console.error('Error loading MCP servers:', error);
-            res.status(500).json({ error: 'Failed to load MCP servers' });
+            res.status(500).json({ error: `Failed to load MCP servers: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18489,7 +18489,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             });
         } catch (error) {
             console.error('Error loading MCP server:', error);
-            res.status(500).json({ error: 'Failed to load MCP server' });
+            res.status(500).json({ error: `Failed to load MCP server: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18554,7 +18554,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             });
         } catch (error) {
             console.error('Error creating MCP server:', error);
-            res.status(500).json({ error: 'Failed to create MCP server' });
+            res.status(500).json({ error: `Failed to create MCP server: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18622,7 +18622,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             });
         } catch (error) {
             console.error('Error updating MCP server:', error);
-            res.status(500).json({ error: 'Failed to update MCP server' });
+            res.status(500).json({ error: `Failed to update MCP server: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18651,7 +18651,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             });
         } catch (error) {
             console.error('Error deleting MCP server:', error);
-            res.status(500).json({ error: 'Failed to delete MCP server' });
+            res.status(500).json({ error: `Failed to delete MCP server: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18671,7 +18671,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(workspacesWithCounts);
         } catch (error) {
             console.error('Error getting workspaces:', error);
-            res.status(500).json({ error: 'Failed to get workspaces' });
+            res.status(500).json({ error: `Failed to get workspaces: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18698,7 +18698,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             });
         } catch (error) {
             console.error('Error getting workspace:', error);
-            res.status(500).json({ error: 'Failed to get workspace' });
+            res.status(500).json({ error: `Failed to get workspace: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18727,7 +18727,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             this.broadcastThreadSync('workspace_created', workspace);
         } catch (error) {
             console.error('Error creating workspace:', error);
-            res.status(500).json({ error: 'Failed to create workspace' });
+            res.status(500).json({ error: `Failed to create workspace: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18746,7 +18746,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             this.broadcastThreadSync('workspace_updated', workspace);
         } catch (error) {
             console.error('Error updating workspace:', error);
-            res.status(500).json({ error: 'Failed to update workspace' });
+            res.status(500).json({ error: `Failed to update workspace: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18781,7 +18781,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             this.broadcastThreadSync('workspace_deleted', { id });
         } catch (error) {
             console.error('Error deleting workspace:', error);
-            res.status(500).json({ error: 'Failed to delete workspace' });
+            res.status(500).json({ error: `Failed to delete workspace: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18816,7 +18816,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ files: fileTree, workspacePath: workspace.path });
         } catch (error) {
             console.error('Error getting workspace files:', error);
-            res.status(500).json({ error: 'Failed to get workspace files' });
+            res.status(500).json({ error: `Failed to get workspace files: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18847,7 +18847,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 return res.status(403).json({ error: 'Access denied' });
             }
             console.error('Error getting file content:', error);
-            res.status(500).json({ error: 'Failed to get file content' });
+            res.status(500).json({ error: `Failed to get file content: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18943,7 +18943,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 readStream.on('error', err => {
                     console.error('Error streaming file:', err);
                     if (!res.headersSent) {
-                        res.status(500).json({ error: 'Failed to stream file' });
+                        res.status(500).json({ error: `Failed to stream file: ${err instanceof Error ? err.message : String(err)}` });
                     } else {
                         res.end();
                     }
@@ -18958,7 +18958,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 readStream.on('error', err => {
                     console.error('Error streaming file:', err);
                     if (!res.headersSent) {
-                        res.status(500).json({ error: 'Failed to stream file' });
+                        res.status(500).json({ error: `Failed to stream file: ${err instanceof Error ? err.message : String(err)}` });
                     } else {
                         res.end();
                     }
@@ -18967,7 +18967,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             }
         } catch (error: any) {
             console.error('Error getting binary file content:', error);
-            res.status(500).json({ error: 'Failed to get file content' });
+            res.status(500).json({ error: `Failed to get file content: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -18993,7 +18993,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 return res.status(403).json({ error: 'Access denied' });
             }
             console.error('Error creating file:', error);
-            res.status(500).json({ error: 'Failed to create file' });
+            res.status(500).json({ error: `Failed to create file: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19028,7 +19028,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             if (error.code === 'EEXIST') {
                 return res.status(409).json({ error: 'Directory already exists' });
             }
-            res.status(500).json({ error: 'Failed to create directory' });
+            res.status(500).json({ error: `Failed to create directory: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19066,7 +19066,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             if (error.code === 'ENOENT') {
                 return res.status(404).json({ error: 'File not found' });
             }
-            res.status(500).json({ error: 'Failed to rename file' });
+            res.status(500).json({ error: `Failed to rename file: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19109,7 +19109,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             if (error.code === 'ENOENT') {
                 return res.status(404).json({ error: 'Source file not found' });
             }
-            res.status(500).json({ error: 'Failed to copy file' });
+            res.status(500).json({ error: `Failed to copy file: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19146,7 +19146,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             if (error.code === 'ENOENT') {
                 return res.status(404).json({ error: 'Source file not found' });
             }
-            res.status(500).json({ error: 'Failed to move file' });
+            res.status(500).json({ error: `Failed to move file: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19187,7 +19187,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             if (error.code === 'ENOENT') {
                 return res.status(404).json({ error: 'File not found' });
             }
-            res.status(500).json({ error: 'Failed to delete file' });
+            res.status(500).json({ error: `Failed to delete file: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19223,7 +19223,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ htmlFiles });
         } catch (error) {
             console.error('Error getting HTML files:', error);
-            res.status(500).json({ error: 'Failed to get HTML files' });
+            res.status(500).json({ error: `Failed to get HTML files: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19239,7 +19239,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error stopping preview server:', error);
-            res.status(500).json({ error: 'Failed to stop preview server' });
+            res.status(500).json({ error: `Failed to stop preview server: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19255,7 +19255,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(info);
         } catch (error) {
             console.error('Error getting preview server status:', error);
-            res.status(500).json({ error: 'Failed to get preview server status' });
+            res.status(500).json({ error: `Failed to get preview server status: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19276,7 +19276,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             });
         } catch (error) {
             console.error('Error detecting project type:', error);
-            res.status(500).json({ error: 'Failed to detect project type' });
+            res.status(500).json({ error: `Failed to detect project type: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19308,7 +19308,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(status);
         } catch (error) {
             console.error('Error getting git status:', error);
-            res.status(500).json({ error: 'Failed to get git status' });
+            res.status(500).json({ error: `Failed to get git status: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19325,7 +19325,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ isGitRepo: isRepo });
         } catch (error) {
             console.error('Error checking git repo:', error);
-            res.status(500).json({ error: 'Failed to check git repo' });
+            res.status(500).json({ error: `Failed to check git repo: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19342,7 +19342,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error initializing git repo:', error);
-            res.status(500).json({ error: 'Failed to initialize git repo' });
+            res.status(500).json({ error: `Failed to initialize git repo: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19365,7 +19365,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error staging files:', error);
-            res.status(500).json({ error: 'Failed to stage files' });
+            res.status(500).json({ error: `Failed to stage files: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19388,7 +19388,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error unstaging files:', error);
-            res.status(500).json({ error: 'Failed to unstage files' });
+            res.status(500).json({ error: `Failed to unstage files: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19405,7 +19405,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error staging all files:', error);
-            res.status(500).json({ error: 'Failed to stage all files' });
+            res.status(500).json({ error: `Failed to stage all files: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19422,7 +19422,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error unstaging all files:', error);
-            res.status(500).json({ error: 'Failed to unstage all files' });
+            res.status(500).json({ error: `Failed to unstage all files: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19445,7 +19445,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ success: true });
         } catch (error) {
             console.error('Error discarding changes:', error);
-            res.status(500).json({ error: 'Failed to discard changes' });
+            res.status(500).json({ error: `Failed to discard changes: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19464,7 +19464,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ diff });
         } catch (error) {
             console.error('Error getting git diff:', error);
-            res.status(500).json({ error: 'Failed to get git diff' });
+            res.status(500).json({ error: `Failed to get git diff: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19482,7 +19482,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(stats);
         } catch (error) {
             console.error('Error getting git diff stats:', error);
-            res.status(500).json({ error: 'Failed to get git diff stats' });
+            res.status(500).json({ error: `Failed to get git diff stats: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19524,7 +19524,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ commits });
         } catch (error) {
             console.error('Error getting git log:', error);
-            res.status(500).json({ error: 'Failed to get git log' });
+            res.status(500).json({ error: `Failed to get git log: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19541,7 +19541,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json(detail);
         } catch (error) {
             console.error('Error getting commit detail:', error);
-            res.status(500).json({ error: 'Failed to get commit detail' });
+            res.status(500).json({ error: `Failed to get commit detail: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19558,7 +19558,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ branches });
         } catch (error) {
             console.error('Error getting git branches:', error);
-            res.status(500).json({ error: 'Failed to get git branches' });
+            res.status(500).json({ error: `Failed to get git branches: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19644,7 +19644,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ remotes });
         } catch (error) {
             console.error('Error getting git remotes:', error);
-            res.status(500).json({ error: 'Failed to get git remotes' });
+            res.status(500).json({ error: `Failed to get git remotes: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -19718,7 +19718,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             res.json({ stashes });
         } catch (error) {
             console.error('Error getting stashes:', error);
-            res.status(500).json({ error: 'Failed to get stashes' });
+            res.status(500).json({ error: `Failed to get stashes: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20563,7 +20563,7 @@ ${result.logs}
             res.json({ sessionId, workspaceId });
         } catch (error) {
             console.error('Error creating terminal:', error);
-            res.status(500).json({ error: 'Failed to create terminal' });
+            res.status(500).json({ error: `Failed to create terminal: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20579,7 +20579,7 @@ ${result.logs}
             res.json({ success: true });
         } catch (error) {
             console.error('Error killing terminal:', error);
-            res.status(500).json({ error: 'Failed to kill terminal' });
+            res.status(500).json({ error: `Failed to kill terminal: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20596,7 +20596,7 @@ ${result.logs}
             res.json({ sessions });
         } catch (error) {
             console.error('Error getting terminal sessions:', error);
-            res.status(500).json({ error: 'Failed to get terminal sessions' });
+            res.status(500).json({ error: `Failed to get terminal sessions: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20627,7 +20627,7 @@ ${result.logs}
             });
         } catch (error) {
             console.error('Error fetching MCP marketplace:', error);
-            res.status(500).json({ error: 'Failed to fetch MCP marketplace' });
+            res.status(500).json({ error: `Failed to fetch MCP marketplace: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20638,7 +20638,7 @@ ${result.logs}
             res.json({ servers: status });
         } catch (error) {
             console.error('Error getting MCP client status:', error);
-            res.status(500).json({ error: 'Failed to get MCP client status' });
+            res.status(500).json({ error: `Failed to get MCP client status: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20656,7 +20656,7 @@ ${result.logs}
             res.json({ tools });
         } catch (error) {
             console.error('Error getting MCP client tools:', error);
-            res.status(500).json({ error: 'Failed to get MCP client tools' });
+            res.status(500).json({ error: `Failed to get MCP client tools: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20678,7 +20678,7 @@ ${result.logs}
             res.json({ resources });
         } catch (error) {
             console.error('Error getting MCP client resources:', error);
-            res.status(500).json({ error: 'Failed to get MCP client resources' });
+            res.status(500).json({ error: `Failed to get MCP client resources: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20689,7 +20689,7 @@ ${result.logs}
             res.json({ resources });
         } catch (error) {
             console.error('Error getting MCP server resources:', error);
-            res.status(500).json({ error: 'Failed to get MCP server resources' });
+            res.status(500).json({ error: `Failed to get MCP server resources: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20710,7 +20710,7 @@ ${result.logs}
             res.json({ templates });
         } catch (error) {
             console.error('Error getting MCP resource templates:', error);
-            res.status(500).json({ error: 'Failed to get MCP resource templates' });
+            res.status(500).json({ error: `Failed to get MCP resource templates: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20771,7 +20771,7 @@ ${result.logs}
             res.json({ success: true, servers: status });
         } catch (error) {
             console.error('Error refreshing MCP client:', error);
-            res.status(500).json({ error: 'Failed to refresh MCP client' });
+            res.status(500).json({ error: `Failed to refresh MCP client: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20788,7 +20788,7 @@ ${result.logs}
             }
         } catch (error) {
             console.error('Error reconnecting MCP server:', error);
-            res.status(500).json({ error: 'Failed to reconnect MCP server' });
+            res.status(500).json({ error: `Failed to reconnect MCP server: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20981,7 +20981,7 @@ ${result.logs}
             res.json(status);
         } catch (error) {
             console.error('[MCP OAuth] Error getting status:', error);
-            res.status(500).json({ error: 'Failed to get OAuth status' });
+            res.status(500).json({ error: `Failed to get OAuth status: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -20992,7 +20992,7 @@ ${result.logs}
             res.json({ success: true });
         } catch (error) {
             console.error('[MCP OAuth] Error revoking OAuth:', error);
-            res.status(500).json({ error: 'Failed to revoke OAuth' });
+            res.status(500).json({ error: `Failed to revoke OAuth: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21007,7 +21007,7 @@ ${result.logs}
             res.json({ skills });
         } catch (error) {
             console.error('Error getting skills:', error);
-            res.status(500).json({ error: 'Failed to get skills' });
+            res.status(500).json({ error: `Failed to get skills: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21022,7 +21022,7 @@ ${result.logs}
             res.json(skill);
         } catch (error) {
             console.error('Error getting skill:', error);
-            res.status(500).json({ error: 'Failed to get skill' });
+            res.status(500).json({ error: `Failed to get skill: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21052,7 +21052,7 @@ ${result.logs}
             res.json(skill);
         } catch (error) {
             console.error('Error updating skill:', error);
-            res.status(500).json({ error: 'Failed to update skill' });
+            res.status(500).json({ error: `Failed to update skill: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21072,7 +21072,7 @@ ${result.logs}
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting skill:', error);
-            res.status(500).json({ error: 'Failed to delete skill' });
+            res.status(500).json({ error: `Failed to delete skill: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21089,7 +21089,7 @@ ${result.logs}
             res.json({ skills });
         } catch (error) {
             console.error('Error refreshing skills:', error);
-            res.status(500).json({ error: 'Failed to refresh skills' });
+            res.status(500).json({ error: `Failed to refresh skills: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21101,7 +21101,7 @@ ${result.logs}
             res.json({ personalPath });
         } catch (error) {
             console.error('Error getting skills path:', error);
-            res.status(500).json({ error: 'Failed to get skills path' });
+            res.status(500).json({ error: `Failed to get skills path: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21115,7 +21115,7 @@ ${result.logs}
             res.json(plugins);
         } catch (error) {
             console.error('Error getting plugins:', error);
-            res.status(500).json({ error: 'Failed to get plugins' });
+            res.status(500).json({ error: `Failed to get plugins: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21130,7 +21130,7 @@ ${result.logs}
             res.json(plugin);
         } catch (error) {
             console.error('Error getting plugin:', error);
-            res.status(500).json({ error: 'Failed to get plugin' });
+            res.status(500).json({ error: `Failed to get plugin: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21178,7 +21178,7 @@ ${result.logs}
             res.status(204).send();
         } catch (error) {
             console.error('Error uninstalling plugin:', error);
-            res.status(500).json({ error: 'Failed to uninstall plugin' });
+            res.status(500).json({ error: `Failed to uninstall plugin: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21203,7 +21203,7 @@ ${result.logs}
             res.json(plugin);
         } catch (error) {
             console.error('Error enabling plugin:', error);
-            res.status(500).json({ error: 'Failed to enable plugin' });
+            res.status(500).json({ error: `Failed to enable plugin: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21228,7 +21228,7 @@ ${result.logs}
             res.json(plugin);
         } catch (error) {
             console.error('Error disabling plugin:', error);
-            res.status(500).json({ error: 'Failed to disable plugin' });
+            res.status(500).json({ error: `Failed to disable plugin: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21245,7 +21245,7 @@ ${result.logs}
             res.json(settings);
         } catch (error) {
             console.error('Error getting plugin settings:', error);
-            res.status(500).json({ error: 'Failed to get plugin settings' });
+            res.status(500).json({ error: `Failed to get plugin settings: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21269,7 +21269,7 @@ ${result.logs}
             res.json(plugin?.settings);
         } catch (error) {
             console.error('Error updating plugin settings:', error);
-            res.status(500).json({ error: 'Failed to update plugin settings' });
+            res.status(500).json({ error: `Failed to update plugin settings: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21286,7 +21286,7 @@ ${result.logs}
             res.json(plugin.permissions);
         } catch (error) {
             console.error('Error getting plugin permissions:', error);
-            res.status(500).json({ error: 'Failed to get plugin permissions' });
+            res.status(500).json({ error: `Failed to get plugin permissions: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21323,7 +21323,7 @@ ${result.logs}
             res.json(plugin?.permissions);
         } catch (error) {
             console.error('Error updating plugin permissions:', error);
-            res.status(500).json({ error: 'Failed to update plugin permissions' });
+            res.status(500).json({ error: `Failed to update plugin permissions: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21340,7 +21340,7 @@ ${result.logs}
             res.json({ plugins });
         } catch (error) {
             console.error('Error refreshing plugins:', error);
-            res.status(500).json({ error: 'Failed to refresh plugins' });
+            res.status(500).json({ error: `Failed to refresh plugins: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21353,7 +21353,7 @@ ${result.logs}
             res.json({ updates });
         } catch (error) {
             console.error('Error checking plugin updates:', error);
-            res.status(500).json({ error: 'Failed to check for plugin updates' });
+            res.status(500).json({ error: `Failed to check for plugin updates: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21378,7 +21378,7 @@ ${result.logs}
             res.json({ globalPath });
         } catch (error) {
             console.error('Error getting plugins path:', error);
-            res.status(500).json({ error: 'Failed to get plugins path' });
+            res.status(500).json({ error: `Failed to get plugins path: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21392,7 +21392,7 @@ ${result.logs}
             res.json({ themes, darkThemes, lightThemes, currentThemeId });
         } catch (error) {
             console.error('Error getting plugin themes:', error);
-            res.status(500).json({ error: 'Failed to get plugin themes' });
+            res.status(500).json({ error: `Failed to get plugin themes: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21407,7 +21407,7 @@ ${result.logs}
             res.json(theme);
         } catch (error) {
             console.error('Error getting plugin theme:', error);
-            res.status(500).json({ error: 'Failed to get plugin theme' });
+            res.status(500).json({ error: `Failed to get plugin theme: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21425,7 +21425,7 @@ ${result.logs}
             res.json({ success: true, themeId: id });
         } catch (error) {
             console.error('Error applying plugin theme:', error);
-            res.status(500).json({ error: 'Failed to apply plugin theme' });
+            res.status(500).json({ error: `Failed to apply plugin theme: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21438,7 +21438,7 @@ ${result.logs}
             res.json({ success: true });
         } catch (error) {
             console.error('Error clearing plugin theme:', error);
-            res.status(500).json({ error: 'Failed to clear plugin theme' });
+            res.status(500).json({ error: `Failed to clear plugin theme: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21464,7 +21464,7 @@ ${result.logs}
             res.json({ config, configPath });
         } catch (error) {
             console.error('Error getting hooks config:', error);
-            res.status(500).json({ error: 'Failed to get hooks config' });
+            res.status(500).json({ error: `Failed to get hooks config: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21475,7 +21475,7 @@ ${result.logs}
             res.json({ config: hooksManager.getConfig() });
         } catch (error) {
             console.error('Error updating hooks config:', error);
-            res.status(500).json({ error: 'Failed to update hooks config' });
+            res.status(500).json({ error: `Failed to update hooks config: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21483,7 +21483,7 @@ ${result.logs}
         try {
             res.json({ path: hooksManager.getConfigPath() });
         } catch (error) {
-            res.status(500).json({ error: 'Failed to get hooks path' });
+            res.status(500).json({ error: `Failed to get hooks path: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21493,7 +21493,7 @@ ${result.logs}
             res.json({ config: hooksManager.getConfig() });
         } catch (error) {
             console.error('Error reloading hooks:', error);
-            res.status(500).json({ error: 'Failed to reload hooks' });
+            res.status(500).json({ error: `Failed to reload hooks: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21874,7 +21874,7 @@ ${result.logs}
             });
         } catch (error) {
             console.error('Error getting whisper models:', error);
-            res.status(500).json({ error: 'Failed to get whisper models' });
+            res.status(500).json({ error: `Failed to get whisper models: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -21935,7 +21935,7 @@ ${result.logs}
             res.json({ success: true, message: 'Download started' });
         } catch (error) {
             console.error('Error starting whisper model download:', error);
-            res.status(500).json({ error: 'Failed to start download' });
+            res.status(500).json({ error: `Failed to start download: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -22059,7 +22059,7 @@ ${result.logs}
             }
         } catch (error) {
             console.error('Error deleting whisper model:', error);
-            res.status(500).json({ error: 'Failed to delete model' });
+            res.status(500).json({ error: `Failed to delete model: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -22482,7 +22482,7 @@ ${result.logs}
         } catch (error) {
             console.error('Error exporting data:', error);
             if (!res.headersSent) {
-                res.status(500).json({ error: 'Failed to export data' });
+                res.status(500).json({ error: `Failed to export data: ${error instanceof Error ? error.message : String(error)}` });
             }
         }
     }
@@ -22823,7 +22823,7 @@ ${result.logs}
             });
         } catch (error) {
             console.error('Error importing data:', error);
-            res.status(500).json({ error: 'Failed to import data' });
+            res.status(500).json({ error: `Failed to import data: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -23173,7 +23173,7 @@ ${result.logs}
             res.json(result);
         } catch (error) {
             console.error('Error getting usage stats:', error);
-            res.status(500).json({ error: 'Failed to get usage statistics' });
+            res.status(500).json({ error: `Failed to get usage statistics: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -23205,7 +23205,7 @@ ${result.logs}
             });
         } catch (error) {
             console.error('Error getting usage migration status:', error);
-            res.status(500).json({ error: 'Failed to get migration status' });
+            res.status(500).json({ error: `Failed to get migration status: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
@@ -23225,7 +23225,7 @@ ${result.logs}
             res.json({ success: true, message: 'Migration started' });
         } catch (error) {
             console.error('Error starting usage migration:', error);
-            res.status(500).json({ error: 'Failed to start migration' });
+            res.status(500).json({ error: `Failed to start migration: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
