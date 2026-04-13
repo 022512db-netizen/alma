@@ -490,6 +490,7 @@ export const providers = sqliteTable('providers', {
             'kimi-coding-plan',
             'cloudflare-ai-gateway',
             'ollama',
+            'volcengine',
         ],
     }).notNull(),
     models: text('models', { mode: 'json' }).$type<string[]>().notNull(), // Enabled model IDs (references availableModels)

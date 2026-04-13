@@ -116,6 +116,7 @@ export interface BroadcastMessage {
         | 'generation_error'
         | 'error'
         | 'generation_completed'
+        | 'image_generating'
         | 'tool_analysis_progress'
         | 'skill_analysis_progress'
         | 'memory_retrieval_progress'

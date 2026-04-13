@@ -66,6 +66,10 @@
             "affiliateLinkText": "このリンク",
             "affiliateNoteAfter": "から登録していただくと、Almaの継続的な開発を支援できます。ご協力ありがとうございます！"
         },
+        "volcengine": {
+            "name": "Volcengine",
+            "description": "Volcengine Ark（Doubao）モデル、チャットと画像生成に対応"
+        },
         "moonshot": {
             "name": "Moonshot",
             "description": "Moonshot AI（Kimi）モデル、長文コンテキスト対応",

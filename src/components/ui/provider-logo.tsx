@@ -10,6 +10,7 @@ import DeepSeekMono from '@lobehub/icons/es/DeepSeek/components/Mono';
 import GithubCopilotMono from '@lobehub/icons/es/GithubCopilot/components/Mono';
 import AzureAIMono from '@lobehub/icons/es/AzureAI/components/Mono';
 import MoonshotMono from '@lobehub/icons/es/Moonshot/components/Mono';
+import VolcengineMono from '@lobehub/icons/es/Volcengine/components/Mono';
 import OllamaMono from '@lobehub/icons/es/Ollama/components/Mono';
 import type { ProviderConfig } from '@/services';
 
@@ -62,6 +63,8 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
             return <AzureAIMono className={iconClassName} />;
         case 'moonshot':
             return <MoonshotMono className={iconClassName} />;
+        case 'volcengine':
+            return <VolcengineMono className={iconClassName} />;
         case 'ollama':
             return <OllamaMono className={iconClassName} />;
         case 'acp':

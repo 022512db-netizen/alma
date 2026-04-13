@@ -224,6 +224,16 @@ export async function getAIModel(provider: Provider, modelId: string) {
             });
             return ollama(modelId);
         }
+        case 'volcengine': {
+            const volcengineBaseURL = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
+            const volcengine = createOpenAICompatible({
+                name: 'volcengine',
+                apiKey: provider.apiKey,
+                baseURL: volcengineBaseURL,
+                fetch: openaiNetworkFetch,
+            });
+            return volcengine(modelId);
+        }
         case 'custom': {
             let customHeadersObj: Record<string, string> | undefined;
             if (provider.customHeaders) {

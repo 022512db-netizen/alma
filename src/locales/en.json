@@ -66,6 +66,10 @@
             "affiliateLinkText": "this link",
             "affiliateNoteAfter": " helps support Alma's continued development. Thank you!"
         },
+        "volcengine": {
+            "name": "Volcengine",
+            "description": "Volcengine Ark (Doubao) models with chat and image generation support"
+        },
         "moonshot": {
             "name": "Moonshot",
             "description": "Moonshot AI (Kimi) models with long context support",

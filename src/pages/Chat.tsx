@@ -327,6 +327,8 @@ export function Chat({
     const [skillExtractionByMessageId, setSkillExtractionByMessageId] = useState<
         Map<string, { stage: SkillExtractionStage; message: string; extractedSkill?: ExtractedSkillInfo }>
     >(new Map());
+    // Image generation placeholder state
+    const [isImageGenerating, setIsImageGenerating] = useState(false);
     // Context compaction state
     const [isCompacting, setIsCompacting] = useState(false);
     const [compactionInfo, setCompactionInfo] = useState<{ compactedCount: number; savedTokens: number } | null>(null);
@@ -1437,8 +1439,14 @@ export function Chat({
                     setSkillAnalysisMessage(null);
                     setMemoryRetrievalStage(null);
                     setMemoryRetrievalMessage(null);
+                    // Clear retryingMessageId when generation completes.
+                    // For streaming chat, the message tree branch mechanism normally removes
+                    // the retried message, triggering the useEffect clear. But for non-streaming
+                    // flows (e.g., image generation), the message stays in the active path,
+                    // so we must clear it here to avoid permanently hiding the new response.
+                    setRetryingMessageId(null);
+                    setIsImageGenerating(false);
                 }
-                // Don't clear retryingMessageId here - let it clear when message is no longer in the list
             } else if (message.type === 'generation_error' || message.type === 'error') {
                 const errorData = message.data as { threadId?: string; error: string };
                 // Always update threadStates for any thread's generation error
@@ -1450,8 +1458,9 @@ export function Chat({
                 console.error('Generation error:', errorText);
                 setGenerationError(errorText);
                 handleIsLoadingChange(false);
-                // Don't clear retryingMessageId here - let the useEffect handle it when the message
-                // is replaced. This prevents the old message from flickering back during retry errors.
+                // Clear retryingMessageId on error to avoid hiding all messages permanently
+                setRetryingMessageId(null);
+                setIsImageGenerating(false);
                 // Clear tool analysis, skill analysis and memory retrieval state on error
                 setToolAnalysisStage(null);
                 setToolAnalysisMessage(null);
@@ -1462,6 +1471,11 @@ export function Chat({
                 setMemoryRetrievalStage(null);
                 setMemoryRetrievalMessage(null);
                 setRetrievedMemories([]);
+            } else if (message.type === 'image_generating') {
+                const imgData = message.data as { threadId: string };
+                if (imgData.threadId === threadId) {
+                    setIsImageGenerating(true);
+                }
             } else if (message.type === 'tool_analysis_progress') {
                 const progressData = message.data as ToolAnalysisProgressData;
                 if (progressData.threadId !== threadId) return;
@@ -2344,19 +2358,76 @@ export function Chat({
                                 (retryingMessageId || visibleMessages[visibleMessages.length - 1].message.role === 'user')) ||
                             isCompacting ||
                             compactionInfo ? (
-                                <TypingIndicator
-                                    toolAnalysisStage={toolAnalysisStage}
-                                    toolAnalysisMessage={toolAnalysisMessage}
-                                    selectedTools={toolAnalysisSelectedTools}
-                                    skillAnalysisStage={skillAnalysisStage}
-                                    skillAnalysisMessage={skillAnalysisMessage}
-                                    selectedSkills={skillAnalysisSelectedSkills}
-                                    memoryRetrievalStage={memoryRetrievalStage}
-                                    memoryRetrievalMessage={memoryRetrievalMessage}
-                                    retrievedMemories={retrievedMemories}
-                                    isCompacting={isCompacting}
-                                    compactionInfo={compactionInfo}
-                                />
+                                <>
+                                    {isImageGenerating && (
+                                        <div className="flex items-start justify-start">
+                                            <div className="px-4 py-2">
+                                                <div className="relative w-[280px] h-[280px] rounded-2xl overflow-hidden border border-border/40 bg-gradient-to-br from-muted/40 to-muted/20">
+                                                    <div
+                                                        className="absolute inset-0"
+                                                        style={{
+                                                            background:
+                                                                'linear-gradient(135deg, transparent 30%, hsl(var(--primary) / 0.07) 50%, transparent 70%)',
+                                                            backgroundSize: '400% 400%',
+                                                            animation: 'img-gen-shimmer 2.5s ease-in-out infinite',
+                                                        }}
+                                                    />
+                                                    <div
+                                                        className="absolute inset-0 flex items-center justify-center"
+                                                        style={{ animation: 'img-gen-breathe 2.8s ease-in-out infinite' }}
+                                                    >
+                                                        <div className="flex flex-col items-center gap-3 text-muted-foreground/50">
+                                                            <svg
+                                                                className="w-7 h-7"
+                                                                style={{ animation: 'img-gen-icon 2.8s ease-in-out infinite' }}
+                                                                viewBox="0 0 24 24"
+                                                                fill="none"
+                                                                stroke="currentColor"
+                                                                strokeWidth="1.5"
+                                                                strokeLinecap="round"
+                                                                strokeLinejoin="round"
+                                                            >
+                                                                <path d="M18.37 2.63 14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z" />
+                                                                <path d="M9 8c-2 3-4 3.5-7 4l8 10c2-1 6-5 6-7" />
+                                                                <path d="M14.5 17.5 4.5 15" />
+                                                            </svg>
+                                                            <span className="text-xs font-medium tracking-wide">Generating image...</span>
+                                                        </div>
+                                                    </div>
+                                                    <style>{`
+                                                        @keyframes img-gen-shimmer {
+                                                            0% { background-position: 200% 200%; }
+                                                            100% { background-position: -200% -200%; }
+                                                        }
+                                                        @keyframes img-gen-breathe {
+                                                            0%, 100% { opacity: 0.5; }
+                                                            50% { opacity: 1; }
+                                                        }
+                                                        @keyframes img-gen-icon {
+                                                            0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.5; }
+                                                            50% { transform: scale(1.1) rotate(3deg); opacity: 1; }
+                                                        }
+                                                    `}</style>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                    {!isImageGenerating && (
+                                        <TypingIndicator
+                                            toolAnalysisStage={toolAnalysisStage}
+                                            toolAnalysisMessage={toolAnalysisMessage}
+                                            selectedTools={toolAnalysisSelectedTools}
+                                            skillAnalysisStage={skillAnalysisStage}
+                                            skillAnalysisMessage={skillAnalysisMessage}
+                                            selectedSkills={skillAnalysisSelectedSkills}
+                                            memoryRetrievalStage={memoryRetrievalStage}
+                                            memoryRetrievalMessage={memoryRetrievalMessage}
+                                            retrievedMemories={retrievedMemories}
+                                            isCompacting={isCompacting}
+                                            compactionInfo={compactionInfo}
+                                        />
+                                    )}
+                                </>
                             ) : null}
                         </>
                     }

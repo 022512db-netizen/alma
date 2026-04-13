@@ -456,6 +456,14 @@ const PREDEFINED_PROVIDERS = [
         isACP: true,
     },
     {
+        id: 'volcengine',
+        name: 'Volcengine',
+        type: 'volcengine' as const,
+        descriptionKey: 'providers.volcengine.description',
+        baseURL: 'https://ark.cn-beijing.volces.com/api/v3',
+        models: [],
+    },
+    {
         id: 'ollama',
         name: 'Ollama',
         type: 'ollama' as const,
@@ -492,6 +500,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     'zai-coding-plan': { url: 'https://z.ai/manage-apikey/apikey-list', label: 'Z.AI API Keys' },
     'kimi-coding-plan': { url: 'https://www.kimi.com/code/console', label: 'Kimi Coding Plan Console' },
     'cloudflare-ai-gateway': { url: 'https://dash.cloudflare.com/?to=/:account/ai/ai-gateway/general', label: 'Cloudflare AI Gateway' },
+    volcengine: { url: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey', label: 'Volcengine Ark Console' },
 };
 
 // Virtualized models list component for better performance
@@ -682,6 +691,7 @@ const OPENAI_COMPATIBLE_PROVIDER_TYPES = [
     'deepseek',
     'azure',
     'moonshot',
+    'volcengine',
     'zai-coding-plan',
     'custom',
     'cloudflare-ai-gateway',
@@ -987,6 +997,7 @@ export function NewProvidersSettings() {
                         'openai',
                         'deepseek',
                         'azure',
+                        'volcengine',
                         'zai-coding-plan',
                         'kimi-coding-plan',
                         'custom',
@@ -999,7 +1010,10 @@ export function NewProvidersSettings() {
     );
     // Providers that support OpenAI-compatible API (can be used as API source for Codex ACP)
     const openaiCompatibleProviders = useMemo(
-        () => providers.filter(p => ['openai', 'openrouter', 'aihubmix', 'deepseek', 'azure', 'moonshot', 'custom'].includes(p.type) && p.enabled && p.apiKey),
+        () =>
+            providers.filter(
+                p => ['openai', 'openrouter', 'aihubmix', 'deepseek', 'azure', 'moonshot', 'volcengine', 'custom'].includes(p.type) && p.enabled && p.apiKey
+            ),
         [providers]
     );
 
@@ -1281,6 +1295,8 @@ export function NewProvidersSettings() {
     }, [sidebarProviders]);
 
     const handleProviderToggle = async (providerId: string, enabled: boolean) => {
+        // Optimistically update local state so UI reflects the change immediately
+        setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, enabled } : p)));
         try {
             await apiClient.updateProvider(providerId, { enabled });
             // Track built-in provider activation
@@ -1295,6 +1311,8 @@ export function NewProvidersSettings() {
             }
         } catch (error) {
             console.error('Failed to toggle provider:', error);
+            // Revert optimistic update on failure
+            setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, enabled: !enabled } : p)));
         }
     };
 
@@ -1649,6 +1667,7 @@ export function NewProvidersSettings() {
             | 'copilot'
             | 'azure'
             | 'moonshot'
+            | 'volcengine'
             | 'custom'
             | 'acp'
             | 'claude-subscription'

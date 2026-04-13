@@ -23,6 +23,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'kimi-coding-plan',
     'cloudflare-ai-gateway',
     'ollama',
+    'volcengine',
 ] as const;
 
 export type DatabaseProviderType = (typeof DATABASE_PROVIDER_TYPES)[number];
@@ -37,7 +38,18 @@ export type ProviderType = (typeof PROVIDER_TYPES)[number];
 /**
  * Provider types that support embedding models.
  */
-export const EMBEDDING_CAPABLE_PROVIDER_TYPES = ['openai', 'google', 'aihubmix', 'openrouter', 'deepseek', 'azure', 'moonshot', 'custom', 'ollama'] as const;
+export const EMBEDDING_CAPABLE_PROVIDER_TYPES = [
+    'openai',
+    'google',
+    'aihubmix',
+    'openrouter',
+    'deepseek',
+    'azure',
+    'moonshot',
+    'volcengine',
+    'custom',
+    'ollama',
+] as const;
 
 export type EmbeddingCapableProviderType = (typeof EMBEDDING_CAPABLE_PROVIDER_TYPES)[number];
 
@@ -67,6 +79,7 @@ export function getEmbeddingSdkType(type: string): 'openai' | 'google' | 'custom
         type === 'deepseek' ||
         type === 'azure' ||
         type === 'moonshot' ||
+        type === 'volcengine' ||
         type === 'ollama'
     ) {
         return 'openai';

@@ -75,6 +75,8 @@ class ProviderSyncClient {
         if (this.reconnectTimeout) return;
 
         this.reconnectTimeout = setTimeout(() => {
+            // Clear the timeout ref so reconnection can be rescheduled if this attempt fails
+            this.reconnectTimeout = null;
             console.log('Attempting to reconnect provider sync WebSocket...');
             this.connectProviderSync();
         }, 3000);

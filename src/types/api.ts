@@ -103,6 +103,7 @@ export interface ProviderConfig {
         | 'kimi-coding-plan'
         | 'cloudflare-ai-gateway'
         | 'ollama'
+        | 'volcengine'
         | 'plugin';
     apiKey: string;
     baseURL?: string | null;

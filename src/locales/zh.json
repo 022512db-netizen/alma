@@ -66,6 +66,10 @@
             "affiliateLinkText": "此链接",
             "affiliateNoteAfter": "注册可以帮助 Alma 获得一点收益以持续开发，感谢您的支持！"
         },
+        "volcengine": {
+            "name": "火山引擎",
+            "description": "火山引擎方舟（豆包）模型，支持对话和图片生成"
+        },
         "moonshot": {
             "name": "Moonshot",
             "description": "月之暗面 (Kimi) 模型，支持超长上下文",

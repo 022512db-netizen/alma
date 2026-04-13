@@ -5326,6 +5326,37 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'volcengine': {
+                    const volcengineBaseURL = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
+                    const volcengineResponse = await networkFetch(`${volcengineBaseURL}/models`, {
+                        headers: {
+                            Authorization: `Bearer ${provider.apiKey}`,
+                            'Content-Type': 'application/json',
+                        },
+                    });
+
+                    if (volcengineResponse.ok) {
+                        const data = await volcengineResponse.json();
+                        const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                        modelsWithCapabilities = await Promise.all(
+                            modelIds.map(async (id: string) => {
+                                const capabilities = await getModelCapabilitiesForApi(id, 'volcengine');
+                                // Auto-detect image generation models by name
+                                if (id.toLowerCase().includes('seedream')) {
+                                    capabilities.imageOutput = true;
+                                }
+                                return { id, name: id, capabilities };
+                            })
+                        );
+                    } else {
+                        const errorText = await volcengineResponse.text().catch(() => volcengineResponse.statusText);
+                        return res.status(volcengineResponse.status).json({
+                            error: `Failed to fetch models: ${volcengineResponse.status} ${volcengineResponse.statusText}`,
+                            details: errorText,
+                        });
+                    }
+                    break;
+                }
                 case 'zai-coding-plan': {
                     try {
                         // Coding Plan uses dedicated coding endpoint: https://api.z.ai/api/coding/paas/v4
@@ -5669,6 +5700,14 @@ export class APIServer {
                                         };
                                         break;
                                     }
+                                    case 'volcengine': {
+                                        const volcengineBaseURL = linkedProvider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
+                                        modelsApiURL = `${volcengineBaseURL}/models`;
+                                        headers = {
+                                            Authorization: `Bearer ${linkedProvider.apiKey}`,
+                                        };
+                                        break;
+                                    }
                                     case 'kimi-coding-plan':
                                         // Kimi Coding Plan uses Anthropic-compatible models endpoint
                                         modelsApiURL = (linkedProvider.baseURL || 'https://api.kimi.com/coding/v1') + '/models';
@@ -5778,6 +5817,9 @@ export class APIServer {
                                         break;
                                     case 'moonshot':
                                         openaiBaseURL = linkedProvider.baseURL || 'https://api.moonshot.cn/v1';
+                                        break;
+                                    case 'volcengine':
+                                        openaiBaseURL = linkedProvider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
                                         break;
                                     case 'custom':
                                         openaiBaseURL = linkedProvider.baseURL || '';
@@ -6007,6 +6049,8 @@ export class APIServer {
                     return {
                         id: m.id,
                         name: m.name,
+                        // Store auto-detected capabilities from fetch (e.g., imageOutput for seedream models)
+                        capabilities: m.capabilities,
                         // Preserve user-customized capability overrides (e.g., embedding: true)
                         capabilityOverrides: existing?.capabilityOverrides,
                         // Preserve providerOptions if set by user
@@ -6273,6 +6317,17 @@ export class APIServer {
                     fetch: openaiNetworkFetch,
                 });
                 model = moonshot(modelId);
+                break;
+            }
+            case 'volcengine': {
+                const volcengineBaseURL = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
+                const volcengine = createOpenAICompatible({
+                    name: 'volcengine',
+                    apiKey: provider.apiKey,
+                    baseURL: volcengineBaseURL,
+                    fetch: openaiNetworkFetch,
+                });
+                model = volcengine(modelId);
                 break;
             }
             case 'copilot': {
@@ -6604,6 +6659,7 @@ export class APIServer {
                                 case 'openai':
                                 case 'deepseek':
                                 case 'azure':
+                                case 'volcengine':
                                 case 'zai-coding-plan':
                                 case 'custom':
                                     // OpenAI-compatible providers: use local Anthropic API proxy
@@ -6615,7 +6671,9 @@ export class APIServer {
                             }
 
                             // Determine if we need model mapping and if using OpenAI-compatible proxy
-                            const isOpenAICompatible = ['openai', 'deepseek', 'azure', 'custom', 'aihubmix', 'zai-coding-plan'].includes(linkedProvider.type);
+                            const isOpenAICompatible = ['openai', 'deepseek', 'azure', 'custom', 'aihubmix', 'volcengine', 'zai-coding-plan'].includes(
+                                linkedProvider.type
+                            );
                             const needsModelMapping = linkedProvider.type !== 'anthropic' && linkedProvider.type !== 'kimi-coding-plan';
                             const modelMapping = provider.acpModelMapping;
 
@@ -6672,6 +6730,9 @@ export class APIServer {
                                     break;
                                 case 'moonshot':
                                     baseURL = linkedProvider.baseURL || 'https://api.moonshot.cn/v1';
+                                    break;
+                                case 'volcengine':
+                                    baseURL = linkedProvider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
                                     break;
                                 case 'copilot':
                                     baseURL = linkedProvider.baseURL || 'https://api.githubcopilot.com';
@@ -7485,6 +7546,9 @@ export class APIServer {
                 case 'moonshot':
                     baseUrl = provider.baseURL || 'https://api.moonshot.cn/v1';
                     break;
+                case 'volcengine':
+                    baseUrl = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
+                    break;
                 case 'copilot':
                     baseUrl = provider.baseURL || 'https://api.githubcopilot.com';
                     break;
@@ -7638,6 +7702,9 @@ export class APIServer {
                     break;
                 case 'moonshot':
                     baseUrl = provider.baseURL || 'https://api.moonshot.cn/v1';
+                    break;
+                case 'volcengine':
+                    baseUrl = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
                     break;
                 case 'zai-coding-plan':
                     baseUrl = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
@@ -14000,15 +14067,38 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         modelSupportsReasoning = await supportsReasoning(modelId, 'google');
                     }
                 } else {
-                    modelSupportsImageOutput = await supportsImageOutput(modelId, providerTypeForCapabilities);
-                    modelSupportsReasoning = await supportsReasoning(modelId, providerTypeForCapabilities);
+                    // First check user capability overrides stored in the provider's availableModels
+                    // This is important for models not in models.dev (e.g., Volcengine seedream image models)
+                    if (provider) {
+                        const storedModel = provider.availableModels?.find((m: any) => m.id === modelId);
+                        // Check capabilityOverrides first (user-set), then capabilities (auto-detected from fetch)
+                        const overrides = storedModel?.capabilityOverrides;
+                        const caps = storedModel?.capabilities;
+                        if (overrides?.imageOutput !== undefined) {
+                            modelSupportsImageOutput = overrides.imageOutput;
+                        } else if (caps?.imageOutput !== undefined) {
+                            modelSupportsImageOutput = caps.imageOutput;
+                        }
+                        if (overrides?.reasoning !== undefined) {
+                            modelSupportsReasoning = overrides.reasoning;
+                        } else if (caps?.reasoning !== undefined) {
+                            modelSupportsReasoning = caps.reasoning;
+                        }
+                    }
+                    // Fall back to global capability detection (models.dev) if no overrides
+                    if (!modelSupportsImageOutput) {
+                        modelSupportsImageOutput = await supportsImageOutput(modelId, providerTypeForCapabilities);
+                    }
+                    if (!modelSupportsReasoning) {
+                        modelSupportsReasoning = await supportsReasoning(modelId, providerTypeForCapabilities);
+                    }
                 }
 
                 // For custom providers with imageOutput capability, use generateImage API
                 // This handles dedicated image generation models like xAI grok-imagine-image that require
                 // /v1/images/generations endpoint instead of /v1/chat/completions
-                if (modelSupportsImageOutput && provider?.type === 'custom' && provider.baseURL) {
-                    return await this.handleImageGenerationRequest(threadId, modelId, provider, messagesWithMemory, savedUserMessageId, opts);
+                if (modelSupportsImageOutput && (provider?.type === 'custom' || provider?.type === 'volcengine') && provider.baseURL) {
+                    return await this.handleImageGenerationRequest(threadId, modelId, provider, messagesWithMemory, insertOptions, opts);
                 }
 
                 // Determine effective reasoning effort based on model capability and user preference
@@ -14128,7 +14218,9 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     // (like Volcengine Doubao) to fail with "unknown field prompt_cache_key".
                     // We should only send it to the official OpenAI API or known supported ones.
                     const isCompatibleAPI =
-                        isCustomOpenAIProvider || (provider?.type === 'openai' && provider?.baseURL && !provider.baseURL.includes('api.openai.com'));
+                        isCustomOpenAIProvider ||
+                        provider?.type === 'volcengine' ||
+                        (provider?.type === 'openai' && provider?.baseURL && !provider.baseURL.includes('api.openai.com'));
                     const shouldSendPromptCacheKey = !isCompatibleAPI;
 
                     providerOptions.openai = {
@@ -15244,6 +15336,15 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                     // Detect empty stream (LLM returned no content) - will be handled by outer retry logic
                     if (streamLoopIterationCount === 0 && !abortController.signal.aborted) {
+                        // If we captured a real API error, propagate it instead of the generic LLM_EMPTY_STREAM
+                        if (capturedStreamError) {
+                            const realError = capturedStreamError instanceof Error ? capturedStreamError : new Error(String(capturedStreamError));
+                            console.error(
+                                `[STREAM_ERROR] LLM returned empty stream with captured error for thread: ${threadId}, model: ${model}:`,
+                                realError.message
+                            );
+                            throw realError;
+                        }
                         console.error(`[STREAM_ERROR] LLM returned empty stream for thread: ${threadId}, model: ${model}`);
                         throw new Error('LLM_EMPTY_STREAM');
                     }
@@ -16218,7 +16319,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
     }
 
     /**
-     * Handle image generation request for dedicated image models (e.g., xAI grok-imagine-image)
+     * Handle image generation request for dedicated image models (e.g., xAI grok-imagine-image, Volcengine seedream)
      * These models use /v1/images/generations endpoint instead of chat completions
      */
     private async handleImageGenerationRequest(
@@ -16226,7 +16327,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
         modelId: string,
         provider: Provider,
         messages: UIMessage[],
-        savedUserMessageId: string | undefined,
+        insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean },
         _opts?: {
             sourceClient?: WebSocket;
         }
@@ -16245,27 +16346,112 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 throw new Error('No prompt provided for image generation');
             }
 
-            console.log(`[ImageGeneration] Generating image with model ${modelId}, prompt: "${prompt.substring(0, 100)}..."`);
+            // Extract reference images from the user message as base64 data URLs
+            const referenceImages: string[] = [];
+            if (lastUserMsg?.parts) {
+                for (const part of lastUserMsg.parts) {
+                    if (part.type === 'file' && (part as any).mediaType?.startsWith('image/')) {
+                        const url = (part as any).url as string;
+                        const mediaType = (part as any).mediaType || 'image/png';
+                        if (!url) continue;
+                        if (url.startsWith('data:')) {
+                            // Already a data URL, use directly
+                            referenceImages.push(url);
+                        } else if (url.includes('/api/gallery/cache/')) {
+                            // Local gallery cache file - read directly from disk
+                            const filename = url.split('/api/gallery/cache/')[1];
+                            if (filename) {
+                                const filePath = path.join(this.galleryCacheDir, filename);
+                                if (fs.existsSync(filePath)) {
+                                    const buf = fs.readFileSync(filePath);
+                                    referenceImages.push(`data:${mediaType};base64,${buf.toString('base64')}`);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
-            // Create image model using AI SDK's OpenAI-compatible provider
-            const imageProvider = createOpenAICompatible({
-                name: provider.name,
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL!,
-                fetch: openaiNetworkFetch,
-            });
+            console.log(
+                `[ImageGeneration] Generating image with model ${modelId}, prompt: "${prompt.substring(0, 100)}...", referenceImages: ${referenceImages.length}`
+            );
 
-            // Generate image using AI SDK
-            const { image } = await generateImage({
-                model: imageProvider.imageModel(modelId),
-                prompt,
-            });
+            // Notify frontend that image generation has started (for placeholder animation)
+            this.broadcastThreadSync('image_generating', { threadId, model: modelId });
+
+            let imageDataUrl: string;
+
+            if (provider.type === 'volcengine') {
+                // Volcengine returns image URLs (not b64_json), call API directly
+                const baseURL = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
+
+                // Build request body - include reference images for image-to-image generation
+                const requestBody: Record<string, unknown> = { model: modelId, prompt };
+                if (referenceImages.length === 1) {
+                    // Single reference image: use 'image' parameter (URL or base64 data URL)
+                    requestBody.image = referenceImages[0];
+                } else if (referenceImages.length > 1) {
+                    // Multiple reference images: use 'image_urls' parameter
+                    requestBody.image_urls = referenceImages;
+                }
+
+                const response = await openaiNetworkFetch(`${baseURL}/images/generations`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${provider.apiKey}`,
+                    },
+                    body: JSON.stringify(requestBody),
+                });
+
+                if (!response.ok) {
+                    const errorBody = await response.text().catch(() => response.statusText);
+                    throw new Error(`Volcengine image generation failed: ${response.status} ${errorBody}`);
+                }
+
+                const data = await response.json();
+                const imageItem = data.data?.[0];
+                if (!imageItem) {
+                    throw new Error('No image returned from Volcengine API');
+                }
+
+                if (imageItem.b64_json) {
+                    imageDataUrl = `data:image/png;base64,${imageItem.b64_json}`;
+                } else if (imageItem.url) {
+                    // Download the image from URL and convert to data URL
+                    const imgResponse = await openaiNetworkFetch(imageItem.url);
+                    if (!imgResponse.ok) {
+                        throw new Error(`Failed to download generated image: ${imgResponse.status}`);
+                    }
+                    const imgBuffer = Buffer.from(await imgResponse.arrayBuffer());
+                    const base64 = imgBuffer.toString('base64');
+                    const contentType = imgResponse.headers.get('content-type') || 'image/png';
+                    imageDataUrl = `data:${contentType};base64,${base64}`;
+                } else {
+                    throw new Error('Volcengine API returned no image data (no url or b64_json)');
+                }
+            } else {
+                // For other providers (custom, etc.), use AI SDK's generateImage
+                const imageProvider = createOpenAICompatible({
+                    name: provider.name,
+                    apiKey: provider.apiKey,
+                    baseURL: provider.baseURL!,
+                    fetch: openaiNetworkFetch,
+                });
+
+                const { image } = await generateImage({
+                    model: imageProvider.imageModel(modelId),
+                    prompt,
+                });
+
+                imageDataUrl = `data:image/png;base64,${image.base64}`;
+            }
 
             console.log(`[ImageGeneration] Image generated successfully`);
 
-            // Create assistant message with base64 image
+            // Create assistant message with the generated image
             const uiMessageId = databaseService.generateId();
-            const assistantMessage: UIMessage = {
+            const finalMessage: UIMessage = {
                 id: uiMessageId,
                 role: 'assistant',
                 parts: [
@@ -16273,35 +16459,24 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         type: 'file',
                         filename: `generated-${Date.now()}.png`,
                         mediaType: 'image/png',
-                        url: `data:image/png;base64,${image.base64}`,
+                        url: imageDataUrl,
                     },
                 ],
             };
 
-            // Get parent message for proper tree structure
-            const threadForPath = databaseService.getThreadById(threadId);
-            const meta = (threadForPath?.metadata || {}) as Record<string, unknown>;
-            const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
-
-            // Save and broadcast the generated image message
-            const [savedMsg] = databaseService.addMessage(threadId, assistantMessage, {
-                parentId: savedUserMessageId || (activePath.length > 0 ? activePath[activePath.length - 1] : null),
-                appendToActivePath: true,
-            });
+            // Use the same insertOptions as normal chat flow (handles retry branching correctly)
+            const [savedMsg] = databaseService.addMessage(threadId, finalMessage, insertOptions);
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMsg));
         } catch (error: any) {
             console.error(`[ImageGeneration] Failed to generate image:`, error);
 
-            // Create error message
-            const errorMsg: UIMessage = {
+            // Create error message using the same insertOptions for correct tree positioning
+            const errorContent: UIMessage = {
                 id: databaseService.generateId(),
                 role: 'assistant',
                 parts: [{ type: 'text', text: `Image generation failed: ${error.message}` }],
             };
-
-            const [savedError] = databaseService.addMessage(threadId, errorMsg, {
-                appendToActivePath: true,
-            });
+            const [savedError] = databaseService.addMessage(threadId, errorContent, insertOptions);
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedError));
             this.broadcastThreadSync('generation_error', {
                 threadId,
