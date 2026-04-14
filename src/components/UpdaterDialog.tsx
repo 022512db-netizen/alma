@@ -30,6 +30,9 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                 const info = await window.almaApp.getInfo();
                 setCurrentVersion(info.version);
                 setStatus(info.autoUpdateStatus);
+                if (info.autoUpdateStatus?.status === 'update-downloaded') {
+                    setIsDownloading(false);
+                }
 
                 // Fetch detailed update info if available
                 const updateInfoResult = await window.almaApp.getUpdateInfo();
@@ -226,7 +229,7 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                             {t('updater.downloadNow')}
                         </Button>
                     )}
-                    {isDownloading && (
+                    {isDownloading && !isDownloaded && (
                         <Button size="sm" disabled className="gap-1.5">
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             {t('updater.downloading')}
