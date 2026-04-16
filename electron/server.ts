@@ -140,6 +140,12 @@ import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { CronService } from './services/cronService';
 import { ThreadArchiver } from './services/threadArchiver';
+import { ActivityRecorderService } from './services/activityRecorderService';
+import { ActivityStore } from './services/activityStore';
+import { ActivityAnalyzer } from './services/activityAnalyzer';
+import { ActivityEmbedder } from './services/activityEmbedder';
+import { generateDailySummary, generateWeeklySummary, getCachedDailySummary, getCachedWeeklySummary } from './services/activitySummary';
+import { renderCapabilityHint, renderRichDigest } from './services/activityContext';
 import { pluginHooks } from './plugins/hooks';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
@@ -1720,6 +1726,10 @@ export class APIServer {
     private heartbeatService: HeartbeatService | null = null;
     private cronService: CronService | null = null;
     private threadArchiver: ThreadArchiver | null = null;
+    private activityRecorderService: ActivityRecorderService | null = null;
+    private activityStore: ActivityStore | null = null;
+    private activityAnalyzer: ActivityAnalyzer | null = null;
+    private activityEmbedder: ActivityEmbedder | null = null;
     private galleryCacheDir: string;
     private whisperModelsDir: string;
     private whisperDownloads = new Map<
@@ -3805,6 +3815,242 @@ export class APIServer {
                 lastHeartbeat: this.heartbeatService?.getLastHeartbeatTime() || null,
                 config: this.heartbeatService?.getConfig() || null,
             });
+        });
+
+        // Activity Recorder API
+        this.app.get('/api/activity-recorder/status', (_req, res) => {
+            if (!this.activityRecorderService) {
+                return res.json({ running: false, config: null });
+            }
+            res.json(this.activityRecorderService.getStatus());
+        });
+        this.app.get('/api/activity-recorder/config', (_req, res) => {
+            this.ensureActivityServices();
+            res.json(this.activityRecorderService!.getConfig());
+        });
+        this.app.put('/api/activity-recorder/config', (req, res) => {
+            this.ensureActivityServices();
+            this.activityRecorderService!.updateConfig(req.body);
+            res.json(this.activityRecorderService!.getConfig());
+        });
+        this.app.post('/api/activity-recorder/start', (_req, res) => {
+            this.ensureActivityServices();
+            this.activityRecorderService!.start();
+            this.activityAnalyzer!.start();
+            this.activityEmbedder!.start();
+            res.json(this.activityRecorderService!.getStatus());
+        });
+        this.app.post('/api/activity-recorder/stop', (_req, res) => {
+            this.activityRecorderService?.stop();
+            this.activityAnalyzer?.stop();
+            this.activityEmbedder?.stop();
+            res.json({ running: false });
+        });
+
+        // On-demand rich digest (for the `alma activity digest` CLI + tool use).
+        // Returns plaintext markdown including recent analyzed sessions + OCR excerpts.
+        this.app.get('/api/activity-recorder/digest', (req, res) => {
+            if (!this.activityStore) return res.status(503).json({ error: 'not initialized' });
+            const lookbackMin = parseInt(String(req.query.lookbackMin ?? '120'), 10);
+            const maxAnalyzed = parseInt(String(req.query.maxAnalyzed ?? req.query.maxCrystals ?? '8'), 10);
+            try {
+                const md = renderRichDigest(this.activityStore, {
+                    lookbackMs: Math.max(5, Math.min(1440, lookbackMin)) * 60_000,
+                    maxAnalyzed: Math.max(1, Math.min(50, maxAnalyzed)),
+                });
+                res.type('text/markdown').send(md);
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
+        // Permission status (macOS)
+        this.app.get('/api/activity-recorder/permissions', async (_req, res) => {
+            try {
+                if (process.platform === 'darwin') {
+                    // Lazy import so non-darwin builds don't blow up
+                    const { systemPreferences, shell } = await import('electron');
+                    const screen = systemPreferences.getMediaAccessStatus('screen');
+                    const accessibility = systemPreferences.isTrustedAccessibilityClient(false);
+                    res.json({
+                        platform: 'darwin',
+                        screenRecording: screen, // 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown'
+                        accessibility,
+                        openSettingsCapable: true,
+                        _shell: !!shell,
+                    });
+                    return;
+                }
+                res.json({
+                    platform: process.platform,
+                    screenRecording: 'granted',
+                    accessibility: true,
+                    openSettingsCapable: false,
+                });
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
+        this.app.post('/api/activity-recorder/permissions/open', async (req, res) => {
+            try {
+                const which = String(req.query.which ?? 'screen');
+                if (process.platform === 'darwin') {
+                    const { shell } = await import('electron');
+                    const urls: Record<string, string> = {
+                        screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
+                        accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
+                    };
+                    await shell.openExternal(urls[which] ?? urls.screen);
+                    res.json({ ok: true });
+                    return;
+                }
+                res.json({ ok: false, reason: 'not darwin' });
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
+        // Session listing
+        this.app.get('/api/activity-recorder/sessions', (req, res) => {
+            if (!this.activityStore) return res.json({ sessions: [] });
+            const limit = parseInt(String(req.query.limit ?? '100'), 10);
+            const offset = parseInt(String(req.query.offset ?? '0'), 10);
+            const since = req.query.since ? parseInt(String(req.query.since), 10) : undefined;
+            const until = req.query.until ? parseInt(String(req.query.until), 10) : undefined;
+            const analysisStatus = req.query.analysisStatus as 'pending' | 'skipped' | 'analyzed' | 'failed' | 'not_worth' | undefined;
+            try {
+                const sessions = this.activityStore.listSessions({ limit, offset, since, until, analysisStatus });
+                res.json({ sessions });
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
+        this.app.get('/api/activity-recorder/sessions/:id', (req, res) => {
+            if (!this.activityStore) return res.status(404).json({ error: 'not initialized' });
+            const session = this.activityStore.getSession(req.params.id);
+            if (!session) return res.status(404).json({ error: 'not found' });
+            const events = this.activityStore.listEvents(session.id, 500);
+            const snapshots = this.activityStore.listSnapshots(session.id, 500);
+            const ocr = this.activityStore.listOcrForSession(session.id, 500).map(f => ({
+                id: f.id,
+                snapshotId: f.snapshotId,
+                text: f.text,
+                charCount: f.charCount,
+                createdAt: f.createdAt,
+                hasEmbedding: f.embedding !== null,
+            }));
+            res.json({ session, events, snapshots, ocr });
+        });
+
+        this.app.delete('/api/activity-recorder/sessions/:id', (req, res) => {
+            if (!this.activityStore) return res.status(404).json({ error: 'not initialized' });
+            this.activityStore.deleteSession(req.params.id);
+            res.json({ ok: true });
+        });
+
+        this.app.post('/api/activity-recorder/sessions/:id/analyze', async (req, res) => {
+            this.ensureActivityServices();
+            try {
+                await this.activityAnalyzer!.analyzeSession(req.params.id);
+                res.json(this.activityStore!.getSession(req.params.id));
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
+        // Serve snapshot image bytes
+        this.app.get('/api/activity-recorder/snapshot-file', (req, res) => {
+            const filePath = String(req.query.path ?? '');
+            if (!filePath) return res.status(400).json({ error: 'path required' });
+            try {
+                // Only serve files that belong to the recorder's output dir, not arbitrary paths
+                const cfg = this.activityRecorderService?.getConfig();
+                const allowedRoot = cfg?.outputDir;
+                if (!allowedRoot) return res.status(503).json({ error: 'recorder not configured' });
+                const resolved = path.resolve(filePath);
+                if (!resolved.startsWith(path.resolve(allowedRoot))) {
+                    return res.status(403).json({ error: 'forbidden path' });
+                }
+                if (!fs.existsSync(resolved)) return res.status(404).json({ error: 'not found' });
+                res.sendFile(resolved);
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
+        // Keyword search over OCR text
+        this.app.get('/api/activity-recorder/search/keyword', (req, res) => {
+            if (!this.activityStore) return res.json({ results: [] });
+            const q = String(req.query.q ?? '').trim();
+            const limit = parseInt(String(req.query.limit ?? '50'), 10);
+            if (!q) return res.json({ results: [] });
+            const frames = this.activityStore.searchOcrText(q, limit);
+            res.json({
+                results: frames.map(f => ({
+                    id: f.id,
+                    sessionId: f.sessionId,
+                    snapshotId: f.snapshotId,
+                    text: f.text,
+                    createdAt: f.createdAt,
+                })),
+            });
+        });
+
+        // Semantic search
+        this.app.get('/api/activity-recorder/search/semantic', async (req, res) => {
+            this.ensureActivityServices();
+            const q = String(req.query.q ?? '').trim();
+            const limit = parseInt(String(req.query.limit ?? '20'), 10);
+            if (!q) return res.json({ results: [] });
+            try {
+                const results = await this.activityEmbedder!.search(q, limit);
+                res.json({
+                    results: results.map(r => ({
+                        id: r.frame.id,
+                        sessionId: r.frame.sessionId,
+                        snapshotId: r.frame.snapshotId,
+                        text: r.frame.text,
+                        score: r.score,
+                        createdAt: r.frame.createdAt,
+                    })),
+                });
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
+        // Summaries
+        this.app.get('/api/activity-recorder/summary/daily/:dateKey', (req, res) => {
+            if (!this.activityStore) return res.status(503).json({ error: 'not initialized' });
+            const cached = getCachedDailySummary(this.activityStore, req.params.dateKey);
+            res.json(cached);
+        });
+        this.app.post('/api/activity-recorder/summary/daily/:dateKey', async (req, res) => {
+            this.ensureActivityServices();
+            const withNarrative = req.query.narrative === 'true';
+            try {
+                const summary = await generateDailySummary(this.activityStore!, req.params.dateKey, { withNarrative });
+                res.json(summary);
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+        this.app.get('/api/activity-recorder/summary/weekly/:weekKey', (req, res) => {
+            if (!this.activityStore) return res.status(503).json({ error: 'not initialized' });
+            const cached = getCachedWeeklySummary(this.activityStore, req.params.weekKey);
+            res.json(cached);
+        });
+        this.app.post('/api/activity-recorder/summary/weekly/:endDateKey', async (req, res) => {
+            this.ensureActivityServices();
+            const withNarrative = req.query.narrative === 'true';
+            try {
+                const summary = await generateWeeklySummary(this.activityStore!, req.params.endDateKey, { withNarrative });
+                res.json(summary);
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
         });
 
         // Cron Jobs API
@@ -14397,6 +14643,27 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     }
                 }
 
+                // Activity Recorder: skill-first integration.
+                // When the recorder is enabled we ALWAYS append the same static
+                // capability hint (~300 tokens) to the system prompt so the
+                // assistant knows it can query activity on demand via
+                // `alma activity …` through Bash. The hint is intentionally
+                // static — dynamic digests would bust Anthropic/Gemini prompt
+                // caches every turn and bloat context, so we don't support that.
+                if (this.activityStore) {
+                    try {
+                        const settingsRow = databaseService.getSettings();
+                        const parsedSettings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                        const ar = parsedSettings?.activityRecorder;
+                        // Default on: only skip when the user has explicitly set enabled=false.
+                        if (!(ar && ar.enabled === false)) {
+                            systemPrompt = `${systemPrompt}\n\n${renderCapabilityHint()}`;
+                        }
+                    } catch (err) {
+                        console.error('[ActivityContext] injection failed:', err);
+                    }
+                }
+
                 modelMessages = applyCaching(modelMessages, effectiveProviderType);
 
                 // Build system prompt with cache control providerOptions for supported providers.
@@ -17470,6 +17737,13 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     } catch (e) {
                         console.error('[ThreadArchiver] Init failed:', e);
                     }
+
+                    // Start activity recorder if configured
+                    try {
+                        this.initializeActivityRecorder();
+                    } catch (e) {
+                        console.error('[ActivityRecorder] Init failed:', e);
+                    }
                 });
             });
 
@@ -17639,11 +17913,18 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
             this.feishuBridge = null;
         }
 
-        // Stop heartbeat and cron services
+        // Stop heartbeat, cron, and activity recorder services
         this.heartbeatService?.stop();
         this.heartbeatService = null;
         this.cronService?.stop();
         this.cronService = null;
+        this.activityRecorderService?.stop();
+        this.activityRecorderService = null;
+        this.activityAnalyzer?.stop();
+        this.activityAnalyzer = null;
+        this.activityEmbedder?.stop();
+        this.activityEmbedder = null;
+        this.activityStore = null;
 
         // Stop MCP servers
         await mcpClientManager.stopAll();
@@ -22039,6 +22320,68 @@ ${result.logs}
             }
         } catch (err) {
             console.error('[ThreadArchiver] Init error:', err);
+        }
+    }
+
+    // ── Activity Recorder Service ─────────────────────────────
+
+    /** Public accessor for callers in the Electron main process (e.g. tray menu). */
+    public getActivityRecorderService(): ActivityRecorderService | null {
+        return this.activityRecorderService;
+    }
+
+    public getActivityStore(): ActivityStore | null {
+        return this.activityStore;
+    }
+
+    /** Public wrapper so main.ts can prime the stack before calling start(). */
+    public ensureActivityRecorderStack(): void {
+        this.ensureActivityServices();
+    }
+
+    /**
+     * Lazily instantiate the activity recorder stack.
+     * Safe to call multiple times — it's idempotent.
+     */
+    private ensureActivityServices(): void {
+        const sqlite = databaseService.getSqlite();
+        if (!sqlite) {
+            throw new Error('Database not initialized — activity recorder cannot start');
+        }
+        if (!this.activityStore) {
+            this.activityStore = new ActivityStore(sqlite);
+        }
+        if (!this.activityRecorderService) {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            const arConfig = settings?.activityRecorder ?? {};
+            this.activityRecorderService = new ActivityRecorderService(this.activityStore, arConfig);
+        }
+        if (!this.activityAnalyzer) {
+            this.activityAnalyzer = new ActivityAnalyzer(this.activityStore);
+        }
+        if (!this.activityEmbedder) {
+            this.activityEmbedder = new ActivityEmbedder(this.activityStore);
+        }
+    }
+
+    private initializeActivityRecorder(): void {
+        try {
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+            const arConfig = settings?.activityRecorder;
+            // Default on: only skip when the user has explicitly disabled it.
+            // (Missing activityRecorder block or enabled=true → start.)
+            const explicitlyDisabled = arConfig && arConfig.enabled === false;
+            if (!explicitlyDisabled) {
+                this.ensureActivityServices();
+                this.activityRecorderService?.start();
+                this.activityAnalyzer?.start();
+                this.activityEmbedder?.start();
+                console.log(arConfig ? '[ActivityRecorder] Auto-started from settings' : '[ActivityRecorder] Auto-started (default for new installs)');
+            }
+        } catch (err) {
+            console.error('[ActivityRecorder] Init error:', err);
         }
     }
 

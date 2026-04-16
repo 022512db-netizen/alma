@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import fixPath from 'fix-path';
 import { APIServer } from './server';
+import { getRecentDigest } from './services/activityContext';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
@@ -551,52 +552,119 @@ function createTray() {
     tray = new Tray(resizedIcon);
     tray.setToolTip('Alma');
 
-    const contextMenu = Menu.buildFromTemplate([
-        {
-            label: 'Show Alma',
-            click: () => {
-                if (win && !win.isDestroyed()) {
-                    win.show();
-                    win.focus();
-                } else {
-                    createWindow();
-                }
+    // Build tray menu — rebuilt when activity recorder state changes so the labels
+    // ("Start recording" / "Stop recording") stay accurate.
+    const buildMenu = () => {
+        const recorder = apiServer?.getActivityRecorderService?.() ?? null;
+        const isRecording = !!recorder && recorder.isActive();
+        const store = apiServer?.getActivityStore?.() ?? null;
+        return Menu.buildFromTemplate([
+            {
+                label: 'Show Alma',
+                click: () => {
+                    if (win && !win.isDestroyed()) {
+                        win.show();
+                        win.focus();
+                    } else {
+                        createWindow();
+                    }
+                },
             },
-        },
-        {
-            label: 'Quick Chat',
-            click: () => {
-                if (quickChatWin && !quickChatWin.isDestroyed()) {
-                    quickChatWin.show();
-                    quickChatWin.focus();
-                    quickChatWin.webContents.send('quick-chat-focus-input');
-                } else {
-                    createQuickChatWindow();
-                }
+            {
+                label: 'Quick Chat',
+                click: () => {
+                    if (quickChatWin && !quickChatWin.isDestroyed()) {
+                        quickChatWin.show();
+                        quickChatWin.focus();
+                        quickChatWin.webContents.send('quick-chat-focus-input');
+                    } else {
+                        createQuickChatWindow();
+                    }
+                },
             },
-        },
-        { type: 'separator' },
-        {
-            label: 'Settings',
-            click: () => {
-                openSettingsWindow();
+            { type: 'separator' },
+            {
+                label: `Activity Recorder${isRecording ? ' • recording' : ''}`,
+                submenu: [
+                    {
+                        label: isRecording ? 'Stop recording' : 'Start recording',
+                        click: () => {
+                            try {
+                                apiServer?.ensureActivityRecorderStack?.();
+                                const svc = apiServer?.getActivityRecorderService?.() ?? null;
+                                if (!svc) return;
+                                if (svc.isActive()) svc.stop();
+                                else svc.start();
+                                tray?.setContextMenu(buildMenu());
+                            } catch (err) {
+                                console.error('[Tray] toggle recording failed:', err);
+                            }
+                        },
+                    },
+                    {
+                        label: 'Show recent activity digest',
+                        enabled: !!store,
+                        click: () => {
+                            try {
+                                if (!store) return;
+                                const digest = getRecentDigest(store, { lookbackMs: 60 * 60 * 1000, maxAnalyzed: 6 });
+                                const msg = digest || 'No recent activity recorded yet.';
+                                dialog.showMessageBox({
+                                    type: 'info',
+                                    title: 'Activity Digest',
+                                    message: 'Recent activity',
+                                    detail: msg,
+                                    buttons: ['OK'],
+                                    noLink: true,
+                                });
+                            } catch (err) {
+                                console.error('[Tray] digest failed:', err);
+                            }
+                        },
+                    },
+                    {
+                        label: 'Open recorder settings…',
+                        click: () => openSettingsWindow(),
+                    },
+                ],
             },
-        },
-        { type: 'separator' },
-        {
-            label: 'Quit Alma',
-            click: () => {
-                // Force quit - close all windows and quit app
-                isIntentionalQuit = true;
-                if (win && !win.isDestroyed()) {
-                    win.destroy();
-                }
-                app.quit();
+            { type: 'separator' },
+            {
+                label: 'Settings',
+                click: () => {
+                    openSettingsWindow();
+                },
             },
-        },
-    ]);
+            { type: 'separator' },
+            {
+                label: 'Quit Alma',
+                click: () => {
+                    // Force quit - close all windows and quit app
+                    isIntentionalQuit = true;
+                    if (win && !win.isDestroyed()) {
+                        win.destroy();
+                    }
+                    app.quit();
+                },
+            },
+        ]);
+    };
 
-    tray.setContextMenu(contextMenu);
+    tray.setContextMenu(buildMenu());
+
+    // Refresh menu every 10s so labels & recording indicator stay in sync
+    setInterval(() => {
+        if (tray && !tray.isDestroyed()) {
+            try {
+                const recorder = apiServer?.getActivityRecorderService?.() ?? null;
+                const recording = !!recorder && recorder.isActive();
+                tray.setToolTip(recording ? 'Alma • recording' : 'Alma');
+                tray.setContextMenu(buildMenu());
+            } catch {
+                /* ignore */
+            }
+        }
+    }, 10_000);
 
     // Double-click on tray icon shows main window (Windows behavior)
     tray.on('double-click', () => {
@@ -2971,6 +3039,15 @@ app.on('before-quit', () => {
     isIntentionalQuit = true;
     // Unregister all global shortcuts
     globalShortcut.unregisterAll();
+
+    // Flush the activity recorder so the current open session (if any) is
+    // closed cleanly with a proper ended_at rather than being recovered by
+    // the "close leftover open sessions" path on next startup.
+    try {
+        apiServer?.getActivityRecorderService?.()?.stop();
+    } catch (err) {
+        console.error('[ActivityRecorder] stop on before-quit failed:', err);
+    }
 
     // Destroy tray
     if (tray) {

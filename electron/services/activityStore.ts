@@ -1,0 +1,773 @@
+/**
+ * Activity Recorder Store — SQLite-backed persistence for sessions, events,
+ * snapshots, OCR frames and cached summaries.
+ *
+ * Table layout is created by `database-sqlite.ts::createTables()`; we just
+ * issue raw statements against the shared better-sqlite3 handle here.
+ */
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import type Database from 'better-sqlite3';
+import { randomUUID } from 'crypto';
+
+// ── Types ────────────────────────────────────────────────────
+
+export type AnalysisStatus = 'pending' | 'skipped' | 'analyzed' | 'failed' | 'not_worth';
+export type StorageTier = 'hot' | 'warm' | 'cold';
+export type SessionTrigger = 'idle' | 'manual' | 'startup' | 'shutdown';
+export type SnapshotTrigger = 'heartbeat' | 'click' | 'keypress' | 'app_focus' | 'typing_pause' | 'visual_change' | 'manual';
+
+export type EventKind = 'click' | 'keypress' | 'app_focus' | 'window_title' | 'heartbeat' | 'system' | 'lock' | 'unlock';
+
+export interface ActivitySessionRow {
+    id: string;
+    startedAt: number;
+    endedAt: number | null;
+    durationMs: number | null;
+    triggerKind: SessionTrigger;
+    appNames: string[];
+    eventCount: number;
+    snapshotCount: number;
+    totalBytes: number;
+    analysisStatus: AnalysisStatus;
+    analysisTitle: string | null;
+    analysisDescription: string | null;
+    analysisModel: string | null;
+    analysisError: string | null;
+    analyzedAt: number | null;
+    worthMemory: boolean;
+    worthKnowledge: boolean;
+    isMeeting: boolean;
+    storageTier: StorageTier;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export interface ActivitySnapshotRow {
+    id: string;
+    sessionId: string;
+    timestamp: number;
+    filePath: string;
+    width: number;
+    height: number;
+    sizeBytes: number;
+    trigger: SnapshotTrigger;
+    appName: string | null;
+    windowTitle: string | null;
+    hashHex: string | null;
+    histogram: number[] | null;
+    diffPct: number | null;
+    storageTier: StorageTier;
+    createdAt: number;
+}
+
+export interface ActivityEventRow {
+    id: string;
+    sessionId: string;
+    timestamp: number;
+    kind: EventKind;
+    appName: string | null;
+    data: Record<string, unknown>;
+    createdAt: number;
+}
+
+export interface ActivityOcrFrameRow {
+    id: string;
+    snapshotId: string;
+    sessionId: string;
+    text: string;
+    charCount: number;
+    tokenCount: number;
+    embedding: Float32Array | null;
+    embeddingModel: string | null;
+    embeddingDim: number | null;
+    createdAt: number;
+}
+
+export interface ActivitySummaryRow {
+    id: string;
+    kind: 'daily' | 'weekly';
+    dateKey: string;
+    summary: string | null;
+    stats: Record<string, unknown>;
+    model: string | null;
+    isPartial: boolean;
+    createdAt: number;
+    updatedAt: number;
+}
+
+// ── Helpers ─────────────────────────────────────────────────
+
+function now(): number {
+    return Date.now();
+}
+
+function safeJsonParse<T>(s: string | null | undefined, fallback: T): T {
+    if (!s) return fallback;
+    try {
+        return JSON.parse(s) as T;
+    } catch {
+        return fallback;
+    }
+}
+
+function rowToSession(row: any): ActivitySessionRow {
+    return {
+        id: row.id,
+        startedAt: row.started_at,
+        endedAt: row.ended_at ?? null,
+        durationMs: row.duration_ms ?? null,
+        triggerKind: (row.trigger_kind ?? 'idle') as SessionTrigger,
+        appNames: safeJsonParse<string[]>(row.app_names, []),
+        eventCount: row.event_count ?? 0,
+        snapshotCount: row.snapshot_count ?? 0,
+        totalBytes: row.total_bytes ?? 0,
+        analysisStatus: (row.analysis_status ?? 'pending') as AnalysisStatus,
+        analysisTitle: row.analysis_title ?? null,
+        analysisDescription: row.analysis_description ?? null,
+        analysisModel: row.analysis_model ?? null,
+        analysisError: row.analysis_error ?? null,
+        analyzedAt: row.analyzed_at ?? null,
+        worthMemory: !!row.worth_memory,
+        worthKnowledge: !!row.worth_knowledge,
+        isMeeting: !!row.is_meeting,
+        storageTier: (row.storage_tier ?? 'hot') as StorageTier,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+    };
+}
+
+function rowToSnapshot(row: any): ActivitySnapshotRow {
+    return {
+        id: row.id,
+        sessionId: row.session_id,
+        timestamp: row.timestamp,
+        filePath: row.file_path,
+        width: row.width ?? 0,
+        height: row.height ?? 0,
+        sizeBytes: row.size_bytes ?? 0,
+        trigger: (row.trigger ?? 'heartbeat') as SnapshotTrigger,
+        appName: row.app_name ?? null,
+        windowTitle: row.window_title ?? null,
+        hashHex: row.hash_hex ?? null,
+        histogram: row.histogram ? safeJsonParse<number[]>(row.histogram, []) : null,
+        diffPct: row.diff_pct ?? null,
+        storageTier: (row.storage_tier ?? 'hot') as StorageTier,
+        createdAt: row.created_at,
+    };
+}
+
+function rowToEvent(row: any): ActivityEventRow {
+    return {
+        id: row.id,
+        sessionId: row.session_id,
+        timestamp: row.timestamp,
+        kind: (row.kind ?? 'system') as EventKind,
+        appName: row.app_name ?? null,
+        data: safeJsonParse<Record<string, unknown>>(row.data, {}),
+        createdAt: row.created_at,
+    };
+}
+
+function rowToOcrFrame(row: any): ActivityOcrFrameRow {
+    return {
+        id: row.id,
+        snapshotId: row.snapshot_id,
+        sessionId: row.session_id,
+        text: row.text ?? '',
+        charCount: row.char_count ?? 0,
+        tokenCount: row.token_count ?? 0,
+        embedding: row.embedding ? bufferToFloat32(row.embedding) : null,
+        embeddingModel: row.embedding_model ?? null,
+        embeddingDim: row.embedding_dim ?? null,
+        createdAt: row.created_at,
+    };
+}
+
+function rowToSummary(row: any): ActivitySummaryRow {
+    return {
+        id: row.id,
+        kind: (row.kind ?? 'daily') as 'daily' | 'weekly',
+        dateKey: row.date_key,
+        summary: row.summary ?? null,
+        stats: safeJsonParse<Record<string, unknown>>(row.stats, {}),
+        model: row.model ?? null,
+        isPartial: !!row.is_partial,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+    };
+}
+
+function float32ToBuffer(v: Float32Array): Buffer {
+    return Buffer.from(v.buffer, v.byteOffset, v.byteLength);
+}
+
+function bufferToFloat32(b: Buffer): Float32Array {
+    // Ensure alignment by copying into a fresh ArrayBuffer
+    const copy = new ArrayBuffer(b.byteLength);
+    new Uint8Array(copy).set(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
+    return new Float32Array(copy);
+}
+
+// ── Store ────────────────────────────────────────────────────
+
+export class ActivityStore {
+    constructor(private readonly db: Database.Database) {}
+
+    // ── Sessions ───────────────────────────────────────────────
+
+    createSession(
+        params: {
+            triggerKind?: SessionTrigger;
+            startedAt?: number;
+        } = {}
+    ): ActivitySessionRow {
+        const id = `sess_${randomUUID()}`;
+        const t = now();
+        const startedAt = params.startedAt ?? t;
+        this.db
+            .prepare(
+                `INSERT INTO activity_sessions (
+                    id, started_at, ended_at, duration_ms, trigger_kind, app_names,
+                    event_count, snapshot_count, total_bytes, analysis_status,
+                    worth_memory, worth_knowledge, is_meeting, storage_tier,
+                    created_at, updated_at
+                ) VALUES (?, ?, NULL, NULL, ?, '[]', 0, 0, 0, 'pending', 0, 0, 0, 'hot', ?, ?)`
+            )
+            .run(id, startedAt, params.triggerKind ?? 'manual', t, t);
+        return this.getSession(id)!;
+    }
+
+    getSession(id: string): ActivitySessionRow | null {
+        // Exact match first.
+        let row = this.db.prepare('SELECT * FROM activity_sessions WHERE id = ?').get(id);
+        // Prefix match fallback (like git short hashes) — only if unambiguous.
+        if (!row && id.length >= 6) {
+            const prefix = `${id}%`;
+            const matches = this.db.prepare('SELECT * FROM activity_sessions WHERE id LIKE ? LIMIT 2').all(prefix) as any[];
+            if (matches.length === 1) row = matches[0];
+        }
+        return row ? rowToSession(row) : null;
+    }
+
+    listSessions(params: { limit?: number; offset?: number; since?: number; until?: number; analysisStatus?: AnalysisStatus }): ActivitySessionRow[] {
+        const where: string[] = [];
+        const args: (string | number)[] = [];
+        if (params.since != null) {
+            where.push('started_at >= ?');
+            args.push(params.since);
+        }
+        if (params.until != null) {
+            where.push('started_at < ?');
+            args.push(params.until);
+        }
+        if (params.analysisStatus) {
+            where.push('analysis_status = ?');
+            args.push(params.analysisStatus);
+        }
+        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const limit = Math.min(Math.max(params.limit ?? 100, 1), 1000);
+        const offset = Math.max(params.offset ?? 0, 0);
+        const rows = this.db.prepare(`SELECT * FROM activity_sessions ${whereSql} ORDER BY started_at DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+        return (rows as any[]).map(rowToSession);
+    }
+
+    listOpenSessions(): ActivitySessionRow[] {
+        const rows = this.db.prepare('SELECT * FROM activity_sessions WHERE ended_at IS NULL').all();
+        return (rows as any[]).map(rowToSession);
+    }
+
+    closeSession(id: string, endedAt?: number): void {
+        const t = endedAt ?? now();
+        const session = this.getSession(id);
+        if (!session) return;
+        const duration = t - session.startedAt;
+        this.db.prepare('UPDATE activity_sessions SET ended_at = ?, duration_ms = ?, updated_at = ? WHERE id = ?').run(t, Math.max(0, duration), now(), id);
+    }
+
+    incrementSessionCounters(id: string, deltas: { events?: number; snapshots?: number; bytes?: number; appName?: string }): void {
+        const session = this.getSession(id);
+        if (!session) return;
+        const appNames = new Set(session.appNames);
+        if (deltas.appName && deltas.appName.trim()) appNames.add(deltas.appName.trim());
+        this.db
+            .prepare(
+                `UPDATE activity_sessions
+                   SET event_count = event_count + ?,
+                       snapshot_count = snapshot_count + ?,
+                       total_bytes = total_bytes + ?,
+                       app_names = ?,
+                       updated_at = ?
+                 WHERE id = ?`
+            )
+            .run(deltas.events ?? 0, deltas.snapshots ?? 0, deltas.bytes ?? 0, JSON.stringify([...appNames]), now(), id);
+    }
+
+    setSessionAnalysis(
+        id: string,
+        payload: {
+            status: AnalysisStatus;
+            title?: string | null;
+            description?: string | null;
+            model?: string | null;
+            error?: string | null;
+            worthMemory?: boolean;
+            worthKnowledge?: boolean;
+            isMeeting?: boolean;
+        }
+    ): void {
+        this.db
+            .prepare(
+                `UPDATE activity_sessions
+                   SET analysis_status = ?,
+                       analysis_title = ?,
+                       analysis_description = ?,
+                       analysis_model = ?,
+                       analysis_error = ?,
+                       analyzed_at = ?,
+                       worth_memory = ?,
+                       worth_knowledge = ?,
+                       is_meeting = ?,
+                       updated_at = ?
+                 WHERE id = ?`
+            )
+            .run(
+                payload.status,
+                payload.title ?? null,
+                payload.description ?? null,
+                payload.model ?? null,
+                payload.error ?? null,
+                now(),
+                payload.worthMemory ? 1 : 0,
+                payload.worthKnowledge ? 1 : 0,
+                payload.isMeeting ? 1 : 0,
+                now(),
+                id
+            );
+    }
+
+    setSessionStorageTier(id: string, tier: StorageTier): void {
+        this.db.prepare('UPDATE activity_sessions SET storage_tier = ?, updated_at = ? WHERE id = ?').run(tier, now(), id);
+    }
+
+    deleteSession(id: string): void {
+        this.db.prepare('DELETE FROM activity_sessions WHERE id = ?').run(id);
+    }
+
+    /**
+     * Merge `fromId` into `toId`: moves all events / snapshots / ocr_frames from
+     * `fromId` to `toId`, recomputes the target session counters & bounds, then
+     * deletes the source. No-op if either session doesn't exist.
+     */
+    mergeSessionInto(fromId: string, toId: string): boolean {
+        if (fromId === toId) return false;
+        const from = this.getSession(fromId);
+        const to = this.getSession(toId);
+        if (!from || !to) return false;
+
+        const tx = this.db.transaction(() => {
+            this.db.prepare('UPDATE activity_events SET session_id = ? WHERE session_id = ?').run(toId, fromId);
+            this.db.prepare('UPDATE activity_snapshots SET session_id = ? WHERE session_id = ?').run(toId, fromId);
+            this.db.prepare('UPDATE activity_ocr_frames SET session_id = ? WHERE session_id = ?').run(toId, fromId);
+
+            // Recompute counters & bounds on the target
+            const counts = this.db
+                .prepare(
+                    `SELECT
+                        (SELECT COUNT(*) FROM activity_events WHERE session_id = ?) AS ec,
+                        (SELECT COUNT(*) FROM activity_snapshots WHERE session_id = ?) AS sc,
+                        (SELECT COALESCE(SUM(size_bytes),0) FROM activity_snapshots WHERE session_id = ?) AS bytes`
+                )
+                .get(toId, toId, toId) as { ec: number; sc: number; bytes: number };
+
+            const merged = mergeAppNameLists(from.appNames, to.appNames);
+            const newStart = Math.min(from.startedAt, to.startedAt);
+            const newEnd = Math.max(from.endedAt ?? from.startedAt, to.endedAt ?? to.startedAt);
+
+            this.db
+                .prepare(
+                    `UPDATE activity_sessions
+                       SET event_count = ?, snapshot_count = ?, total_bytes = ?,
+                           app_names = ?, started_at = ?, ended_at = ?, duration_ms = ?, updated_at = ?
+                     WHERE id = ?`
+                )
+                .run(counts.ec, counts.sc, counts.bytes, JSON.stringify(merged), newStart, newEnd, Math.max(0, newEnd - newStart), now(), toId);
+            this.db.prepare('DELETE FROM activity_sessions WHERE id = ?').run(fromId);
+        });
+        try {
+            tx();
+            return true;
+        } catch (err) {
+            console.error('[ActivityStore] mergeSessionInto failed:', err);
+            return false;
+        }
+    }
+
+    countSessions(): number {
+        const row = this.db.prepare('SELECT COUNT(*) AS c FROM activity_sessions').get() as { c: number };
+        return row.c;
+    }
+
+    // ── Events ────────────────────────────────────────────────
+
+    insertEvent(
+        sessionId: string,
+        params: {
+            timestamp: number;
+            kind: EventKind;
+            appName?: string | null;
+            data?: Record<string, unknown>;
+        }
+    ): ActivityEventRow {
+        const id = `ev_${randomUUID()}`;
+        const t = now();
+        this.db
+            .prepare(
+                `INSERT INTO activity_events (id, session_id, timestamp, kind, app_name, data, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(id, sessionId, params.timestamp, params.kind, params.appName ?? null, JSON.stringify(params.data ?? {}), t);
+        this.incrementSessionCounters(sessionId, { events: 1, appName: params.appName ?? undefined });
+        return {
+            id,
+            sessionId,
+            timestamp: params.timestamp,
+            kind: params.kind,
+            appName: params.appName ?? null,
+            data: params.data ?? {},
+            createdAt: t,
+        };
+    }
+
+    listEvents(sessionId: string, limit = 500): ActivityEventRow[] {
+        const rows = this.db
+            .prepare('SELECT * FROM activity_events WHERE session_id = ? ORDER BY timestamp ASC LIMIT ?')
+            .all(sessionId, Math.min(Math.max(limit, 1), 5000));
+        return (rows as any[]).map(rowToEvent);
+    }
+
+    /**
+     * Compute per-app focus duration for a session by scanning app_focus events.
+     * Falls back to even distribution when no focus events are available
+     * (e.g. on platforms without focus tracking).
+     */
+    perAppDurationsForSession(sessionId: string): Map<string, number> {
+        const out = new Map<string, number>();
+        const session = this.getSession(sessionId);
+        if (!session) return out;
+        const endTs = session.endedAt ?? Date.now();
+        const startTs = session.startedAt;
+
+        const rows = this.db
+            .prepare(`SELECT timestamp, app_name FROM activity_events WHERE session_id = ? AND kind = 'app_focus' ORDER BY timestamp ASC`)
+            .all(sessionId) as Array<{ timestamp: number; app_name: string | null }>;
+
+        if (rows.length === 0) {
+            // No focus events — distribute across known apps evenly
+            const apps = session.appNames;
+            if (apps.length === 0) return out;
+            const per = Math.max(0, (endTs - startTs) / apps.length);
+            for (const a of apps) out.set(a, (out.get(a) ?? 0) + per);
+            return out;
+        }
+
+        let prevTs = startTs;
+        let prevApp: string | null = rows[0].app_name ?? null;
+        for (let i = 0; i < rows.length; i++) {
+            const { timestamp, app_name } = rows[i];
+            if (prevApp) {
+                const delta = Math.max(0, timestamp - prevTs);
+                out.set(prevApp, (out.get(prevApp) ?? 0) + delta);
+            }
+            prevTs = timestamp;
+            prevApp = app_name ?? prevApp;
+        }
+        if (prevApp) {
+            out.set(prevApp, (out.get(prevApp) ?? 0) + Math.max(0, endTs - prevTs));
+        }
+        return out;
+    }
+
+    // ── Snapshots ─────────────────────────────────────────────
+
+    insertSnapshot(params: {
+        sessionId: string;
+        timestamp: number;
+        filePath: string;
+        width: number;
+        height: number;
+        sizeBytes: number;
+        trigger: SnapshotTrigger;
+        appName?: string | null;
+        windowTitle?: string | null;
+        hashHex?: string | null;
+        histogram?: number[] | null;
+        diffPct?: number | null;
+    }): ActivitySnapshotRow {
+        const id = `snap_${randomUUID()}`;
+        const t = now();
+        this.db
+            .prepare(
+                `INSERT INTO activity_snapshots (
+                    id, session_id, timestamp, file_path, width, height, size_bytes,
+                    trigger, app_name, window_title, hash_hex, histogram, diff_pct,
+                    storage_tier, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'hot', ?)`
+            )
+            .run(
+                id,
+                params.sessionId,
+                params.timestamp,
+                params.filePath,
+                params.width,
+                params.height,
+                params.sizeBytes,
+                params.trigger,
+                params.appName ?? null,
+                params.windowTitle ?? null,
+                params.hashHex ?? null,
+                params.histogram ? JSON.stringify(params.histogram) : null,
+                params.diffPct ?? null,
+                t
+            );
+        this.incrementSessionCounters(params.sessionId, {
+            snapshots: 1,
+            bytes: params.sizeBytes,
+            appName: params.appName ?? undefined,
+        });
+        return {
+            id,
+            sessionId: params.sessionId,
+            timestamp: params.timestamp,
+            filePath: params.filePath,
+            width: params.width,
+            height: params.height,
+            sizeBytes: params.sizeBytes,
+            trigger: params.trigger,
+            appName: params.appName ?? null,
+            windowTitle: params.windowTitle ?? null,
+            hashHex: params.hashHex ?? null,
+            histogram: params.histogram ?? null,
+            diffPct: params.diffPct ?? null,
+            storageTier: 'hot',
+            createdAt: t,
+        };
+    }
+
+    listSnapshots(sessionId: string, limit = 1000): ActivitySnapshotRow[] {
+        const rows = this.db
+            .prepare('SELECT * FROM activity_snapshots WHERE session_id = ? ORDER BY timestamp ASC LIMIT ?')
+            .all(sessionId, Math.min(Math.max(limit, 1), 10000));
+        return (rows as any[]).map(rowToSnapshot);
+    }
+
+    getLatestSnapshotInSession(sessionId: string): ActivitySnapshotRow | null {
+        const row = this.db.prepare('SELECT * FROM activity_snapshots WHERE session_id = ? ORDER BY timestamp DESC LIMIT 1').get(sessionId);
+        return row ? rowToSnapshot(row) : null;
+    }
+
+    getLatestSnapshotAnywhere(): ActivitySnapshotRow | null {
+        const row = this.db.prepare('SELECT * FROM activity_snapshots ORDER BY timestamp DESC LIMIT 1').get();
+        return row ? rowToSnapshot(row) : null;
+    }
+
+    deleteSnapshot(id: string): void {
+        this.db.prepare('DELETE FROM activity_snapshots WHERE id = ?').run(id);
+    }
+
+    listSnapshotsForTier(tier: StorageTier, limit: number): ActivitySnapshotRow[] {
+        const rows = this.db.prepare('SELECT * FROM activity_snapshots WHERE storage_tier = ? ORDER BY timestamp ASC LIMIT ?').all(tier, limit);
+        return (rows as any[]).map(rowToSnapshot);
+    }
+
+    setSnapshotTier(id: string, tier: StorageTier): void {
+        this.db.prepare('UPDATE activity_snapshots SET storage_tier = ? WHERE id = ?').run(tier, id);
+    }
+
+    /** Update size/width/height after tier-demotion recompression. */
+    updateSnapshotAfterRecompress(id: string, params: { sizeBytes: number; width?: number; height?: number; filePath?: string; tier?: StorageTier }): void {
+        const session = this.db.prepare('SELECT session_id, size_bytes FROM activity_snapshots WHERE id = ?').get(id) as
+            | { session_id: string; size_bytes: number }
+            | undefined;
+        if (!session) return;
+        const delta = params.sizeBytes - (session.size_bytes ?? 0);
+
+        this.db
+            .prepare(
+                `UPDATE activity_snapshots
+                   SET size_bytes = ?,
+                       width = COALESCE(?, width),
+                       height = COALESCE(?, height),
+                       file_path = COALESCE(?, file_path),
+                       storage_tier = COALESCE(?, storage_tier)
+                 WHERE id = ?`
+            )
+            .run(params.sizeBytes, params.width ?? null, params.height ?? null, params.filePath ?? null, params.tier ?? null, id);
+
+        // Keep the session's cached total_bytes consistent.
+        this.db
+            .prepare('UPDATE activity_sessions SET total_bytes = MAX(0, total_bytes + ?), updated_at = ? WHERE id = ?')
+            .run(delta, now(), session.session_id);
+    }
+
+    totalStorageBytes(): number {
+        const row = this.db.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM activity_snapshots').get() as { total: number };
+        return row.total ?? 0;
+    }
+
+    // ── OCR frames ────────────────────────────────────────────
+
+    insertOcrFrame(params: { snapshotId: string; sessionId: string; text: string }): ActivityOcrFrameRow {
+        const id = `ocr_${randomUUID()}`;
+        const t = now();
+        const charCount = params.text.length;
+        const tokenCount = approximateTokenCount(params.text);
+        this.db
+            .prepare(
+                `INSERT INTO activity_ocr_frames (id, snapshot_id, session_id, text, char_count, token_count, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(id, params.snapshotId, params.sessionId, params.text, charCount, tokenCount, t);
+        return {
+            id,
+            snapshotId: params.snapshotId,
+            sessionId: params.sessionId,
+            text: params.text,
+            charCount,
+            tokenCount,
+            embedding: null,
+            embeddingModel: null,
+            embeddingDim: null,
+            createdAt: t,
+        };
+    }
+
+    listOcrForSession(sessionId: string, limit = 500): ActivityOcrFrameRow[] {
+        const rows = this.db
+            .prepare(
+                `SELECT f.* FROM activity_ocr_frames f
+                 WHERE f.session_id = ?
+                 ORDER BY f.created_at ASC LIMIT ?`
+            )
+            .all(sessionId, Math.min(Math.max(limit, 1), 5000));
+        return (rows as any[]).map(rowToOcrFrame);
+    }
+
+    listOcrPendingEmbedding(limit: number): ActivityOcrFrameRow[] {
+        const rows = this.db
+            .prepare('SELECT * FROM activity_ocr_frames WHERE embedding IS NULL ORDER BY created_at ASC LIMIT ?')
+            .all(Math.min(Math.max(limit, 1), 1000));
+        return (rows as any[]).map(rowToOcrFrame);
+    }
+
+    updateOcrEmbedding(id: string, embedding: Float32Array, model: string): void {
+        this.db
+            .prepare('UPDATE activity_ocr_frames SET embedding = ?, embedding_model = ?, embedding_dim = ? WHERE id = ?')
+            .run(float32ToBuffer(embedding), model, embedding.length, id);
+    }
+
+    listOcrWithEmbeddings(limit: number, sinceMs: number | null = null): ActivityOcrFrameRow[] {
+        const rows =
+            sinceMs != null
+                ? this.db
+                      .prepare('SELECT * FROM activity_ocr_frames WHERE embedding IS NOT NULL AND created_at >= ? ORDER BY created_at DESC LIMIT ?')
+                      .all(sinceMs, limit)
+                : this.db.prepare('SELECT * FROM activity_ocr_frames WHERE embedding IS NOT NULL ORDER BY created_at DESC LIMIT ?').all(limit);
+        return (rows as any[]).map(rowToOcrFrame);
+    }
+
+    searchOcrText(keyword: string, limit: number): ActivityOcrFrameRow[] {
+        const like = `%${keyword.replace(/%/g, '\\%')}%`;
+        const rows = this.db
+            .prepare('SELECT * FROM activity_ocr_frames WHERE text LIKE ? ESCAPE ' + `'\\'` + ' ORDER BY created_at DESC LIMIT ?')
+            .all(like, Math.min(Math.max(limit, 1), 500));
+        return (rows as any[]).map(rowToOcrFrame);
+    }
+
+    // ── Summaries ─────────────────────────────────────────────
+
+    upsertSummary(params: {
+        kind: 'daily' | 'weekly';
+        dateKey: string;
+        summary?: string | null;
+        stats: Record<string, unknown>;
+        model?: string | null;
+        isPartial?: boolean;
+    }): ActivitySummaryRow {
+        const id = `${params.kind}:${params.dateKey}`;
+        const t = now();
+        const existing = this.db.prepare('SELECT * FROM activity_summaries WHERE kind = ? AND date_key = ?').get(params.kind, params.dateKey);
+
+        if (existing) {
+            this.db
+                .prepare(
+                    `UPDATE activity_summaries
+                       SET summary = ?, stats = ?, model = ?, is_partial = ?, updated_at = ?
+                     WHERE kind = ? AND date_key = ?`
+                )
+                .run(
+                    params.summary ?? null,
+                    JSON.stringify(params.stats ?? {}),
+                    params.model ?? null,
+                    params.isPartial === false ? 0 : 1,
+                    t,
+                    params.kind,
+                    params.dateKey
+                );
+        } else {
+            this.db
+                .prepare(
+                    `INSERT INTO activity_summaries (id, kind, date_key, summary, stats, model, is_partial, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                )
+                .run(
+                    id,
+                    params.kind,
+                    params.dateKey,
+                    params.summary ?? null,
+                    JSON.stringify(params.stats ?? {}),
+                    params.model ?? null,
+                    params.isPartial === false ? 0 : 1,
+                    t,
+                    t
+                );
+        }
+        return this.getSummary(params.kind, params.dateKey)!;
+    }
+
+    getSummary(kind: 'daily' | 'weekly', dateKey: string): ActivitySummaryRow | null {
+        const row = this.db.prepare('SELECT * FROM activity_summaries WHERE kind = ? AND date_key = ?').get(kind, dateKey);
+        return row ? rowToSummary(row) : null;
+    }
+
+    // ── Maintenance ───────────────────────────────────────────
+
+    vacuum(): void {
+        try {
+            this.db.exec('VACUUM');
+        } catch (err) {
+            console.error('[ActivityStore] VACUUM failed:', err);
+        }
+    }
+}
+
+// Rough token estimate used to keep analyzer prompts from blowing up.
+function approximateTokenCount(s: string): number {
+    if (!s) return 0;
+    return Math.ceil(s.length / 4);
+}
+
+function mergeAppNameLists(a: string[], b: string[]): string[] {
+    const set = new Set<string>();
+    for (const x of a) if (x && x.trim()) set.add(x);
+    for (const x of b) if (x && x.trim()) set.add(x);
+    return [...set];
+}
+
+// ── Utility: embedding helpers exported for callers ─────────
+
+export const activityStoreUtils = {
+    float32ToBuffer,
+    bufferToFloat32,
+    approximateTokenCount,
+};

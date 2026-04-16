@@ -27,6 +27,7 @@ import { UsageSettings } from '@/components/settings/UsageSettings';
 import { RTKSavingsSettings } from '@/components/settings/RTKSavingsSettings';
 import { ChromeRelaySettings } from '@/components/settings/ChromeRelaySettings';
 import { AgentsSettings } from '@/components/settings/AgentsSettings';
+import { ActivityRecorderSettings } from '@/components/settings/ActivityRecorderSettings';
 import {
     Bot,
     Cog,
@@ -52,6 +53,7 @@ import {
     Users,
     MonitorSmartphone,
     Zap,
+    Activity,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -123,6 +125,12 @@ export function SettingsWindow() {
             name: t('settings.memory.title'),
             icon: <Brain size={18} strokeWidth={1.6} />,
             component: MemorySettings,
+        },
+        {
+            id: 'activity',
+            name: 'Activity Recorder',
+            icon: <Activity size={18} strokeWidth={1.6} />,
+            component: ActivityRecorderSettings,
         },
         {
             id: 'mcp',

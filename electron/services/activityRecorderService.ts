@@ -1,0 +1,1113 @@
+/**
+ * Activity Recorder Service
+ *
+ * Session-based, event-driven recorder. For each "session" (user active window)
+ * it collects input events (click/keypress/focus), takes screen snapshots only
+ * when something meaningful changes (hash + histogram + pixel dedup), runs
+ * Vision OCR on each stored snapshot, and persists everything into SQLite for
+ * later AI analysis / semantic search.
+ *
+ * High level lifecycle:
+ *   start()
+ *     ├─ compile Swift helpers (background, cached)
+ *     ├─ spawn input monitor (click / key / app_focus / lock / unlock)
+ *     ├─ open a session on first event
+ *     ├─ heartbeat timer  (force snapshot every `heartbeatIntervalMs`)
+ *     ├─ idle timer       (close session after `idleThresholdMs`)
+ *     ├─ visual change timer (catch video / animation without input)
+ *     └─ rotator + OCR + embedder + analyzer all started alongside
+ *   stop()
+ *     └─ flushes everything, closes any open session
+ *
+ * Storage layout on disk:
+ *   {outputDir}/
+ *     snapshots/YYYY-MM-DD/{ts}-{uuid}.jpg
+ */
+
+import { execFile, spawn, ChildProcess } from 'child_process';
+import { desktopCapturer, powerMonitor, screen as electronScreen } from 'electron';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
+import { randomUUID } from 'crypto';
+
+import { ActivityStore, type ActivitySessionRow, type ActivitySnapshotRow, type SnapshotTrigger } from './activityStore';
+import { ActivityRotator, DEFAULT_ROTATOR_CONFIG } from './activityRotator';
+import { generateDailySummary } from './activitySummary';
+
+// ── Config ────────────────────────────────────────────────────────────────
+
+export interface ActivityRecorderConfig {
+    enabled: boolean;
+    /** Root output directory (snapshots live under here) */
+    outputDir: string;
+    /** Minimum delay between captures (ms) */
+    snapshotDebounceMs: number;
+    /** Force capture if no snapshot saved within this window (ms) */
+    heartbeatIntervalMs: number;
+    /** Close session after N ms of no input events */
+    idleThresholdMs: number;
+    /** Pause-after-typing capture delay (ms) */
+    typingPauseMs: number;
+    /** Visual change detection poll interval (ms). 0 disables. */
+    visualCheckIntervalMs: number;
+    /** Hellinger distance threshold to consider a histogram "changed" */
+    histogramChangeThreshold: number;
+    /** Pixel diff threshold (0-1) as a fallback dedup layer */
+    pixelDiffThreshold: number;
+    /** Per-channel tolerance when comparing pixels (0-255) */
+    pixelTolerance: number;
+    /** Enable Vision-based OCR on stored snapshots */
+    enableOcr: boolean;
+    /** OCR recognition languages (Vision language codes) */
+    ocrLanguages: string[];
+    /** Run OCR on 1 in every N snapshots (1 = every; 5 = 1 in 5). */
+    ocrEveryN: number;
+    /** Enable global keyboard/mouse monitor (requires Accessibility permission) */
+    enableInputMonitor: boolean;
+    /** List of app bundle identifiers that suppress captures while frontmost */
+    sensitiveApps: string[];
+    /** Max retained storage in bytes */
+    maxStorageBytes: number;
+    /** Capture format: 'jpg' (recommended) or 'png' */
+    captureFormat: 'jpg' | 'png';
+    /** JPEG quality 1-100 (only when captureFormat === 'jpg') */
+    jpegQuality: number;
+}
+
+const DEFAULT_CONFIG: ActivityRecorderConfig = {
+    enabled: true,
+    outputDir: path.join(os.homedir(), '.alma', 'activity-records'),
+    snapshotDebounceMs: 1500,
+    heartbeatIntervalMs: 30_000,
+    idleThresholdMs: 30_000,
+    typingPauseMs: 500,
+    visualCheckIntervalMs: 3_000,
+    histogramChangeThreshold: 0.05,
+    pixelDiffThreshold: 0.02,
+    pixelTolerance: 30,
+    enableOcr: true,
+    ocrLanguages: ['en-US', 'zh-Hans', 'zh-Hant', 'ja'],
+    ocrEveryN: 1,
+    enableInputMonitor: true,
+    sensitiveApps: [
+        'com.apple.keychainaccess',
+        'com.1password.1password',
+        'com.agilebits.onepassword7',
+        'org.bitwarden.desktop',
+        'com.lastpass.LastPass',
+        'com.dashlane.dashlanephonefinal',
+    ],
+    maxStorageBytes: DEFAULT_ROTATOR_CONFIG.maxTotalBytes,
+    captureFormat: 'jpg',
+    jpegQuality: 55,
+};
+
+/** Thumbnail size used for fast pixel / histogram comparison */
+const CMP_SIZE = { width: 160, height: 90 };
+const HIST_BINS = 32;
+
+// ── Swift helper sources ──────────────────────────────────────────────────
+
+const OCR_SWIFT_SOURCE = `
+import Vision
+import AppKit
+import Foundation
+
+guard CommandLine.arguments.count > 1 else {
+    fputs("Usage: ocr <image_path> [languages]\\n", stderr)
+    exit(1)
+}
+
+let imagePath = CommandLine.arguments[1]
+let languages: [String] = CommandLine.arguments.count > 2
+    ? CommandLine.arguments[2].components(separatedBy: ",")
+    : ["en-US"]
+
+guard let image = NSImage(contentsOfFile: imagePath),
+      let tiffData = image.tiffRepresentation,
+      let bitmap = NSBitmapImageRep(data: tiffData),
+      let cgImage = bitmap.cgImage else {
+    fputs("Error: Could not load image at \\(imagePath)\\n", stderr)
+    exit(1)
+}
+
+let request = VNRecognizeTextRequest()
+request.recognitionLevel = .accurate
+request.recognitionLanguages = languages
+request.usesLanguageCorrection = true
+
+let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+do {
+    try handler.perform([request])
+} catch {
+    fputs("OCR error: \\(error)\\n", stderr)
+    exit(1)
+}
+
+for observation in request.results ?? [] {
+    if let candidate = observation.topCandidates(1).first {
+        print(candidate.string)
+    }
+}
+`;
+
+// Input monitor: keystrokes, clicks, app-focus, screen lock.
+// Always reports the frontmost app bundle id + name with each event.
+const INPUT_MONITOR_SWIFT_SOURCE = `
+import Cocoa
+import Foundation
+
+setbuf(stdout, nil)
+
+let app = NSApplication.shared
+
+func jsonEscape(_ s: String) -> String {
+    return s
+        .replacingOccurrences(of: "\\\\", with: "\\\\\\\\")
+        .replacingOccurrences(of: "\\"", with: "\\\\\\"")
+        .replacingOccurrences(of: "\\n", with: "\\\\n")
+        .replacingOccurrences(of: "\\r", with: "\\\\r")
+        .replacingOccurrences(of: "\\t", with: "\\\\t")
+}
+
+func frontmostBundleId() -> String {
+    return NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+}
+func frontmostName() -> String {
+    return NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
+}
+
+func emit(_ payload: String) {
+    print(payload)
+}
+
+// Clicks
+NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+    let loc = NSEvent.mouseLocation
+    let ts = Int(Date().timeIntervalSince1970 * 1000)
+    let button = event.type == .leftMouseDown ? "left" : "right"
+    let bundle = jsonEscape(frontmostBundleId())
+    let appName = jsonEscape(frontmostName())
+    emit("{\\"type\\":\\"click\\",\\"button\\":\\"\\(button)\\",\\"x\\":\\(Int(loc.x)),\\"y\\":\\(Int(loc.y)),\\"timestamp\\":\\(ts),\\"bundleId\\":\\"\\(bundle)\\",\\"appName\\":\\"\\(appName)\\"}")
+}
+
+// Keys
+NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { event in
+    let ts = Int(Date().timeIntervalSince1970 * 1000)
+    let modifiers = event.modifierFlags.rawValue
+    let bundle = jsonEscape(frontmostBundleId())
+    let appName = jsonEscape(frontmostName())
+    emit("{\\"type\\":\\"keypress\\",\\"keyCode\\":\\(event.keyCode),\\"modifiers\\":\\(modifiers),\\"timestamp\\":\\(ts),\\"bundleId\\":\\"\\(bundle)\\",\\"appName\\":\\"\\(appName)\\"}")
+}
+
+// App focus changes
+let nc = NSWorkspace.shared.notificationCenter
+nc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { note in
+    let ts = Int(Date().timeIntervalSince1970 * 1000)
+    guard let nsApp = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+    let bundle = jsonEscape(nsApp.bundleIdentifier ?? "")
+    let appName = jsonEscape(nsApp.localizedName ?? "")
+    emit("{\\"type\\":\\"app_focus\\",\\"timestamp\\":\\(ts),\\"bundleId\\":\\"\\(bundle)\\",\\"appName\\":\\"\\(appName)\\"}")
+}
+
+// Lock / unlock via distributed notifications
+let dnc = DistributedNotificationCenter.default()
+dnc.addObserver(forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: nil) { _ in
+    let ts = Int(Date().timeIntervalSince1970 * 1000)
+    emit("{\\"type\\":\\"lock\\",\\"timestamp\\":\\(ts)}")
+}
+dnc.addObserver(forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: nil) { _ in
+    let ts = Int(Date().timeIntervalSince1970 * 1000)
+    emit("{\\"type\\":\\"unlock\\",\\"timestamp\\":\\(ts)}")
+}
+
+app.run()
+`;
+
+// ── FNV-64a hash on grayscale thumbnail (fast dedup key) ──────────────────
+
+function fnv1aGrayscaleHash(bitmap: Buffer): string {
+    // FNV-64 basis: 0xcbf29ce484222325 — we use two 32-bit halves to avoid BigInt overhead
+    const prime = BigInt('0x100000001b3');
+    let hash = BigInt('0xcbf29ce484222325');
+    for (let i = 0; i < bitmap.length; i += 4) {
+        // luminance-ish: (r*77 + g*150 + b*29) >> 8
+        const gray = (bitmap[i] * 77 + bitmap[i + 1] * 150 + bitmap[i + 2] * 29) >>> 8;
+        hash = (hash ^ BigInt(gray)) & BigInt('0xffffffffffffffff');
+        hash = (hash * prime) & BigInt('0xffffffffffffffff');
+    }
+    return hash.toString(16).padStart(16, '0');
+}
+
+// ── Histogram (32-bin grayscale) ──────────────────────────────────────────
+
+function computeGrayHistogram(bitmap: Buffer): number[] {
+    const bins = new Array<number>(HIST_BINS).fill(0);
+    let total = 0;
+    for (let i = 0; i < bitmap.length; i += 4) {
+        const gray = (bitmap[i] * 77 + bitmap[i + 1] * 150 + bitmap[i + 2] * 29) >>> 8;
+        const bin = Math.min(HIST_BINS - 1, Math.floor((gray / 256) * HIST_BINS));
+        bins[bin]++;
+        total++;
+    }
+    if (total === 0) return bins;
+    for (let i = 0; i < HIST_BINS; i++) bins[i] /= total;
+    return bins;
+}
+
+function hellingerDistance(a: number[], b: number[]): number {
+    if (a.length !== b.length) return 1;
+    let acc = 0;
+    for (let i = 0; i < a.length; i++) {
+        const d = Math.sqrt(Math.max(0, a[i])) - Math.sqrt(Math.max(0, b[i]));
+        acc += d * d;
+    }
+    return Math.sqrt(acc) / Math.SQRT2;
+}
+
+function pixelDiffFraction(a: Buffer, b: Buffer, tolerance: number): number {
+    if (a.length !== b.length) return 1;
+    let diff = 0;
+    const total = a.length / 4;
+    for (let i = 0; i < a.length; i += 4) {
+        const dr = Math.abs(a[i] - b[i]);
+        const dg = Math.abs(a[i + 1] - b[i + 1]);
+        const db = Math.abs(a[i + 2] - b[i + 2]);
+        if (dr > tolerance || dg > tolerance || db > tolerance) diff++;
+    }
+    return diff / total;
+}
+
+// ── Capture backoff ───────────────────────────────────────────────────────
+
+class BackoffCounter {
+    private failures = 0;
+    private nextAllowedAt = 0;
+    constructor(
+        private readonly base = 500,
+        private readonly cap = 30_000
+    ) {}
+    shouldSkip(): boolean {
+        return Date.now() < this.nextAllowedAt;
+    }
+    recordSuccess(): void {
+        this.failures = 0;
+        this.nextAllowedAt = 0;
+    }
+    recordFailure(): void {
+        this.failures = Math.min(this.failures + 1, 16);
+        const delay = Math.min(this.cap, this.base * Math.pow(2, this.failures - 1));
+        this.nextAllowedAt = Date.now() + delay;
+    }
+}
+
+// ── Service ───────────────────────────────────────────────────────────────
+
+interface FrontmostState {
+    bundleId: string | null;
+    appName: string | null;
+}
+
+export class ActivityRecorderService {
+    private config: ActivityRecorderConfig;
+    private readonly store: ActivityStore;
+    private readonly rotator: ActivityRotator;
+
+    private isRunning = false;
+    private currentSession: ActivitySessionRow | null = null;
+
+    private idleTimer: NodeJS.Timeout | null = null;
+    private heartbeatTimer: NodeJS.Timeout | null = null;
+    private visualTimer: NodeJS.Timeout | null = null;
+    private typingPauseTimer: NodeJS.Timeout | null = null;
+    private dailySummaryTimer: NodeJS.Timeout | null = null;
+    private inputMonitorProcess: ChildProcess | null = null;
+    private inputBuffer = '';
+
+    // Capture state
+    private prevThumbnail: Buffer | null = null;
+    private prevHistogram: number[] | null = null;
+    private prevHashHex: string | null = null;
+    private lastCaptureAt = 0;
+    private captureInFlight = false;
+    private backoff = new BackoffCounter();
+    private snapshotsSinceLastOcr = 0;
+    private screenLocked = false;
+    private frontmost: FrontmostState = { bundleId: null, appName: null };
+
+    // Compile cache
+    private ocrBinaryPath: string | null = null;
+    private inputMonitorBinaryPath: string | null = null;
+    private readonly cacheDir: string;
+
+    // Hooks for external consumers (analyzer / embedder) injected on start
+    private onSessionClosed: ((session: ActivitySessionRow) => void) | null = null;
+    private onSnapshotStored: ((snap: ActivitySnapshotRow, ocrText: string | null) => void) | null = null;
+
+    constructor(store: ActivityStore, config?: Partial<ActivityRecorderConfig>) {
+        this.store = store;
+        this.config = { ...DEFAULT_CONFIG, ...config };
+        this.cacheDir = path.join(os.homedir(), '.alma', 'cache', 'activity-recorder');
+        this.rotator = new ActivityRotator(this.store, {
+            ...DEFAULT_ROTATOR_CONFIG,
+            maxTotalBytes: this.config.maxStorageBytes,
+        });
+    }
+
+    // ── Public API ─────────────────────────────────────────────────────
+
+    getConfig(): ActivityRecorderConfig {
+        return { ...this.config };
+    }
+
+    updateConfig(partial: Partial<ActivityRecorderConfig>): void {
+        const wasRunning = this.isRunning;
+        if (wasRunning) this.stop();
+        this.config = { ...this.config, ...partial };
+        if (wasRunning && this.config.enabled) this.start();
+    }
+
+    isActive(): boolean {
+        return this.isRunning;
+    }
+
+    getStatus(): {
+        running: boolean;
+        currentSessionId: string | null;
+        screenLocked: boolean;
+        frontmost: FrontmostState;
+        config: ActivityRecorderConfig;
+        outputDir: string;
+        totalBytes: number;
+        sessionCount: number;
+    } {
+        return {
+            running: this.isRunning,
+            currentSessionId: this.currentSession?.id ?? null,
+            screenLocked: this.screenLocked,
+            frontmost: { ...this.frontmost },
+            config: this.getConfig(),
+            outputDir: this.config.outputDir,
+            totalBytes: this.store.totalStorageBytes(),
+            sessionCount: this.store.countSessions(),
+        };
+    }
+
+    setCallbacks(callbacks: {
+        onSessionClosed?: (session: ActivitySessionRow) => void;
+        onSnapshotStored?: (snap: ActivitySnapshotRow, ocrText: string | null) => void;
+    }): void {
+        this.onSessionClosed = callbacks.onSessionClosed ?? null;
+        this.onSnapshotStored = callbacks.onSnapshotStored ?? null;
+    }
+
+    start(): void {
+        if (this.isRunning) return;
+        if (process.platform !== 'darwin' && process.platform !== 'win32' && process.platform !== 'linux') {
+            console.warn(`[ActivityRecorder] Unsupported platform: ${process.platform}`);
+            return;
+        }
+
+        console.log(`[ActivityRecorder] Starting on ${process.platform}…`);
+        this.isRunning = true;
+
+        fs.mkdirSync(this.snapshotsDir(), { recursive: true });
+
+        // macOS gets the rich Swift-based input monitor (click / key / app_focus / lock).
+        // Other platforms use powerMonitor for lock/unlock + PowerShell/xdotool polling for
+        // active window (see startFocusPoller). Heartbeat + visual-change capture still work.
+        if (process.platform === 'darwin') {
+            this.ensureSwiftBinaries().catch(err => console.error('[ActivityRecorder] Failed to compile Swift helpers:', err));
+            if (this.config.enableInputMonitor) {
+                this.startInputMonitor();
+            }
+        } else {
+            this.startFocusPoller();
+        }
+
+        // Cross-platform: powerMonitor lock/unlock/suspend/resume
+        this.startPowerMonitorHooks();
+
+        // Heartbeat: capture on a timer even if no input happened
+        this.heartbeatTimer = setInterval(() => {
+            this.maybeCapture('heartbeat').catch(err => console.error('[ActivityRecorder] heartbeat capture error:', err));
+        }, this.config.heartbeatIntervalMs);
+
+        // Visual change detector: low-frequency check so videos/animations still
+        // get captured. Skipped when screen locked or no session yet.
+        if (this.config.visualCheckIntervalMs > 0) {
+            this.visualTimer = setInterval(() => {
+                this.maybeCapture('visual_change', { dedupOnly: true }).catch(err => console.error('[ActivityRecorder] visual change error:', err));
+            }, this.config.visualCheckIntervalMs);
+        }
+
+        // Rotator
+        this.rotator.start();
+
+        // Daily summary scheduler — every 15min, ensure yesterday's daily summary has
+        // been generated (with narrative). Idempotent: the upsert just no-ops if the
+        // row already exists and isn't partial.
+        this.dailySummaryTimer = setInterval(
+            () => {
+                this.maybeGenerateYesterdaysSummary().catch(err => console.error('[ActivityRecorder] daily summary error:', err));
+            },
+            15 * 60 * 1000
+        );
+        // Kick once 2 minutes after startup
+        setTimeout(() => {
+            this.maybeGenerateYesterdaysSummary().catch(() => {});
+        }, 120_000);
+
+        // Resume any leftover open session as closed (clean shutdown recovery)
+        for (const s of this.store.listOpenSessions()) {
+            this.store.closeSession(s.id, Date.now());
+        }
+
+        console.log(
+            `[ActivityRecorder] Running — debounce ${this.config.snapshotDebounceMs}ms, heartbeat ${this.config.heartbeatIntervalMs}ms, ` +
+                `output ${this.config.outputDir}`
+        );
+    }
+
+    stop(): void {
+        if (!this.isRunning) return;
+        console.log('[ActivityRecorder] Stopping…');
+        this.isRunning = false;
+
+        this.clearAllTimers();
+        this.stopInputMonitor();
+        this.stopFocusPoller();
+        this.stopPowerMonitorHooks();
+        this.rotator.stop();
+        this.closeCurrentSession('shutdown');
+
+        this.prevThumbnail = null;
+        this.prevHistogram = null;
+        this.prevHashHex = null;
+    }
+
+    // ── Session lifecycle ─────────────────────────────────────────────
+
+    private ensureSession(trigger: 'idle' | 'manual' = 'idle'): ActivitySessionRow {
+        if (this.currentSession) return this.currentSession;
+        this.currentSession = this.store.createSession({ triggerKind: trigger });
+        this.resetIdleTimer();
+        return this.currentSession;
+    }
+
+    private resetIdleTimer(): void {
+        if (this.idleTimer) clearTimeout(this.idleTimer);
+        this.idleTimer = setTimeout(() => {
+            this.closeCurrentSession('idle');
+        }, this.config.idleThresholdMs);
+    }
+
+    private closeCurrentSession(reason: 'idle' | 'shutdown'): void {
+        if (!this.currentSession) return;
+        const session = this.currentSession;
+        this.currentSession = null;
+        if (this.idleTimer) {
+            clearTimeout(this.idleTimer);
+            this.idleTimer = null;
+        }
+        try {
+            this.store.closeSession(session.id);
+            const final = this.store.getSession(session.id) ?? session;
+            console.log(
+                `[ActivityRecorder] session closed (${reason}): ${final.id} events=${final.eventCount} snapshots=${final.snapshotCount} duration=${final.durationMs}ms`
+            );
+            if (this.onSessionClosed) this.onSessionClosed(final);
+        } catch (err) {
+            console.error('[ActivityRecorder] closeSession error:', err);
+        }
+    }
+
+    // ── Input event handling ──────────────────────────────────────────
+
+    private startInputMonitor(): void {
+        this.ensureSwiftBinaries()
+            .then(() => {
+                if (!this.inputMonitorBinaryPath || !this.isRunning) return;
+                console.log('[ActivityRecorder] Starting input monitor…');
+                const proc = spawn(this.inputMonitorBinaryPath, [], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+                proc.stdout?.on('data', (chunk: Buffer) => {
+                    this.inputBuffer += chunk.toString('utf-8');
+                    const lines = this.inputBuffer.split('\n');
+                    this.inputBuffer = lines.pop() ?? '';
+                    for (const line of lines) {
+                        const trimmed = line.trim();
+                        if (!trimmed) continue;
+                        try {
+                            this.handleInputLine(JSON.parse(trimmed));
+                        } catch {
+                            /* malformed — ignore */
+                        }
+                    }
+                });
+                proc.stderr?.on('data', (chunk: Buffer) => {
+                    const msg = chunk.toString('utf-8').trim();
+                    if (msg) console.error('[ActivityRecorder] input monitor stderr:', msg);
+                });
+                proc.on('exit', code => {
+                    console.log(`[ActivityRecorder] input monitor exited (${code})`);
+                    this.inputMonitorProcess = null;
+                    if (code !== 0 && this.isRunning) {
+                        console.warn(
+                            '[ActivityRecorder] input monitor died — grant Accessibility permission in ' +
+                                'System Settings > Privacy & Security > Accessibility'
+                        );
+                    }
+                });
+                this.inputMonitorProcess = proc;
+            })
+            .catch(err => console.error('[ActivityRecorder] failed to start input monitor:', err));
+    }
+
+    private stopInputMonitor(): void {
+        if (this.inputMonitorProcess) {
+            try {
+                this.inputMonitorProcess.kill('SIGTERM');
+            } catch {
+                /* ignore */
+            }
+            this.inputMonitorProcess = null;
+        }
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private handleInputLine(payload: any): void {
+        if (!payload || typeof payload.type !== 'string') return;
+
+        const kind = payload.type as string;
+        const ts = typeof payload.timestamp === 'number' ? payload.timestamp : Date.now();
+
+        if (kind === 'lock') {
+            this.screenLocked = true;
+            this.ensureSession();
+            this.store.insertEvent(this.currentSession!.id, {
+                timestamp: ts,
+                kind: 'lock',
+                appName: this.frontmost.appName,
+                data: {},
+            });
+            this.closeCurrentSession('idle');
+            return;
+        }
+        if (kind === 'unlock') {
+            this.screenLocked = false;
+            // Force fresh comparison baseline on unlock
+            this.prevThumbnail = null;
+            this.prevHistogram = null;
+            this.prevHashHex = null;
+            this.ensureSession();
+            this.store.insertEvent(this.currentSession!.id, {
+                timestamp: ts,
+                kind: 'unlock',
+                appName: this.frontmost.appName,
+                data: {},
+            });
+            return;
+        }
+
+        if (payload.bundleId || payload.appName) {
+            this.frontmost = {
+                bundleId: payload.bundleId || this.frontmost.bundleId,
+                appName: payload.appName || this.frontmost.appName,
+            };
+        }
+
+        if (this.screenLocked) return;
+        if (this.isSensitiveAppFocused()) {
+            // still record event but never capture screen
+            this.ensureSession();
+            this.store.insertEvent(this.currentSession!.id, {
+                timestamp: ts,
+                kind: 'system',
+                appName: this.frontmost.appName,
+                data: { suppressed: true, reason: 'sensitive_app' },
+            });
+            return;
+        }
+
+        const session = this.ensureSession();
+        this.resetIdleTimer();
+
+        if (kind === 'click') {
+            this.store.insertEvent(session.id, {
+                timestamp: ts,
+                kind: 'click',
+                appName: this.frontmost.appName,
+                data: { x: payload.x, y: payload.y, button: payload.button },
+            });
+            this.scheduleCapture('click');
+            return;
+        }
+        if (kind === 'keypress') {
+            this.store.insertEvent(session.id, {
+                timestamp: ts,
+                kind: 'keypress',
+                appName: this.frontmost.appName,
+                data: { keyCode: payload.keyCode, modifiers: payload.modifiers },
+            });
+            this.scheduleTypingPauseCapture();
+            return;
+        }
+        if (kind === 'app_focus') {
+            // Reset dedup baseline on focus change so the first frame of the
+            // new app always gets captured.
+            this.prevThumbnail = null;
+            this.prevHistogram = null;
+            this.prevHashHex = null;
+            this.store.insertEvent(session.id, {
+                timestamp: ts,
+                kind: 'app_focus',
+                appName: this.frontmost.appName,
+                data: { bundleId: this.frontmost.bundleId },
+            });
+            this.scheduleCapture('app_focus');
+            return;
+        }
+    }
+
+    private scheduleCapture(trigger: SnapshotTrigger): void {
+        const sinceLast = Date.now() - this.lastCaptureAt;
+        if (sinceLast >= this.config.snapshotDebounceMs) {
+            this.maybeCapture(trigger).catch(err => console.error('[ActivityRecorder] capture error:', err));
+            return;
+        }
+        const wait = this.config.snapshotDebounceMs - sinceLast;
+        setTimeout(() => {
+            this.maybeCapture(trigger).catch(err => console.error('[ActivityRecorder] delayed capture error:', err));
+        }, wait);
+    }
+
+    private scheduleTypingPauseCapture(): void {
+        if (this.typingPauseTimer) clearTimeout(this.typingPauseTimer);
+        this.typingPauseTimer = setTimeout(() => {
+            this.maybeCapture('typing_pause').catch(err => console.error('[ActivityRecorder] typing pause capture error:', err));
+        }, this.config.typingPauseMs);
+    }
+
+    private isSensitiveAppFocused(): boolean {
+        if (!this.frontmost.bundleId) return false;
+        return this.config.sensitiveApps.some(id => this.frontmost.bundleId === id);
+    }
+
+    // ── Capture pipeline ─────────────────────────────────────────────
+
+    private async maybeCapture(trigger: SnapshotTrigger, opts: { dedupOnly?: boolean } = {}): Promise<void> {
+        if (!this.isRunning) return;
+        if (this.screenLocked) return;
+        if (this.isSensitiveAppFocused()) return;
+        if (this.captureInFlight) return;
+        if (this.backoff.shouldSkip()) return;
+        if (Date.now() - this.lastCaptureAt < this.config.snapshotDebounceMs) return;
+
+        this.captureInFlight = true;
+        const ts = Date.now();
+        const tmpFile = path.join(os.tmpdir(), `alma-activity-${ts}-${randomUUID().slice(0, 8)}.png`);
+
+        try {
+            // Use Electron's cross-platform desktopCapturer. This avoids depending on
+            // /usr/sbin/screencapture (macOS only) and gets us Windows + Linux for free.
+            let img: Electron.NativeImage;
+            try {
+                img = await this.captureScreenImage();
+            } catch (err) {
+                this.backoff.recordFailure();
+                throw err;
+            }
+            if (!img || img.isEmpty()) {
+                this.backoff.recordFailure();
+                return;
+            }
+            // The downstream OCR path still needs a file. Persist the raw capture to
+            // tmp so Vision (or any other OCR engine) can consume it, then clean up at
+            // the end of this invocation.
+            try {
+                fs.writeFileSync(tmpFile, img.toPNG());
+            } catch (err) {
+                this.backoff.recordFailure();
+                throw err;
+            }
+            this.backoff.recordSuccess();
+
+            const { width, height } = img.getSize();
+            const thumbnail = img.resize(CMP_SIZE).toBitmap();
+            const hashHex = fnv1aGrayscaleHash(thumbnail);
+            const histogram = computeGrayHistogram(thumbnail);
+
+            let diffPct: number | null = null;
+            const isDuplicate = this.isDuplicate(hashHex, histogram, thumbnail);
+            if (isDuplicate !== null) diffPct = isDuplicate.diffPct;
+
+            // If this is a dedup-only path (visual change detector) and frame
+            // is duplicate, skip without touching anything.
+            if (opts.dedupOnly && isDuplicate && isDuplicate.isDup) {
+                return;
+            }
+            // Even for non-dedupOnly triggers (click/keypress/etc.), if the
+            // screen didn't change meaningfully, skip capture — unless it's a
+            // heartbeat (which forces capture periodically for continuity).
+            if (isDuplicate && isDuplicate.isDup && trigger !== 'heartbeat') {
+                return;
+            }
+
+            // Ensure session exists (e.g., heartbeat can arrive before any
+            // input — but we still want to record *something* if the screen
+            // is clearly in use).
+            const session = this.ensureSession();
+
+            const { filePath, sizeBytes, finalWidth, finalHeight } = await this.persistSnapshot(tmpFile, img);
+
+            const snap = this.store.insertSnapshot({
+                sessionId: session.id,
+                timestamp: ts,
+                filePath,
+                width: finalWidth ?? width,
+                height: finalHeight ?? height,
+                sizeBytes,
+                trigger,
+                appName: this.frontmost.appName,
+                windowTitle: null,
+                hashHex,
+                histogram,
+                diffPct,
+            });
+
+            this.prevThumbnail = thumbnail;
+            this.prevHistogram = histogram;
+            this.prevHashHex = hashHex;
+            this.lastCaptureAt = ts;
+
+            // Run OCR synchronously (Swift helper is fast, 200-400ms typical).
+            // Sampling: only OCR 1 in every N snapshots when ocrEveryN > 1.
+            let ocrText: string | null = null;
+            const ocrN = Math.max(1, this.config.ocrEveryN || 1);
+            this.snapshotsSinceLastOcr++;
+            const shouldOcr = this.config.enableOcr && !!this.ocrBinaryPath && (ocrN === 1 || this.snapshotsSinceLastOcr >= ocrN);
+            if (shouldOcr) {
+                this.snapshotsSinceLastOcr = 0;
+                try {
+                    ocrText = await this.runOcr(filePath);
+                    if (ocrText && ocrText.trim()) {
+                        this.store.insertOcrFrame({
+                            snapshotId: snap.id,
+                            sessionId: session.id,
+                            text: ocrText.trim(),
+                        });
+                    }
+                } catch (err) {
+                    console.error('[ActivityRecorder] OCR error:', err);
+                }
+            }
+
+            if (this.onSnapshotStored) this.onSnapshotStored(snap, ocrText);
+        } finally {
+            this.captureInFlight = false;
+            try {
+                if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+
+    private isDuplicate(hashHex: string, histogram: number[], thumbnail: Buffer): { isDup: boolean; diffPct: number } | null {
+        if (!this.prevThumbnail || !this.prevHistogram) return null;
+        // Layer 1: exact hash match → definitely duplicate
+        if (this.prevHashHex && this.prevHashHex === hashHex) {
+            return { isDup: true, diffPct: 0 };
+        }
+        // Layer 2: histogram Hellinger distance
+        const hDist = hellingerDistance(histogram, this.prevHistogram);
+        if (hDist < this.config.histogramChangeThreshold) {
+            // Still run pixel diff to be more confident
+            const pixDiff = pixelDiffFraction(thumbnail, this.prevThumbnail, this.config.pixelTolerance);
+            const dup = pixDiff < this.config.pixelDiffThreshold;
+            return { isDup: dup, diffPct: pixDiff };
+        }
+        // Definitely changed
+        return { isDup: false, diffPct: hDist };
+    }
+
+    private async persistSnapshot(
+        pngTmpPath: string,
+        img: Electron.NativeImage
+    ): Promise<{ filePath: string; sizeBytes: number; finalWidth?: number; finalHeight?: number }> {
+        const dayStr = yyyyMmDd(new Date());
+        const dayDir = path.join(this.snapshotsDir(), dayStr);
+        fs.mkdirSync(dayDir, { recursive: true });
+
+        const basename = `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
+        if (this.config.captureFormat === 'jpg') {
+            const filePath = path.join(dayDir, `${basename}.jpg`);
+            const jpegBuf = img.toJPEG(this.config.jpegQuality);
+            fs.writeFileSync(filePath, jpegBuf);
+            return { filePath, sizeBytes: jpegBuf.length };
+        }
+        // PNG path
+        const filePath = path.join(dayDir, `${basename}.png`);
+        fs.copyFileSync(pngTmpPath, filePath);
+        const sizeBytes = fs.statSync(filePath).size;
+        return { filePath, sizeBytes };
+    }
+
+    // ── OCR via macOS Vision ─────────────────────────────────────────
+
+    private runOcr(imagePath: string): Promise<string> {
+        return new Promise((resolve, reject) => {
+            if (!this.ocrBinaryPath) return reject(new Error('OCR binary not compiled'));
+            const langs = this.config.ocrLanguages.join(',');
+            execFile(this.ocrBinaryPath, [imagePath, langs], { timeout: 30_000 }, (err, stdout, stderr) => {
+                if (err) {
+                    if (stderr) console.error('[ActivityRecorder] OCR stderr:', stderr);
+                    return reject(err);
+                }
+                resolve(stdout || '');
+            });
+        });
+    }
+
+    // ── Swift binary compilation ─────────────────────────────────────
+
+    private async ensureSwiftBinaries(): Promise<void> {
+        fs.mkdirSync(this.cacheDir, { recursive: true });
+        if (!this.ocrBinaryPath || !fs.existsSync(this.ocrBinaryPath)) {
+            this.ocrBinaryPath = await this.compileSwift('alma-ocr', OCR_SWIFT_SOURCE);
+        }
+        if (!this.inputMonitorBinaryPath || !fs.existsSync(this.inputMonitorBinaryPath)) {
+            this.inputMonitorBinaryPath = await this.compileSwift('alma-input-monitor', INPUT_MONITOR_SWIFT_SOURCE);
+        }
+    }
+
+    private compileSwift(name: string, source: string): Promise<string> {
+        return new Promise((resolve, reject) => {
+            const srcFile = path.join(this.cacheDir, `${name}.swift`);
+            const binFile = path.join(this.cacheDir, name);
+            if (fs.existsSync(binFile) && fs.existsSync(srcFile)) {
+                const existing = fs.readFileSync(srcFile, 'utf-8');
+                if (existing === source) return resolve(binFile);
+            }
+            fs.writeFileSync(srcFile, source, 'utf-8');
+            console.log(`[ActivityRecorder] Compiling ${name}…`);
+            execFile(
+                '/usr/bin/swiftc',
+                ['-O', '-o', binFile, srcFile, '-framework', 'Cocoa', '-framework', 'Vision'],
+                { timeout: 120_000 },
+                (err, _stdout, stderr) => {
+                    if (err) {
+                        if (stderr) console.error(`[ActivityRecorder] compile ${name} stderr:`, stderr);
+                        return reject(err);
+                    }
+                    console.log(`[ActivityRecorder] Compiled ${name} → ${binFile}`);
+                    resolve(binFile);
+                }
+            );
+        });
+    }
+
+    // ── Cross-platform screen capture ────────────────────────────────
+
+    private async captureScreenImage(): Promise<Electron.NativeImage> {
+        const primary = electronScreen.getPrimaryDisplay();
+        const { width, height } = primary.size;
+        const scale = primary.scaleFactor || 1;
+        // Ask for native pixel resolution so OCR + hash see the true content
+        const sources = await desktopCapturer.getSources({
+            types: ['screen'],
+            thumbnailSize: {
+                width: Math.round(width * scale),
+                height: Math.round(height * scale),
+            },
+        });
+        if (sources.length === 0) throw new Error('no screen source available');
+        // Primary display first — desktopCapturer orders roughly by display index on macOS.
+        // We scan for a source whose display_id matches the primary display when possible.
+        const primaryIdStr = String(primary.id);
+        const picked = sources.find(s => s.display_id === primaryIdStr) ?? sources[0];
+        return picked.thumbnail;
+    }
+
+    // ── powerMonitor hooks (cross-platform lock/unlock/suspend/resume) ─
+
+    private powerHooksInstalled = false;
+    private powerHooks: Array<[string, () => void]> = [];
+
+    private startPowerMonitorHooks(): void {
+        if (this.powerHooksInstalled) return;
+        const pm = powerMonitor as unknown as { on: (ev: string, fn: () => void) => void };
+        const attach = (ev: 'lock-screen' | 'unlock-screen' | 'suspend' | 'resume', fn: () => void) => {
+            pm.on(ev, fn);
+            this.powerHooks.push([ev, fn]);
+        };
+        attach('lock-screen', () => this.onExternalLock());
+        attach('unlock-screen', () => this.onExternalUnlock());
+        attach('suspend', () => this.onExternalLock());
+        attach('resume', () => this.onExternalUnlock());
+        this.powerHooksInstalled = true;
+    }
+
+    private stopPowerMonitorHooks(): void {
+        if (!this.powerHooksInstalled) return;
+        for (const [ev, fn] of this.powerHooks) {
+            try {
+                (powerMonitor as unknown as { removeListener: (e: string, fn: () => void) => void }).removeListener(ev, fn);
+            } catch {
+                /* ignore */
+            }
+        }
+        this.powerHooks = [];
+        this.powerHooksInstalled = false;
+    }
+
+    private onExternalLock(): void {
+        if (!this.isRunning) return;
+        this.screenLocked = true;
+        if (this.currentSession) {
+            this.store.insertEvent(this.currentSession.id, {
+                timestamp: Date.now(),
+                kind: 'lock',
+                appName: this.frontmost.appName,
+                data: { via: 'powerMonitor' },
+            });
+            this.closeCurrentSession('idle');
+        }
+    }
+
+    private onExternalUnlock(): void {
+        if (!this.isRunning) return;
+        this.screenLocked = false;
+        this.prevThumbnail = null;
+        this.prevHistogram = null;
+        this.prevHashHex = null;
+    }
+
+    // ── Non-macOS focus poller (PowerShell on win32, xdotool on linux) ─
+
+    private focusPollTimer: NodeJS.Timeout | null = null;
+
+    private startFocusPoller(): void {
+        if (this.focusPollTimer) return;
+        const intervalMs = 3000;
+        const tick = () => {
+            this.pollFrontmostWindow().catch(() => {
+                /* non-fatal */
+            });
+        };
+        this.focusPollTimer = setInterval(tick, intervalMs);
+        setTimeout(tick, 500);
+    }
+
+    private stopFocusPoller(): void {
+        if (this.focusPollTimer) {
+            clearInterval(this.focusPollTimer);
+            this.focusPollTimer = null;
+        }
+    }
+
+    private pollFrontmostWindow(): Promise<void> {
+        if (process.platform === 'win32') {
+            return new Promise(resolve => {
+                const psCmd =
+                    'powershell -NoProfile -Command "Add-Type \'using System; using System.Diagnostics; using System.Runtime.InteropServices; public class W { [DllImport(\\"user32.dll\\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\\"user32.dll\\")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid); }\'; $p=[IntPtr]::Zero; [W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$p) | Out-Null; (Get-Process -Id $p).ProcessName"';
+                execFile('powershell.exe', ['-NoProfile', '-Command', psCmd], { timeout: 2500 }, (err, stdout) => {
+                    if (!err && stdout) {
+                        const name = stdout.trim();
+                        if (name && name !== this.frontmost.appName) {
+                            this.onFrontmostChanged({ appName: name, bundleId: name });
+                        }
+                    }
+                    resolve();
+                });
+            });
+        }
+        if (process.platform === 'linux') {
+            return new Promise(resolve => {
+                execFile('xdotool', ['getactivewindow', 'getwindowname'], { timeout: 2500 }, (err, stdout) => {
+                    if (!err && stdout) {
+                        const name = stdout.trim();
+                        if (name && name !== this.frontmost.appName) {
+                            this.onFrontmostChanged({ appName: name, bundleId: name });
+                        }
+                    }
+                    resolve();
+                });
+            });
+        }
+        return Promise.resolve();
+    }
+
+    private onFrontmostChanged(next: FrontmostState): void {
+        this.frontmost = next;
+        this.prevThumbnail = null;
+        this.prevHistogram = null;
+        this.prevHashHex = null;
+        if (!this.currentSession && this.isRunning) {
+            this.ensureSession();
+        }
+        if (this.currentSession) {
+            this.store.insertEvent(this.currentSession.id, {
+                timestamp: Date.now(),
+                kind: 'app_focus',
+                appName: next.appName,
+                data: { bundleId: next.bundleId, via: 'poll' },
+            });
+            this.resetIdleTimer();
+            this.scheduleCapture('app_focus');
+        }
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────
+
+    private snapshotsDir(): string {
+        return path.join(this.config.outputDir, 'snapshots');
+    }
+
+    private clearAllTimers(): void {
+        if (this.idleTimer) {
+            clearTimeout(this.idleTimer);
+            this.idleTimer = null;
+        }
+        if (this.heartbeatTimer) {
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+        }
+        if (this.visualTimer) {
+            clearInterval(this.visualTimer);
+            this.visualTimer = null;
+        }
+        if (this.typingPauseTimer) {
+            clearTimeout(this.typingPauseTimer);
+            this.typingPauseTimer = null;
+        }
+        if (this.dailySummaryTimer) {
+            clearInterval(this.dailySummaryTimer);
+            this.dailySummaryTimer = null;
+        }
+    }
+
+    private async maybeGenerateYesterdaysSummary(): Promise<void> {
+        // Pick "yesterday" in local time
+        const y = new Date();
+        y.setDate(y.getDate() - 1);
+        const key = yyyyMmDd(y);
+        // If there's already a non-partial summary for yesterday, skip.
+        const existing = this.store.getSummary('daily', key);
+        if (existing && !existing.isPartial && existing.summary) {
+            return;
+        }
+        try {
+            await generateDailySummary(this.store, key, { withNarrative: true });
+            console.log(`[ActivityRecorder] Generated daily summary for ${key}`);
+        } catch (err) {
+            console.error(`[ActivityRecorder] Failed to generate summary for ${key}:`, err);
+        }
+    }
+}
+
+function yyyyMmDd(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}

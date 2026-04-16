@@ -1,0 +1,135 @@
+/**
+ * Activity Embedder
+ *
+ * Backfills embeddings for OCR frames so we can do semantic search across
+ * activity sessions. Uses the local (@huggingface/transformers) embedding
+ * service so we don't pay per-frame API fees.
+ */
+
+import { localEmbeddingService, AVAILABLE_LOCAL_MODELS } from '../local-embedding-service';
+import type { ActivityStore, ActivityOcrFrameRow } from './activityStore';
+
+export interface EmbedderConfig {
+    checkIntervalMs: number;
+    batchSize: number;
+    maxPerRun: number;
+    modelId: string;
+}
+
+export const DEFAULT_EMBEDDER_CONFIG: EmbedderConfig = {
+    checkIntervalMs: 60_000,
+    batchSize: 16,
+    maxPerRun: 200,
+    // Default to multilingual model so Chinese / Japanese OCR is covered.
+    modelId: 'multilingual-e5-small',
+};
+
+export class ActivityEmbedder {
+    private timer: NodeJS.Timeout | null = null;
+    private running = false;
+    private loaded = false;
+
+    constructor(
+        private readonly store: ActivityStore,
+        private readonly config: EmbedderConfig = DEFAULT_EMBEDDER_CONFIG
+    ) {}
+
+    start(): void {
+        if (this.timer) return;
+        // first pass after a longer warmup so we don't start downloading on boot
+        setTimeout(() => this.runOnce().catch(err => console.error('[ActivityEmbedder] first pass error:', err)), 90_000);
+        this.timer = setInterval(() => {
+            this.runOnce().catch(err => console.error('[ActivityEmbedder] periodic error:', err));
+        }, this.config.checkIntervalMs);
+    }
+
+    stop(): void {
+        if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+        }
+    }
+
+    getModelInfo() {
+        return AVAILABLE_LOCAL_MODELS.find(m => m.id === this.config.modelId) ?? null;
+    }
+
+    async runOnce(): Promise<{ embedded: number }> {
+        if (this.running) return { embedded: 0 };
+        this.running = true;
+        let embedded = 0;
+        try {
+            const pending = this.store.listOcrPendingEmbedding(this.config.maxPerRun);
+            if (pending.length === 0) return { embedded: 0 };
+            await this.ensureModel();
+
+            for (let i = 0; i < pending.length; i += this.config.batchSize) {
+                const batch = pending.slice(i, i + this.config.batchSize);
+                for (const frame of batch) {
+                    try {
+                        const vec = await localEmbeddingService.generateEmbedding(frame.text, this.config.modelId);
+                        if (!vec || vec.length === 0) continue;
+                        this.store.updateOcrEmbedding(frame.id, new Float32Array(vec), this.config.modelId);
+                        embedded++;
+                    } catch (err) {
+                        // If a single frame fails, log and continue — often a transient tokenizer issue
+                        console.error('[ActivityEmbedder] frame embedding failed:', frame.id, err);
+                    }
+                }
+                // Yield between batches
+                await new Promise(r => setTimeout(r, 50));
+            }
+            if (embedded) console.log(`[ActivityEmbedder] embedded=${embedded} frames (model=${this.config.modelId})`);
+        } finally {
+            this.running = false;
+        }
+        return { embedded };
+    }
+
+    private async ensureModel(): Promise<void> {
+        if (this.loaded) return;
+        try {
+            await localEmbeddingService.loadModel(this.config.modelId);
+            this.loaded = true;
+        } catch (err) {
+            console.error('[ActivityEmbedder] model load failed:', err);
+            throw err;
+        }
+    }
+
+    async search(query: string, limit: number): Promise<Array<{ frame: ActivityOcrFrameRow; score: number }>> {
+        if (!query.trim()) return [];
+        await this.ensureModel();
+        const queryVec = await localEmbeddingService.generateEmbedding(query, this.config.modelId);
+        const q = new Float32Array(queryVec);
+
+        // Load a large page of embedded frames — fine up to ~50k entries on a laptop
+        const frames = this.store.listOcrWithEmbeddings(5000);
+        const scored: Array<{ frame: ActivityOcrFrameRow; score: number }> = [];
+        for (const f of frames) {
+            if (!f.embedding || f.embedding.length !== q.length) continue;
+            const s = cosineSimilarity(q, f.embedding);
+            if (!Number.isFinite(s)) continue;
+            scored.push({ frame: f, score: s });
+        }
+        scored.sort((a, b) => b.score - a.score);
+        return scored.slice(0, Math.min(Math.max(limit, 1), 100));
+    }
+}
+
+function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+    if (a.length !== b.length) return NaN;
+    // When the embeddings come from the local service they're already
+    // normalized (we pass normalize: true), but double-check.
+    let dot = 0;
+    let na = 0;
+    let nb = 0;
+    for (let i = 0; i < a.length; i++) {
+        dot += a[i] * b[i];
+        na += a[i] * a[i];
+        nb += b[i] * b[i];
+    }
+    const denom = Math.sqrt(na) * Math.sqrt(nb);
+    if (denom === 0) return 0;
+    return dot / denom;
+}

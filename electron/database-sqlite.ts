@@ -641,6 +641,99 @@ export class DatabaseService {
             )
         `;
 
+        // ── Activity Recorder tables ─────────────────────────────
+        const createActivitySessionsTable = `
+            CREATE TABLE IF NOT EXISTS activity_sessions (
+                id TEXT PRIMARY KEY,
+                started_at INTEGER NOT NULL,
+                ended_at INTEGER,
+                duration_ms INTEGER,
+                trigger_kind TEXT NOT NULL DEFAULT 'idle',
+                app_names TEXT NOT NULL DEFAULT '[]',
+                event_count INTEGER NOT NULL DEFAULT 0,
+                snapshot_count INTEGER NOT NULL DEFAULT 0,
+                total_bytes INTEGER NOT NULL DEFAULT 0,
+                analysis_status TEXT NOT NULL DEFAULT 'pending',
+                analysis_title TEXT,
+                analysis_description TEXT,
+                analysis_model TEXT,
+                analysis_error TEXT,
+                analyzed_at INTEGER,
+                worth_memory INTEGER NOT NULL DEFAULT 0,
+                worth_knowledge INTEGER NOT NULL DEFAULT 0,
+                is_meeting INTEGER NOT NULL DEFAULT 0,
+                storage_tier TEXT NOT NULL DEFAULT 'hot',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+        `;
+
+        const createActivityEventsTable = `
+            CREATE TABLE IF NOT EXISTS activity_events (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                timestamp INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                app_name TEXT,
+                data TEXT NOT NULL DEFAULT '{}',
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (session_id) REFERENCES activity_sessions(id) ON DELETE CASCADE
+            )
+        `;
+
+        const createActivitySnapshotsTable = `
+            CREATE TABLE IF NOT EXISTS activity_snapshots (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                timestamp INTEGER NOT NULL,
+                file_path TEXT NOT NULL,
+                width INTEGER NOT NULL DEFAULT 0,
+                height INTEGER NOT NULL DEFAULT 0,
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                trigger TEXT NOT NULL DEFAULT 'heartbeat',
+                app_name TEXT,
+                window_title TEXT,
+                hash_hex TEXT,
+                histogram TEXT,
+                diff_pct REAL,
+                storage_tier TEXT NOT NULL DEFAULT 'hot',
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (session_id) REFERENCES activity_sessions(id) ON DELETE CASCADE
+            )
+        `;
+
+        const createActivityOcrFramesTable = `
+            CREATE TABLE IF NOT EXISTS activity_ocr_frames (
+                id TEXT PRIMARY KEY,
+                snapshot_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                char_count INTEGER NOT NULL DEFAULT 0,
+                token_count INTEGER NOT NULL DEFAULT 0,
+                embedding BLOB,
+                embedding_model TEXT,
+                embedding_dim INTEGER,
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY (snapshot_id) REFERENCES activity_snapshots(id) ON DELETE CASCADE,
+                FOREIGN KEY (session_id) REFERENCES activity_sessions(id) ON DELETE CASCADE
+            )
+        `;
+
+        const createActivitySummariesTable = `
+            CREATE TABLE IF NOT EXISTS activity_summaries (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                date_key TEXT NOT NULL,
+                summary TEXT,
+                stats TEXT NOT NULL DEFAULT '{}',
+                model TEXT,
+                is_partial INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(kind, date_key)
+            )
+        `;
+
         // Base indexes that don't depend on migrations
         const createBaseIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
@@ -690,6 +783,19 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_usage_records_provider_date ON usage_records(provider_id, date)',
             'CREATE INDEX IF NOT EXISTS idx_usage_records_message_id ON usage_records(message_id)',
             'CREATE INDEX IF NOT EXISTS idx_usage_records_thread_id ON usage_records(thread_id)',
+            // Activity Recorder indexes
+            'CREATE INDEX IF NOT EXISTS idx_activity_sessions_started_at ON activity_sessions(started_at DESC)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_sessions_ended_at ON activity_sessions(ended_at DESC)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_sessions_analysis_status ON activity_sessions(analysis_status)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_sessions_storage_tier ON activity_sessions(storage_tier)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_events_session ON activity_events(session_id, timestamp)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_events_kind ON activity_events(kind)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_snapshots_session ON activity_snapshots(session_id, timestamp)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_snapshots_storage_tier ON activity_snapshots(storage_tier)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_session ON activity_ocr_frames(session_id)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_snapshot ON activity_ocr_frames(snapshot_id)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_embedding_null ON activity_ocr_frames(session_id) WHERE embedding IS NULL',
+            'CREATE INDEX IF NOT EXISTS idx_activity_summaries_date ON activity_summaries(kind, date_key)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -721,6 +827,44 @@ export class DatabaseService {
         this.sqlite.exec(createMigrationsTable);
         this.sqlite.exec(createUsageRecordsTable);
         this.sqlite.exec(createUsageMigrationStatusTable);
+        this.sqlite.exec(createActivitySessionsTable);
+        this.sqlite.exec(createActivityEventsTable);
+        this.sqlite.exec(createActivitySnapshotsTable);
+        this.sqlite.exec(createActivityOcrFramesTable);
+        this.sqlite.exec(createActivitySummariesTable);
+
+        // Migration: rename legacy "crystal_*" columns to "analysis_*" on
+        // databases that were created with the older schema. SQLite 3.25+
+        // supports RENAME COLUMN. Each statement is independently try-catched
+        // because repeated startups would otherwise always throw.
+        const legacyActivityRenames: Array<[string, string]> = [
+            ['crystal_status', 'analysis_status'],
+            ['crystal_title', 'analysis_title'],
+            ['crystal_description', 'analysis_description'],
+            ['crystal_model', 'analysis_model'],
+            ['crystal_error', 'analysis_error'],
+            ['crystallized_at', 'analyzed_at'],
+        ];
+        for (const [oldCol, newCol] of legacyActivityRenames) {
+            try {
+                this.sqlite.exec(`ALTER TABLE activity_sessions RENAME COLUMN ${oldCol} TO ${newCol}`);
+            } catch {
+                /* already renamed on fresh installs — no-op */
+            }
+        }
+        // Migration: also flip the literal status value.
+        try {
+            this.sqlite.exec("UPDATE activity_sessions SET analysis_status = 'analyzed' WHERE analysis_status = 'crystallized'");
+        } catch {
+            /* ignore */
+        }
+        // Drop the old index name if it exists; the new one is created below.
+        try {
+            this.sqlite.exec('DROP INDEX IF EXISTS idx_activity_sessions_crystal_status');
+        } catch {
+            /* ignore */
+        }
+
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
         // Migration: add thread_title to gallery_images if missing (derived data, safe to rebuild)

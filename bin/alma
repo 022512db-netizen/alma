@@ -252,6 +252,18 @@ Usage:
   alma heartbeat interval <minutes>       Set heartbeat interval in minutes
   alma heartbeat patrol <enable|disable|config>  Group chat proactive patrol
 
+  alma activity status                  Recorder status + storage usage
+  alma activity start                   Start recording (captures + OCR + input)
+  alma activity stop                    Stop recording
+  alma activity config [get|set K V]    Read / update recorder config
+  alma activity sessions [limit]        List recent activity sessions
+  alma activity show <id>               Show full session detail (events, snapshots, OCR)
+  alma activity search <query>          Keyword search across OCR text
+  alma activity search semantic <q>     Semantic (embedding) search across OCR text
+  alma activity summary <daily|weekly> [date] [--narrative]  Generate summary
+  alma activity analyze <sessionId>     Trigger LLM analysis for one session
+  alma activity digest [--lookback MIN] [--max-analyzed N]  Rich markdown digest with OCR excerpts (for AI use)
+
   alma cron list                        List cron jobs
   alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron)
   alma cron remove <id>                 Remove a cron job
@@ -2068,6 +2080,129 @@ Environment:
         }
 
         console.error('Usage: alma cron <list|add|update|remove|run|enable|disable|history>');
+        process.exit(1);
+    }
+
+    // ── Activity Recorder ───────────────────────────────────
+    if (cmd === 'activity') {
+        const subcmd = args[1];
+
+        if (subcmd === 'status' || !subcmd) {
+            const s = await api('GET', '/api/activity-recorder/status');
+            prettyPrint(s);
+            return;
+        }
+
+        if (subcmd === 'start') {
+            const s = await api('POST', '/api/activity-recorder/start');
+            prettyPrint(s);
+            return;
+        }
+
+        if (subcmd === 'stop') {
+            const s = await api('POST', '/api/activity-recorder/stop');
+            prettyPrint(s);
+            return;
+        }
+
+        if (subcmd === 'config') {
+            const act = args[2];
+            if (!act || act === 'get') {
+                const cfg = await api('GET', '/api/activity-recorder/config');
+                prettyPrint(cfg);
+                return;
+            }
+            if (act === 'set') {
+                const p = args[3];
+                const v = args[4];
+                if (!p) { console.error('Usage: alma activity config set <key> <value>'); process.exit(1); }
+                const payload = {};
+                payload[p] = parseValue(v);
+                const cfg = await api('PUT', '/api/activity-recorder/config', payload);
+                prettyPrint(cfg);
+                return;
+            }
+            console.error('Usage: alma activity config <get|set>');
+            process.exit(1);
+        }
+
+        if (subcmd === 'sessions') {
+            const limit = args[2] ? parseInt(args[2], 10) : 20;
+            const out = await api('GET', `/api/activity-recorder/sessions?limit=${limit}`);
+            const sessions = (out && out.sessions) || [];
+            if (sessions.length === 0) { console.log('No sessions recorded yet.'); return; }
+            for (const s of sessions) {
+                const mins = s.durationMs ? Math.round(s.durationMs / 60000) : '?';
+                const title = s.analysisTitle || s.appNames?.join(', ') || 'Session';
+                // Show full ID so users can copy-paste directly into `alma activity show`.
+                console.log(`${s.id}  ${formatDate(s.startedAt)}  ${mins}m  ${title}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'show') {
+            const id = args[2];
+            if (!id) { console.error('Usage: alma activity show <sessionId>'); process.exit(1); }
+            const detail = await api('GET', `/api/activity-recorder/sessions/${id}`);
+            prettyPrint(detail);
+            return;
+        }
+
+        if (subcmd === 'search') {
+            const mode = args[2] === 'semantic' ? 'semantic' : 'keyword';
+            const q = args[2] === 'semantic' ? args.slice(3).join(' ') : args.slice(2).join(' ');
+            if (!q) { console.error('Usage: alma activity search [semantic] <query>'); process.exit(1); }
+            const out = await api('GET', `/api/activity-recorder/search/${mode}?q=${encodeURIComponent(q)}&limit=20`);
+            const results = (out && out.results) || [];
+            if (results.length === 0) { console.log('No matches.'); return; }
+            for (const r of results) {
+                const scoreTxt = r.score != null ? `[${r.score.toFixed(3)}] ` : '';
+                console.log(`${scoreTxt}${formatDate(r.createdAt)}  ${r.sessionId.slice(0, 12)}  ${truncate(r.text.replace(/\s+/g, ' '), 100)}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'summary') {
+            const kind = args[2]; // daily or weekly
+            const dateKey = args[3] || new Date().toISOString().slice(0, 10);
+            const narrative = args.includes('--narrative');
+            if (kind !== 'daily' && kind !== 'weekly') {
+                console.error('Usage: alma activity summary <daily|weekly> [YYYY-MM-DD] [--narrative]');
+                process.exit(1);
+            }
+            const path = narrative
+                ? `/api/activity-recorder/summary/${kind}/${dateKey}?narrative=true`
+                : `/api/activity-recorder/summary/${kind}/${dateKey}`;
+            const s = await api('POST', path);
+            prettyPrint(s);
+            return;
+        }
+
+        if (subcmd === 'analyze' || subcmd === 'crystallize') {
+            // 'crystallize' kept as an alias for anyone who scripted against the old name.
+            const id = args[2];
+            if (!id) { console.error('Usage: alma activity analyze <sessionId>'); process.exit(1); }
+            const s = await api('POST', `/api/activity-recorder/sessions/${id}/analyze`);
+            prettyPrint(s);
+            return;
+        }
+
+        if (subcmd === 'digest') {
+            // Rich markdown digest for on-demand use by the AI via Bash.
+            let lookbackMin = 120;
+            let maxAnalyzed = 8;
+            for (let i = 2; i < args.length; i++) {
+                if (args[i] === '--lookback' && args[i + 1]) lookbackMin = parseInt(args[++i], 10) || 120;
+                else if ((args[i] === '--max-analyzed' || args[i] === '--max-crystals') && args[i + 1]) maxAnalyzed = parseInt(args[++i], 10) || 8;
+            }
+            const resp = await apiRaw('GET', `/api/activity-recorder/digest?lookbackMin=${lookbackMin}&maxAnalyzed=${maxAnalyzed}`);
+            const md = await resp.text();
+            process.stdout.write(md);
+            if (!md.endsWith('\n')) process.stdout.write('\n');
+            return;
+        }
+
+        console.error('Usage: alma activity <status|start|stop|config|sessions|show|search|summary|analyze|digest>');
         process.exit(1);
     }
 
