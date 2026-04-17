@@ -158,9 +158,7 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                 <>
                     <BrainIcon className="size-4" />
                     {isStreaming ? (
-                        <p className="fleeting highlight whitespace-nowrap" style={{ animationDuration: '1.6s' }}>
-                            {t('reasoning.thinking')}
-                        </p>
+                        <p className="shimmer-text shimmer-text-active whitespace-nowrap">{t('reasoning.thinking')}</p>
                     ) : duration > 0 ? (
                         <p className="whitespace-nowrap">{t('reasoning.duration', { duration })}</p>
                     ) : (

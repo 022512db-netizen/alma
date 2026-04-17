@@ -21,7 +21,6 @@ import {
     BotIcon,
     ListTodoIcon,
     BookOpenIcon,
-    type LucideIcon,
 } from 'lucide-react';
 import { SkillSparkIcon } from '@/components/icons/ToolIcons';
 import { CodeBlock } from '@/components/ai-elements/code-block';
@@ -349,7 +348,7 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
                         shouldTruncateDisplayName ? 'flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-medium' : 'shrink-0',
                         isBashTool && 'font-mono text-muted-foreground',
                         !isBashTool && !shouldTruncateDisplayName && 'font-medium',
-                        showAnimation && 'fleeting highlight'
+                        showAnimation && 'shimmer-text shimmer-text-active'
                     )}
                     title={displayName || undefined}
                 >
