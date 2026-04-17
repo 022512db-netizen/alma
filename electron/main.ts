@@ -23,6 +23,14 @@ import { createRequire } from 'node:module';
 import fixPath from 'fix-path';
 import { APIServer } from './server';
 import { getRecentDigest } from './services/activityContext';
+import {
+    getAccessibilityStatus,
+    openAccessibilitySettings,
+    triggerSystemPrompt,
+    pipeStatusToWindow,
+    watchAccessibilityStatus,
+} from './services/accessibilityPermission';
+import { findSystemSettingsWindow } from './services/settingsWindowLocator';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
@@ -210,6 +218,11 @@ let galleryWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
 let liveCodingWin: BrowserWindow | null = null;
 let shareWin: BrowserWindow | null = null;
+let permissionOverlayWin: BrowserWindow | null = null;
+let permissionOverlayTracker: NodeJS.Timeout | null = null;
+let permissionOverlayDisposers: Array<() => void> = [];
+let permissionOverlayLaunchAnim: { stop: () => void } | null = null;
+let permissionOverlayLaunchActive = false;
 let pendingShareData: { messages: unknown[]; title?: string; threadId?: string } | null = null;
 let tray: Tray | null = null;
 const promptAppRunnerWindows: Map<string, BrowserWindow> = new Map();
@@ -1204,6 +1217,483 @@ ipcMain.handle('quick-chat-window-hide', () => {
     return 'not_found';
 });
 
+// ── Accessibility permission flow (Permiso-style) ───────────────────────
+//
+// The whole reason this exists: Electron only triggers macOS's standard
+// AX permission prompt when systemPreferences.isTrustedAccessibilityClient
+// is called from THIS bundled app's main process — and even then, the
+// prompt is generic. Permiso showed there's a much nicer UX: open the
+// Settings deeplink, float a small overlay next to the System Settings
+// window, and let the user DRAG the app icon directly into the
+// Accessibility list. We replicate that.
+
+const PERMISSION_OVERLAY_SIZE = { width: 530, height: 109 };
+
+async function createPermissionOverlayWindow(sourceFrame?: Electron.Rectangle): Promise<BrowserWindow> {
+    if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
+        permissionOverlayWin.show();
+        return permissionOverlayWin;
+    }
+    await app.whenReady();
+
+    // If we have a source frame, spawn the window AT that frame so the
+    // launch animation can grow/move from it. Otherwise spawn at the
+    // eventual final size off-screen and the tracker will reposition.
+    const initial: Electron.Rectangle = sourceFrame ?? {
+        x: 100,
+        y: 100,
+        width: PERMISSION_OVERLAY_SIZE.width,
+        height: PERMISSION_OVERLAY_SIZE.height,
+    };
+
+    permissionOverlayWin = new BrowserWindow({
+        width: Math.max(40, Math.round(initial.width)),
+        height: Math.max(20, Math.round(initial.height)),
+        x: Math.round(initial.x),
+        y: Math.round(initial.y),
+        resizable: false,
+        movable: false,
+        minimizable: false,
+        maximizable: false,
+        closable: true,
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        frame: false,
+        transparent: true,
+        backgroundColor: '#00000000',
+        hasShadow: true,
+        roundedCorners: true,
+        fullscreenable: false,
+        focusable: false, // matches Permiso's PassiveOverlayPanel (canBecomeKey=false)
+        type: process.platform === 'darwin' ? 'panel' : undefined,
+        show: false,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    // Hold opacity at the Permiso initial value until the launch animation
+    // promotes it to 1.0. Even without an animation we want a clean fade-in.
+    if (sourceFrame) {
+        try {
+            permissionOverlayWin.setOpacity(0.9);
+        } catch {
+            /* setOpacity unsupported on some Linux WMs */
+        }
+    }
+
+    if (process.platform === 'darwin') {
+        // Float across all spaces / fullscreen apps so we follow the user
+        // even if Settings is on a different Space.
+        permissionOverlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+        permissionOverlayWin.setAlwaysOnTop(true, 'screen-saver');
+    }
+
+    if (VITE_DEV_SERVER_URL) {
+        permissionOverlayWin.loadURL(VITE_DEV_SERVER_URL + '#/permission-overlay');
+    } else {
+        permissionOverlayWin.loadFile(path.join(RENDERER_DIST, 'index.html'), { hash: '#/permission-overlay' });
+    }
+
+    permissionOverlayWin.once('ready-to-show', () => {
+        if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
+            permissionOverlayWin.showInactive(); // don't steal focus from System Settings
+        }
+    });
+
+    permissionOverlayWin.on('closed', () => {
+        permissionOverlayWin = null;
+        stopPermissionOverlayTracking();
+    });
+
+    // Pipe live AX status changes into the overlay (so it can swap to a
+    // success state and auto-close).
+    const off = pipeStatusToWindow(permissionOverlayWin, 'accessibility:status-changed');
+    permissionOverlayDisposers.push(off);
+
+    return permissionOverlayWin;
+}
+
+/**
+ * Compute the overlay's eventual anchor frame (Permiso's `anchoredOrigin`):
+ * inside the System Settings window, sitting at the bottom edge with a
+ * small inset. X centered over the content area (sidebar ~170px nudged
+ * by -8px). Y in Electron screen coords = top-left of the overlay above
+ * the window's bottom edge by 14px + overlay height.
+ *
+ * Returns null when System Settings isn't locatable (yet).
+ */
+async function computeOverlayTargetFrame(): Promise<Electron.Rectangle | null> {
+    const frame = await findSystemSettingsWindow(180);
+    if (!frame) return null;
+    const sidebar = 170;
+    const usableX = frame.x + sidebar + (frame.width - sidebar - PERMISSION_OVERLAY_SIZE.width) / 2 - 8;
+    return {
+        x: Math.round(usableX),
+        y: Math.round(frame.y + 14),
+        width: PERMISSION_OVERLAY_SIZE.width,
+        height: PERMISSION_OVERLAY_SIZE.height,
+    };
+}
+
+/**
+ * Permiso's launch animation: critically-damped spring on size+opacity,
+ * bezier-curved center-point path with a "lift" arc. We tick at 60fps via
+ * setInterval (Electron lacks CADisplayLink). Target updates are honoured
+ * mid-flight (in case the user drags System Settings).
+ */
+function animateOverlayLaunch(win: BrowserWindow, source: Electron.Rectangle, initialTarget: Electron.Rectangle): { stop: () => void } {
+    // Permiso uses 0.72s for both response and total duration — critically
+    // damped spring closed-form approaches the target asymptotically; we
+    // hard-cut at 0.72s for crispness.
+    const RESPONSE_S = 0.72;
+    const omega = (2 * Math.PI) / RESPONSE_S;
+    const startMs = Date.now();
+    let target = { ...initialTarget };
+    let stopped = false;
+
+    const updateTarget = (next: Electron.Rectangle) => {
+        target = { ...next };
+    };
+
+    const step = () => {
+        if (stopped || !win || win.isDestroyed()) return;
+        const elapsedSec = (Date.now() - startMs) / 1000;
+        if (elapsedSec >= RESPONSE_S) {
+            try {
+                win.setBounds(target, false);
+                win.setOpacity(1);
+            } catch {
+                /* ignore */
+            }
+            stop();
+            return;
+        }
+
+        // Critically-damped spring closed-form: 1 - e^(-ωt)*(1 + ωt)
+        const t = elapsedSec;
+        let progress = 1 - Math.exp(-omega * t) * (1 + omega * t);
+        if (progress < 0) progress = 0;
+        if (progress > 1) progress = 1;
+
+        // Size lerp
+        const w = source.width + (target.width - source.width) * progress;
+        const h = source.height + (target.height - source.height) * progress;
+
+        // Curved bezier path through a midpoint lifted "above" both endpoints.
+        // Electron screen coords have origin top-left so "lift up" = SUBTRACT
+        // from Y. Permiso uses bottom-left + ADD; we mirror by sign flip.
+        const startCenter = { x: source.x + source.width / 2, y: source.y + source.height / 2 };
+        const endCenter = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
+        const distance = Math.hypot(endCenter.x - startCenter.x, endCenter.y - startCenter.y);
+        const lift = Math.min(140, Math.max(44, distance * 0.18));
+        const midPoint = {
+            x: (startCenter.x + endCenter.x) / 2,
+            y: Math.min(startCenter.y, endCenter.y) - lift,
+        };
+        const inv = 1 - progress;
+        const cx = inv * inv * startCenter.x + 2 * inv * progress * midPoint.x + progress * progress * endCenter.x;
+        const cy = inv * inv * startCenter.y + 2 * inv * progress * midPoint.y + progress * progress * endCenter.y;
+
+        try {
+            win.setBounds(
+                {
+                    x: Math.round(cx - w / 2),
+                    y: Math.round(cy - h / 2),
+                    width: Math.round(w),
+                    height: Math.round(h),
+                },
+                false
+            );
+            win.setOpacity(0.9 + 0.1 * progress);
+        } catch {
+            /* window may be mid-disposal */
+        }
+    };
+
+    const timer: NodeJS.Timeout = setInterval(step, 16);
+    const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        clearInterval(timer);
+        permissionOverlayLaunchActive = false;
+    };
+    permissionOverlayLaunchActive = true;
+    // Kick the first frame immediately so the user sees motion within ~1ms.
+    setImmediate(step);
+
+    return Object.assign(
+        { stop },
+        // Expose updateTarget on the controller so the tracker can hand off
+        // late target updates while the animation is still in flight.
+        { updateTarget } as unknown as { stop: () => void }
+    );
+}
+
+function startPermissionOverlayTracking(): void {
+    stopPermissionOverlayTracking();
+    let lastFrame: { x: number; y: number; width: number; height: number } | null = null;
+    permissionOverlayTracker = setInterval(async () => {
+        if (!permissionOverlayWin || permissionOverlayWin.isDestroyed()) {
+            stopPermissionOverlayTracking();
+            return;
+        }
+        const target = await computeOverlayTargetFrame();
+        if (!target) return;
+
+        // While the launch animation is still running, hand the new target
+        // off to it instead of jumping the window — preserves the curve.
+        if (permissionOverlayLaunchActive && permissionOverlayLaunchAnim) {
+            (permissionOverlayLaunchAnim as { stop: () => void; updateTarget?: (r: Electron.Rectangle) => void }).updateTarget?.(target);
+            return;
+        }
+
+        if (lastFrame && lastFrame.x === target.x && lastFrame.y === target.y && lastFrame.width === target.width && lastFrame.height === target.height) {
+            return;
+        }
+        lastFrame = target;
+        try {
+            permissionOverlayWin.setBounds(target, false);
+        } catch {
+            /* window may have been disposed mid-call */
+        }
+    }, 200);
+}
+
+function stopPermissionOverlayTracking(): void {
+    if (permissionOverlayTracker) {
+        clearInterval(permissionOverlayTracker);
+        permissionOverlayTracker = null;
+    }
+    if (permissionOverlayLaunchAnim) {
+        try {
+            permissionOverlayLaunchAnim.stop();
+        } catch {
+            /* ignore */
+        }
+        permissionOverlayLaunchAnim = null;
+    }
+    permissionOverlayLaunchActive = false;
+    for (const d of permissionOverlayDisposers) {
+        try {
+            d();
+        } catch {
+            /* ignore */
+        }
+    }
+    permissionOverlayDisposers = [];
+}
+
+function closePermissionOverlay(): void {
+    stopPermissionOverlayTracking();
+    if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
+        permissionOverlayWin.close();
+    }
+    permissionOverlayWin = null;
+}
+
+ipcMain.handle('accessibility:get-status', () => getAccessibilityStatus());
+
+ipcMain.handle('accessibility:trigger-system-prompt', () => triggerSystemPrompt());
+
+ipcMain.handle('accessibility:open-settings', async () => {
+    await openAccessibilitySettings();
+});
+
+/**
+ * The full Permiso-style flow: open the deeplink, show our drag-to-add
+ * overlay, start tracking System Settings position, and auto-close when
+ * trust is granted. Idempotent — calling twice just refocuses.
+ *
+ * Optional sourceFrame (in the calling renderer's window-local coords)
+ * drives the launch spring animation: we convert to screen coords using
+ * the sender window's bounds and animate the overlay from there to its
+ * Settings-anchored target. Without it, the overlay just appears.
+ */
+ipcMain.handle('accessibility:start-flow', async (event, opts?: { sourceFrame?: { x: number; y: number; width: number; height: number } }) => {
+    if (process.platform !== 'darwin') return 'unsupported';
+    const current = getAccessibilityStatus();
+    if (current === 'granted') return 'already-granted';
+
+    // Convert the sender window's local rect to screen coords so the
+    // animation source point is in the same coordinate space as the
+    // Settings target frame.
+    let sourceScreenFrame: Electron.Rectangle | undefined;
+    const senderWin = BrowserWindow.fromWebContents(event.sender);
+    if (senderWin && opts?.sourceFrame) {
+        const wb = senderWin.getBounds();
+        sourceScreenFrame = {
+            x: Math.round(wb.x + opts.sourceFrame.x),
+            y: Math.round(wb.y + opts.sourceFrame.y),
+            width: Math.max(40, Math.round(opts.sourceFrame.width)),
+            height: Math.max(20, Math.round(opts.sourceFrame.height)),
+        };
+    }
+
+    // Trigger Apple's own prompt too — having the system entry registered
+    // makes the toggle row visible in Settings even if the user has never
+    // granted us before. This is cheap and idempotent.
+    triggerSystemPrompt();
+
+    await openAccessibilitySettings();
+    await createPermissionOverlayWindow(sourceScreenFrame);
+
+    // Show now (off-screen or at source) so the animation has a window
+    // to mutate. showInactive() preserves Settings' frontmost focus.
+    if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
+        try {
+            permissionOverlayWin.showInactive();
+        } catch {
+            /* ignore */
+        }
+    }
+
+    // Spring-launch from sourceFrame → first available Settings target,
+    // then start the tracker. Tracker hands late targets to the active
+    // animation so the curve stays smooth even if Settings moves.
+    if (sourceScreenFrame && permissionOverlayWin) {
+        // Best-effort: poll briefly for the Settings window to appear so
+        // we can animate to a real target. If nothing shows up in 600ms
+        // we just use the source rect's center extruded to overlay size.
+        let firstTarget: Electron.Rectangle | null = null;
+        const deadline = Date.now() + 600;
+        while (Date.now() < deadline) {
+            firstTarget = await computeOverlayTargetFrame();
+            if (firstTarget) break;
+            await new Promise(r => setTimeout(r, 80));
+        }
+        if (!firstTarget) {
+            const cx = sourceScreenFrame.x + sourceScreenFrame.width / 2;
+            const cy = sourceScreenFrame.y + sourceScreenFrame.height / 2;
+            firstTarget = {
+                x: Math.round(cx - PERMISSION_OVERLAY_SIZE.width / 2),
+                y: Math.round(cy - PERMISSION_OVERLAY_SIZE.height / 2),
+                width: PERMISSION_OVERLAY_SIZE.width,
+                height: PERMISSION_OVERLAY_SIZE.height,
+            };
+        }
+        permissionOverlayLaunchAnim = animateOverlayLaunch(permissionOverlayWin, sourceScreenFrame, firstTarget);
+    }
+
+    startPermissionOverlayTracking();
+
+    // Auto-close as soon as the user grants. The overlay also gets the
+    // change event via pipeStatusToWindow and can show its success state
+    // for a beat before main closes it.
+    const offGrantWatch = watchAccessibilityStatus(status => {
+        if (status === 'granted') {
+            // Small delay so the renderer can flash the success animation.
+            setTimeout(() => {
+                closePermissionOverlay();
+                offGrantWatch();
+            }, 1200);
+        }
+    });
+    permissionOverlayDisposers.push(offGrantWatch);
+
+    return 'started';
+});
+
+ipcMain.handle('accessibility:close-overlay', () => {
+    closePermissionOverlay();
+});
+
+/**
+ * Native drag-to-add: the renderer can call this from a mousedown handler
+ * to start a real macOS DnD session with the .app bundle as the dragged
+ * file. Dropping it on System Settings → Privacy → Accessibility adds Alma
+ * to the list automatically.
+ */
+ipcMain.on('permission-overlay:start-drag', (event, payload?: { iconDataUrl?: string }) => {
+    if (process.platform !== 'darwin') return;
+    // app.getAppPath() in production points inside the asar; the actual .app
+    // bundle is two levels up from the Resources/MacOS pair.
+    let bundlePath: string | null = null;
+    try {
+        const exe = app.getPath('exe'); // .../Alma.app/Contents/MacOS/Alma
+        const macOSDir = path.dirname(exe);
+        const contentsDir = path.dirname(macOSDir);
+        const candidate = path.dirname(contentsDir);
+        if (candidate.endsWith('.app') && fs.existsSync(candidate)) {
+            bundlePath = candidate;
+        }
+    } catch {
+        /* fall through */
+    }
+    if (!bundlePath) {
+        // Dev mode (electron-vite): no .app bundle to drag. Best we can do
+        // is fail silently — the user should use the System Settings list +
+        // sign manually in dev. Production users get the magic flow.
+        console.warn('[permission-overlay] no .app bundle found to drag (dev mode?)');
+        return;
+    }
+    try {
+        // Drag image priority:
+        //   1. Renderer-supplied dataURL (a snapshot of the actual row visual,
+        //      so the user sees the row "lifting up" — Permiso's signature
+        //      effect)
+        //   2. App's .icns from Contents/Resources (generic file icon fallback)
+        //   3. Empty (OS substitutes a generic document icon)
+        let dragIcon = nativeImage.createEmpty();
+        if (payload?.iconDataUrl) {
+            try {
+                const fromDataUrl = nativeImage.createFromDataURL(payload.iconDataUrl);
+                if (!fromDataUrl.isEmpty()) dragIcon = fromDataUrl;
+            } catch {
+                /* ignore — fall through to icns */
+            }
+        }
+        if (dragIcon.isEmpty()) {
+            try {
+                const icnsCandidates = ['icon.icns', 'electron.icns', 'Alma.icns'];
+                for (const c of icnsCandidates) {
+                    const p = path.join(bundlePath, 'Contents', 'Resources', c);
+                    if (fs.existsSync(p)) {
+                        const img = nativeImage.createFromPath(p);
+                        if (!img.isEmpty()) {
+                            dragIcon = img.resize({ width: 64, height: 64 });
+                            break;
+                        }
+                    }
+                }
+            } catch {
+                /* fallback to empty */
+            }
+        }
+        event.sender.startDrag({
+            file: bundlePath,
+            icon: dragIcon,
+        });
+    } catch (err) {
+        console.error('[permission-overlay] startDrag failed:', err);
+    }
+});
+
+// Click-through ("ambient/peek") mode for QuickChat: window stays visible
+// but ignores mouse events, so the user can keep their hands on whatever
+// they were doing without the panel grabbing focus or stealing clicks.
+// `forward: true` so hover events still get delivered to the renderer —
+// that's how we can show a "click me to interact" hint when the cursor
+// is over the panel.
+let quickChatClickThrough = false;
+ipcMain.handle('quick-chat-set-clickthrough', (_, enabled: boolean) => {
+    if (!quickChatWin || quickChatWin.isDestroyed()) return false;
+    quickChatClickThrough = !!enabled;
+    if (process.platform === 'darwin') {
+        // panel + ignoreMouseEvents combine cleanly on macOS.
+        quickChatWin.setIgnoreMouseEvents(quickChatClickThrough, { forward: true });
+    } else {
+        quickChatWin.setIgnoreMouseEvents(quickChatClickThrough, { forward: true });
+    }
+    // Tell the renderer so it can dim the chrome / show an indicator.
+    quickChatWin.webContents.send('quick-chat-clickthrough-changed', quickChatClickThrough);
+    return quickChatClickThrough;
+});
+ipcMain.handle('quick-chat-get-clickthrough', () => quickChatClickThrough);
+
 ipcMain.handle('quick-chat-window-expand', (_, threadId?: string, options?: { selectedMCPServers?: string[]; selectedTools?: string[] | '__auto__' }) => {
     // Hide quick chat window first
     if (quickChatWin && !quickChatWin.isDestroyed()) {
@@ -1559,6 +2049,17 @@ function registerQuickChatShortcut(shortcut: string) {
     try {
         const success = globalShortcut.register(shortcut, () => {
             if (quickChatWin && !quickChatWin.isDestroyed()) {
+                // If we're in click-through ("ambient") mode, the user pressing
+                // the shortcut clearly means "I want to interact now" — flip
+                // click-through OFF and focus, instead of hiding the window.
+                if (quickChatClickThrough && quickChatWin.isVisible()) {
+                    quickChatClickThrough = false;
+                    quickChatWin.setIgnoreMouseEvents(false);
+                    quickChatWin.webContents.send('quick-chat-clickthrough-changed', false);
+                    quickChatWin.focus();
+                    quickChatWin.webContents.send('quick-chat-focus-input');
+                    return;
+                }
                 if (quickChatWin.isVisible()) {
                     quickChatWin.hide();
                 } else {

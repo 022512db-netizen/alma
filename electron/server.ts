@@ -146,6 +146,8 @@ import { ActivityAnalyzer } from './services/activityAnalyzer';
 import { ActivityEmbedder } from './services/activityEmbedder';
 import { generateDailySummary, generateWeeklySummary, getCachedDailySummary, getCachedWeeklySummary } from './services/activitySummary';
 import { renderCapabilityHint, renderRichDigest } from './services/activityContext';
+import { probeFocusedWindow, renderProbeAsMarkdown } from './services/focusedWindowProbe';
+import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
@@ -3859,6 +3861,42 @@ export class APIServer {
                     maxAnalyzed: Math.max(1, Math.min(50, maxAnalyzed)),
                 });
                 res.type('text/markdown').send(md);
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
+        // Rich daily work journal ("LittleBird-style"). Clusters sessions into
+        // themes, cites PRs/people/versions/identifiers extracted by the
+        // analyzer, and renders a prose report via the tool model.
+        //
+        //   GET /api/activity-recorder/report/:dateKey?force=1&skeletonOnly=1
+        //   dateKey: YYYY-MM-DD (local) | "today" | "yesterday"
+        this.app.get('/api/activity-recorder/report/:dateKey', async (req, res) => {
+            if (!this.activityStore) return res.status(503).json({ error: 'not initialized' });
+            let dateKey = String(req.params.dateKey ?? 'today');
+            const today = new Date();
+            if (dateKey === 'today') {
+                dateKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+            } else if (dateKey === 'yesterday') {
+                const y = new Date(today);
+                y.setDate(today.getDate() - 1);
+                dateKey = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+            }
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+                return res.status(400).json({ error: 'dateKey must be YYYY-MM-DD, "today", or "yesterday"' });
+            }
+            try {
+                const result = await generateActivityReport(this.activityStore, {
+                    dateKey,
+                    force: req.query.force === '1' || req.query.force === 'true',
+                    skeletonOnly: req.query.skeletonOnly === '1' || req.query.skeletonOnly === 'true',
+                });
+                if (req.query.format === 'json') {
+                    res.json(result);
+                } else {
+                    res.type('text/markdown').send(result.markdown);
+                }
             } catch (err: unknown) {
                 res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
             }
@@ -10490,6 +10528,7 @@ export class APIServer {
                                 ephemeralModel,
                                 userMessageMetadata,
                                 ephemeralContext,
+                                fromQuickChat,
                             } = payload.data;
 
                             // Resolve model: prefer payload, fallback to thread model, then default
@@ -10525,6 +10564,7 @@ export class APIServer {
                                 ephemeralModel,
                                 userMessageMetadata,
                                 ephemeralContext,
+                                fromQuickChat,
                             });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
@@ -12183,6 +12223,9 @@ ${memoryList}`;
             // Injected only into the current AI request, NOT stored in DB, to prevent
             // context snowballing that causes Request Entity Too Large errors.
             ephemeralContext?: string;
+            // QuickChat sets this so we can inject a fresh "what's on screen right now"
+            // block (Hummingbird-style) into the current message only.
+            fromQuickChat?: boolean;
         }
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
@@ -12380,6 +12423,62 @@ ${memoryList}`;
                     }
                     break;
                 }
+            }
+        }
+
+        // QuickChat Hummingbird-style live context injection.
+        // At the moment of send we synchronously read the AX tree of the
+        // user's focused window (PLUS browser URL when applicable) — NOT
+        // the activity-recorder DB. This is "what's on screen right now",
+        // not "what we OCR'd 30 seconds ago". Hard-capped at ~300ms so we
+        // never block the send path noticeably; injection is skipped on
+        // timeout / empty result.
+        if (opts?.fromQuickChat) {
+            try {
+                const settingsRow = databaseService.getSettings();
+                const parsed = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                const injectionEnabled = parsed?.general?.quickChatInjectScreenContext !== false;
+                if (injectionEnabled) {
+                    const probe = await probeFocusedWindow({ timeoutMs: 300, maxChars: 5000 });
+                    const snippet = probe ? renderProbeAsMarkdown(probe) : null;
+                    if (snippet) {
+                        for (let i = messages.length - 1; i >= 0; i--) {
+                            if (messages[i].role === 'user' && messages[i].parts) {
+                                const textPartIndex = messages[i].parts.findIndex((p: { type: string }) => p.type === 'text');
+                                if (textPartIndex >= 0) {
+                                    const textPart = messages[i].parts[textPartIndex] as { type: 'text'; text: string };
+                                    const updatedParts = [...messages[i].parts];
+                                    updatedParts[textPartIndex] = {
+                                        type: 'text',
+                                        text: `${snippet}\n\n${textPart.text}`,
+                                    };
+                                    messages[i] = { ...messages[i], parts: updatedParts };
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    // Probe ran but came up empty AND macOS reports we lack
+                    // AX trust → tell the QuickChat window so it can offer
+                    // the permission flow. Doesn't block this turn — we just
+                    // missed the live context this time.
+                    if (probe && probe.source === 'empty' && probe.permissionDenied) {
+                        try {
+                            const allWindows = (await import('electron')).BrowserWindow.getAllWindows();
+                            for (const w of allWindows) {
+                                if (w.isDestroyed()) continue;
+                                const url = w.webContents.getURL?.() ?? '';
+                                if (url.includes('#/quick-chat')) {
+                                    w.webContents.send('quick-chat-needs-ax-permission');
+                                }
+                            }
+                        } catch {
+                            /* ignore */
+                        }
+                    }
+                }
+            } catch (err) {
+                console.error('[QuickChat] focused-window probe failed:', err);
             }
         }
 

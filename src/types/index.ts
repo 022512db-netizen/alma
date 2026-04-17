@@ -13,6 +13,12 @@ export interface AppSettings {
         hideDockIcon: boolean;
         // Quick chat behavior
         quickChatHideOnBlur: boolean;
+        // Inject a fresh "right now on screen" snippet (frontmost app, browser
+        // URL, latest OCR, last analyzed session) into every QuickChat user
+        // message. Requires the activity recorder to be enabled. Default: true.
+        quickChatInjectScreenContext?: boolean;
+        // Default state for QuickChat ambient (click-through) mode on launch.
+        quickChatClickThroughDefault?: boolean;
         // Default workspace for new threads (if not set, creates temporary workspace)
         defaultWorkspaceId?: string;
         // App icon selection

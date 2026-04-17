@@ -17,7 +17,53 @@ export type StorageTier = 'hot' | 'warm' | 'cold';
 export type SessionTrigger = 'idle' | 'manual' | 'startup' | 'shutdown';
 export type SnapshotTrigger = 'heartbeat' | 'click' | 'keypress' | 'app_focus' | 'typing_pause' | 'visual_change' | 'manual';
 
-export type EventKind = 'click' | 'keypress' | 'app_focus' | 'window_title' | 'heartbeat' | 'system' | 'lock' | 'unlock';
+export type EventKind = 'click' | 'keypress' | 'app_focus' | 'window_title' | 'heartbeat' | 'system' | 'lock' | 'unlock' | 'browser_visit';
+
+// ── Extracted entities (populated by analyzer) ─────────────────
+// Structured extraction that survives across the pipeline so the
+// day-level report generator can cite specifics (PR #282, @slin1237,
+// tokenspeed-grpc-proto, v0.0.760, …) instead of reproducing title+desc.
+
+export interface EntityRef {
+    /** Freeform label as shown in OCR, e.g. "PR #282", "#1431", "T-204" */
+    label: string;
+    /** Canonical identifier when extractable, e.g. "282" */
+    ref?: string;
+    /** Repo / project / tracker slug when available, e.g. "yetone/alma" */
+    repo?: string;
+    /** Direct URL if visible */
+    url?: string;
+}
+
+export interface EntityPerson {
+    /** Handle as seen, e.g. "@slin1237", "slin1237", "Simo Lin" */
+    handle: string;
+    /** Full name if distinct */
+    name?: string;
+}
+
+export interface ExtractedEntities {
+    /** Pull requests / merge requests */
+    prs?: EntityRef[];
+    /** Issues / tickets (Linear, Jira, GitHub Issues) */
+    issues?: EntityRef[];
+    /** Commits / SHAs */
+    commits?: EntityRef[];
+    /** People mentioned in UI, chats, commits, PR authors */
+    people?: EntityPerson[];
+    /** Code identifiers worth quoting: file names, function names, type names, proto names, config keys */
+    identifiers?: string[];
+    /** Repos / projects touched, e.g. "yetone/alma", "tokenspeed" */
+    repos?: string[];
+    /** Version numbers: "v0.0.760", "0.0.761-beta", "iOS 18.2" */
+    versions?: string[];
+    /** Meeting / event names if applicable, e.g. "refactor standup" */
+    events?: string[];
+    /** Decisions made or outcomes reached — short phrases */
+    decisions?: string[];
+    /** URLs actually present on screen (from browser or OCR) */
+    urls?: string[];
+}
 
 export interface ActivitySessionRow {
     id: string;
@@ -39,6 +85,14 @@ export interface ActivitySessionRow {
     worthKnowledge: boolean;
     isMeeting: boolean;
     storageTier: StorageTier;
+    /** LLM-extracted structured entities (PRs, people, identifiers, versions, etc.) */
+    entities: ExtractedEntities;
+    /** Short topic/tag labels for theme clustering, e.g. ["tokenspeed", "grpc"] */
+    topics: string[];
+    /** Canonical project/codebase name this session belongs to, when attributable */
+    project: string | null;
+    /** 1-3 short bullets of what actually got accomplished (not what was looked at) */
+    highlights: string[];
     createdAt: number;
     updatedAt: number;
 }
@@ -132,6 +186,10 @@ function rowToSession(row: any): ActivitySessionRow {
         worthKnowledge: !!row.worth_knowledge,
         isMeeting: !!row.is_meeting,
         storageTier: (row.storage_tier ?? 'hot') as StorageTier,
+        entities: safeJsonParse<ExtractedEntities>(row.entities, {}),
+        topics: safeJsonParse<string[]>(row.topics, []),
+        project: row.project ?? null,
+        highlights: safeJsonParse<string[]>(row.highlights, []),
         createdAt: row.created_at,
         updatedAt: row.updated_at,
     };
@@ -314,6 +372,10 @@ export class ActivityStore {
             worthMemory?: boolean;
             worthKnowledge?: boolean;
             isMeeting?: boolean;
+            entities?: ExtractedEntities | null;
+            topics?: string[] | null;
+            project?: string | null;
+            highlights?: string[] | null;
         }
     ): void {
         this.db
@@ -328,6 +390,10 @@ export class ActivityStore {
                        worth_memory = ?,
                        worth_knowledge = ?,
                        is_meeting = ?,
+                       entities = ?,
+                       topics = ?,
+                       project = ?,
+                       highlights = ?,
                        updated_at = ?
                  WHERE id = ?`
             )
@@ -341,6 +407,10 @@ export class ActivityStore {
                 payload.worthMemory ? 1 : 0,
                 payload.worthKnowledge ? 1 : 0,
                 payload.isMeeting ? 1 : 0,
+                JSON.stringify(payload.entities ?? {}),
+                JSON.stringify(payload.topics ?? []),
+                payload.project ?? null,
+                JSON.stringify(payload.highlights ?? []),
                 now(),
                 id
             );

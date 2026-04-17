@@ -13,10 +13,11 @@ import {
     PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
 import { Button } from '@/components/ui/button';
-import { AlertTriangle, ExpandIcon, XIcon, PlusIcon, ArrowDown } from 'lucide-react';
+import { AlertTriangle, ExpandIcon, XIcon, PlusIcon, ArrowDown, EyeIcon, EyeOffIcon } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
+import { AccessibilityRequestModal } from '@/components/AccessibilityRequestModal';
 import { FileUIPart, TextUIPart } from 'ai';
 import { keybindingManager } from '@/lib/keybindings';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
@@ -110,6 +111,15 @@ export function QuickChat() {
     const [inputHeight, setInputHeight] = useState(0);
     const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set());
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
+    // Click-through ("ambient") mode — window stays visible but ignores mouse
+    // events. The actual native flag lives in main.ts; this is just a mirror
+    // for UI rendering. Toggling sends an IPC; the renderer also listens for
+    // changes triggered by the global shortcut.
+    const [clickThrough, setClickThrough] = useState(false);
+    // Accessibility permission state. Banner shows when probe came back empty
+    // because Alma isn't trusted yet; auto-dismisses on grant.
+    const [needsAxPermission, setNeedsAxPermission] = useState(false);
+    const [axStatus, setAxStatus] = useState<'granted' | 'denied' | 'unsupported'>('granted');
     // Memoize the index of the message being retried to avoid O(n^2) lookups in render
     const retryingMessageIndex = useMemo(() => {
         if (!retryingMessageId || !currentThread?.messages) return -1;
@@ -473,6 +483,66 @@ export function QuickChat() {
         }
     }, [handleModelSelect, models, selectedModel]);
 
+    // Sync click-through state from main process (initial value + reactive
+    // updates triggered by the global shortcut wake path).
+    useEffect(() => {
+        let active = true;
+        window.quickChatWindow?.getClickThrough().then(v => {
+            if (active) setClickThrough(!!v);
+        });
+        const off = window.quickChatWindow?.onClickThroughChanged(setClickThrough);
+        return () => {
+            active = false;
+            off?.();
+        };
+    }, []);
+
+    // Listen for "I tried to inject screen context but lacked AX trust"
+    // signals from the server. Only show the banner when we actually need
+    // to prompt — not on every QuickChat open.
+    useEffect(() => {
+        const off = window.quickChatWindow?.onNeedsAccessibilityPermission(() => setNeedsAxPermission(true));
+        return () => {
+            off?.();
+        };
+    }, []);
+
+    // Track AX trust state so the banner self-dismisses when the user
+    // grants permission via the overlay flow.
+    useEffect(() => {
+        let active = true;
+        window.accessibility?.getStatus().then(s => {
+            if (active) setAxStatus(s ?? 'denied');
+        });
+        const off = window.accessibility?.onStatusChanged(s => {
+            setAxStatus(s);
+            if (s === 'granted') setNeedsAxPermission(false);
+        });
+        return () => {
+            active = false;
+            off?.();
+        };
+    }, []);
+
+    // Apply the user's "start in ambient mode" preference once on first mount.
+    // We only push this once: subsequent toggles by the user shouldn't be
+    // overwritten on settings refresh.
+    const appliedClickThroughDefaultRef = useRef(false);
+    useEffect(() => {
+        if (appliedClickThroughDefaultRef.current) return;
+        if (!settings) return;
+        appliedClickThroughDefaultRef.current = true;
+        if (settings.general.quickChatClickThroughDefault) {
+            window.quickChatWindow?.setClickThrough(true);
+        }
+    }, [settings]);
+
+    const toggleClickThrough = useCallback(() => {
+        const next = !clickThrough;
+        setClickThrough(next); // optimistic — main will echo back via onClickThroughChanged
+        window.quickChatWindow?.setClickThrough(next);
+    }, [clickThrough]);
+
     // Focus input when window shows
     useEffect(() => {
         const cleanup = window.quickChatWindow?.onFocusInput(() => {
@@ -730,7 +800,9 @@ export function QuickChat() {
 
     return (
         <div
-            className={`h-screen w-screen bg-transparent border border-border overflow-hidden flex flex-col relative ${isMac ? 'rounded-[26px] shadow-2xl' : ''}`}
+            className={`h-screen w-screen bg-transparent border border-border overflow-hidden flex flex-col relative ${isMac ? 'rounded-[26px] shadow-2xl' : ''} ${
+                clickThrough ? 'opacity-60' : ''
+            }`}
         >
             {/* Background layer for transparent windows */}
             <div
@@ -743,8 +815,23 @@ export function QuickChat() {
                 className="flex items-center justify-between px-3 py-2 bg-background/80 flex-shrink-0 relative z-10"
                 style={{ WebkitAppRegion: isModelSelectOpen ? 'no-drag' : 'drag' } as React.CSSProperties}
             >
-                <span className="text-sm font-medium text-muted-foreground">Quick Chat</span>
+                <span className="text-sm font-medium text-muted-foreground">
+                    {clickThrough ? 'Quick Chat · ambient (press shortcut to wake)' : 'Quick Chat'}
+                </span>
                 <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        onClick={toggleClickThrough}
+                        title={
+                            clickThrough
+                                ? 'Disable click-through (also: press the QuickChat shortcut)'
+                                : 'Enable click-through (window stays visible but ignores mouse)'
+                        }
+                    >
+                        {clickThrough ? <EyeOffIcon className="h-3 w-3" /> : <EyeIcon className="h-3 w-3" />}
+                    </Button>
                     <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleNewChat} title="New chat">
                         <PlusIcon className="h-3 w-3" />
                     </Button>
@@ -756,6 +843,11 @@ export function QuickChat() {
                     </Button>
                 </div>
             </div>
+
+            {/* Codex-style pre-permission modal. Mounts inside QuickChat so
+                it dims only this window; the in-window flow keeps the user
+                in context instead of throwing them at System Settings cold. */}
+            <AccessibilityRequestModal open={needsAxPermission && axStatus !== 'granted'} onDismiss={() => setNeedsAxPermission(false)} appName="QuickChat" />
 
             {/* Messages area - Scrollable middle section */}
             <div className="flex-1 min-h-0 overflow-hidden bg-background/80 relative z-10">

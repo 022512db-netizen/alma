@@ -164,16 +164,29 @@ export function renderCapabilityHint(): string {
     return [
         '## Activity Recorder (enabled)',
         '',
-        "The user's on-screen activity (screenshots, OCR text, input events, per-app focus) is being recorded locally. Do NOT assume you know what they were doing — query it on demand via Bash only when the user's request actually needs it. Prefer the narrowest query.",
+        "The user's on-screen activity (screenshots, OCR text, input events, browser URL/tab titles, per-app focus) is being recorded locally. Analyzed sessions also carry extracted structure: PRs, issues, people (@handles), code identifiers, versions, decisions, and a canonical project name.",
         '',
-        'Available commands (run via Bash):',
-        '- `alma activity digest` — compact summary of the last ~2h (active session, today totals, recent session titles/descriptions, OCR excerpts).',
+        'Pick the tightest query for the scope the user asked about:',
+        '',
+        '**Day / multi-day** ("what did I do today / yesterday / 今天干啥了 / recap my week / 打工日记"):',
+        '- `alma activity report today` — thematic work journal for today, grouped by project with PR links, @mentions, versions, and decisions. Paste the markdown verbatim; do NOT reformat or time-order it.',
+        '- `alma activity report yesterday` — same, for yesterday.',
+        '- `alma activity report <YYYY-MM-DD>` — specific date.',
+        '- `alma activity report today --force` — bypass the 10-minute cache when a lot has changed.',
+        '',
+        '**Short-term** ("what was I just doing", last ~2h):',
+        '- `alma activity digest [--lookback MIN]` — compact summary of recent sessions + OCR excerpts.',
+        '',
+        '**Specific lookup** (user references something they saw/read):',
         '- `alma activity sessions [limit]` — list recent sessions (id, time, apps, title).',
-        '- `alma activity show <sessionId>` — full session detail including OCR text from every snapshot.',
-        '- `alma activity search <query>` — keyword search across all OCR text (all sessions).',
+        '- `alma activity show <sessionId>` — full session detail incl. OCR text from every snapshot.',
+        '- `alma activity search <query>` — keyword search across all OCR text.',
         '- `alma activity search semantic <query>` — embedding-based semantic search.',
         '',
-        'When to invoke: user asks "what was I just doing", "find that code I was looking at", "summarize my morning", references something they looked at but did not paste, etc. Otherwise skip — do not waste tokens fetching activity speculatively.',
+        'Rules:',
+        '- For day-scope questions ALWAYS prefer `activity report` over `activity digest` — the digest is time-ordered and shallow, the report is thematic and cites specifics.',
+        "- Do NOT speculate about what the user did. If a PR number, person, or version isn't in the tool output, it does not exist.",
+        '- Skip these tools entirely when the conversation does not need them — do not fetch activity speculatively.',
     ].join('\n');
 }
 
@@ -232,3 +245,8 @@ export function renderRichDigest(store: ActivityStore, opts: DigestOptions = {})
     if (lines.length <= 2) return '_No recent activity recorded._';
     return lines.join('\n');
 }
+
+// (Live "what's on screen right now" capture moved to focusedWindowProbe.ts —
+// the recorder DB only knows what was OCR'd seconds-to-minutes ago, which is
+// the wrong substrate for Hummingbird-style injection. Use probeFocusedWindow
+// for live context; this module continues to serve historical recap.)

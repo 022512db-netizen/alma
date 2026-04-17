@@ -279,6 +279,30 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                         <span className="text-sm font-medium">{t('settings.quickChat.hideOnBlur')}</span>
                     </label>
                     <p className="text-xs text-muted-foreground ml-7">{t('settings.quickChat.hideOnBlurDesc')}</p>
+
+                    <label className="flex items-center gap-3">
+                        <Checkbox
+                            checked={settings.general.quickChatInjectScreenContext !== false}
+                            onCheckedChange={checked => handleGeneralUpdate('quickChatInjectScreenContext', !!checked)}
+                        />
+                        <span className="text-sm font-medium">Inject live screen context</span>
+                    </label>
+                    <p className="text-xs text-muted-foreground ml-7">
+                        Each QuickChat message will include a fresh snippet of what's on screen (frontmost app, browser URL, latest OCR, last analyzed session).
+                        Requires the activity recorder to be enabled.
+                    </p>
+
+                    <label className="flex items-center gap-3">
+                        <Checkbox
+                            checked={!!settings.general.quickChatClickThroughDefault}
+                            onCheckedChange={checked => handleGeneralUpdate('quickChatClickThroughDefault', !!checked)}
+                        />
+                        <span className="text-sm font-medium">Start in ambient (click-through) mode</span>
+                    </label>
+                    <p className="text-xs text-muted-foreground ml-7">
+                        QuickChat opens visible but ignores mouse events, so it floats over your work without grabbing focus. Press the QuickChat shortcut to
+                        wake it.
+                    </p>
                 </div>
             </Card>
 

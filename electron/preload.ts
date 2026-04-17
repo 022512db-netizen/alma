@@ -106,6 +106,40 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
         ipcRenderer.on('quick-chat-focus-input', callback);
         return () => ipcRenderer.removeAllListeners('quick-chat-focus-input');
     },
+    setClickThrough: (enabled: boolean) => ipcRenderer.invoke('quick-chat-set-clickthrough', enabled) as Promise<boolean>,
+    getClickThrough: () => ipcRenderer.invoke('quick-chat-get-clickthrough') as Promise<boolean>,
+    onClickThroughChanged: (callback: (enabled: boolean) => void) => {
+        const handler = (_event: unknown, enabled: boolean) => callback(enabled);
+        ipcRenderer.on('quick-chat-clickthrough-changed', handler);
+        return () => ipcRenderer.removeListener('quick-chat-clickthrough-changed', handler);
+    },
+    onNeedsAccessibilityPermission: (callback: () => void) => {
+        const handler = () => callback();
+        ipcRenderer.on('quick-chat-needs-ax-permission', handler);
+        return () => ipcRenderer.removeListener('quick-chat-needs-ax-permission', handler);
+    },
+});
+
+// Expose accessibility permission API (Permiso-style flow).
+contextBridge.exposeInMainWorld('accessibility', {
+    getStatus: () => ipcRenderer.invoke('accessibility:get-status') as Promise<'granted' | 'denied' | 'unsupported'>,
+    triggerSystemPrompt: () => ipcRenderer.invoke('accessibility:trigger-system-prompt') as Promise<'granted' | 'denied' | 'unsupported'>,
+    openSettings: () => ipcRenderer.invoke('accessibility:open-settings'),
+    startFlow: (opts?: { sourceFrame?: { x: number; y: number; width: number; height: number } }) =>
+        ipcRenderer.invoke('accessibility:start-flow', opts ?? {}) as Promise<'started' | 'already-granted' | 'unsupported'>,
+    closeOverlay: () => ipcRenderer.invoke('accessibility:close-overlay'),
+    onStatusChanged: (callback: (status: 'granted' | 'denied' | 'unsupported') => void) => {
+        const handler = (_event: unknown, status: 'granted' | 'denied' | 'unsupported') => callback(status);
+        ipcRenderer.on('accessibility:status-changed', handler);
+        return () => ipcRenderer.removeListener('accessibility:status-changed', handler);
+    },
+    startDrag: (opts?: { iconDataUrl?: string }) => {
+        // Fire-and-forget — main initiates the native drag from this very
+        // event so the OS associates the gesture with the renderer's mouseDown.
+        // iconDataUrl: optional canvas-rendered preview of the row, lets us
+        // show a custom drag image instead of a generic .icns file icon.
+        ipcRenderer.send('permission-overlay:start-drag', opts ?? {});
+    },
 });
 
 // Expose system file operations API

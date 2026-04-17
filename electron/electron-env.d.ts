@@ -54,6 +54,19 @@ interface Window {
         updateShortcut: (shortcut: string) => Promise<boolean>;
         initializeShortcut: (shortcut?: string) => Promise<boolean>;
         onFocusInput: (callback: () => void) => () => void;
+        setClickThrough: (enabled: boolean) => Promise<boolean>;
+        getClickThrough: () => Promise<boolean>;
+        onClickThroughChanged: (callback: (enabled: boolean) => void) => () => void;
+        onNeedsAccessibilityPermission: (callback: () => void) => () => void;
+    };
+    accessibility: {
+        getStatus: () => Promise<'granted' | 'denied' | 'unsupported'>;
+        triggerSystemPrompt: () => Promise<'granted' | 'denied' | 'unsupported'>;
+        openSettings: () => Promise<void>;
+        startFlow: (opts?: { sourceFrame?: { x: number; y: number; width: number; height: number } }) => Promise<'started' | 'already-granted' | 'unsupported'>;
+        closeOverlay: () => Promise<void>;
+        onStatusChanged: (callback: (status: 'granted' | 'denied' | 'unsupported') => void) => () => void;
+        startDrag: (opts?: { iconDataUrl?: string }) => void;
     };
     systemFile: {
         openInPreview: (filePath: string) => Promise<boolean>;

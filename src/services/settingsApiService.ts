@@ -22,6 +22,8 @@ const defaultSettings: AppSettings = {
         startMinimized: false,
         hideDockIcon: false,
         quickChatHideOnBlur: false,
+        quickChatInjectScreenContext: true,
+        quickChatClickThroughDefault: false,
         appIcon: 'default',
     },
     chat: {

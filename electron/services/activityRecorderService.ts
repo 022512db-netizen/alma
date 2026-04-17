@@ -34,6 +34,7 @@ import { randomUUID } from 'crypto';
 import { ActivityStore, type ActivitySessionRow, type ActivitySnapshotRow, type SnapshotTrigger } from './activityStore';
 import { ActivityRotator, DEFAULT_ROTATOR_CONFIG } from './activityRotator';
 import { generateDailySummary } from './activitySummary';
+import { redactPII } from './piiRedactor';
 
 // ── Config ────────────────────────────────────────────────────────────────
 
@@ -73,6 +74,8 @@ export interface ActivityRecorderConfig {
     captureFormat: 'jpg' | 'png';
     /** JPEG quality 1-100 (only when captureFormat === 'jpg') */
     jpegQuality: number;
+    /** Poll frontmost browser for URL + tab title. macOS-only (osascript). 0 disables. */
+    browserPollIntervalMs: number;
 }
 
 const DEFAULT_CONFIG: ActivityRecorderConfig = {
@@ -101,6 +104,7 @@ const DEFAULT_CONFIG: ActivityRecorderConfig = {
     maxStorageBytes: DEFAULT_ROTATOR_CONFIG.maxTotalBytes,
     captureFormat: 'jpg',
     jpegQuality: 55,
+    browserPollIntervalMs: 4_000,
 };
 
 /** Thumbnail size used for fast pixel / histogram comparison */
@@ -322,6 +326,8 @@ export class ActivityRecorderService {
     private visualTimer: NodeJS.Timeout | null = null;
     private typingPauseTimer: NodeJS.Timeout | null = null;
     private dailySummaryTimer: NodeJS.Timeout | null = null;
+    private browserPollTimer: NodeJS.Timeout | null = null;
+    private lastBrowserVisit: { app: string; url: string; title: string } | null = null;
     private inputMonitorProcess: ChildProcess | null = null;
     private inputBuffer = '';
 
@@ -444,6 +450,15 @@ export class ActivityRecorderService {
 
         // Rotator
         this.rotator.start();
+
+        // Browser URL + tab-title poller (macOS only). Adds `browser_visit` and
+        // `window_title` events into the current session so the analyzer has
+        // structured context (URLs, tab titles) instead of hoping OCR caught them.
+        if (process.platform === 'darwin' && this.config.browserPollIntervalMs > 0) {
+            this.browserPollTimer = setInterval(() => {
+                this.pollBrowserVisit().catch(err => console.error('[ActivityRecorder] browser poll error:', err));
+            }, this.config.browserPollIntervalMs);
+        }
 
         // Daily summary scheduler — every 15min, ensure yesterday's daily summary has
         // been generated (with narrative). Idempotent: the upsert just no-ops if the
@@ -793,11 +808,15 @@ export class ActivityRecorderService {
                 try {
                     ocrText = await this.runOcr(filePath);
                     if (ocrText && ocrText.trim()) {
+                        // Strip API keys / JWTs / cards / etc. BEFORE persistence
+                        // so secrets never touch disk, embeddings, or analyzer prompts.
+                        const { redacted } = redactPII(ocrText.trim());
                         this.store.insertOcrFrame({
                             snapshotId: snap.id,
                             sessionId: session.id,
-                            text: ocrText.trim(),
+                            text: redacted,
                         });
+                        ocrText = redacted;
                     }
                 } catch (err) {
                     console.error('[ActivityRecorder] OCR error:', err);
@@ -1087,6 +1106,67 @@ export class ActivityRecorderService {
             clearInterval(this.dailySummaryTimer);
             this.dailySummaryTimer = null;
         }
+        if (this.browserPollTimer) {
+            clearInterval(this.browserPollTimer);
+            this.browserPollTimer = null;
+        }
+        this.lastBrowserVisit = null;
+    }
+
+    /**
+     * Ask the frontmost browser (macOS) for its current URL + tab title via
+     * AppleScript, and emit browser_visit / window_title events when they
+     * change. Gracefully no-ops when the frontmost app isn't a browser we know
+     * how to script, when Automation permission is missing, or when no session
+     * is open yet.
+     */
+    private async pollBrowserVisit(): Promise<void> {
+        if (!this.isRunning || this.screenLocked) return;
+        if (this.isSensitiveAppFocused()) return;
+        if (!this.currentSession) return;
+        const bundleId = this.frontmost.bundleId ?? '';
+        if (!bundleId) return;
+
+        const script = getBrowserAppleScript(bundleId);
+        if (!script) return;
+
+        try {
+            const output = await runAppleScript(script);
+            if (!output) return;
+            // Our scripts emit "<url>\t<title>"; treat missing tab/window as empty.
+            const tab = output.split('\n')[0] ?? '';
+            const sep = tab.indexOf('\t');
+            const url = sep >= 0 ? tab.slice(0, sep).trim() : tab.trim();
+            const title = sep >= 0 ? tab.slice(sep + 1).trim() : '';
+            if (!url || !/^https?:\/\//.test(url)) return;
+
+            const prev = this.lastBrowserVisit;
+            if (prev && prev.app === bundleId && prev.url === url && prev.title === title) return;
+
+            const appName = this.frontmost.appName ?? bundleId;
+            const ts = Date.now();
+            this.store.insertEvent(this.currentSession.id, {
+                timestamp: ts,
+                kind: 'browser_visit',
+                appName,
+                data: { url, title, bundleId },
+            });
+            // Also record the browser title as a window_title event so the
+            // analyzer's title stream stays coherent across apps.
+            if (title) {
+                this.store.insertEvent(this.currentSession.id, {
+                    timestamp: ts,
+                    kind: 'window_title',
+                    appName,
+                    data: { title, bundleId, source: 'browser' },
+                });
+            }
+            this.lastBrowserVisit = { app: bundleId, url, title };
+        } catch {
+            // osascript can fail for many reasons (browser not scriptable, no
+            // Automation permission, browser busy). Silently skip — we'll try
+            // again on the next interval.
+        }
     }
 
     private async maybeGenerateYesterdaysSummary(): Promise<void> {
@@ -1110,4 +1190,104 @@ export class ActivityRecorderService {
 
 function yyyyMmDd(d: Date): string {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// ── Browser polling (macOS only) ──────────────────────────────────────────
+
+const CHROMIUM_SCRIPT = (appName: string): string => `
+tell application "${appName}"
+    if it is running then
+        try
+            set activeTab to active tab of front window
+            set tabUrl to URL of activeTab
+            set tabTitle to title of activeTab
+            return tabUrl & tab & tabTitle
+        on error
+            return ""
+        end try
+    end if
+end tell
+return ""
+`;
+
+const SAFARI_SCRIPT = `
+tell application "Safari"
+    if it is running then
+        try
+            set currentTab to current tab of front window
+            set tabUrl to URL of currentTab
+            set tabTitle to name of currentTab
+            return tabUrl & tab & tabTitle
+        on error
+            return ""
+        end try
+    end if
+end tell
+return ""
+`;
+
+/**
+ * Map a frontmost bundle id to the AppleScript that reads its current tab
+ * URL + title. Returns null for non-browser apps (or browsers we don't yet
+ * script — feel free to extend).
+ */
+function getBrowserAppleScript(bundleId: string): string | null {
+    switch (bundleId) {
+        case 'com.google.Chrome':
+            return CHROMIUM_SCRIPT('Google Chrome');
+        case 'com.google.Chrome.canary':
+            return CHROMIUM_SCRIPT('Google Chrome Canary');
+        case 'com.google.Chrome.beta':
+            return CHROMIUM_SCRIPT('Google Chrome Beta');
+        case 'com.microsoft.edgemac':
+            return CHROMIUM_SCRIPT('Microsoft Edge');
+        case 'com.brave.Browser':
+            return CHROMIUM_SCRIPT('Brave Browser');
+        case 'com.brave.Browser.beta':
+            return CHROMIUM_SCRIPT('Brave Browser Beta');
+        case 'company.thebrowser.Browser':
+            return CHROMIUM_SCRIPT('Arc');
+        case 'com.thebrowser.dia':
+            return CHROMIUM_SCRIPT('Dia');
+        case 'com.vivaldi.Vivaldi':
+            return CHROMIUM_SCRIPT('Vivaldi');
+        case 'com.operasoftware.Opera':
+            return CHROMIUM_SCRIPT('Opera');
+        case 'com.apple.Safari':
+            return SAFARI_SCRIPT;
+        case 'com.apple.SafariTechnologyPreview':
+            return `tell application "Safari Technology Preview"\n    if it is running then\n        try\n            set currentTab to current tab of front window\n            return (URL of currentTab) & tab & (name of currentTab)\n        on error\n            return ""\n        end try\n    end if\nend tell\nreturn ""`;
+        default:
+            return null;
+    }
+}
+
+function runAppleScript(script: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const child = spawn('/usr/bin/osascript', ['-e', script]);
+        let stdout = '';
+        let stderr = '';
+        const killer = setTimeout(() => {
+            try {
+                child.kill('SIGKILL');
+            } catch {
+                /* already exited */
+            }
+        }, 1500);
+        child.stdout.on('data', (c: Buffer) => {
+            stdout += c.toString();
+        });
+        child.stderr.on('data', (c: Buffer) => {
+            stderr += c.toString();
+        });
+        child.on('error', err => {
+            clearTimeout(killer);
+            reject(err);
+        });
+        child.on('close', code => {
+            clearTimeout(killer);
+            if (code === 0) resolve(stdout.trim());
+            else reject(new Error(stderr.trim() || `osascript exited ${code}`));
+        });
+    });
 }

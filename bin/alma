@@ -263,6 +263,7 @@ Usage:
   alma activity summary <daily|weekly> [date] [--narrative]  Generate summary
   alma activity analyze <sessionId>     Trigger LLM analysis for one session
   alma activity digest [--lookback MIN] [--max-analyzed N]  Rich markdown digest with OCR excerpts (for AI use)
+  alma activity report [date|today|yesterday] [--force] [--skeleton] [--json]  Thematic day-level work journal (PRs, people, decisions)
 
   alma cron list                        List cron jobs
   alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron)
@@ -2202,7 +2203,41 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma activity <status|start|stop|config|sessions|show|search|summary|analyze|digest>');
+        if (subcmd === 'report') {
+            // LittleBird-style thematic work journal for an entire day.
+            // `alma activity report`            → today
+            // `alma activity report yesterday`  → yesterday
+            // `alma activity report 2026-04-17` → explicit date
+            // Flags: --force (bypass cache), --skeleton (no LLM narrative), --json
+            let dateKey = 'today';
+            let force = false;
+            let skeleton = false;
+            let asJson = false;
+            for (let i = 2; i < args.length; i++) {
+                const a = args[i];
+                if (a === '--force') force = true;
+                else if (a === '--skeleton' || a === '--skeleton-only') skeleton = true;
+                else if (a === '--json') asJson = true;
+                else if (!a.startsWith('--')) dateKey = a;
+            }
+            const qs = [];
+            if (force) qs.push('force=1');
+            if (skeleton) qs.push('skeletonOnly=1');
+            if (asJson) qs.push('format=json');
+            const q = qs.length ? `?${qs.join('&')}` : '';
+            const resp = await apiRaw('GET', `/api/activity-recorder/report/${encodeURIComponent(dateKey)}${q}`);
+            const text = await resp.text();
+            if (asJson) {
+                try { prettyPrint(JSON.parse(text)); }
+                catch { process.stdout.write(text); if (!text.endsWith('\n')) process.stdout.write('\n'); }
+            } else {
+                process.stdout.write(text);
+                if (!text.endsWith('\n')) process.stdout.write('\n');
+            }
+            return;
+        }
+
+        console.error('Usage: alma activity <status|start|stop|config|sessions|show|search|summary|analyze|digest|report>');
         process.exit(1);
     }
 

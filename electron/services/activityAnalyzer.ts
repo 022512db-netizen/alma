@@ -14,7 +14,7 @@ import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { localEmbeddingService } from '../local-embedding-service';
 import { memoryService } from '../memory-service';
-import type { ActivityStore, ActivitySessionRow } from './activityStore';
+import type { ActivityStore, ActivitySessionRow, ExtractedEntities, EntityRef, EntityPerson } from './activityStore';
 
 export interface AnalyzerConfig {
     checkIntervalMs: number;
@@ -34,8 +34,10 @@ export const DEFAULT_ANALYZER_CONFIG: AnalyzerConfig = {
     minEventCount: 20,
     minSnapshotCount: 3,
     minAppCount: 1,
-    maxOcrChars: 6000,
-    maxEventsInPrompt: 50,
+    // Bigger budget: entity extraction needs to see more text. The analyzer runs
+    // once per session in the background so a larger prompt is fine.
+    maxOcrChars: 18000,
+    maxEventsInPrompt: 80,
     mergeGapMs: 5 * 60 * 1000,
 };
 
@@ -46,6 +48,10 @@ interface AnalysisResult {
     worthMemory?: boolean;
     worthKnowledge?: boolean;
     isMeeting?: boolean;
+    project?: string | null;
+    topics?: string[];
+    highlights?: string[];
+    entities?: ExtractedEntities;
 }
 
 export class ActivityAnalyzer {
@@ -117,11 +123,21 @@ export class ActivityAnalyzer {
         const dur = Math.round((session.durationMs ?? 0) / 60000);
         const apps = session.appNames.join(', ') || '(unknown)';
         const whenISO = new Date(session.startedAt).toISOString();
+        const ent = analysis.entities ?? {};
+        const extras: string[] = [];
+        if (analysis.project) extras.push(`Project: ${analysis.project}`);
+        if (analysis.topics?.length) extras.push(`Topics: ${analysis.topics.join(', ')}`);
+        if (analysis.highlights?.length) extras.push(`Highlights:\n- ${analysis.highlights.join('\n- ')}`);
+        if (ent.prs?.length) extras.push(`PRs: ${ent.prs.map(p => p.label).join(', ')}`);
+        if (ent.issues?.length) extras.push(`Issues: ${ent.issues.map(i => i.label).join(', ')}`);
+        if (ent.people?.length) extras.push(`People: ${ent.people.map(p => p.handle).join(', ')}`);
+        if (ent.decisions?.length) extras.push(`Decisions:\n- ${ent.decisions.join('\n- ')}`);
+        if (ent.versions?.length) extras.push(`Versions: ${ent.versions.join(', ')}`);
         const content = `Activity session — ${whenISO}
 Title: ${analysis.title}
 Description: ${analysis.description}
 Apps: ${apps}
-Duration: ${dur} min`;
+Duration: ${dur} min${extras.length ? `\n${extras.join('\n')}` : ''}`;
 
         let embedding: number[] = [];
         try {
@@ -207,27 +223,54 @@ Duration: ${dur} min`;
             return 'skipped';
         }
 
-        const ocrFrames = this.store.listOcrForSession(session.id, 200);
+        const ocrFrames = this.store.listOcrForSession(session.id, 400);
         const uniqueTexts = dedupeOcrTexts(ocrFrames.map(f => f.text));
         const ocrBody = truncateTo(uniqueTexts.join('\n---\n'), this.config.maxOcrChars);
 
         const events = this.store.listEvents(session.id, this.config.maxEventsInPrompt);
         const eventSummary = summarizeEvents(events);
+        const browserVisits = summarizeBrowserVisits(events);
+        const windowTitles = summarizeWindowTitles(events);
 
         const appList = session.appNames.length ? session.appNames.join(', ') : '(unknown)';
         const durationSec = Math.round((session.durationMs ?? 0) / 1000);
 
-        const systemPrompt = `You analyze user activity sessions captured from screen snapshots.
-Decide whether the session is worth remembering as part of the user's working memory.
-Respond ONLY with a single JSON object — no prose, no markdown fence.
-Shape: {"worth": boolean, "title": string, "description": string, "worthMemory": boolean, "worthKnowledge": boolean, "isMeeting": boolean}.
-Guidance:
-- "worth" false for idle/meaningless browsing, system idle, transient app switches.
-- Title: concise, <= 60 chars, imperative or descriptive ("Reviewing PR #42", "Drafting email to Alex").
-- Description: 1-3 sentences, factual, focus on what the user was doing.
-- "worthMemory": true when the session reveals durable context, preferences, or decisions worth keeping.
-- "worthKnowledge": true if the session surfaces reusable knowledge (docs, APIs, code).
-- "isMeeting": true if the apps/content indicate a synchronous meeting (Zoom/Meet/Teams).`;
+        const systemPrompt = `You analyze one session of a user's on-screen activity and extract rich, citable structure for a later work-journal generator.
+
+Respond ONLY with a single JSON object — no prose, no markdown fence, no commentary.
+
+Schema:
+{
+  "worth": boolean,
+  "title": string,                     // <=80 chars, concrete, names things ("Review PR #282 screen-capture service")
+  "description": string,               // 2-4 sentences; WHAT got done and WHY; avoid filler like "browsed", "looked at"
+  "project": string | null,            // canonical project/codebase/workspace this belongs to (e.g. "alma", "tokenspeed", "littlebird"). null if unclear/mixed.
+  "topics": string[],                  // 1-5 short tags for clustering ("grpc", "activity-recorder", "onboarding-flow")
+  "highlights": string[],              // 1-3 ultra-short bullets of accomplishments/decisions ("Shipped PR #282 activity recorder", "Decided to self-host grpc proto"). Empty if nothing concrete.
+  "entities": {
+    "prs":         [{"label": string, "ref"?: string, "repo"?: string, "url"?: string}],  // e.g. {"label":"PR #282","ref":"282","repo":"yetone/alma","url":"https://..."}
+    "issues":      [{"label": string, "ref"?: string, "repo"?: string, "url"?: string}],
+    "commits":     [{"label": string, "ref"?: string, "repo"?: string, "url"?: string}],
+    "people":      [{"handle": string, "name"?: string}], // people other than the user themselves. Include @mentions from Slack/GitHub/Twitter.
+    "identifiers": string[],           // file names, function names, type names, proto names, config keys, CLI subcommands worth quoting verbatim
+    "repos":       string[],           // "org/repo" slugs
+    "versions":    string[],           // "v0.0.760", "1.24.1"
+    "events":      string[],           // meeting/event names ("refactor standup")
+    "decisions":   string[],           // short phrases describing decisions reached
+    "urls":        string[]            // full URLs visible in this session (browser or OCR)
+  },
+  "worthMemory": boolean,              // durable context / preferences / decisions worth keeping
+  "worthKnowledge": boolean,           // reusable knowledge (docs, APIs, code techniques)
+  "isMeeting": boolean                 // true if this session was a sync meeting (Zoom/Meet/Teams/Feishu call)
+}
+
+Rules:
+- "worth" must be false for idle scrolling, random browsing, system idle, transient app switches, or empty OCR.
+- Be specific. Prefer "Merged PR #282 (activity-recorder service) into main" over "Worked on Alma".
+- Every entity you list MUST appear verbatim in the OCR/events/visits. Never invent a PR number, person, version, or URL.
+- Identifiers: only things a technical reader would recognize as named code/config (e.g. "spec_verify_ct", "tokenspeed-grpc-proto"). Skip common English words.
+- If you can't attribute a project, set "project" to null. Do not guess.
+- Return arrays even when empty — never omit keys in "entities".`;
 
         const userPrompt = `Session ${session.id}
 Started: ${new Date(session.startedAt).toISOString()}
@@ -238,7 +281,7 @@ Events: ${session.eventCount}  Snapshots: ${session.snapshotCount}
 Event sample:
 ${eventSummary}
 
-OCR text (deduped across frames):
+${windowTitles ? `Window titles (frontmost app state):\n${windowTitles}\n\n` : ''}${browserVisits ? `Browser visits (URL + tab title):\n${browserVisits}\n\n` : ''}OCR text (deduped across frames):
 ${ocrBody || '(no OCR text)'}`;
 
         try {
@@ -268,6 +311,10 @@ ${ocrBody || '(no OCR text)'}`;
                     worthMemory: false,
                     worthKnowledge: false,
                     isMeeting: !!analysis.isMeeting,
+                    entities: analysis.entities ?? {},
+                    topics: analysis.topics ?? [],
+                    project: analysis.project ?? null,
+                    highlights: analysis.highlights ?? [],
                 });
                 return 'analyzed';
             }
@@ -280,6 +327,10 @@ ${ocrBody || '(no OCR text)'}`;
                 worthMemory: !!analysis.worthMemory,
                 worthKnowledge: !!analysis.worthKnowledge,
                 isMeeting: !!analysis.isMeeting,
+                entities: analysis.entities ?? {},
+                topics: analysis.topics ?? [],
+                project: analysis.project ?? null,
+                highlights: analysis.highlights ?? [],
             });
 
             // If the LLM thought this is worth long-term memory, push into the
@@ -312,19 +363,87 @@ function parseAnalysis(text: string): AnalysisResult | null {
     const lastBrace = stripped.lastIndexOf('}');
     if (firstBrace === -1 || lastBrace === -1 || lastBrace < firstBrace) return null;
     try {
-        const obj = JSON.parse(stripped.slice(firstBrace, lastBrace + 1));
+        const obj = JSON.parse(stripped.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
         if (typeof obj !== 'object' || obj === null) return null;
         return {
             worth: !!obj.worth,
-            title: typeof obj.title === 'string' ? obj.title.slice(0, 120) : '',
-            description: typeof obj.description === 'string' ? obj.description.slice(0, 500) : '',
+            title: typeof obj.title === 'string' ? obj.title.slice(0, 160) : '',
+            description: typeof obj.description === 'string' ? obj.description.slice(0, 800) : '',
             worthMemory: !!obj.worthMemory,
             worthKnowledge: !!obj.worthKnowledge,
             isMeeting: !!obj.isMeeting,
+            project: typeof obj.project === 'string' ? obj.project.slice(0, 120) : null,
+            topics: sanitizeStringArray(obj.topics, 5, 40),
+            highlights: sanitizeStringArray(obj.highlights, 3, 200),
+            entities: sanitizeEntities(obj.entities),
         };
     } catch {
         return null;
     }
+}
+
+function sanitizeStringArray(v: unknown, maxItems: number, maxChars: number): string[] {
+    if (!Array.isArray(v)) return [];
+    const out: string[] = [];
+    for (const x of v) {
+        if (typeof x !== 'string') continue;
+        const s = x.trim().slice(0, maxChars);
+        if (!s) continue;
+        out.push(s);
+        if (out.length >= maxItems) break;
+    }
+    return out;
+}
+
+function sanitizeEntityRefs(v: unknown, maxItems: number): EntityRef[] {
+    if (!Array.isArray(v)) return [];
+    const out: EntityRef[] = [];
+    for (const x of v) {
+        if (!x || typeof x !== 'object') continue;
+        const o = x as Record<string, unknown>;
+        const label = typeof o.label === 'string' ? o.label.trim().slice(0, 80) : '';
+        if (!label) continue;
+        const row: EntityRef = { label };
+        if (typeof o.ref === 'string' && o.ref.trim()) row.ref = o.ref.trim().slice(0, 80);
+        if (typeof o.repo === 'string' && o.repo.trim()) row.repo = o.repo.trim().slice(0, 120);
+        if (typeof o.url === 'string' && /^https?:\/\//.test(o.url)) row.url = o.url.slice(0, 500);
+        out.push(row);
+        if (out.length >= maxItems) break;
+    }
+    return out;
+}
+
+function sanitizePeople(v: unknown, maxItems: number): EntityPerson[] {
+    if (!Array.isArray(v)) return [];
+    const out: EntityPerson[] = [];
+    for (const x of v) {
+        if (!x || typeof x !== 'object') continue;
+        const o = x as Record<string, unknown>;
+        const handle = typeof o.handle === 'string' ? o.handle.trim().slice(0, 80) : '';
+        if (!handle) continue;
+        const row: EntityPerson = { handle };
+        if (typeof o.name === 'string' && o.name.trim()) row.name = o.name.trim().slice(0, 80);
+        out.push(row);
+        if (out.length >= maxItems) break;
+    }
+    return out;
+}
+
+function sanitizeEntities(v: unknown): ExtractedEntities {
+    if (!v || typeof v !== 'object') return {};
+    const o = v as Record<string, unknown>;
+    return {
+        prs: sanitizeEntityRefs(o.prs, 20),
+        issues: sanitizeEntityRefs(o.issues, 20),
+        commits: sanitizeEntityRefs(o.commits, 20),
+        people: sanitizePeople(o.people, 20),
+        identifiers: sanitizeStringArray(o.identifiers, 30, 120),
+        repos: sanitizeStringArray(o.repos, 10, 120),
+        versions: sanitizeStringArray(o.versions, 10, 40),
+        events: sanitizeStringArray(o.events, 10, 80),
+        decisions: sanitizeStringArray(o.decisions, 10, 200),
+        urls: sanitizeStringArray(o.urls, 30, 500).filter(u => /^https?:\/\//.test(u)),
+    };
 }
 
 function truncateTo(s: string, maxChars: number): string {
@@ -378,7 +497,46 @@ function summarizeEvents(events: EventRow[]): string {
         if (e.kind === 'click') lines.push(`${time} ${app} click`);
         else if (e.kind === 'keypress') lines.push(`${time} ${app} key`);
         else if (e.kind === 'app_focus') lines.push(`${time} ${app} focus`);
+        else if (e.kind === 'browser_visit')
+            continue; // summarized separately
+        else if (e.kind === 'window_title')
+            continue; // summarized separately
         else lines.push(`${time} ${app} ${e.kind}`);
     }
     return lines.slice(0, 40).join('\n');
+}
+
+function summarizeBrowserVisits(events: EventRow[]): string {
+    // Dedupe consecutive visits to the same URL; keep title when present.
+    const visits: string[] = [];
+    let prevUrl = '';
+    for (const e of events) {
+        if (e.kind !== 'browser_visit') continue;
+        const url = typeof e.data.url === 'string' ? e.data.url : '';
+        if (!url || url === prevUrl) continue;
+        prevUrl = url;
+        const title = typeof e.data.title === 'string' ? e.data.title.trim().slice(0, 140) : '';
+        const time = new Date(e.timestamp).toISOString().slice(11, 16);
+        visits.push(`${time} ${url}${title ? `  —  ${title}` : ''}`);
+        if (visits.length >= 30) break;
+    }
+    return visits.join('\n');
+}
+
+function summarizeWindowTitles(events: EventRow[]): string {
+    // Collapse consecutive identical (app, title) pairs.
+    const titles: string[] = [];
+    let prev = '';
+    for (const e of events) {
+        if (e.kind !== 'window_title') continue;
+        const title = typeof e.data.title === 'string' ? e.data.title.trim().slice(0, 180) : '';
+        if (!title) continue;
+        const key = `${e.appName ?? ''}||${title}`;
+        if (key === prev) continue;
+        prev = key;
+        const time = new Date(e.timestamp).toISOString().slice(11, 16);
+        titles.push(`${time} [${e.appName ?? '?'}] ${title}`);
+        if (titles.length >= 40) break;
+    }
+    return titles.join('\n');
 }

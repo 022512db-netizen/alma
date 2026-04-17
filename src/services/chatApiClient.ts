@@ -205,7 +205,10 @@ class ChatAPIClient {
         return this.request<AgentCrewTimeline>(`/api/threads/${threadId}/agent-crew`);
     }
 
-    async getMissionHarnessTimeline(threadId: string, missionId: string): Promise<{
+    async getMissionHarnessTimeline(
+        threadId: string,
+        missionId: string
+    ): Promise<{
         missionId: string;
         harnessMode: string | null;
         currentPhase: string | null;
@@ -267,6 +270,7 @@ class ChatAPIClient {
             enabledMCPServerIds?: string[];
             replaceMessageId?: string;
             userMessageMetadata?: Record<string, unknown>;
+            fromQuickChat?: boolean;
         }
     ) {
         const ws = this.threadSyncWs;
@@ -284,6 +288,7 @@ class ChatAPIClient {
                         reasoningEffort: options?.reasoningEffort,
                         enabledMCPServerIds: options?.enabledMCPServerIds,
                         userMessageMetadata: options?.userMessageMetadata,
+                        fromQuickChat: options?.fromQuickChat,
                     },
                 })
             );

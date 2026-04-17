@@ -663,6 +663,10 @@ export class DatabaseService {
                 worth_knowledge INTEGER NOT NULL DEFAULT 0,
                 is_meeting INTEGER NOT NULL DEFAULT 0,
                 storage_tier TEXT NOT NULL DEFAULT 'hot',
+                entities TEXT NOT NULL DEFAULT '{}',
+                topics TEXT NOT NULL DEFAULT '[]',
+                project TEXT,
+                highlights TEXT NOT NULL DEFAULT '[]',
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             )
@@ -796,6 +800,7 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_snapshot ON activity_ocr_frames(snapshot_id)',
             'CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_embedding_null ON activity_ocr_frames(session_id) WHERE embedding IS NULL',
             'CREATE INDEX IF NOT EXISTS idx_activity_summaries_date ON activity_summaries(kind, date_key)',
+            'CREATE INDEX IF NOT EXISTS idx_activity_sessions_project ON activity_sessions(project)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -864,6 +869,22 @@ export class DatabaseService {
         } catch {
             /* ignore */
         }
+
+        // Migration: add entity-extraction columns for rich activity reporting.
+        // These are populated by activityAnalyzer with structured extraction
+        // (PRs, people, identifiers, versions, URLs, decisions, project).
+        try {
+            this.sqlite.exec("ALTER TABLE activity_sessions ADD COLUMN entities TEXT NOT NULL DEFAULT '{}'");
+        } catch {}
+        try {
+            this.sqlite.exec("ALTER TABLE activity_sessions ADD COLUMN topics TEXT NOT NULL DEFAULT '[]'");
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE activity_sessions ADD COLUMN project TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec("ALTER TABLE activity_sessions ADD COLUMN highlights TEXT NOT NULL DEFAULT '[]'");
+        } catch {}
 
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
