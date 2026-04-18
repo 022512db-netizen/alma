@@ -100,6 +100,8 @@ export function QuickChat() {
     const messagesContainerRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const [followBottom, setFollowBottom] = useState(false);
+    const followBottomRef = useRef(false);
+    followBottomRef.current = followBottom;
     const [hasOverflow, setHasOverflow] = useState(false);
     // threshold was used previously; keep logic strict to 1px now
     const [isModelSelectOpen, setIsModelSelectOpen] = useState(false);
@@ -307,6 +309,8 @@ export function QuickChat() {
     }, []);
 
     // Keep track of whether user is near bottom; resume follow when they return
+    // Depends on hasMessages because the scroll container is conditionally mounted (line ~856)
+    const hasMessages = (currentThread?.messages?.length ?? 0) > 0;
     useEffect(() => {
         const el = messagesContainerRef.current;
         if (!el) return;
@@ -318,11 +322,10 @@ export function QuickChat() {
             const delta = top - lastTop.current;
             lastTop.current = top;
 
-            // If user scrolls up at all, disable follow immediately
-            if (delta < 0) {
+            // If user scrolls up, disable follow. Ignore programmatic scrolls that land at bottom.
+            if (delta < 0 && !atBottom) {
                 setFollowBottom(false);
             } else if (atBottom) {
-                // Only re-enable follow when truly at bottom
                 setFollowBottom(true);
             }
 
@@ -330,10 +333,9 @@ export function QuickChat() {
         };
 
         el.addEventListener('scroll', handleScroll, { passive: true });
-        // Initialize overflow only; don't change followBottom on mount
         setHasOverflow(el.scrollHeight - el.clientHeight > 2);
         return () => el.removeEventListener('scroll', handleScroll);
-    }, []);
+    }, [hasMessages]);
 
     // Helper to scroll to the absolute bottom (only on explicit action)
     const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
@@ -345,21 +347,34 @@ export function QuickChat() {
     }, []);
 
     // Observe content height changes (streaming tokens, images load) to keep following
-    // Only trigger auto-scroll during active generation, not during normal browsing
+    // Depends on hasMessages because the content ref is conditionally mounted
     useEffect(() => {
         const contentEl = messagesContentRef.current;
         if (!contentEl) return;
+
+        const pinToBottom = () => {
+            const el = messagesContainerRef.current;
+            if (!el) return;
+            el.scrollTop = el.scrollHeight;
+            // Sentinel fallback in case scrollHeight lags due to nested async layout (markdown, images)
+            messagesEndRef.current?.scrollIntoView({ block: 'end', behavior: 'auto' });
+        };
 
         const ro = new ResizeObserver(() => {
             const el = messagesContainerRef.current;
             if (!el) return;
             setHasOverflow(el.scrollHeight - el.clientHeight > 2);
-            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
-            setFollowBottom(atBottom);
+            if (followBottomRef.current) {
+                // Pin now, then again next frame to catch post-layout growth (e.g. async markdown render)
+                pinToBottom();
+                requestAnimationFrame(pinToBottom);
+            }
         });
         ro.observe(contentEl);
+        // Also observe the scroll container to catch viewport changes (input height resize, window resize)
+        ro.observe(messagesContainerRef.current ?? contentEl);
         return () => ro.disconnect();
-    }, []);
+    }, [hasMessages]);
 
     // Track input container height to position the follow-bottom button
     useEffect(() => {
@@ -774,7 +789,9 @@ export function QuickChat() {
         setInput('');
         setAttachedFiles([]);
         setIsLoading(true);
-        // Do not change followBottom automatically here
+        // Follow bottom when user submits so the new message and streaming response stay visible
+        setFollowBottom(true);
+        requestAnimationFrame(() => scrollToBottom('instant'));
 
         // Convert ToolSelectionMode to array for API
         const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
