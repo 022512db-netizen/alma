@@ -5,6 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { CircleX, Cog, ImageIcon, MessageSquare, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, Music, CheckSquare, X } from 'lucide-react';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
+import { SidebarModeSwitcher } from '@/components/SidebarModeSwitcher';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads } from '@/hooks';
@@ -951,6 +952,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                 }, 300);
                             }}
                         >
+                            <SidebarModeSwitcher />
+                            <div className="h-px bg-border my-1" />
                             <PromptAppsMenuItems
                                 onOpenManager={() => {
                                     setIsMoreMenuOpen(false);

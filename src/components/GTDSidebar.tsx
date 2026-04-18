@@ -25,6 +25,7 @@ import {
     X,
 } from 'lucide-react';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
+import { SidebarModeSwitcher } from '@/components/SidebarModeSwitcher';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, useSettings, useThreads } from '@/hooks';
@@ -1554,6 +1555,8 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                                 }, 300);
                             }}
                         >
+                            <SidebarModeSwitcher />
+                            <div className="h-px bg-border my-1" />
                             <PromptAppsMenuItems
                                 onOpenManager={() => {
                                     setIsMoreMenuOpen(false);

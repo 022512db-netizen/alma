@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
+import { SidebarModeSwitcher } from '@/components/SidebarModeSwitcher';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -1774,6 +1775,8 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                     }, 300);
                                 }}
                             >
+                                <SidebarModeSwitcher />
+                                <div className="h-px bg-border my-1" />
                                 <PromptAppsMenuItems
                                     onOpenManager={() => {
                                         setIsMoreMenuOpen(false);
