@@ -126,6 +126,7 @@ func modeFront() {
     let pid = front.processIdentifier
     let appName = front.localizedName ?? ""
     let bundleId = front.bundleIdentifier ?? ""
+    let appPath = front.bundleURL?.path ?? ""
 
     let appEl = AXUIElementCreateApplication(pid)
     var windowTitle = ""
@@ -147,6 +148,7 @@ func modeFront() {
     print("{\\"ok\\":true,\\"pid\\":" + String(pid) +
           ",\\"appName\\":\\"" + jsonEscape(appName) +
           "\\",\\"bundleId\\":\\"" + jsonEscape(bundleId) +
+          "\\",\\"appPath\\":\\"" + jsonEscape(appPath) +
           "\\",\\"windowTitle\\":\\"" + jsonEscape(windowTitle) +
           "\\",\\"focusedValue\\":\\"" + jsonEscape(focusedValue) +
           "\\",\\"selectedText\\":\\"" + jsonEscape(selectedText) +
@@ -266,6 +268,7 @@ func handleFront(id: String) {
     let pid = front.processIdentifier
     let appName = front.localizedName ?? ""
     let bundleId = front.bundleIdentifier ?? ""
+    let appPath = front.bundleURL?.path ?? ""
 
     let appEl = AXUIElementCreateApplication(pid)
     var windowTitle = ""
@@ -287,6 +290,7 @@ func handleFront(id: String) {
     let payload = "\\"ok\\":true,\\"result\\":{\\"pid\\":" + String(pid) +
         ",\\"appName\\":\\"" + jsonEscape(appName) +
         "\\",\\"bundleId\\":\\"" + jsonEscape(bundleId) +
+        "\\",\\"appPath\\":\\"" + jsonEscape(appPath) +
         "\\",\\"windowTitle\\":\\"" + jsonEscape(windowTitle) +
         "\\",\\"focusedValue\\":\\"" + jsonEscape(focusedValue) +
         "\\",\\"selectedText\\":\\"" + jsonEscape(selectedText) + "\\"}"
@@ -553,6 +557,9 @@ export interface FrontAppContext {
     pid: number | null;
     appName: string | null;
     bundleId: string | null;
+    /** Absolute path to the app bundle (e.g. /Applications/Safari.app). Used
+     *  by main to fetch the app icon via Electron's app.getFileIcon. */
+    appPath: string | null;
     windowTitle: string | null;
     /** Browser active-tab URL (only when bundleId matches a known browser). */
     url: string | null;
@@ -619,6 +626,7 @@ export async function getFrontAppContext(opts: FrontAppContextOptions = {}): Pro
         pid?: number;
         appName?: string;
         bundleId?: string;
+        appPath?: string;
         windowTitle?: string;
         focusedValue?: string;
         selectedText?: string;
@@ -666,6 +674,7 @@ export async function getFrontAppContext(opts: FrontAppContextOptions = {}): Pro
             pid: null,
             appName: null,
             bundleId,
+            appPath: null,
             windowTitle: null,
             url,
             focusedElement: null,
@@ -681,6 +690,7 @@ export async function getFrontAppContext(opts: FrontAppContextOptions = {}): Pro
         pid: axResult.pid ?? null,
         appName: (axResult.appName ?? '').trim() || null,
         bundleId: (axResult.bundleId ?? '').trim() || null,
+        appPath: (axResult.appPath ?? '').trim() || null,
         windowTitle: (axResult.windowTitle ?? '').trim() || null,
         url,
         focusedElement: focusedValue || textSelection ? { value: focusedValue, textSelection } : null,

@@ -1191,7 +1191,32 @@ async function createQuickChatWindow() {
 
 let lastQuickChatFront: FrontAppContext | null = null;
 let lastQuickChatTraversal: TraversalResult | null = null;
+let lastQuickChatAppIconDataUrl: string | null = null;
 let quickChatCaptureSeq = 0;
+
+// Icon cache: bundle path → data URL. App bundles rarely move, so path is
+// a fine cache key and values live for the app's lifetime.
+const APP_ICON_CACHE = new Map<string, string>();
+const APP_ICON_CACHE_MAX = 32;
+
+async function fetchAppIcon(appPath: string | null): Promise<string | null> {
+    if (!appPath) return null;
+    const cached = APP_ICON_CACHE.get(appPath);
+    if (cached) return cached;
+    try {
+        const nativeImage = await app.getFileIcon(appPath, { size: 'normal' });
+        const dataUrl = nativeImage.toDataURL();
+        if (APP_ICON_CACHE.size >= APP_ICON_CACHE_MAX) {
+            const first = APP_ICON_CACHE.keys().next().value;
+            if (first) APP_ICON_CACHE.delete(first);
+        }
+        APP_ICON_CACHE.set(appPath, dataUrl);
+        return dataUrl;
+    } catch (err) {
+        console.warn('[QuickChat] getFileIcon failed for', appPath, err);
+        return null;
+    }
+}
 
 const OWN_APP_BUNDLE_PATTERNS = [/com\.alma/i, /\.alma$/i, /electron/i];
 
@@ -1222,11 +1247,34 @@ async function kickoffQuickChatCapture(): Promise<void> {
         // Don't capture ourselves. Reset cache.
         lastQuickChatFront = null;
         lastQuickChatTraversal = null;
+        lastQuickChatAppIconDataUrl = null;
+        if (quickChatWin && !quickChatWin.isDestroyed()) {
+            try {
+                quickChatWin.webContents.send('quick-chat:front-app-context', null);
+            } catch {
+                /* window gone */
+            }
+        }
         return;
     }
 
     lastQuickChatFront = front;
     lastQuickChatTraversal = null;
+
+    // Fire the icon fetch in parallel with the upcoming traverseApp.
+    // When it resolves we push a refresh so the chip populates seamlessly.
+    const iconP = fetchAppIcon(front?.appPath ?? null);
+    iconP.then(icon => {
+        if (seq !== quickChatCaptureSeq) return;
+        lastQuickChatAppIconDataUrl = icon;
+        if (quickChatWin && !quickChatWin.isDestroyed() && icon) {
+            try {
+                quickChatWin.webContents.send('quick-chat:app-icon', { pid: front?.pid ?? null, dataUrl: icon });
+            } catch {
+                /* window gone */
+            }
+        }
+    });
 
     if (quickChatWin && !quickChatWin.isDestroyed()) {
         try {
@@ -1259,8 +1307,16 @@ async function kickoffQuickChatCapture(): Promise<void> {
         .catch(err => console.error('[QuickChat] traverseApp failed:', err));
 }
 
-export function getQuickChatPrewarmedContext(): { front: FrontAppContext | null; traversal: TraversalResult | null } {
-    return { front: lastQuickChatFront, traversal: lastQuickChatTraversal };
+export function getQuickChatPrewarmedContext(): {
+    front: FrontAppContext | null;
+    traversal: TraversalResult | null;
+    appIconDataUrl: string | null;
+} {
+    return {
+        front: lastQuickChatFront,
+        traversal: lastQuickChatTraversal,
+        appIconDataUrl: lastQuickChatAppIconDataUrl,
+    };
 }
 
 /**
@@ -1309,7 +1365,11 @@ ipcMain.handle('quick-chat-window-toggle', async () => {
 // context"). Returns the latest cached front-app context synchronously.
 ipcMain.handle('quick-chat:recapture-context', async () => {
     await kickoffQuickChatCapture();
-    return { front: lastQuickChatFront, traversal: lastQuickChatTraversal };
+    return {
+        front: lastQuickChatFront,
+        traversal: lastQuickChatTraversal,
+        appIconDataUrl: lastQuickChatAppIconDataUrl,
+    };
 });
 
 // Renderer-initiated traverseApp (used when the renderer receives an

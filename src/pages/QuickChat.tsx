@@ -37,6 +37,7 @@ interface HummingbirdFrontAppContext {
     pid: number | null;
     appName: string | null;
     bundleId: string | null;
+    appPath: string | null;
     windowTitle: string | null;
     url: string | null;
     focusedElement: { value: string | null; textSelection: string | null } | null;
@@ -105,6 +106,81 @@ function safeModelName(name: unknown, fallback: string): string {
     return fallback;
 }
 
+/**
+ * LittleBird-Hummingbird-style "this is the app I'm looking at right now"
+ * chip that sits between the message list and the composer. Shows icon +
+ * app name + a short URL/window hint + a preview of any selected text,
+ * with a toggle to exclude the context from the next send.
+ */
+function HummingbirdAppChip({
+    front,
+    traversal,
+    iconDataUrl,
+    included,
+    onToggle,
+}: {
+    front: HummingbirdFrontAppContext | null;
+    traversal: HummingbirdTraversalResult | null;
+    iconDataUrl: string | null;
+    included: boolean;
+    onToggle: () => void;
+}) {
+    if (!front || !front.appName) return null;
+
+    const selection = front.focusedElement?.textSelection?.trim() || null;
+    const selectionPreview = selection ? (selection.length > 80 ? selection.slice(0, 80) + '…' : selection) : null;
+
+    // Prefer URL host for browsers; fall back to window title.
+    let subtitle: string | null = null;
+    if (front.url) {
+        try {
+            subtitle = new URL(front.url).host;
+        } catch {
+            subtitle = front.url;
+        }
+    } else if (front.windowTitle) {
+        const t = front.windowTitle;
+        subtitle = t.length > 60 ? t.slice(0, 60) + '…' : t;
+    }
+
+    const traversedOk = traversal && traversal.source === 'ax' && traversal.content.length > 0;
+
+    return (
+        <div
+            className={`mx-2 mt-1 mb-1 flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                included ? 'border-border bg-muted/40' : 'border-border/40 bg-transparent opacity-60'
+            }`}
+        >
+            {iconDataUrl ? (
+                <img src={iconDataUrl} alt={front.appName} className="h-5 w-5 shrink-0 rounded" />
+            ) : (
+                <div className="h-5 w-5 shrink-0 rounded bg-muted" />
+            )}
+            <div className="flex min-w-0 flex-1 flex-col leading-tight">
+                <div className="flex items-center gap-1.5">
+                    <span className="truncate font-medium text-foreground">{front.appName}</span>
+                    {subtitle && <span className="truncate text-muted-foreground">· {subtitle}</span>}
+                    {traversedOk && <span className="shrink-0 text-muted-foreground/70">·✓</span>}
+                </div>
+                {selectionPreview && (
+                    <span className="truncate text-muted-foreground/80" title={selection ?? undefined}>
+                        “{selectionPreview}”
+                    </span>
+                )}
+            </div>
+            <button
+                type="button"
+                onClick={onToggle}
+                aria-label={included ? 'Exclude app context' : 'Include app context'}
+                title={included ? 'Exclude this context from the next message' : 'Include this context'}
+                className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            >
+                {included ? <EyeIcon className="h-3.5 w-3.5" /> : <EyeOffIcon className="h-3.5 w-3.5" />}
+            </button>
+        </div>
+    );
+}
+
 export function QuickChat() {
     const { t } = useI18n();
     const { track } = useAnalytics();
@@ -150,10 +226,24 @@ export function QuickChat() {
     // Hummingbird-style pre-warmed context. Main captures the frontmost
     // app & traverses its AX tree the moment QuickChat opens (before we
     // steal focus); renderer caches the results and ships them with each
-    // message. Refs so the latest values are always read by the sender
-    // closure without stale closure issues.
+    // message. State (not refs) so the app chip re-renders; refs are kept
+    // in sync for the send closure to read without stale-closure issues.
+    const [frontAppContext, setFrontAppContext] = useState<HummingbirdFrontAppContext | null>(null);
+    const [traversalResult, setTraversalResult] = useState<HummingbirdTraversalResult | null>(null);
+    const [appIconDataUrl, setAppIconDataUrl] = useState<string | null>(null);
+    const [includeContext, setIncludeContext] = useState(true);
     const frontAppContextRef = useRef<HummingbirdFrontAppContext | null>(null);
     const traversalResultRef = useRef<HummingbirdTraversalResult | null>(null);
+    const includeContextRef = useRef(true);
+    useEffect(() => {
+        frontAppContextRef.current = frontAppContext;
+    }, [frontAppContext]);
+    useEffect(() => {
+        traversalResultRef.current = traversalResult;
+    }, [traversalResult]);
+    useEffect(() => {
+        includeContextRef.current = includeContext;
+    }, [includeContext]);
     // Memoize the index of the message being retried to avoid O(n^2) lookups in render
     const retryingMessageIndex = useMemo(() => {
         if (!retryingMessageId || !currentThread?.messages) return -1;
@@ -581,28 +671,40 @@ export function QuickChat() {
                 quickChatWindow?: {
                     onFrontAppContext?: (cb: (ctx: HummingbirdFrontAppContext | null) => void) => () => void;
                     onTraversedContent?: (cb: (r: HummingbirdTraversalResult | null) => void) => () => void;
-                    recaptureContext?: () => Promise<{ front: HummingbirdFrontAppContext | null; traversal: HummingbirdTraversalResult | null }>;
+                    onAppIcon?: (cb: (payload: { pid: number | null; dataUrl: string } | null) => void) => () => void;
+                    recaptureContext?: () => Promise<{
+                        front: HummingbirdFrontAppContext | null;
+                        traversal: HummingbirdTraversalResult | null;
+                        appIconDataUrl: string | null;
+                    }>;
                 };
             }
         ).quickChatWindow;
         if (!api) return;
 
         const offFront = api.onFrontAppContext?.(ctx => {
-            frontAppContextRef.current = ctx;
+            setFrontAppContext(ctx);
             // When a fresh capture rolls in, the traversal is not ready
             // yet — clear it so we don't ship a stale pairing.
-            traversalResultRef.current = null;
+            setTraversalResult(null);
+            // Icon will arrive via onAppIcon shortly; clear the old one
+            // so the chip doesn't show the previous app's icon briefly.
+            setAppIconDataUrl(null);
         });
         const offTraversal = api.onTraversedContent?.(result => {
-            traversalResultRef.current = result;
+            setTraversalResult(result);
+        });
+        const offIcon = api.onAppIcon?.(payload => {
+            if (payload && payload.dataUrl) setAppIconDataUrl(payload.dataUrl);
         });
 
         // Catch up with whatever main already captured (the window became
         // visible before the renderer finished booting).
         api.recaptureContext?.()
             .then(snapshot => {
-                if (snapshot?.front) frontAppContextRef.current = snapshot.front;
-                if (snapshot?.traversal) traversalResultRef.current = snapshot.traversal;
+                if (snapshot?.front) setFrontAppContext(snapshot.front);
+                if (snapshot?.traversal) setTraversalResult(snapshot.traversal);
+                if (snapshot?.appIconDataUrl) setAppIconDataUrl(snapshot.appIconDataUrl);
             })
             .catch(() => {
                 /* ignore */
@@ -611,6 +713,7 @@ export function QuickChat() {
         return () => {
             offFront?.();
             offTraversal?.();
+            offIcon?.();
         };
     }, []);
 
@@ -876,10 +979,12 @@ export function QuickChat() {
             await chatThreadManager.generateResponse(threadToUse.id, selectedModel, userMessage, {
                 tools: toolsForApi,
                 fromQuickChat: true,
-                hummingbirdContext: {
-                    frontApp: frontAppContextRef.current,
-                    traversal: traversalResultRef.current,
-                },
+                hummingbirdContext: includeContextRef.current
+                    ? {
+                          frontApp: frontAppContextRef.current,
+                          traversal: traversalResultRef.current,
+                      }
+                    : undefined,
             });
 
             // Keep focus on input for continued conversation
@@ -1059,6 +1164,13 @@ export function QuickChat() {
 
                 {/* Input form */}
                 <div className="p-2 pt-0">
+                    <HummingbirdAppChip
+                        front={frontAppContext}
+                        traversal={traversalResult}
+                        iconDataUrl={appIconDataUrl}
+                        included={includeContext}
+                        onToggle={() => setIncludeContext(v => !v)}
+                    />
                     <PromptInput
                         onSubmit={e => {
                             e.preventDefault();
@@ -1075,9 +1187,11 @@ export function QuickChat() {
                             placeholder={
                                 models.length === 0
                                     ? 'No models available. Please configure providers first.'
-                                    : selectedModel
-                                      ? t('chat.typing')
-                                      : 'Please select a model first...'
+                                    : !selectedModel
+                                      ? 'Please select a model first...'
+                                      : includeContext && frontAppContext?.appName
+                                        ? `Chat with ${frontAppContext.appName}…`
+                                        : t('chat.typing')
                             }
                             disabled={!selectedModel || models.length === 0}
                             className="min-h-[3rem] max-h-[4rem] text-sm resize-none"

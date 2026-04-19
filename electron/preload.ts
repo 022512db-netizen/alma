@@ -131,6 +131,11 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
         ipcRenderer.on('quick-chat:traversed-content', handler);
         return () => ipcRenderer.removeListener('quick-chat:traversed-content', handler);
     },
+    onAppIcon: (callback: (payload: unknown) => void) => {
+        const handler = (_event: unknown, payload: unknown) => callback(payload);
+        ipcRenderer.on('quick-chat:app-icon', handler);
+        return () => ipcRenderer.removeListener('quick-chat:app-icon', handler);
+    },
     recaptureContext: () => ipcRenderer.invoke('quick-chat:recapture-context'),
     getFrontAppContext: () => ipcRenderer.invoke('quick-chat:get-front-app-context'),
     traverseApp: (pid: number) => ipcRenderer.invoke('quick-chat:traverse-app', pid),

@@ -12545,6 +12545,7 @@ ${memoryList}`;
                                 pid: probe.app.pid,
                                 appName: probe.app.name,
                                 bundleId: probe.app.bundleId,
+                                appPath: null,
                                 windowTitle: probe.windowTitle,
                                 url: probe.url,
                                 focusedElement: probe.selectedText ? { value: null, textSelection: probe.selectedText } : null,
