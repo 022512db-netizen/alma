@@ -672,7 +672,7 @@ export function QuickChat() {
                     onFrontAppContext?: (cb: (ctx: HummingbirdFrontAppContext | null) => void) => () => void;
                     onTraversedContent?: (cb: (r: HummingbirdTraversalResult | null) => void) => () => void;
                     onAppIcon?: (cb: (payload: { pid: number | null; dataUrl: string } | null) => void) => () => void;
-                    recaptureContext?: () => Promise<{
+                    getCachedContext?: () => Promise<{
                         front: HummingbirdFrontAppContext | null;
                         traversal: HummingbirdTraversalResult | null;
                         appIconDataUrl: string | null;
@@ -698,9 +698,10 @@ export function QuickChat() {
             if (payload && payload.dataUrl) setAppIconDataUrl(payload.dataUrl);
         });
 
-        // Catch up with whatever main already captured (the window became
-        // visible before the renderer finished booting).
-        api.recaptureContext?.()
+        // Catch up with whatever main already captured BEFORE we mounted.
+        // Do NOT re-capture — by now Alma is frontmost and a fresh capture
+        // would see Alma itself and be rejected by isOwnApp.
+        api.getCachedContext?.()
             .then(snapshot => {
                 if (snapshot?.front) setFrontAppContext(snapshot.front);
                 if (snapshot?.traversal) setTraversalResult(snapshot.traversal);

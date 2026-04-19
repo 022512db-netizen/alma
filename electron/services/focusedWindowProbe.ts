@@ -611,6 +611,7 @@ export async function getFrontAppContext(opts: FrontAppContextOptions = {}): Pro
             pid: null,
             appName: null,
             bundleId: null,
+            appPath: null,
             windowTitle: null,
             url: null,
             focusedElement: null,

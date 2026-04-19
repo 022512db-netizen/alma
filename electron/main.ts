@@ -1138,13 +1138,19 @@ async function createQuickChatWindow() {
         });
     }
 
-    // Show window after load to prevent flashing
-    quickChatWin.once('ready-to-show', () => {
-        if (quickChatWin && !quickChatWin.isDestroyed()) {
-            quickChatWin.show();
-            // Auto-focus the input field
-            quickChatWin.webContents.send('quick-chat-focus-input');
+    // Show window after load to prevent flashing. Capture the frontmost
+    // app FIRST (while it's still the user's app) before show() steals
+    // focus — otherwise the chip stays empty on first-open.
+    quickChatWin.once('ready-to-show', async () => {
+        if (!quickChatWin || quickChatWin.isDestroyed()) return;
+        try {
+            await kickoffQuickChatCapture();
+        } catch {
+            /* non-fatal */
         }
+        if (!quickChatWin || quickChatWin.isDestroyed()) return;
+        quickChatWin.show();
+        quickChatWin.webContents.send('quick-chat-focus-input');
     });
 
     // Note: blur handling is controlled by the renderer process based on settings
@@ -1218,14 +1224,21 @@ async function fetchAppIcon(appPath: string | null): Promise<string | null> {
     }
 }
 
-const OWN_APP_BUNDLE_PATTERNS = [/com\.alma/i, /\.alma$/i, /electron/i];
+// Only guard against the exact bundleIds / app names we know Alma
+// actually ships as. A loose `/electron/i` match here was overeager and
+// would drop captures any time the user's frontmost happened to be
+// another Electron app.
+const OWN_APP_BUNDLE_IDS = new Set([
+    'com.yetone.alma', // packaged
+    'com.github.Electron', // dev mode (electron-prebuilt default)
+    'com.electron.electron', // dev mode alt
+]);
 
 function isOwnApp(ctx: FrontAppContext | null): boolean {
     if (!ctx) return false;
-    if (ctx.bundleId) {
-        for (const p of OWN_APP_BUNDLE_PATTERNS) if (p.test(ctx.bundleId)) return true;
-    }
-    if (ctx.appName && /alma/i.test(ctx.appName)) return true;
+    if (ctx.bundleId && OWN_APP_BUNDLE_IDS.has(ctx.bundleId)) return true;
+    if (ctx.pid != null && ctx.pid === process.pid) return true;
+    if (ctx.appName && /^alma$/i.test(ctx.appName)) return true;
     return false;
 }
 
@@ -1321,15 +1334,16 @@ export function getQuickChatPrewarmedContext(): {
 
 /**
  * Show the QuickChat window with Hummingbird-style pre-warm capture.
- * Capture fires BEFORE `show()` so the frontmost app is still the user's,
- * not our panel. Idempotent — a no-op if already visible.
+ * Critically, we AWAIT the front-app capture before calling show(). Firing
+ * it without awaiting was the bug that kept the chip empty — `show()`
+ * would steal focus on the same tick and the Swift probe, which reads
+ * NSWorkspace.frontmostApplication, would then see Alma itself.
+ *
+ * The traversal part still runs async inside kickoff so we don't block
+ * for more than the ~50-100ms front-app read.
  */
 export async function showQuickChatWindow(opts?: { focus?: boolean }): Promise<void> {
-    // Kick off capture BEFORE showing — otherwise the window steals focus
-    // and the frontmost becomes our own app. Don't await here; we want the
-    // window to appear immediately. The capture runs in parallel and pushes
-    // to the renderer when ready.
-    void kickoffQuickChatCapture();
+    await kickoffQuickChatCapture();
 
     if (!quickChatWin || quickChatWin.isDestroyed()) {
         createQuickChatWindow();
@@ -1353,16 +1367,26 @@ ipcMain.handle('quick-chat-window-toggle', async () => {
             return 'shown';
         }
     } else {
+        // First-time creation — ready-to-show in createQuickChatWindow
+        // handles the pre-warm capture (synchronously, before show()).
         createQuickChatWindow();
-        // Kick off capture alongside the creation; the renderer will pick
-        // it up once the preload script has wired the IPC listener.
-        void kickoffQuickChatCapture();
         return 'created';
     }
 });
 
-// Renderer-initiated on-demand recapture (e.g. after user clicks "refresh
-// context"). Returns the latest cached front-app context synchronously.
+// Read-only cache lookup. This is what renderer calls on mount to catch
+// up with a capture that fired before it subscribed — re-capturing here
+// would be wrong because by now Alma itself is frontmost.
+ipcMain.handle('quick-chat:get-cached-context', async () => {
+    return {
+        front: lastQuickChatFront,
+        traversal: lastQuickChatTraversal,
+        appIconDataUrl: lastQuickChatAppIconDataUrl,
+    };
+});
+
+// Explicit re-capture (future "refresh" button). Re-captures NOW and is
+// expected to return Alma-as-frontmost results — callers should be aware.
 ipcMain.handle('quick-chat:recapture-context', async () => {
     await kickoffQuickChatCapture();
     return {
@@ -2256,8 +2280,9 @@ function registerQuickChatShortcut(shortcut: string) {
                     void showQuickChatWindow();
                 }
             } else {
+                // First-time creation — ready-to-show handles the
+                // pre-warm capture before show().
                 createQuickChatWindow();
-                void kickoffQuickChatCapture();
             }
         });
 

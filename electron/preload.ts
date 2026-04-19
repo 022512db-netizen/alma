@@ -136,6 +136,7 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
         ipcRenderer.on('quick-chat:app-icon', handler);
         return () => ipcRenderer.removeListener('quick-chat:app-icon', handler);
     },
+    getCachedContext: () => ipcRenderer.invoke('quick-chat:get-cached-context'),
     recaptureContext: () => ipcRenderer.invoke('quick-chat:recapture-context'),
     getFrontAppContext: () => ipcRenderer.invoke('quick-chat:get-front-app-context'),
     traverseApp: (pid: number) => ipcRenderer.invoke('quick-chat:traverse-app', pid),
