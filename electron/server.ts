@@ -146,7 +146,7 @@ import { ActivityAnalyzer } from './services/activityAnalyzer';
 import { ActivityEmbedder } from './services/activityEmbedder';
 import { generateDailySummary, generateWeeklySummary, getCachedDailySummary, getCachedWeeklySummary } from './services/activitySummary';
 import { renderCapabilityHint, renderRichDigest } from './services/activityContext';
-import { probeFocusedWindow, renderProbeAsMarkdown } from './services/focusedWindowProbe';
+import { probeFocusedWindow, renderHummingbirdContext, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
@@ -10600,6 +10600,7 @@ export class APIServer {
                                 userMessageMetadata,
                                 ephemeralContext,
                                 fromQuickChat,
+                                hummingbirdContext,
                             } = payload.data;
 
                             // Resolve model: prefer payload, fallback to thread model, then default
@@ -10636,6 +10637,7 @@ export class APIServer {
                                 userMessageMetadata,
                                 ephemeralContext,
                                 fromQuickChat,
+                                hummingbirdContext,
                             });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
@@ -12297,6 +12299,14 @@ ${memoryList}`;
             // QuickChat sets this so we can inject a fresh "what's on screen right now"
             // block (Hummingbird-style) into the current message only.
             fromQuickChat?: boolean;
+            // Pre-warmed context captured by the renderer BEFORE QuickChat
+            // stole focus. When present, we use this directly and skip the
+            // server-side probe. Mirrors LittleBird's pattern — the window
+            // knows what was frontmost before it appeared; we trust it.
+            hummingbirdContext?: {
+                frontApp: FrontAppContext | null;
+                traversal: TraversalResult | null;
+            };
         }
     ) {
         // Track user message ID for snapshot association later (declared here for proper scoping)
@@ -12498,20 +12508,68 @@ ${memoryList}`;
         }
 
         // QuickChat Hummingbird-style live context injection.
-        // At the moment of send we synchronously read the AX tree of the
-        // user's focused window (PLUS browser URL when applicable) — NOT
-        // the activity-recorder DB. This is "what's on screen right now",
-        // not "what we OCR'd 30 seconds ago". Hard-capped at ~300ms so we
-        // never block the send path noticeably; injection is skipped on
-        // timeout / empty result.
+        //
+        // LittleBird model: the renderer captures frontmost-app context
+        // the moment the window is summoned (BEFORE we steal focus) and
+        // ships that cache to us here. Zero work on the send path —
+        // just format & inject. If the renderer didn't pre-warm for any
+        // reason, we fall back to the server-side probe.
         if (opts?.fromQuickChat) {
             try {
                 const settingsRow = databaseService.getSettings();
                 const parsed = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
                 const injectionEnabled = parsed?.general?.quickChatInjectScreenContext !== false;
                 if (injectionEnabled) {
-                    const probe = await probeFocusedWindow({ timeoutMs: 300, maxChars: 5000 });
-                    const snippet = probe ? renderProbeAsMarkdown(probe) : null;
+                    let snippet: string | null = null;
+                    let permissionDenied = false;
+                    let capturedEmpty = false;
+
+                    const prewarm = opts.hummingbirdContext;
+                    if (prewarm && (prewarm.frontApp || prewarm.traversal)) {
+                        snippet = renderHummingbirdContext({
+                            frontApp: prewarm.frontApp ?? null,
+                            traversal: prewarm.traversal ?? null,
+                        });
+                        permissionDenied = !!prewarm.frontApp?.permissionDenied;
+                        capturedEmpty = !snippet && (!prewarm.traversal || prewarm.traversal.source === 'empty');
+                    } else {
+                        // Fallback: renderer didn't pre-warm. Run the
+                        // combined probe with a tight budget so we don't
+                        // noticeably stall the send path.
+                        const probe = await probeFocusedWindow({ timeoutMs: 300, maxChars: 5000 });
+                        if (probe) {
+                            // Convert the legacy one-shot ProbeResult into
+                            // the Hummingbird-shaped pair so the XML
+                            // renderer can format it identically.
+                            const syntheticFront: FrontAppContext = {
+                                pid: probe.app.pid,
+                                appName: probe.app.name,
+                                bundleId: probe.app.bundleId,
+                                windowTitle: probe.windowTitle,
+                                url: probe.url,
+                                focusedElement: probe.selectedText ? { value: null, textSelection: probe.selectedText } : null,
+                                permissionDenied: probe.permissionDenied,
+                                durationMs: probe.durationMs,
+                            };
+                            const syntheticTraversal: TraversalResult | null = probe.text
+                                ? {
+                                      pid: probe.app.pid ?? 0,
+                                      windowTitle: probe.windowTitle,
+                                      content: probe.text,
+                                      truncated: probe.truncated,
+                                      source: 'ax',
+                                      durationMs: probe.durationMs,
+                                  }
+                                : null;
+                            snippet = renderHummingbirdContext({
+                                frontApp: syntheticFront,
+                                traversal: syntheticTraversal,
+                            });
+                            permissionDenied = probe.permissionDenied;
+                            capturedEmpty = probe.source === 'empty';
+                        }
+                    }
+
                     if (snippet) {
                         for (let i = messages.length - 1; i >= 0; i--) {
                             if (messages[i].role === 'user' && messages[i].parts) {
@@ -12529,11 +12587,11 @@ ${memoryList}`;
                             }
                         }
                     }
-                    // Probe ran but came up empty AND macOS reports we lack
-                    // AX trust → tell the QuickChat window so it can offer
-                    // the permission flow. Doesn't block this turn — we just
-                    // missed the live context this time.
-                    if (probe && probe.source === 'empty' && probe.permissionDenied) {
+
+                    // Nothing captured AND macOS reports we lack AX trust →
+                    // ping the QuickChat window so it can offer the
+                    // permission flow.
+                    if (capturedEmpty && permissionDenied) {
                         try {
                             const allWindows = (await import('electron')).BrowserWindow.getAllWindows();
                             for (const w of allWindows) {
@@ -14832,6 +14890,27 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     } catch (err) {
                         console.error('[ActivityContext] injection failed:', err);
                     }
+                }
+
+                // Hummingbird context guidance — teach the model to read
+                // the XML tags we prepend to QuickChat user messages. Added
+                // only when the request actually came from QuickChat, so
+                // we don't waste tokens on other surfaces.
+                if (opts?.fromQuickChat) {
+                    systemPrompt += `\n\n<hummingbird_context_guidance>
+QuickChat messages may be prefixed with LittleBird-style XML tags capturing what was on the user's screen the moment they summoned you. Read but do not echo them back.
+
+- \`<front-app name="..." bundle-id="..." window="..." url="..."/>\`: which app was frontmost and the active window title / URL. Use to ground the scene.
+- \`<text-selection>...</text-selection>\`: text the user had HIGHLIGHTED at summon time. Treat this as the most likely target of their question — it's almost always what "this", "it", "that" refers to. Quote short spans when confirming you're looking at the right thing.
+- \`<context>...raw AX-tree dump...</context>\`: everything else visible in the focused window. Noisy and may contain UI chrome. Use only when the user's question can't be answered from the front-app attrs or text selection alone.
+
+Priority for resolving pronouns / deictic references: text-selection > front-app window+url > context dump > nothing.
+
+Never:
+- Quote the entire context block back to the user.
+- Mention these tags as "tags" or "XML" — refer to what they describe ("your Chrome window", "the highlighted text").
+- Assume the captured snapshot is current after tool calls; if you navigate / edit / scroll via tools, the snapshot becomes stale.
+</hummingbird_context_guidance>`;
                 }
 
                 modelMessages = applyCaching(modelMessages, effectiveProviderType);

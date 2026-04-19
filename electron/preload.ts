@@ -118,6 +118,22 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
         ipcRenderer.on('quick-chat-needs-ax-permission', handler);
         return () => ipcRenderer.removeListener('quick-chat-needs-ax-permission', handler);
     },
+    // Hummingbird-style pre-warmed context. Main kicks off both captures
+    // when the window becomes visible and pushes results here; renderer
+    // caches them and ships the cache with the next message send.
+    onFrontAppContext: (callback: (ctx: unknown) => void) => {
+        const handler = (_event: unknown, ctx: unknown) => callback(ctx);
+        ipcRenderer.on('quick-chat:front-app-context', handler);
+        return () => ipcRenderer.removeListener('quick-chat:front-app-context', handler);
+    },
+    onTraversedContent: (callback: (result: unknown) => void) => {
+        const handler = (_event: unknown, result: unknown) => callback(result);
+        ipcRenderer.on('quick-chat:traversed-content', handler);
+        return () => ipcRenderer.removeListener('quick-chat:traversed-content', handler);
+    },
+    recaptureContext: () => ipcRenderer.invoke('quick-chat:recapture-context'),
+    getFrontAppContext: () => ipcRenderer.invoke('quick-chat:get-front-app-context'),
+    traverseApp: (pid: number) => ipcRenderer.invoke('quick-chat:traverse-app', pid),
 });
 
 // Expose accessibility permission API (Permiso-style flow).

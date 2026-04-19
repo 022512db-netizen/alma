@@ -28,6 +28,31 @@ import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { deltaAccumulator } from '@/lib/deltaAccumulator';
 import type { MessageDeltaPayload } from '@/types/streaming';
 
+// Hummingbird-style context captured by the Electron main process the
+// moment QuickChat is summoned. Mirror of `FrontAppContext` /
+// `TraversalResult` in electron/services/focusedWindowProbe.ts — kept
+// here as `any`-free local types so the renderer doesn't reach into the
+// electron/ folder.
+interface HummingbirdFrontAppContext {
+    pid: number | null;
+    appName: string | null;
+    bundleId: string | null;
+    windowTitle: string | null;
+    url: string | null;
+    focusedElement: { value: string | null; textSelection: string | null } | null;
+    permissionDenied: boolean;
+    durationMs: number;
+}
+
+interface HummingbirdTraversalResult {
+    pid: number;
+    windowTitle: string | null;
+    content: string;
+    truncated: boolean;
+    source: 'ax' | 'empty';
+    durationMs: number;
+}
+
 const sanitizeGenerationError = (rawError: string, fallback: string): string => {
     if (!rawError) return fallback;
     const lines = rawError.split('\n');
@@ -122,6 +147,13 @@ export function QuickChat() {
     // because Alma isn't trusted yet; auto-dismisses on grant.
     const [needsAxPermission, setNeedsAxPermission] = useState(false);
     const [axStatus, setAxStatus] = useState<'granted' | 'denied' | 'unsupported'>('granted');
+    // Hummingbird-style pre-warmed context. Main captures the frontmost
+    // app & traverses its AX tree the moment QuickChat opens (before we
+    // steal focus); renderer caches the results and ships them with each
+    // message. Refs so the latest values are always read by the sender
+    // closure without stale closure issues.
+    const frontAppContextRef = useRef<HummingbirdFrontAppContext | null>(null);
+    const traversalResultRef = useRef<HummingbirdTraversalResult | null>(null);
     // Memoize the index of the message being retried to avoid O(n^2) lookups in render
     const retryingMessageIndex = useMemo(() => {
         if (!retryingMessageId || !currentThread?.messages) return -1;
@@ -539,6 +571,49 @@ export function QuickChat() {
         };
     }, []);
 
+    // Hummingbird pre-warm: main pushes front-app context + traversal when
+    // QuickChat becomes visible. We cache the most recent values and ship
+    // them with each send. Also fetch once on mount in case main captured
+    // before this effect subscribed (race on first-ever open).
+    useEffect(() => {
+        const api = (
+            window as unknown as {
+                quickChatWindow?: {
+                    onFrontAppContext?: (cb: (ctx: HummingbirdFrontAppContext | null) => void) => () => void;
+                    onTraversedContent?: (cb: (r: HummingbirdTraversalResult | null) => void) => () => void;
+                    recaptureContext?: () => Promise<{ front: HummingbirdFrontAppContext | null; traversal: HummingbirdTraversalResult | null }>;
+                };
+            }
+        ).quickChatWindow;
+        if (!api) return;
+
+        const offFront = api.onFrontAppContext?.(ctx => {
+            frontAppContextRef.current = ctx;
+            // When a fresh capture rolls in, the traversal is not ready
+            // yet — clear it so we don't ship a stale pairing.
+            traversalResultRef.current = null;
+        });
+        const offTraversal = api.onTraversedContent?.(result => {
+            traversalResultRef.current = result;
+        });
+
+        // Catch up with whatever main already captured (the window became
+        // visible before the renderer finished booting).
+        api.recaptureContext?.()
+            .then(snapshot => {
+                if (snapshot?.front) frontAppContextRef.current = snapshot.front;
+                if (snapshot?.traversal) traversalResultRef.current = snapshot.traversal;
+            })
+            .catch(() => {
+                /* ignore */
+            });
+
+        return () => {
+            offFront?.();
+            offTraversal?.();
+        };
+    }, []);
+
     // Apply the user's "start in ambient mode" preference once on first mount.
     // We only push this once: subsequent toggles by the user shouldn't be
     // overwritten on settings refresh.
@@ -801,6 +876,10 @@ export function QuickChat() {
             await chatThreadManager.generateResponse(threadToUse.id, selectedModel, userMessage, {
                 tools: toolsForApi,
                 fromQuickChat: true,
+                hummingbirdContext: {
+                    frontApp: frontAppContextRef.current,
+                    traversal: traversalResultRef.current,
+                },
             });
 
             // Keep focus on input for continued conversation

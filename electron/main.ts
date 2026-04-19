@@ -31,6 +31,7 @@ import {
     watchAccessibilityStatus,
 } from './services/accessibilityPermission';
 import { findSystemSettingsWindow } from './services/settingsWindowLocator';
+import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
@@ -586,13 +587,7 @@ function createTray() {
             {
                 label: 'Quick Chat',
                 click: () => {
-                    if (quickChatWin && !quickChatWin.isDestroyed()) {
-                        quickChatWin.show();
-                        quickChatWin.focus();
-                        quickChatWin.webContents.send('quick-chat-focus-input');
-                    } else {
-                        createQuickChatWindow();
-                    }
+                    void showQuickChatWindow();
                 },
             },
             { type: 'separator' },
@@ -1185,22 +1180,157 @@ async function createQuickChatWindow() {
     setupContextMenu(quickChatWin);
 }
 
+// ── QuickChat Hummingbird pre-warm capture ─────────────────────────────
+//
+// Mirror LittleBird Hummingbird's model: the moment QuickChat appears,
+// synchronously capture frontmost-app metadata (before the window steals
+// focus!) and asynchronously walk its AX tree. Both results are pushed to
+// the renderer via IPC. The renderer caches them; at send time the
+// pre-warmed context is shipped through the WebSocket alongside the user's
+// message. This makes the send path zero-cost — no spawn, no wait.
+
+let lastQuickChatFront: FrontAppContext | null = null;
+let lastQuickChatTraversal: TraversalResult | null = null;
+let quickChatCaptureSeq = 0;
+
+const OWN_APP_BUNDLE_PATTERNS = [/com\.alma/i, /\.alma$/i, /electron/i];
+
+function isOwnApp(ctx: FrontAppContext | null): boolean {
+    if (!ctx) return false;
+    if (ctx.bundleId) {
+        for (const p of OWN_APP_BUNDLE_PATTERNS) if (p.test(ctx.bundleId)) return true;
+    }
+    if (ctx.appName && /alma/i.test(ctx.appName)) return true;
+    return false;
+}
+
+async function kickoffQuickChatCapture(): Promise<void> {
+    if (process.platform !== 'darwin') return;
+    const seq = ++quickChatCaptureSeq;
+
+    let front: FrontAppContext | null = null;
+    try {
+        front = await getFrontAppContext({ timeoutMs: 250 });
+    } catch (err) {
+        console.error('[QuickChat] front-app capture failed:', err);
+    }
+
+    // A newer capture has superseded us — drop this result on the floor.
+    if (seq !== quickChatCaptureSeq) return;
+
+    if (isOwnApp(front)) {
+        // Don't capture ourselves. Reset cache.
+        lastQuickChatFront = null;
+        lastQuickChatTraversal = null;
+        return;
+    }
+
+    lastQuickChatFront = front;
+    lastQuickChatTraversal = null;
+
+    if (quickChatWin && !quickChatWin.isDestroyed()) {
+        try {
+            quickChatWin.webContents.send('quick-chat:front-app-context', front);
+        } catch {
+            /* window gone */
+        }
+    }
+
+    if (!front?.pid) return;
+
+    const pid = front.pid;
+    traverseApp(pid, {
+        timeoutMs: 1000,
+        maxChars: 5000,
+        bundleId: front.bundleId,
+        url: front.url,
+    })
+        .then(result => {
+            if (seq !== quickChatCaptureSeq) return;
+            lastQuickChatTraversal = result;
+            if (quickChatWin && !quickChatWin.isDestroyed() && result) {
+                try {
+                    quickChatWin.webContents.send('quick-chat:traversed-content', result);
+                } catch {
+                    /* window gone */
+                }
+            }
+        })
+        .catch(err => console.error('[QuickChat] traverseApp failed:', err));
+}
+
+export function getQuickChatPrewarmedContext(): { front: FrontAppContext | null; traversal: TraversalResult | null } {
+    return { front: lastQuickChatFront, traversal: lastQuickChatTraversal };
+}
+
+/**
+ * Show the QuickChat window with Hummingbird-style pre-warm capture.
+ * Capture fires BEFORE `show()` so the frontmost app is still the user's,
+ * not our panel. Idempotent — a no-op if already visible.
+ */
+export async function showQuickChatWindow(opts?: { focus?: boolean }): Promise<void> {
+    // Kick off capture BEFORE showing — otherwise the window steals focus
+    // and the frontmost becomes our own app. Don't await here; we want the
+    // window to appear immediately. The capture runs in parallel and pushes
+    // to the renderer when ready.
+    void kickoffQuickChatCapture();
+
+    if (!quickChatWin || quickChatWin.isDestroyed()) {
+        createQuickChatWindow();
+        return;
+    }
+    quickChatWin.show();
+    if (opts?.focus !== false) {
+        quickChatWin.focus();
+        quickChatWin.webContents.send('quick-chat-focus-input');
+    }
+}
+
 // Quick chat window IPC handlers
-ipcMain.handle('quick-chat-window-toggle', () => {
+ipcMain.handle('quick-chat-window-toggle', async () => {
     if (quickChatWin && !quickChatWin.isDestroyed()) {
         if (quickChatWin.isVisible()) {
             quickChatWin.hide();
             return 'hidden';
         } else {
-            quickChatWin.show();
-            quickChatWin.focus();
-            quickChatWin.webContents.send('quick-chat-focus-input');
+            await showQuickChatWindow();
             return 'shown';
         }
     } else {
         createQuickChatWindow();
+        // Kick off capture alongside the creation; the renderer will pick
+        // it up once the preload script has wired the IPC listener.
+        void kickoffQuickChatCapture();
         return 'created';
     }
+});
+
+// Renderer-initiated on-demand recapture (e.g. after user clicks "refresh
+// context"). Returns the latest cached front-app context synchronously.
+ipcMain.handle('quick-chat:recapture-context', async () => {
+    await kickoffQuickChatCapture();
+    return { front: lastQuickChatFront, traversal: lastQuickChatTraversal };
+});
+
+// Renderer-initiated traverseApp (used when the renderer receives an
+// updated front-app context from a re-trigger). Returns result via push.
+ipcMain.handle('quick-chat:traverse-app', async (_event, pid: number) => {
+    if (!Number.isFinite(pid) || pid <= 0) return null;
+    // Reuse the last-captured front-app so the parser dispatch picks the
+    // right specialized extractor (same pid → same bundleId/url).
+    const bundleId = lastQuickChatFront?.pid === pid ? lastQuickChatFront.bundleId : null;
+    const url = lastQuickChatFront?.pid === pid ? lastQuickChatFront.url : null;
+    const result = await traverseApp(pid, { timeoutMs: 1000, maxChars: 5000, bundleId, url });
+    lastQuickChatTraversal = result;
+    return result;
+});
+
+// Renderer-initiated synchronous front-app capture (fallback path for
+// when pre-warm was skipped — shouldn't be needed on the send path).
+ipcMain.handle('quick-chat:get-front-app-context', async () => {
+    const front = await getFrontAppContext({ timeoutMs: 250 });
+    if (isOwnApp(front)) return null;
+    return front;
 });
 
 ipcMain.handle('quick-chat-window-close', () => {
@@ -2063,12 +2193,11 @@ function registerQuickChatShortcut(shortcut: string) {
                 if (quickChatWin.isVisible()) {
                     quickChatWin.hide();
                 } else {
-                    quickChatWin.show();
-                    quickChatWin.focus();
-                    quickChatWin.webContents.send('quick-chat-focus-input');
+                    void showQuickChatWindow();
                 }
             } else {
                 createQuickChatWindow();
+                void kickoffQuickChatCapture();
             }
         });
 
@@ -3419,6 +3548,10 @@ app.whenReady().then(async () => {
     logStartup('Starting PATH fix...');
     ensurePathFixed();
     logStartup('PATH fix completed');
+
+    // Pre-compile the Swift focused-window probe binary so the first
+    // QuickChat open doesn't eat the compile cost (~5-10s cold).
+    warmProbeBinary();
 
     // Install CLI wrapper to /usr/local/bin/alma (packaged app only)
     installCliWrapper();

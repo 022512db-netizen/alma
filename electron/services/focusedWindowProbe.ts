@@ -1,27 +1,25 @@
 /**
- * Focused Window Probe — "Hummingbird-style" live context capture.
+ * Focused Window Probe — LittleBird Hummingbird-style live context capture.
  *
- * On every QuickChat send we want to know **what is on the user's screen
- * right now**, not what some background recorder happened to capture 30
- * seconds ago. The activity-recorder DB is for historical recap (what did
- * I do today); this module is for the present tense.
+ * Two-phase capture, mirroring LittleBird's split:
  *
- * Strategy (macOS):
- *   1. NSWorkspace → frontmost PID + bundle id + app name (via osascript)
- *   2. Browser shortcut path: if it's Chrome/Safari/Arc/Edge/Brave/Vivaldi/
- *      Opera, also pull URL + tab title via AppleScript. The AX tree of
- *      browsers does include rendered DOM text, but URL/title via
- *      AppleScript is cleaner + cheaper.
- *   3. AX tree dump: spawn a tiny Swift helper that calls
- *      AXUIElementCopyAttributeValue on the focused window, walks the tree,
- *      pulls AXValue / AXTitle / AXDescription out of every node, and joins.
- *      Includes AXSelectedText separately — what the user has highlighted
- *      is almost always THE relevant context for "what does this mean?".
+ *   1. `getFrontAppContext()` — fast metadata pull (<100ms). Returns
+ *      frontmost pid / appName / bundleId / windowTitle / focused element
+ *      value / selected text / browser URL. No AX tree walk.
  *
- * Hard limits: total wall-clock ≤300ms by default; total text ≤8000 chars.
+ *   2. `traverseApp(pid)` — slower full AX-tree dump (up to ~1s). Walks
+ *      the focused window, extracts visible text. Intended to be fired
+ *      asynchronously after phase 1 and pushed back via IPC when done.
  *
- * Non-darwin platforms: returns null (Windows UIA / Linux AT-SPI hooks
- * would slot in here later).
+ * Why split: LittleBird fires phase 1 synchronously the moment Hummingbird
+ * is summoned (before it steals focus!), and phase 2 async. At send time
+ * the renderer just reads cached state — zero delay on the send path.
+ *
+ * The old `probeFocusedWindow()` one-shot API is still exported for
+ * backward compatibility (it chains the two phases sequentially).
+ *
+ * Non-darwin platforms: returns null. (Windows UIA / Linux AT-SPI would
+ * slot in here later.)
  */
 
 import { spawn, execFile } from 'child_process';
@@ -29,19 +27,22 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { systemPreferences } from 'electron';
+import { pickParser, type AXTree } from './focusedWindowParsers';
+import { initFocusedWindowDaemon, getFocusedWindowDaemon } from './focusedWindowDaemon';
 
 // ── Embedded Swift source ────────────────────────────────────
+//
+// Single binary, dispatched by argv[1]:
+//   probe front              → fast metadata-only capture
+//   probe traverse <pid>     → full AX-tree walk of that pid's focused window
 
 const PROBE_SWIFT_SOURCE = `
 import AppKit
 import ApplicationServices
 import Foundation
 
-// Per-call total budget (chars). Walk stops once we've collected this many.
 let TEXT_BUDGET = 8000
-// Hard cap on AX tree depth — VS Code / browsers nest very deep.
 let MAX_DEPTH = 30
-// Cap children per node — some panels list hundreds of siblings.
 let MAX_CHILDREN_PER_NODE = 80
 
 func axStringAttr(_ el: AXUIElement, _ name: String) -> String? {
@@ -49,6 +50,7 @@ func axStringAttr(_ el: AXUIElement, _ name: String) -> String? {
     let r = AXUIElementCopyAttributeValue(el, name as CFString, &v)
     if r != .success { return nil }
     if let s = v as? String { return s }
+    if let u = v as? URL { return u.absoluteString }
     return nil
 }
 
@@ -66,7 +68,6 @@ func axElementAttr(_ el: AXUIElement, _ name: String) -> AXUIElement? {
     return (v as! AXUIElement?)
 }
 
-// Best-effort "primary text" of one node — value > title > description.
 func nodeText(_ el: AXUIElement) -> String? {
     if let v = axStringAttr(el, kAXValueAttribute as String), !v.isEmpty { return v }
     if let t = axStringAttr(el, kAXTitleAttribute as String), !t.isEmpty { return t }
@@ -79,7 +80,6 @@ func walk(_ el: AXUIElement, depth: Int, budget: inout Int, out: inout [String])
     if depth > MAX_DEPTH { return }
 
     if let txt = nodeText(el) {
-        // Squeeze whitespace lightly without losing line structure.
         let squeezed = txt.replacingOccurrences(of: "\\t", with: " ")
         let take = min(squeezed.count, budget)
         if take > 0 {
@@ -115,44 +115,261 @@ func jsonEscape(_ s: String) -> String {
     return out
 }
 
-// Argv: probe <pid>
-guard CommandLine.arguments.count > 1, let pid = pid_t(CommandLine.arguments[1]) else {
-    fputs("usage: probe <pid>\\n", stderr)
-    exit(2)
+// ─── front mode ───
+// Uses NSWorkspace (not AppleScript) for speed — returns in <20ms typically.
+// Pulls selected text from the focused element if AX trust is granted.
+func modeFront() {
+    guard let front = NSWorkspace.shared.frontmostApplication else {
+        print("{\\"ok\\":false,\\"reason\\":\\"no_frontmost\\"}")
+        exit(0)
+    }
+    let pid = front.processIdentifier
+    let appName = front.localizedName ?? ""
+    let bundleId = front.bundleIdentifier ?? ""
+
+    let appEl = AXUIElementCreateApplication(pid)
+    var windowTitle = ""
+    var focusedValue = ""
+    var selectedText = ""
+
+    if let win = axElementAttr(appEl, kAXFocusedWindowAttribute as String) {
+        windowTitle = axStringAttr(win, kAXTitleAttribute as String) ?? ""
+        if let focused = axElementAttr(win, kAXFocusedUIElementAttribute as String) {
+            if let v = axStringAttr(focused, kAXValueAttribute as String), !v.isEmpty {
+                focusedValue = String(v.prefix(2000))
+            }
+            if let s = axStringAttr(focused, kAXSelectedTextAttribute as String), !s.isEmpty {
+                selectedText = s
+            }
+        }
+    }
+
+    print("{\\"ok\\":true,\\"pid\\":" + String(pid) +
+          ",\\"appName\\":\\"" + jsonEscape(appName) +
+          "\\",\\"bundleId\\":\\"" + jsonEscape(bundleId) +
+          "\\",\\"windowTitle\\":\\"" + jsonEscape(windowTitle) +
+          "\\",\\"focusedValue\\":\\"" + jsonEscape(focusedValue) +
+          "\\",\\"selectedText\\":\\"" + jsonEscape(selectedText) +
+          "\\"}")
 }
 
-let appEl = AXUIElementCreateApplication(pid)
+// ─── traverse mode (flat text) ───
+func modeTraverse(pid: pid_t) {
+    let appEl = AXUIElementCreateApplication(pid)
+    guard let window = axElementAttr(appEl, kAXFocusedWindowAttribute as String) else {
+        print("{\\"ok\\":false,\\"reason\\":\\"no_focused_window\\"}")
+        exit(0)
+    }
 
-// Focused window of that app
-guard let window = axElementAttr(appEl, kAXFocusedWindowAttribute as String) else {
-    print("{\\"ok\\":false,\\"reason\\":\\"no_focused_window\\"}")
-    exit(0)
+    let windowTitle = axStringAttr(window, kAXTitleAttribute as String) ?? ""
+
+    var budget = TEXT_BUDGET
+    var lines: [String] = []
+    walk(window, depth: 0, budget: &budget, out: &lines)
+    let truncated = budget <= 0
+    let text = lines.joined(separator: "\\n")
+
+    print("{\\"ok\\":true,\\"windowTitle\\":\\"" + jsonEscape(windowTitle) +
+          "\\",\\"text\\":\\"" + jsonEscape(text) +
+          "\\",\\"truncated\\":" + (truncated ? "true" : "false") + "}")
 }
 
-let windowTitle = axStringAttr(window, kAXTitleAttribute as String) ?? ""
+// ─── traverse-tree mode ───
+// Emits a flat list of {role, text, url?, depth} for each text-bearing node.
+// TS parsers can filter/group these by role or path for per-app cleanup.
 
-// Selected text (if a focused element has one)
-var selectedText = ""
-if let focused = axElementAttr(window, kAXFocusedUIElementAttribute as String) {
-    if let s = axStringAttr(focused, kAXSelectedTextAttribute as String), !s.isEmpty {
-        selectedText = s
+let MAX_NODES = 400
+let MAX_TEXT_PER_NODE = 800
+
+func walkTree(_ el: AXUIElement, depth: Int, nodes: inout [String], count: inout Int) {
+    if count >= MAX_NODES { return }
+    if depth > MAX_DEPTH { return }
+
+    let role = axStringAttr(el, kAXRoleAttribute as String) ?? ""
+    var text: String? = nil
+    if let v = axStringAttr(el, kAXValueAttribute as String), !v.isEmpty {
+        text = v
+    } else if let t = axStringAttr(el, kAXTitleAttribute as String), !t.isEmpty {
+        text = t
+    } else if let d = axStringAttr(el, kAXDescriptionAttribute as String), !d.isEmpty {
+        text = d
+    }
+
+    if let rawText = text, !rawText.isEmpty {
+        let trimmed = String(rawText.prefix(MAX_TEXT_PER_NODE))
+        let url = axStringAttr(el, "AXURL")
+        var entry = "{\\"role\\":\\"" + jsonEscape(role) +
+                    "\\",\\"depth\\":" + String(depth) +
+                    ",\\"text\\":\\"" + jsonEscape(trimmed) + "\\""
+        if let u = url, !u.isEmpty {
+            entry += ",\\"url\\":\\"" + jsonEscape(u) + "\\""
+        }
+        entry += "}"
+        nodes.append(entry)
+        count += 1
+        if count >= MAX_NODES { return }
+    }
+
+    let children = axChildren(el)
+    for (i, c) in children.enumerated() {
+        if i >= MAX_CHILDREN_PER_NODE { break }
+        walkTree(c, depth: depth + 1, nodes: &nodes, count: &count)
+        if count >= MAX_NODES { return }
     }
 }
 
-var budget = TEXT_BUDGET
-var lines: [String] = []
-walk(window, depth: 0, budget: &budget, out: &lines)
-let truncated = budget <= 0
-let text = lines.joined(separator: "\\n")
+func modeTraverseTree(pid: pid_t) {
+    let appEl = AXUIElementCreateApplication(pid)
+    guard let window = axElementAttr(appEl, kAXFocusedWindowAttribute as String) else {
+        print("{\\"ok\\":false,\\"reason\\":\\"no_focused_window\\"}")
+        exit(0)
+    }
+    let windowTitle = axStringAttr(window, kAXTitleAttribute as String) ?? ""
 
-// Output
-print("{\\"ok\\":true,\\"windowTitle\\":\\"" + jsonEscape(windowTitle) +
-      "\\",\\"selectedText\\":\\"" + jsonEscape(selectedText) +
-      "\\",\\"text\\":\\"" + jsonEscape(text) +
-      "\\",\\"truncated\\":" + (truncated ? "true" : "false") + "}")
+    var nodes: [String] = []
+    var count = 0
+    walkTree(window, depth: 0, nodes: &nodes, count: &count)
+    let truncated = count >= MAX_NODES
+
+    var out = "{\\"ok\\":true,\\"windowTitle\\":\\"" + jsonEscape(windowTitle) + "\\",\\"nodes\\":["
+    out += nodes.joined(separator: ",")
+    out += "],\\"truncated\\":" + (truncated ? "true" : "false") + "}"
+    print(out)
+}
+
+// ─── daemon mode ───
+// Read newline-delimited JSON requests from stdin; write responses to
+// stdout. Each request: {"id":"...","type":"front|traverse|traverse-tree|ping","pid":1234}
+// Each response: {"id":"...","ok":true,"result":{...}} or {"id":"...","ok":false,"error":"..."}
+//
+// This is the long-lived subprocess managed by focusedWindowDaemon.ts
+// on the Node side. Keeping it simple: one request at a time, no
+// concurrency, no restart logic (Node respawns on exit).
+
+struct DaemonResponse {
+    let id: String
+    let payload: String
+}
+
+func writeResponse(_ id: String, _ payload: String) {
+    // Include a sentinel prefix so Node can resync if stdout is
+    // interleaved with stray prints.
+    let line = "<<LB>>{\\"id\\":\\"" + jsonEscape(id) + "\\"," + payload + "}\\n"
+    FileHandle.standardOutput.write(line.data(using: .utf8) ?? Data())
+}
+
+func handleFront(id: String) {
+    guard let front = NSWorkspace.shared.frontmostApplication else {
+        writeResponse(id, "\\"ok\\":false,\\"error\\":\\"no_frontmost\\"")
+        return
+    }
+    let pid = front.processIdentifier
+    let appName = front.localizedName ?? ""
+    let bundleId = front.bundleIdentifier ?? ""
+
+    let appEl = AXUIElementCreateApplication(pid)
+    var windowTitle = ""
+    var focusedValue = ""
+    var selectedText = ""
+
+    if let win = axElementAttr(appEl, kAXFocusedWindowAttribute as String) {
+        windowTitle = axStringAttr(win, kAXTitleAttribute as String) ?? ""
+        if let focused = axElementAttr(win, kAXFocusedUIElementAttribute as String) {
+            if let v = axStringAttr(focused, kAXValueAttribute as String), !v.isEmpty {
+                focusedValue = String(v.prefix(2000))
+            }
+            if let s = axStringAttr(focused, kAXSelectedTextAttribute as String), !s.isEmpty {
+                selectedText = s
+            }
+        }
+    }
+
+    let payload = "\\"ok\\":true,\\"result\\":{\\"pid\\":" + String(pid) +
+        ",\\"appName\\":\\"" + jsonEscape(appName) +
+        "\\",\\"bundleId\\":\\"" + jsonEscape(bundleId) +
+        "\\",\\"windowTitle\\":\\"" + jsonEscape(windowTitle) +
+        "\\",\\"focusedValue\\":\\"" + jsonEscape(focusedValue) +
+        "\\",\\"selectedText\\":\\"" + jsonEscape(selectedText) + "\\"}"
+    writeResponse(id, payload)
+}
+
+func handleTraverse(id: String, pid: pid_t) {
+    let appEl = AXUIElementCreateApplication(pid)
+    guard let window = axElementAttr(appEl, kAXFocusedWindowAttribute as String) else {
+        writeResponse(id, "\\"ok\\":false,\\"error\\":\\"no_focused_window\\"")
+        return
+    }
+    let windowTitle = axStringAttr(window, kAXTitleAttribute as String) ?? ""
+    var budget = TEXT_BUDGET
+    var lines: [String] = []
+    walk(window, depth: 0, budget: &budget, out: &lines)
+    let truncated = budget <= 0
+    let text = lines.joined(separator: "\\n")
+
+    let payload = "\\"ok\\":true,\\"result\\":{\\"windowTitle\\":\\"" + jsonEscape(windowTitle) +
+        "\\",\\"text\\":\\"" + jsonEscape(text) +
+        "\\",\\"truncated\\":" + (truncated ? "true" : "false") + "}"
+    writeResponse(id, payload)
+}
+
+func handleTraverseTree(id: String, pid: pid_t) {
+    let appEl = AXUIElementCreateApplication(pid)
+    guard let window = axElementAttr(appEl, kAXFocusedWindowAttribute as String) else {
+        writeResponse(id, "\\"ok\\":false,\\"error\\":\\"no_focused_window\\"")
+        return
+    }
+    let windowTitle = axStringAttr(window, kAXTitleAttribute as String) ?? ""
+    var nodes: [String] = []
+    var count = 0
+    walkTree(window, depth: 0, nodes: &nodes, count: &count)
+    let truncated = count >= MAX_NODES
+    var payload = "\\"ok\\":true,\\"result\\":{\\"windowTitle\\":\\"" + jsonEscape(windowTitle) + "\\",\\"nodes\\":["
+    payload += nodes.joined(separator: ",")
+    payload += "],\\"truncated\\":" + (truncated ? "true" : "false") + "}"
+    writeResponse(id, payload)
+}
+
+func runDaemon() {
+    writeResponse("_ready", "\\"ok\\":true,\\"result\\":{\\"ready\\":true}")
+    while let raw = readLine(strippingNewline: true) {
+        guard let data = raw.data(using: .utf8) else { continue }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+        let id = (obj["id"] as? String) ?? ""
+        let type = (obj["type"] as? String) ?? ""
+        switch type {
+        case "ping":
+            writeResponse(id, "\\"ok\\":true,\\"result\\":{\\"pong\\":true}")
+        case "front":
+            handleFront(id: id)
+        case "traverse":
+            let pidVal = (obj["pid"] as? Int) ?? 0
+            handleTraverse(id: id, pid: pid_t(pidVal))
+        case "traverse-tree":
+            let pidVal = (obj["pid"] as? Int) ?? 0
+            handleTraverseTree(id: id, pid: pid_t(pidVal))
+        default:
+            writeResponse(id, "\\"ok\\":false,\\"error\\":\\"unknown_type\\"")
+        }
+    }
+}
+
+// ─── dispatch ───
+let args = CommandLine.arguments
+if args.count >= 2 && args[1] == "front" {
+    modeFront()
+} else if args.count >= 3 && args[1] == "traverse", let pid = pid_t(args[2]) {
+    modeTraverse(pid: pid)
+} else if args.count >= 3 && args[1] == "traverse-tree", let pid = pid_t(args[2]) {
+    modeTraverseTree(pid: pid)
+} else if args.count >= 2 && args[1] == "daemon" {
+    runDaemon()
+} else {
+    fputs("usage: probe daemon | probe front | probe traverse <pid> | probe traverse-tree <pid>\\n", stderr)
+    exit(2)
+}
 `;
 
-// ── Browser AppleScript helpers (same set as activityRecorderService) ───
+// ── Browser AppleScript helpers (used by getFrontAppContext) ────────────
 
 const CHROMIUM_TAB_SCRIPT = (appName: string): string => `
 tell application "${appName}"
@@ -213,17 +430,7 @@ function browserScriptFor(bundleId: string): string | null {
     }
 }
 
-const FRONTMOST_SCRIPT = `
-tell application "System Events"
-    set frontApp to first application process whose frontmost is true
-    set appName to name of frontApp
-    set appPid to unix id of frontApp
-    set appBundle to bundle identifier of frontApp
-end tell
-return (appPid as text) & tab & appBundle & tab & appName
-`;
-
-// ── Helper: spawn with timeout ──────────────────────────────
+// ── spawn helper ──────────────────────────────────────────────
 
 function spawnWithTimeout(
     cmd: string,
@@ -276,7 +483,7 @@ function runOsascript(script: string, timeoutMs: number): Promise<string> {
     });
 }
 
-// ── Lazy Swift compilation ──────────────────────────────────
+// ── Lazy Swift compilation (shared by both modes) ──────────────
 
 let cachedBinaryPath: string | null = null;
 let compilingPromise: Promise<string | null> | null = null;
@@ -295,7 +502,6 @@ async function ensureProbeBinary(): Promise<string | null> {
         try {
             fs.mkdirSync(path.dirname(target), { recursive: true });
             const sourcePath = path.join(path.dirname(target), 'probe.swift');
-            // Only rewrite source if missing or stale.
             let needsCompile = !fs.existsSync(target);
             if (!fs.existsSync(sourcePath) || fs.readFileSync(sourcePath, 'utf8') !== PROBE_SWIFT_SOURCE) {
                 fs.writeFileSync(sourcePath, PROBE_SWIFT_SOURCE);
@@ -325,177 +531,423 @@ async function ensureProbeBinary(): Promise<string | null> {
     return compilingPromise;
 }
 
-// ── Public API ──────────────────────────────────────────────
+// Pre-compile eagerly AND spin up the daemon so the first call to
+// getFrontAppContext / traverseApp doesn't eat either the compile or
+// the spawn cost. Fire-and-forget; failures are logged only.
+export function warmProbeBinary(): void {
+    ensureProbeBinary()
+        .then(bin => {
+            if (bin) initFocusedWindowDaemon(bin);
+        })
+        .catch(() => {});
+}
+
+// ── Types ─────────────────────────────────────────────────────
+
+export interface FocusedElementData {
+    value: string | null;
+    textSelection: string | null;
+}
+
+export interface FrontAppContext {
+    pid: number | null;
+    appName: string | null;
+    bundleId: string | null;
+    windowTitle: string | null;
+    /** Browser active-tab URL (only when bundleId matches a known browser). */
+    url: string | null;
+    focusedElement: FocusedElementData | null;
+    permissionDenied: boolean;
+    durationMs: number;
+}
+
+export interface TraversalResult {
+    pid: number;
+    windowTitle: string | null;
+    /** AX-tree text dump, joined with newlines. Capped Swift-side at 8k; TS
+     *  side may cap further via `maxChars`. */
+    content: string;
+    truncated: boolean;
+    source: 'ax' | 'empty';
+    durationMs: number;
+}
+
+// ── Phase 1: front-app context (fast) ─────────────────────────
+
+export interface FrontAppContextOptions {
+    timeoutMs?: number;
+}
+
+/**
+ * Capture frontmost app + focused-element metadata. No AX tree walk — just
+ * pid, names, titles, and any selected/focused text. Typically <100ms.
+ *
+ * On non-macOS returns null. Never throws.
+ */
+export async function getFrontAppContext(opts: FrontAppContextOptions = {}): Promise<FrontAppContext | null> {
+    if (process.platform !== 'darwin') return null;
+
+    const timeoutMs = opts.timeoutMs ?? 250;
+    const start = Date.now();
+    const remaining = (): number => Math.max(20, timeoutMs - (Date.now() - start));
+
+    let permissionDenied = false;
+    try {
+        permissionDenied = !systemPreferences.isTrustedAccessibilityClient(false);
+    } catch {
+        /* ignore */
+    }
+
+    const probeBinary = await ensureProbeBinary();
+    if (!probeBinary) {
+        return {
+            pid: null,
+            appName: null,
+            bundleId: null,
+            windowTitle: null,
+            url: null,
+            focusedElement: null,
+            permissionDenied,
+            durationMs: Date.now() - start,
+        };
+    }
+
+    // Fast path: use the daemon if it's alive — saves a spawn per call.
+    // Fall back to spawn-per-request on any daemon error.
+    type AxObj = {
+        ok?: boolean;
+        pid?: number;
+        appName?: string;
+        bundleId?: string;
+        windowTitle?: string;
+        focusedValue?: string;
+        selectedText?: string;
+    };
+    let axResult: AxObj | null = null;
+    const daemon = getFocusedWindowDaemon();
+    if (daemon) {
+        try {
+            const result = await daemon.send<AxObj>('front', {}, Math.max(remaining(), 500));
+            axResult = { ok: true, ...(result ?? {}) };
+        } catch {
+            axResult = null;
+        }
+    }
+
+    if (!axResult) {
+        const r = await spawnWithTimeout(probeBinary, ['front'], null, remaining());
+        if (r.code === 0 && !r.timedOut) {
+            try {
+                const obj = JSON.parse(r.stdout.trim()) as AxObj;
+                if (obj.ok) axResult = obj;
+            } catch {
+                /* leave null */
+            }
+        }
+    }
+
+    let url: string | null = null;
+    const bundleId = axResult?.bundleId ?? null;
+    if (bundleId) {
+        const script = browserScriptFor(bundleId);
+        if (script) {
+            const out = await runOsascript(script, Math.min(200, remaining()));
+            if (out) {
+                const tab = (out.split('\n')[0] ?? '').trim();
+                const sep = tab.indexOf('\t');
+                const u = sep >= 0 ? tab.slice(0, sep).trim() : tab.trim();
+                if (u && /^https?:\/\//.test(u)) url = u;
+            }
+        }
+    }
+
+    if (!axResult) {
+        return {
+            pid: null,
+            appName: null,
+            bundleId,
+            windowTitle: null,
+            url,
+            focusedElement: null,
+            permissionDenied,
+            durationMs: Date.now() - start,
+        };
+    }
+
+    const focusedValue = (axResult.focusedValue ?? '').trim() || null;
+    const textSelection = (axResult.selectedText ?? '').trim() || null;
+
+    return {
+        pid: axResult.pid ?? null,
+        appName: (axResult.appName ?? '').trim() || null,
+        bundleId: (axResult.bundleId ?? '').trim() || null,
+        windowTitle: (axResult.windowTitle ?? '').trim() || null,
+        url,
+        focusedElement: focusedValue || textSelection ? { value: focusedValue, textSelection } : null,
+        permissionDenied,
+        durationMs: Date.now() - start,
+    };
+}
+
+// ── Phase 2: full AX traversal (slower) ───────────────────────
+
+export interface TraverseAppOptions {
+    timeoutMs?: number;
+    maxChars?: number;
+    /** Bundle ID of the target app — used to pick a specialized parser. */
+    bundleId?: string | null;
+    /** Active browser URL — used when the app is a browser, to pick
+     *  a web-app-specific parser (e.g. ChatGPT web). */
+    url?: string | null;
+}
+
+/**
+ * Walk the focused window of `pid`'s AX tree and return the joined text.
+ * Default budget is ~1s / 5000 chars. Returns null on non-macOS. Never
+ * throws.
+ *
+ * Dispatch: if `bundleId`/`url` match a registered parser (terminal,
+ * web-chat, messaging, …), we run the `traverse-tree` Swift mode
+ * (structured node list) and hand it to the parser for cleanup.
+ * Otherwise we fall back to the flat-text `traverse` mode.
+ */
+export async function traverseApp(pid: number, opts: TraverseAppOptions = {}): Promise<TraversalResult | null> {
+    if (process.platform !== 'darwin') return null;
+    if (!Number.isFinite(pid) || pid <= 0) return null;
+
+    const timeoutMs = opts.timeoutMs ?? 1000;
+    const start = Date.now();
+
+    const probeBinary = await ensureProbeBinary();
+    if (!probeBinary) return null;
+
+    const parser = pickParser({ bundleId: opts.bundleId ?? null, url: opts.url ?? null });
+    const daemon = getFocusedWindowDaemon();
+
+    if (parser) {
+        // Structured-tree mode + TS parser dispatch.
+        type TreeResult = {
+            windowTitle?: string;
+            nodes?: Array<{ role: string; depth: number; text: string; url?: string }>;
+            truncated?: boolean;
+        };
+        let treeObj: TreeResult | null = null;
+        if (daemon) {
+            try {
+                treeObj = await daemon.send<TreeResult>('traverse-tree', { pid }, timeoutMs);
+            } catch {
+                treeObj = null;
+            }
+        }
+        if (!treeObj) {
+            const r = await spawnWithTimeout(probeBinary, ['traverse-tree', String(pid)], null, timeoutMs);
+            if (r.code === 0 && !r.timedOut) {
+                try {
+                    const parsed = JSON.parse(r.stdout.trim()) as { ok: boolean } & TreeResult;
+                    if (parsed.ok) treeObj = parsed;
+                } catch {
+                    /* fall through */
+                }
+            }
+        }
+        if (treeObj && Array.isArray(treeObj.nodes)) {
+            const tree: AXTree = {
+                windowTitle: (treeObj.windowTitle ?? '').trim() || null,
+                nodes: treeObj.nodes,
+                truncated: !!treeObj.truncated,
+            };
+            let content = parser(tree) ?? '';
+            const maxChars = opts.maxChars ?? 5000;
+            let truncated = !!treeObj.truncated;
+            if (content.length > maxChars) {
+                content = content.slice(-maxChars);
+                truncated = true;
+            }
+            return {
+                pid,
+                windowTitle: tree.windowTitle,
+                content,
+                truncated,
+                source: content ? 'ax' : 'empty',
+                durationMs: Date.now() - start,
+            };
+        }
+        // Parser was available but tree fetch failed → fall through to
+        // flat-text mode below so we still return SOMETHING.
+    }
+
+    type FlatResult = { windowTitle?: string; text?: string; truncated?: boolean };
+    let flatObj: FlatResult | null = null;
+    if (daemon) {
+        try {
+            flatObj = await daemon.send<FlatResult>('traverse', { pid }, timeoutMs);
+        } catch {
+            flatObj = null;
+        }
+    }
+    if (!flatObj) {
+        const r = await spawnWithTimeout(probeBinary, ['traverse', String(pid)], null, timeoutMs);
+        if (r.code !== 0 || r.timedOut) {
+            return { pid, windowTitle: null, content: '', truncated: false, source: 'empty', durationMs: Date.now() - start };
+        }
+        try {
+            const parsed = JSON.parse(r.stdout.trim()) as { ok: boolean } & FlatResult;
+            if (parsed.ok) flatObj = parsed;
+        } catch {
+            /* leave null */
+        }
+    }
+
+    let windowTitle: string | null = null;
+    let content = '';
+    let truncated = false;
+    if (flatObj) {
+        windowTitle = (flatObj.windowTitle ?? '').trim() || null;
+        content = (flatObj.text ?? '').trim();
+        truncated = !!flatObj.truncated;
+    }
+
+    const maxChars = opts.maxChars ?? 5000;
+    if (content.length > maxChars) {
+        content = content.slice(0, maxChars) + '\n…[truncated]';
+        truncated = true;
+    }
+
+    return {
+        pid,
+        windowTitle,
+        content,
+        truncated,
+        source: content ? 'ax' : 'empty',
+        durationMs: Date.now() - start,
+    };
+}
+
+// ── Legacy one-shot API (kept for server-side fallback path) ───
+//
+// Chains getFrontAppContext + traverseApp. Prefer the two-phase API for
+// renderer pre-warm; this is mainly for the server's fromQuickChat
+// fallback when the renderer didn't pre-warm (e.g. first-ever send).
 
 export interface ProbeOptions {
-    /** Total wall-clock budget. Default 300ms. */
     timeoutMs?: number;
-    /** Maximum chars in the rendered markdown snippet. Default 5000. */
     maxChars?: number;
 }
 
 export interface ProbeResult {
     app: { name: string | null; bundleId: string | null; pid: number | null };
     windowTitle: string | null;
-    /** Browser tab URL (only when frontmost is a known browser). */
     url: string | null;
-    /** Selected text in the focused window (if any). */
     selectedText: string;
-    /** Joined AX-tree text dump (already capped Swift-side). */
     text: string;
-    /** True if Swift hit its budget cap. */
     truncated: boolean;
-    /** Where the data came from. */
     source: 'ax' | 'browser' | 'partial' | 'empty';
-    /** True iff macOS reports Alma is NOT trusted for AX. The probe still runs
-     *  (browser AppleScript path can succeed independently) — this just tells
-     *  callers "if you wanted AX content and got nothing, this is why". */
     permissionDenied: boolean;
-    /** Time spent in the probe pipeline. */
     durationMs: number;
 }
 
-/**
- * Live-capture the focused window's content. Returns null on non-macOS.
- * Always resolves within ~timeoutMs; never throws.
- */
 export async function probeFocusedWindow(opts: ProbeOptions = {}): Promise<ProbeResult | null> {
     if (process.platform !== 'darwin') return null;
-
     const timeoutMs = opts.timeoutMs ?? 300;
     const start = Date.now();
     const remaining = (): number => Math.max(20, timeoutMs - (Date.now() - start));
 
-    // Trust check is sub-millisecond and never prompts.
-    let permissionDenied = false;
-    try {
-        permissionDenied = !systemPreferences.isTrustedAccessibilityClient(false);
-    } catch {
-        /* ignore on non-macOS / older Electron */
+    const front = await getFrontAppContext({ timeoutMs: Math.min(200, remaining()) });
+    if (!front) {
+        return null;
     }
 
-    // 1. Frontmost via System Events
-    let pid: number | null = null;
-    let bundleId: string | null = null;
-    let appName: string | null = null;
-    try {
-        const frontmost = await runOsascript(FRONTMOST_SCRIPT, Math.min(150, remaining()));
-        if (frontmost) {
-            const parts = frontmost.split('\t');
-            const p = parseInt(parts[0] ?? '', 10);
-            if (!Number.isNaN(p)) pid = p;
-            bundleId = (parts[1] ?? '').trim() || null;
-            appName = (parts[2] ?? '').trim() || null;
-        }
-    } catch {
-        /* fall through with nulls */
+    let traversal: TraversalResult | null = null;
+    if (front.pid) {
+        traversal = await traverseApp(front.pid, {
+            timeoutMs: remaining(),
+            maxChars: opts.maxChars ?? 5000,
+            bundleId: front.bundleId,
+            url: front.url,
+        });
     }
 
-    if (pid == null) {
-        return {
-            app: { name: appName, bundleId, pid: null },
-            windowTitle: null,
-            url: null,
-            selectedText: '',
-            text: '',
-            truncated: false,
-            source: 'empty',
-            permissionDenied,
-            durationMs: Date.now() - start,
-        };
-    }
-
-    // 2. In parallel: Swift AX dump + (if browser) tab URL via AppleScript.
-    const browserScript = bundleId ? browserScriptFor(bundleId) : null;
-    const probeBinary = await ensureProbeBinary();
-
-    const tasks: Array<Promise<unknown>> = [];
-
-    let axJson: string = '';
-    if (probeBinary) {
-        tasks.push(
-            spawnWithTimeout(probeBinary, [String(pid)], null, remaining()).then(r => {
-                if (r.code === 0 && !r.timedOut) axJson = r.stdout.trim();
-            })
-        );
-    }
-
-    let url: string | null = null;
-    let browserTitle: string | null = null;
-    if (browserScript) {
-        tasks.push(
-            runOsascript(browserScript, Math.min(200, remaining())).then(out => {
-                if (!out) return;
-                const tab = (out.split('\n')[0] ?? '').trim();
-                const sep = tab.indexOf('\t');
-                const u = sep >= 0 ? tab.slice(0, sep).trim() : tab.trim();
-                const t = sep >= 0 ? tab.slice(sep + 1).trim() : '';
-                if (u && /^https?:\/\//.test(u)) {
-                    url = u;
-                    browserTitle = t || null;
-                }
-            })
-        );
-    }
-
-    await Promise.all(tasks);
-
-    // 3. Parse Swift JSON output
-    let windowTitle: string | null = null;
-    let selectedText = '';
-    let text = '';
-    let truncated = false;
-    let axOk = false;
-    if (axJson) {
-        try {
-            const obj = JSON.parse(axJson) as { ok: boolean; windowTitle?: string; selectedText?: string; text?: string; truncated?: boolean };
-            if (obj.ok) {
-                axOk = true;
-                windowTitle = (obj.windowTitle ?? '').trim() || null;
-                selectedText = (obj.selectedText ?? '').trim();
-                text = (obj.text ?? '').trim();
-                truncated = !!obj.truncated;
-            }
-        } catch {
-            /* malformed JSON — leave defaults */
-        }
-    }
-
-    // Browser title is usually richer than AXTitle of the window.
-    if (browserTitle) windowTitle = browserTitle;
+    const text = traversal?.content ?? '';
+    const truncated = traversal?.truncated ?? false;
+    const axOk = !!traversal && traversal.source === 'ax' && text.length > 0;
 
     let source: ProbeResult['source'];
-    if (axOk && text.length > 0) source = url ? 'browser' : 'ax';
-    else if (url) source = 'browser';
-    else if (axOk) source = 'partial';
+    if (axOk && text.length > 0) source = front.url ? 'browser' : 'ax';
+    else if (front.url) source = 'browser';
+    else if (traversal) source = 'partial';
     else source = 'empty';
 
-    // Cap final rendered length conservatively. The Swift side already caps
-    // at 8k; renderer's job is to cap the markdown that hits the model.
-    const maxChars = opts.maxChars ?? 5000;
-    if (text.length > maxChars) {
-        text = text.slice(0, maxChars) + '\n…[truncated]';
-        truncated = true;
-    }
-
     return {
-        app: { name: appName, bundleId, pid },
-        windowTitle,
-        url,
-        selectedText,
+        app: { name: front.appName, bundleId: front.bundleId, pid: front.pid },
+        windowTitle: traversal?.windowTitle ?? front.windowTitle,
+        url: front.url,
+        selectedText: front.focusedElement?.textSelection ?? '',
         text,
         truncated,
         source,
-        permissionDenied,
+        permissionDenied: front.permissionDenied,
         durationMs: Date.now() - start,
     };
 }
 
+// ── XML-tag formatter (Phase 2 precursor) ──────────────────────
+//
+// Renders captured context as LittleBird-style XML tags. The legacy
+// markdown renderer stays around too (renderProbeAsMarkdown) for any
+// callers we haven't migrated yet.
+
+export interface HummingbirdContextInput {
+    frontApp?: FrontAppContext | null;
+    traversal?: TraversalResult | null;
+}
+
 /**
- * Render the probe result into the markdown block we prepend to the user
- * message. Returns null when the probe carried no useful signal — caller
- * should skip injection in that case.
+ * Render captured context into LittleBird-style XML tags. Returns null
+ * when nothing useful was captured. Shape:
+ *
+ *   <front-app name="Finder" bundle-id="com.apple.finder" window="Downloads" url="https://..."/>
+ *   <text-selection>"...highlighted text..."</text-selection>
+ *   <context>
+ *   ...AX tree dump...
+ *   </context>
  */
+export function renderHummingbirdContext(input: HummingbirdContextInput): string | null {
+    const { frontApp, traversal } = input;
+    const parts: string[] = [];
+
+    if (frontApp) {
+        const attrs: string[] = [];
+        if (frontApp.appName) attrs.push(`name=${quoteAttr(frontApp.appName)}`);
+        if (frontApp.bundleId) attrs.push(`bundle-id=${quoteAttr(frontApp.bundleId)}`);
+        if (frontApp.windowTitle) attrs.push(`window=${quoteAttr(frontApp.windowTitle)}`);
+        if (frontApp.url) attrs.push(`url=${quoteAttr(frontApp.url)}`);
+        if (attrs.length > 0) parts.push(`<front-app ${attrs.join(' ')}/>`);
+
+        const sel = frontApp.focusedElement?.textSelection;
+        if (sel && sel.trim()) {
+            const trimmed = sel.length > 1500 ? sel.slice(0, 1500) + '…' : sel;
+            parts.push(`<text-selection>${escapeXml(trimmed)}</text-selection>`);
+        }
+    }
+
+    if (traversal && traversal.content) {
+        parts.push(`<context>\n${escapeXml(traversal.content)}\n</context>`);
+    }
+
+    if (parts.length === 0) return null;
+    return parts.join('\n');
+}
+
+function quoteAttr(s: string): string {
+    return `"${s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"`;
+}
+
+function escapeXml(s: string): string {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// ── Legacy markdown formatter (deprecated — use renderHummingbirdContext) ──
+
 export function renderProbeAsMarkdown(probe: ProbeResult): string | null {
     if (probe.source === 'empty' && !probe.app.name) return null;
 

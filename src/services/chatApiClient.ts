@@ -271,6 +271,10 @@ class ChatAPIClient {
             replaceMessageId?: string;
             userMessageMetadata?: Record<string, unknown>;
             fromQuickChat?: boolean;
+            hummingbirdContext?: {
+                frontApp: unknown;
+                traversal: unknown;
+            };
         }
     ) {
         const ws = this.threadSyncWs;
@@ -289,6 +293,7 @@ class ChatAPIClient {
                         enabledMCPServerIds: options?.enabledMCPServerIds,
                         userMessageMetadata: options?.userMessageMetadata,
                         fromQuickChat: options?.fromQuickChat,
+                        hummingbirdContext: options?.hummingbirdContext,
                     },
                 })
             );

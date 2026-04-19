@@ -283,6 +283,10 @@ class NewChatThreadManager {
             replaceMessageId?: string;
             fromQuickChat?: boolean;
             userMessageMetadata?: Record<string, unknown>;
+            hummingbirdContext?: {
+                frontApp: unknown;
+                traversal: unknown;
+            };
         }
     ): Promise<void> {
         try {
