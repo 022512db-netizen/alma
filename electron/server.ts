@@ -159,6 +159,7 @@ import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
+import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
 import { resolveBunPath } from './bunPath';
 import * as gitService from './gitService';
@@ -2467,6 +2468,76 @@ export class APIServer {
                 res.status(500).json({ error: error.message || 'Failed to detach all' });
             }
         });
+
+        // Computer Use (macOS desktop automation via AX — see computer-use/)
+        //
+        // All routes proxy to the local Swift daemon over a Unix socket.
+        // Errors from the daemon are structured CUError objects; convert them
+        // to 4xx / 5xx responses with the code + hint preserved so the CLI and
+        // skill can act on them.
+        const cuSend = async <T>(res: import('express').Response, work: () => Promise<T>) => {
+            try {
+                const data = await work();
+                res.json(data);
+            } catch (err) {
+                if (err instanceof ComputerUseError) {
+                    // Permission / arg errors are 4xx; helper plumbing is 5xx.
+                    const is4xx = [
+                        'ax_not_granted',
+                        'sc_not_granted',
+                        'invalid_arg',
+                        'app_not_found',
+                        'element_not_found',
+                        'ref_stale',
+                        'action_unsupported',
+                        'unsupported_platform',
+                    ].includes(err.code);
+                    res.status(is4xx ? 400 : 500).json({
+                        error: err.message,
+                        code: err.code,
+                        hint: err.hint,
+                    });
+                } else {
+                    res.status(500).json({
+                        error: (err as Error)?.message || 'computer-use failed',
+                        code: 'internal',
+                    });
+                }
+            }
+        };
+
+        this.app.get('/api/computer-use/status', (_req, res) => {
+            res.json({
+                available: computerUseManager.isAvailable(),
+                helper_path: computerUseManager.helperPath(),
+                platform: process.platform,
+            });
+        });
+        this.app.get('/api/computer-use/ping', (_req, res) => cuSend(res, () => computerUseManager.ping()));
+        this.app.get('/api/computer-use/permissions', (_req, res) => cuSend(res, () => computerUseManager.permissions()));
+        this.app.post('/api/computer-use/grant', (_req, res) => cuSend(res, () => computerUseManager.grant()));
+        this.app.get('/api/computer-use/apps', (_req, res) => cuSend(res, () => computerUseManager.apps()));
+        this.app.post('/api/computer-use/windows', (req, res) => cuSend(res, () => computerUseManager.windows(req.body || {})));
+        this.app.post('/api/computer-use/snap', (req, res) => cuSend(res, () => computerUseManager.snap(req.body || {})));
+        this.app.post('/api/computer-use/click', (req, res) => cuSend(res, () => computerUseManager.click(req.body?.ref, req.body?.show_cursor !== false)));
+        this.app.post('/api/computer-use/type', (req, res) =>
+            cuSend(res, () => computerUseManager.type(req.body?.ref, req.body?.text ?? '', req.body?.replace !== false, req.body?.show_cursor !== false))
+        );
+        this.app.post('/api/computer-use/press', (req, res) =>
+            cuSend(res, () => computerUseManager.press(req.body?.ref, req.body?.key, req.body?.show_cursor !== false))
+        );
+        this.app.post('/api/computer-use/scroll', (req, res) =>
+            cuSend(res, () => computerUseManager.scroll(req.body?.ref, req.body?.direction, req.body?.pages ?? 1, req.body?.show_cursor !== false))
+        );
+        this.app.post('/api/computer-use/lens', (req, res) => cuSend(res, () => computerUseManager.lens(req.body?.enabled)));
+        this.app.post('/api/computer-use/raise', (req, res) => cuSend(res, () => computerUseManager.raise(req.body || {})));
+        this.app.post('/api/computer-use/shot', (req, res) => cuSend(res, () => computerUseManager.shot(req.body || {})));
+        this.app.post('/api/computer-use/shutdown', (_req, res) =>
+            cuSend(res, async () => {
+                await computerUseManager.shutdown();
+                return { shut_down: true };
+            })
+        );
 
         // RTK savings stats
         this.app.get('/api/rtk/stats', async (_req, res) => {

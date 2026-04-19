@@ -1,0 +1,418 @@
+import Darwin
+import Foundation
+import ScreenCaptureKit
+
+/// Long-running daemon: accepts connections on a Unix domain socket, reads
+/// newline-delimited JSON requests, dispatches to handlers, writes JSON back.
+///
+/// The v1 concurrency model is intentionally simple: one client at a time is
+/// typical (the Electron main process is the only caller). We run accept() on a
+/// background queue so the main RunLoop stays free for AX callbacks.
+final class Daemon {
+    private let socketPath: String
+    private let store = ElementStore()
+    private var listenFd: Int32 = -1
+    private var isShuttingDown = false
+    private let acceptQueue = DispatchQueue(label: "com.yetone.alma.cu.accept")
+    private let handleQueue = DispatchQueue(label: "com.yetone.alma.cu.handle")
+    private let idleTimeoutSec: TimeInterval
+    private var lastActivity: Date = Date()
+    private var idleTimer: DispatchSourceTimer?
+
+    init(socketPath: String, idleTimeoutSec: TimeInterval = 600) {
+        self.socketPath = socketPath
+        self.idleTimeoutSec = idleTimeoutSec
+    }
+
+    func run() throws {
+        try bindListener()
+        startIdleTimer()
+        acceptQueue.async { [weak self] in self?.acceptLoop() }
+        setupSignalHandlers()
+        log("computer-use daemon listening on \(socketPath)")
+        RunLoop.main.run()
+    }
+
+    // MARK: - Socket
+
+    private func bindListener() throws {
+        // Create the socket directory if needed.
+        let dir = (socketPath as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        // Remove stale socket file.
+        unlink(socketPath)
+
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw CUError.internalError("socket() failed: \(errnoMsg())") }
+
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = Array(socketPath.utf8)
+        if pathBytes.count >= MemoryLayout.size(ofValue: addr.sun_path) {
+            close(fd)
+            throw CUError.internalError("Socket path too long (macOS limit ~104 chars): \(socketPath)")
+        }
+        withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
+            ptr.withMemoryRebound(to: CChar.self, capacity: pathBytes.count + 1) { p in
+                for i in 0..<pathBytes.count { p[i] = CChar(pathBytes[i]) }
+                p[pathBytes.count] = 0
+            }
+        }
+        let bindResult = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard bindResult == 0 else {
+            close(fd)
+            throw CUError.internalError("bind() failed: \(errnoMsg())")
+        }
+        // Socket file only readable by owner.
+        chmod(socketPath, 0o600)
+        guard listen(fd, 4) == 0 else {
+            close(fd)
+            throw CUError.internalError("listen() failed: \(errnoMsg())")
+        }
+        self.listenFd = fd
+    }
+
+    private func acceptLoop() {
+        while listenFd >= 0 {
+            var caddr = sockaddr_un()
+            var clen = socklen_t(MemoryLayout<sockaddr_un>.size)
+            let cfd: Int32 = withUnsafeMutablePointer(to: &caddr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sp in
+                    accept(listenFd, sp, &clen)
+                }
+            }
+            if cfd < 0 {
+                if errno == EINTR { continue }
+                if !isShuttingDown { log("accept() failed: \(errnoMsg())") }
+                break
+            }
+            handleQueue.async { [weak self] in self?.serve(clientFd: cfd) }
+        }
+    }
+
+    // MARK: - Per-connection loop
+
+    private func serve(clientFd fd: Int32) {
+        defer { close(fd) }
+        var buffer = Data()
+        let chunkSize = 8192
+        var tmp = [UInt8](repeating: 0, count: chunkSize)
+
+        while true {
+            let n = tmp.withUnsafeMutableBufferPointer { recv(fd, $0.baseAddress, chunkSize, 0) }
+            if n == 0 { return }              // peer closed
+            if n < 0 {
+                if errno == EINTR { continue }
+                log("recv() err: \(errnoMsg())")
+                return
+            }
+            buffer.append(tmp, count: n)
+            // Process any complete lines.
+            while let nl = buffer.firstIndex(of: 0x0A) {
+                let line = buffer.subdata(in: 0..<nl)
+                buffer.removeSubrange(0...nl)
+                if line.isEmpty { continue }
+                let respData = processLine(line)
+                var toSend = respData
+                toSend.append(0x0A)
+                if writeAll(fd, toSend) < 0 { return }
+            }
+        }
+    }
+
+    private func writeAll(_ fd: Int32, _ data: Data) -> Int {
+        var written = 0
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            while written < data.count {
+                let n = send(fd, base.advanced(by: written), data.count - written, 0)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    written = -1; return
+                }
+                written += n
+            }
+        }
+        return written
+    }
+
+    // MARK: - Dispatch
+
+    private func processLine(_ line: Data) -> Data {
+        lastActivity = Date()
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+
+        let req: Request
+        do {
+            req = try decoder.decode(Request.self, from: line)
+        } catch {
+            let err = CUError.invalidArg("malformed JSON: \(error.localizedDescription)")
+            return encodeResp(Response.failure("?", err), encoder: encoder)
+        }
+
+        let resp: Response
+        do {
+            let data = try dispatch(req)
+            resp = Response.success(req.id, data)
+        } catch let e as CUError {
+            resp = Response.failure(req.id, e)
+        } catch {
+            resp = Response.failure(req.id, CUError.internalError(error.localizedDescription))
+        }
+        return encodeResp(resp, encoder: encoder)
+    }
+
+    private func encodeResp(_ r: Response, encoder: JSONEncoder) -> Data {
+        (try? encoder.encode(r)) ?? Data("{\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"encode failure\"}}".utf8)
+    }
+
+    private func dispatch(_ req: Request) throws -> Any? {
+        switch req.cmd {
+        case "ping":
+            return ["pong": true, "version": version, "uptime_s": Int(ProcessInfo.processInfo.systemUptime)]
+
+        case "permissions":
+            return [
+                "accessibility": AXBridge.isTrusted(prompt: false),
+                // Best-effort probe: try listing shareable content; any failure
+                // is assumed to mean screen recording is not granted.
+                "screen_recording": SCPermissionProbe.check(),
+            ]
+
+        case "grant":
+            // Fire the system AX prompt. Returns current state immediately; the
+            // dialog is async so the agent should poll `permissions` after.
+            let current = AXBridge.isTrusted(prompt: true)
+            return ["prompted": true, "accessibility": current]
+
+        case "apps":
+            let apps = AXBridge.runningApps()
+            return [
+                "apps": apps.map { app in
+                    [
+                        "bundle": app.bundleId as Any?,
+                        "name": app.name,
+                        "pid": Int(app.pid),
+                        "active": app.active,
+                    ] as [String: Any?]
+                }
+            ]
+
+        case "windows":
+            let bundle = req.args.str("bundle")
+            let pid = req.args.int("pid").map { pid_t($0) }
+            let app = try AXBridge.resolveApp(bundle: bundle, pid: pid)
+            let wins = try AXBridge.windows(of: app)
+            return [
+                "app": ["bundle": app.bundleIdentifier as Any?, "pid": Int(app.processIdentifier)],
+                "windows": wins.map {
+                    [
+                        "id": Int($0.id),
+                        "title": $0.title,
+                        "bounds": ["x": $0.bounds.origin.x, "y": $0.bounds.origin.y,
+                                   "w": $0.bounds.size.width, "h": $0.bounds.size.height],
+                        "minimized": $0.minimized,
+                        "focused": $0.focused,
+                    ] as [String: Any?]
+                },
+            ]
+
+        case "snap":
+            let bundle = req.args.str("bundle")
+            let pid = req.args.int("pid").map { pid_t($0) }
+            let windowId = req.args.int("window_id").map { CGWindowID($0) }
+            let depth = req.args.int("depth") ?? 6
+            let interactiveOnly = req.args.bool("interactive_only") ?? true
+            let snap = try AXBridge.snapshot(
+                bundle: bundle, pid: pid, windowId: windowId,
+                depth: depth, interactiveOnly: interactiveOnly, store: store
+            )
+            return [
+                "snapshot_id": snap.snapshotId,
+                "app": [
+                    "bundle": snap.app.bundleIdentifier as Any?,
+                    "name": snap.app.localizedName as Any?,
+                    "pid": Int(snap.app.processIdentifier),
+                ],
+                "window": [
+                    "id": snap.windowId.map { Int($0) } as Any?,
+                    "title": snap.windowTitle as Any?,
+                    "bounds": snap.windowBounds.map {
+                        ["x": $0.origin.x, "y": $0.origin.y, "w": $0.size.width, "h": $0.size.height]
+                    } as Any?,
+                ],
+                "elements": snap.elements.map { $0.toDict() },
+            ]
+
+        case "click":
+            let ref = try requireStr(req, "ref")
+            let show = req.args.bool("show_cursor") ?? true
+            try AXBridge.click(ref: ref, store: store, showCursor: show)
+            return ["clicked": ref]
+
+        case "type":
+            let ref = try requireStr(req, "ref")
+            let text = try requireStr(req, "text")
+            let replace = req.args.bool("replace") ?? true
+            let show = req.args.bool("show_cursor") ?? true
+            try AXBridge.type(ref: ref, text: text, replace: replace, store: store, showCursor: show)
+            return ["typed": ref, "length": text.count]
+
+        case "press":
+            let ref = try requireStr(req, "ref")
+            let key = try requireStr(req, "key")
+            let show = req.args.bool("show_cursor") ?? true
+            try AXBridge.press(ref: ref, key: key, store: store, showCursor: show)
+            return ["pressed": key]
+
+        case "scroll":
+            let ref = try requireStr(req, "ref")
+            let dir = try requireStr(req, "direction")
+            let pages = req.args.int("pages") ?? 1
+            let show = req.args.bool("show_cursor") ?? true
+            try AXBridge.scroll(ref: ref, direction: dir, pages: pages, store: store, showCursor: show)
+            return ["scrolled": dir, "pages": pages]
+
+        case "lens":
+            // Runtime toggle — useful for the CLI and for scripted runs.
+            if let on = req.args.bool("enabled") {
+                LensOverlay.shared.setEnabled(on)
+            }
+            return ["enabled": LensOverlay.shared.isEnabled]
+
+        case "raise":
+            let bundle = req.args.str("bundle")
+            let pid = req.args.int("pid").map { pid_t($0) }
+            let windowId = req.args.int("window_id").map { CGWindowID($0) }
+            try AXBridge.raise(bundle: bundle, pid: pid, windowId: windowId)
+            return ["raised": true]
+
+        case "shot":
+            let out = try requireStr(req, "out")
+            let maxW = req.args.int("max_width")
+            let windowId: CGWindowID
+            if let wid = req.args.int("window_id") {
+                windowId = CGWindowID(wid)
+            } else {
+                // Derive from bundle/pid: first window of the app.
+                let bundle = req.args.str("bundle")
+                let pid = req.args.int("pid").map { pid_t($0) }
+                let app = try AXBridge.resolveApp(bundle: bundle, pid: pid)
+                guard let first = (try AXBridge.windows(of: app)).first else {
+                    throw CUError.internalError("App has no windows to capture.")
+                }
+                windowId = first.id
+            }
+            let result = try runAsync { try await Capture.captureWindow(windowId: windowId, outputPath: out, maxWidth: maxW) }
+            return ["path": result.path, "width": result.width, "height": result.height]
+
+        case "shutdown":
+            DispatchQueue.main.async { self.shutdown() }
+            return ["shutting_down": true]
+
+        default:
+            throw CUError.invalidArg("unknown cmd: \(req.cmd)")
+        }
+    }
+
+    private func requireStr(_ req: Request, _ key: String) throws -> String {
+        guard let v = req.args.str(key), !v.isEmpty else { throw CUError.invalidArg("missing \"\(key)\"") }
+        return v
+    }
+
+    // MARK: - Idle timeout + signals
+
+    private func startIdleTimer() {
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now() + 30, repeating: 30)
+        t.setEventHandler { [weak self] in
+            guard let self = self else { return }
+            if Date().timeIntervalSince(self.lastActivity) > self.idleTimeoutSec {
+                self.log("idle timeout reached; exiting")
+                self.shutdown()
+            }
+        }
+        t.resume()
+        idleTimer = t
+    }
+
+    private func setupSignalHandlers() {
+        for sig in [SIGINT, SIGTERM, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler { [weak self] in self?.shutdown() }
+            src.resume()
+            // Retain by leaking; we never undo this — daemon lifecycle == process lifecycle.
+            _ = Unmanaged.passRetained(src)
+        }
+    }
+
+    private func shutdown() {
+        if isShuttingDown { return }
+        isShuttingDown = true
+        log("shutting down")
+        AXBridge.restoreAllEnhancedUI()
+        if listenFd >= 0 { close(listenFd); listenFd = -1 }
+        unlink(socketPath)
+        exit(0)
+    }
+
+    // MARK: - Misc
+
+    private var version: String { "0.1.0" }
+
+    private func log(_ msg: String) {
+        FileHandle.standardError.write(Data("[alma-cu] \(msg)\n".utf8))
+    }
+
+    private func errnoMsg() -> String {
+        String(cString: strerror(errno))
+    }
+}
+
+/// Tiny bridge: synchronously wait on a Swift async function from a non-async
+/// caller. The daemon's dispatch loop is sync (easier to reason about per-req
+/// lifetimes), so we hop to a Task and block.
+func runAsync<T>(_ body: @escaping () async throws -> T) throws -> T {
+    let sem = DispatchSemaphore(value: 0)
+    var result: Result<T, Error>!
+    Task {
+        do { result = .success(try await body()) }
+        catch { result = .failure(error) }
+        sem.signal()
+    }
+    sem.wait()
+    switch result! {
+    case .success(let v): return v
+    case .failure(let e):
+        if let cu = e as? CUError { throw cu }
+        throw CUError.internalError(e.localizedDescription)
+    }
+}
+
+/// Probe Screen Recording permission without stealing focus. Cheapest reliable
+/// signal: ask SCShareableContent for the current list of windows; failure
+/// means not authorized.
+enum SCPermissionProbe {
+    static func check() -> Bool {
+        var ok = false
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            do {
+                _ = try await SCShareableContent.current
+                ok = true
+            } catch {
+                ok = false
+            }
+            sem.signal()
+        }
+        sem.wait()
+        return ok
+    }
+}

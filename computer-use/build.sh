@@ -1,0 +1,69 @@
+#!/bin/bash
+set -euo pipefail
+
+# Only build on macOS — AX + ScreenCaptureKit are Apple-only.
+if [[ "$(uname)" != "Darwin" ]]; then
+    echo "Skipping Alma Computer Use build (not macOS)"
+    exit 0
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="$SCRIPT_DIR/Alma Computer Use.app"
+MACOS_DIR="$APP_DIR/Contents/MacOS"
+PLIST_SRC="$SCRIPT_DIR/Info.plist"
+PLIST_DST="$APP_DIR/Contents/Info.plist"
+SRC_DIR="$SCRIPT_DIR/src"
+
+mkdir -p "$MACOS_DIR"
+cp "$PLIST_SRC" "$PLIST_DST"
+
+SOURCES=(
+    "$SRC_DIR/main.swift"
+    "$SRC_DIR/Protocol.swift"
+    "$SRC_DIR/ElementStore.swift"
+    "$SRC_DIR/AXBridge.swift"
+    "$SRC_DIR/Capture.swift"
+    "$SRC_DIR/Overlay.swift"
+    "$SRC_DIR/Daemon.swift"
+)
+
+# Frameworks used:
+#   AppKit                — NSWorkspace / NSRunningApplication / NSBitmapImageRep
+#   ApplicationServices   — AXUIElement & friends
+#   CoreGraphics          — CGWindowID, CGRect
+#   ScreenCaptureKit      — Window-scoped screenshots (macOS 12.3+, new API 14+)
+FRAMEWORKS=(-framework AppKit -framework ApplicationServices -framework CoreGraphics -framework ScreenCaptureKit)
+
+# macOS 13 floor gives us the full set of AX/SCK APIs we need without
+# writing separate legacy code paths. Alma itself already targets recent
+# macOS.
+TARGET_OS=13.0
+
+build_arch() {
+    local arch="$1"
+    local out="$2"
+    echo "Building AlmaComputerUse for $arch..."
+    swiftc "${SOURCES[@]}" \
+        "${FRAMEWORKS[@]}" \
+        -target "${arch}-apple-macosx${TARGET_OS}" \
+        -O -o "$out"
+}
+
+build_arch arm64   "$MACOS_DIR/AlmaComputerUse-arm64"
+build_arch x86_64  "$MACOS_DIR/AlmaComputerUse-x86_64"
+
+echo "Creating universal binary..."
+lipo -create \
+    "$MACOS_DIR/AlmaComputerUse-arm64" \
+    "$MACOS_DIR/AlmaComputerUse-x86_64" \
+    -output "$MACOS_DIR/AlmaComputerUse"
+rm "$MACOS_DIR/AlmaComputerUse-arm64" "$MACOS_DIR/AlmaComputerUse-x86_64"
+chmod +x "$MACOS_DIR/AlmaComputerUse"
+
+# Ad-hoc sign so macOS reads the Info.plist usage strings and assigns a stable
+# TCC identity. Real release builds are re-signed with Alma's Developer ID by
+# electron-builder when the whole app is notarised.
+echo "Signing Alma Computer Use.app..."
+codesign --force --sign - --identifier com.yetone.alma.computer-use "$APP_DIR"
+
+echo "Done: $APP_DIR ($(lipo -info "$MACOS_DIR/AlmaComputerUse"))"

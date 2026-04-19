@@ -61,6 +61,10 @@ mac:
       to: CalTool.app
       filter:
         - "**/*"
+    - from: computer-use/Alma Computer Use.app
+      to: Alma Computer Use.app
+      filter:
+        - "**/*"
   icon: public/AppIcons/alma.icns
   identity: EFC178AB995E84BF989204E183F764BD8FCB9BB6
   notarize: true

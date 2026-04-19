@@ -310,6 +310,9 @@ Usage:
   alma browser back <tabId>             Go back in history
   alma browser forward <tabId>          Go forward in history
 
+  alma cu <subcommand>                  macOS desktop automation (AX-based, no cursor movement)
+  alma cu help                          Show computer-use help
+
   alma calendar [events] [options]      Query calendar events (macOS only)
   alma calendar add [options]           Create a calendar event
   alma calendar calendars [--json]      List available calendars
@@ -4726,6 +4729,228 @@ Examples:
         }
 
         console.error(`Unknown browser subcommand: ${subcmd}. Run 'alma browser help' for usage.`);
+        process.exit(1);
+    }
+
+    // ── Computer Use (macOS desktop automation via AX) ──────
+    if (cmd === 'cu') {
+        const subcmd = args[1];
+
+        // Parse "<bundle-or-pid>" — a bundle id if it looks like one, else a PID.
+        const parseTarget = (raw) => {
+            if (!raw) return {};
+            if (/^\d+$/.test(raw)) return { pid: parseInt(raw, 10) };
+            return { bundle: raw };
+        };
+
+        // Flag lookup: `--foo=bar` or `--foo bar`. Returns undefined if absent.
+        const flag = (name) => {
+            for (let i = 0; i < args.length; i++) {
+                const a = args[i];
+                if (a === `--${name}`) return args[i + 1];
+                if (a && a.startsWith(`--${name}=`)) return a.slice(name.length + 3);
+            }
+            return undefined;
+        };
+        const hasFlag = (name) => args.includes(`--${name}`);
+        const asJson = hasFlag('json');
+
+        if (!subcmd || subcmd === 'help') {
+            console.log(`alma cu — macOS desktop automation (clicks without stealing focus)
+
+  alma cu status                      Helper bundle + daemon status
+  alma cu doctor                      Ping daemon + report permissions
+  alma cu grant                       Trigger AX permission dialog
+  alma cu apps [--json]               List running apps
+  alma cu windows <bundle|pid>        List AX windows of an app
+  alma cu snap <bundle|pid> [--window=ID] [--depth=N] [--all]
+                                      Snapshot AX tree, returns refs (e1, e2…)
+                                      --all includes non-interactive elements
+  alma cu click <ref>                 AXPress (no cursor movement)
+  alma cu type <ref> <text> [--append]   Set value (default) or append
+  alma cu press <ref> <key>           Enter, Escape, Space, Increment, Decrement
+  alma cu scroll <ref> <up|down|left|right> [--pages=N]
+  alma cu raise <bundle|pid> [--window=ID]
+                                      Bring window forward, don't activate app
+  alma cu shot <bundle|pid> [--window=ID] [--out=PATH] [--max-width=N]
+                                      Capture one window via ScreenCaptureKit
+  alma cu lens <on|off|toggle>        Show/hide the virtual-cursor overlay
+  alma cu shutdown                    Stop the daemon
+
+Action flags: --no-cursor hides the lens for that one action.
+
+Hint: run \`alma cu snap <bundle>\` first, then reference elements by ref (e1, e2…).
+`);
+            return;
+        }
+
+        if (subcmd === 'status') {
+            const data = await api('GET', '/api/computer-use/status');
+            prettyPrint(data);
+            return;
+        }
+
+        if (subcmd === 'doctor') {
+            const status = await api('GET', '/api/computer-use/status');
+            if (!status.available) {
+                console.log('helper:    NOT FOUND');
+                console.log('platform: ', status.platform);
+                console.log('\nBuild the helper with: pnpm build:computer-use');
+                process.exit(1);
+            }
+            const ping = await api('GET', '/api/computer-use/ping');
+            const perms = await api('GET', '/api/computer-use/permissions');
+            console.log(`helper:              ${status.helper_path}`);
+            console.log(`daemon:              v${ping.version} (uptime ${ping.uptime_s}s)`);
+            console.log(`accessibility:       ${perms.accessibility ? 'granted' : 'NOT granted'}`);
+            console.log(`screen recording:    ${perms.screen_recording ? 'granted' : 'NOT granted'}`);
+            if (!perms.accessibility) {
+                console.log('\nRun `alma cu grant`, then grant "Alma Computer Use" in');
+                console.log('System Settings → Privacy & Security → Accessibility.');
+            }
+            return;
+        }
+
+        if (subcmd === 'grant') {
+            const data = await api('POST', '/api/computer-use/grant');
+            if (data.accessibility) console.log('Accessibility already granted.');
+            else console.log('Requested Accessibility permission. Approve the dialog, then `alma cu doctor`.');
+            return;
+        }
+
+        if (subcmd === 'apps') {
+            const data = await api('GET', '/api/computer-use/apps');
+            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            for (const a of data.apps) {
+                const mark = a.active ? '*' : ' ';
+                console.log(`${mark} [${String(a.pid).padStart(6)}] ${a.bundle || '?'.padEnd(30)}  ${a.name}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'windows') {
+            const target = parseTarget(args[2]);
+            if (!target.bundle && !target.pid) { console.error('Usage: alma cu windows <bundle|pid>'); process.exit(1); }
+            const data = await api('POST', '/api/computer-use/windows', target);
+            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            for (const w of data.windows) {
+                const f = w.focused ? '*' : ' ';
+                const m = w.minimized ? ' (minimized)' : '';
+                console.log(`${f} [${w.id}] ${w.title || '(untitled)'} ${Math.round(w.bounds.w)}×${Math.round(w.bounds.h)}${m}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'snap') {
+            const target = parseTarget(args[2]);
+            if (!target.bundle && !target.pid) { console.error('Usage: alma cu snap <bundle|pid> [--window=ID] [--depth=N] [--all]'); process.exit(1); }
+            const body = { ...target };
+            const w = flag('window'); if (w) body.window_id = parseInt(w, 10);
+            const d = flag('depth'); if (d) body.depth = parseInt(d, 10);
+            if (hasFlag('all')) body.interactive_only = false;
+            const data = await api('POST', '/api/computer-use/snap', body);
+            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            console.log(`${data.app.name} (${data.app.bundle || 'pid=' + data.app.pid})`);
+            console.log(`window: ${data.window.title || ''} [${data.window.id}]`);
+            console.log(`snapshot: ${data.snapshot_id}  elements: ${data.elements.length}`);
+            console.log('');
+            for (const el of data.elements) {
+                const parts = [`${el.ref.padEnd(5)}`, el.role];
+                if (el.subrole) parts.push(`(${el.subrole})`);
+                if (el.title) parts.push(`"${el.title}"`);
+                else if (el.value) parts.push(`= ${JSON.stringify(String(el.value).slice(0, 60))}`);
+                else if (el.description) parts.push(`~ ${JSON.stringify(String(el.description).slice(0, 60))}`);
+                if (!el.enabled) parts.push('[disabled]');
+                if (el.focused) parts.push('[focused]');
+                console.log(parts.join(' '));
+            }
+            return;
+        }
+
+        const showCursor = !hasFlag('no-cursor');
+
+        if (subcmd === 'click') {
+            const ref = args[2];
+            if (!ref) { console.error('Usage: alma cu click <ref> [--no-cursor]'); process.exit(1); }
+            const data = await api('POST', '/api/computer-use/click', { ref, show_cursor: showCursor });
+            console.log(`clicked ${data.clicked}`);
+            return;
+        }
+
+        if (subcmd === 'type') {
+            const ref = args[2];
+            const text = args[3];
+            if (!ref || text === undefined) { console.error('Usage: alma cu type <ref> <text> [--append] [--no-cursor]'); process.exit(1); }
+            const replace = !hasFlag('append');
+            const data = await api('POST', '/api/computer-use/type', { ref, text, replace, show_cursor: showCursor });
+            console.log(`typed ${data.length} chars into ${data.typed}`);
+            return;
+        }
+
+        if (subcmd === 'press') {
+            const ref = args[2];
+            const key = args[3];
+            if (!ref || !key) { console.error('Usage: alma cu press <ref> <key> [--no-cursor]'); process.exit(1); }
+            const data = await api('POST', '/api/computer-use/press', { ref, key, show_cursor: showCursor });
+            console.log(`pressed ${data.pressed}`);
+            return;
+        }
+
+        if (subcmd === 'scroll') {
+            const ref = args[2];
+            const direction = args[3];
+            if (!ref || !direction) { console.error('Usage: alma cu scroll <ref> <up|down|left|right> [--pages=N] [--no-cursor]'); process.exit(1); }
+            const pages = parseInt(flag('pages') || '1', 10);
+            const data = await api('POST', '/api/computer-use/scroll', { ref, direction, pages, show_cursor: showCursor });
+            console.log(`scrolled ${data.scrolled} x${data.pages}`);
+            return;
+        }
+
+        if (subcmd === 'lens') {
+            const mode = args[2];
+            let enabled;
+            if (mode === 'on' || mode === 'true' || mode === '1') enabled = true;
+            else if (mode === 'off' || mode === 'false' || mode === '0') enabled = false;
+            else if (mode === 'toggle' || mode === undefined) enabled = undefined;
+            else { console.error('Usage: alma cu lens <on|off|toggle>'); process.exit(1); }
+            // Toggle: read current state, flip.
+            if (enabled === undefined) {
+                const cur = await api('POST', '/api/computer-use/lens', {});
+                enabled = !cur.enabled;
+            }
+            const data = await api('POST', '/api/computer-use/lens', { enabled });
+            console.log(`lens: ${data.enabled ? 'on' : 'off'}`);
+            return;
+        }
+
+        if (subcmd === 'raise') {
+            const target = parseTarget(args[2]);
+            if (!target.bundle && !target.pid) { console.error('Usage: alma cu raise <bundle|pid> [--window=ID]'); process.exit(1); }
+            const body = { ...target };
+            const w = flag('window'); if (w) body.window_id = parseInt(w, 10);
+            await api('POST', '/api/computer-use/raise', body);
+            console.log('raised');
+            return;
+        }
+
+        if (subcmd === 'shot') {
+            const target = parseTarget(args[2]);
+            const out = flag('out') || `/tmp/alma-cu-${Date.now()}.jpg`;
+            const body = { ...target, out };
+            const w = flag('window'); if (w) body.window_id = parseInt(w, 10);
+            const mw = flag('max-width'); if (mw) body.max_width = parseInt(mw, 10);
+            const data = await api('POST', '/api/computer-use/shot', body);
+            console.log(`${data.path}  ${data.width}×${data.height}`);
+            return;
+        }
+
+        if (subcmd === 'shutdown') {
+            await api('POST', '/api/computer-use/shutdown');
+            console.log('daemon stopped.');
+            return;
+        }
+
+        console.error(`Unknown cu subcommand: ${subcmd}. Run 'alma cu help' for usage.`);
         process.exit(1);
     }
 
