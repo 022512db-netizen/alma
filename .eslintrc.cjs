@@ -15,5 +15,12 @@ module.exports = {
       'warn',
       { allowConstantExport: true },
     ],
+    // Standard convention — underscore-prefix marks intentionally-unused
+    // args/vars (common when callback signatures are fixed by a third-party
+    // type, e.g. MCP SDK's (args, extra) pattern).
+    '@typescript-eslint/no-unused-vars': [
+      'error',
+      { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
+    ],
   },
 }

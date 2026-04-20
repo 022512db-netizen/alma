@@ -17799,6 +17799,15 @@ Never:
         initializeCapabilitiesCache().catch(error => {
             console.error('[Capabilities] Background initialization failed:', error);
         });
+        // Ensure the bundled computer-use MCP server is registered before the
+        // client starts — this way the first init picks it up. See
+        // electron/mcp-servers/computer-use-register.ts for the rationale.
+        try {
+            const { registerComputerUseMCPServer } = await import('./mcp-servers/computer-use-register');
+            registerComputerUseMCPServer();
+        } catch (e) {
+            console.error('[MCP] computer-use auto-register failed:', e);
+        }
         mcpClientManager.initialize().catch(error => {
             console.error('[MCP] Background initialization failed:', error);
         });

@@ -54,3 +54,4 @@ website/docs/
 # Build artifacts
 bin/tui.mjs
 bin/server.mjs
+bin/alma-computer-use-mcp.mjs

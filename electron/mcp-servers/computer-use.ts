@@ -1,0 +1,595 @@
+#!/usr/bin/env node
+/**
+ * Alma Computer Use — MCP server.
+ *
+ * Bridges the Swift helper daemon (`AlmaComputerUse`) to MCP, exposing the
+ * nine Codex-compatible verbs as MCP tools so that every action response
+ * can include a fresh window screenshot as an image content block. This
+ * is the piece Codex has that the `alma cu …` Bash path can't replicate
+ * (Bash output is text-only).
+ *
+ * Each action tool (click, drag, type_text, press_key, perform_secondary_action,
+ * scroll, set_value) that targets a known app automatically takes a
+ * post-action screenshot of the target window and returns both the text
+ * status and the image. Read-only tools (list_apps, get_app_state) return
+ * what their Swift counterparts already produce.
+ *
+ * Transport: MCP stdio. Spawned by Alma's mcp-client.ts via the config in
+ * ~/.config/alma/mcp.json.
+ *
+ * Runtime: bundled to bin/alma-computer-use-mcp.mjs by
+ * scripts/build-computer-use-mcp.ts. External deps (Node stdlib,
+ * @modelcontextprotocol/sdk) are inlined at build time, so the resulting
+ * .mjs needs only a `node` binary to run.
+ */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createConnection, type Socket } from 'node:net';
+import { existsSync, mkdirSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import * as path from 'node:path';
+import * as os from 'node:os';
+
+// --------------------------------------------------------------------------
+// Helper binary resolution — mirrors computerUseManager.ts but runs
+// standalone (no Electron `app` module available here). ALMA_CU_HELPER can
+// override for packaged builds.
+// --------------------------------------------------------------------------
+
+function resolveHelperBinary(): string | null {
+    const override = process.env.ALMA_CU_HELPER;
+    if (override && existsSync(override)) return override;
+
+    const candidates: string[] = [];
+    const rel = path.join('Alma Computer Use.app', 'Contents', 'MacOS', 'AlmaComputerUse');
+
+    // Packaged app (electron-builder copies to Contents/Resources/...)
+    const resources = process.env.ALMA_RESOURCES_PATH;
+    if (resources) {
+        candidates.push(path.join(resources, rel));
+    }
+
+    // Dev — walk up from the bundled script location.
+    try {
+        const self = process.argv[1] || '';
+        if (self) {
+            const dir = path.dirname(path.resolve(self));
+            candidates.push(path.join(dir, '..', 'computer-use', rel));
+            candidates.push(path.join(dir, '..', '..', 'computer-use', rel));
+            candidates.push(path.join(dir, '..', '..', '..', 'computer-use', rel));
+        }
+    } catch {
+        /* ignore */
+    }
+
+    for (const p of candidates) {
+        if (existsSync(p)) return p;
+    }
+    return null;
+}
+
+function defaultSocketPath(): string {
+    // Matches computer-use/src/main.swift defaultSocketPath().
+    const base = path.join(os.homedir(), 'Library', 'Application Support', 'Alma');
+    mkdirSync(base, { recursive: true });
+    return path.join(base, 'computer-use.sock');
+}
+
+// --------------------------------------------------------------------------
+// Unix-socket JSON-RPC client for the Swift daemon.
+// Structure mirrors computerUseManager.ts but simplified — we spawn the
+// daemon on demand, keep one connection, and run synchronous call/response
+// cycles.
+// --------------------------------------------------------------------------
+
+interface CUResponse {
+    id: string;
+    ok: boolean;
+    data?: unknown;
+    error?: { code: string; message: string; hint?: string };
+}
+
+class DaemonClient {
+    private sock: Socket | null = null;
+    private child: ChildProcess | null = null;
+    private readBuffer = Buffer.alloc(0);
+    private pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+    private connecting: Promise<void> | null = null;
+    private socketPath = defaultSocketPath();
+
+    async call(cmd: string, args: Record<string, unknown> = {}, timeoutMs = 20_000): Promise<unknown> {
+        await this.ensureConnected();
+        return new Promise((resolve, reject) => {
+            const id = randomBytes(8).toString('hex');
+            const timer = setTimeout(() => {
+                this.pending.delete(id);
+                reject(new Error(`computer-use ${cmd} timed out after ${timeoutMs}ms`));
+            }, timeoutMs);
+            this.pending.set(id, { resolve, reject, timer });
+            const payload = JSON.stringify({ id, cmd, args }) + '\n';
+            try {
+                this.sock!.write(payload);
+            } catch (err) {
+                clearTimeout(timer);
+                this.pending.delete(id);
+                reject(err as Error);
+            }
+        });
+    }
+
+    private async ensureConnected(): Promise<void> {
+        if (this.sock && !this.sock.destroyed) return;
+        if (this.connecting) return this.connecting;
+
+        this.connecting = (async () => {
+            // Try an existing daemon first — Alma's main process may have
+            // already started one.
+            try {
+                await this.connectOnce();
+                return;
+            } catch {
+                /* fall through to spawn */
+            }
+
+            const helper = resolveHelperBinary();
+            if (!helper) {
+                throw new Error('Alma Computer Use helper not found. Run `pnpm build:computer-use` or reinstall Alma.');
+            }
+            this.spawnDaemon(helper);
+
+            const deadline = Date.now() + 4_000;
+            let lastErr: unknown = null;
+            while (Date.now() < deadline) {
+                try {
+                    await this.connectOnce();
+                    return;
+                } catch (e) {
+                    lastErr = e;
+                    await new Promise(r => setTimeout(r, 100));
+                }
+            }
+            throw new Error(`Failed to connect to computer-use daemon at ${this.socketPath}: ${String(lastErr)}`);
+        })().finally(() => {
+            this.connecting = null;
+        });
+
+        return this.connecting;
+    }
+
+    private connectOnce(): Promise<void> {
+        return new Promise((resolve, reject) => {
+            const s = createConnection({ path: this.socketPath });
+            const onError = (err: Error) => {
+                s.removeAllListeners();
+                s.destroy();
+                reject(err);
+            };
+            s.once('error', onError);
+            s.once('connect', () => {
+                s.removeListener('error', onError);
+                this.sock = s;
+                this.wireSocket(s);
+                resolve();
+            });
+        });
+    }
+
+    private wireSocket(s: Socket): void {
+        s.on('data', chunk => {
+            this.readBuffer = Buffer.concat([this.readBuffer, chunk]);
+            let nl = this.readBuffer.indexOf(0x0a);
+            while (nl !== -1) {
+                const line = this.readBuffer.subarray(0, nl);
+                this.readBuffer = this.readBuffer.subarray(nl + 1);
+                if (line.length) this.handleLine(line);
+                nl = this.readBuffer.indexOf(0x0a);
+            }
+        });
+        s.on('close', () => {
+            this.sock = null;
+            const err = new Error('computer-use daemon disconnected');
+            for (const [id, p] of this.pending) {
+                clearTimeout(p.timer);
+                p.reject(err);
+                this.pending.delete(id);
+            }
+        });
+        s.on('error', () => {
+            /* close follows */
+        });
+    }
+
+    private handleLine(line: Buffer): void {
+        let resp: CUResponse;
+        try {
+            resp = JSON.parse(line.toString('utf8')) as CUResponse;
+        } catch {
+            return;
+        }
+        const pending = this.pending.get(resp.id);
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        this.pending.delete(resp.id);
+        if (resp.ok) pending.resolve(resp.data);
+        else pending.reject(Object.assign(new Error(resp.error?.message || 'daemon error'), { code: resp.error?.code, hint: resp.error?.hint }));
+    }
+
+    private spawnDaemon(binary: string): void {
+        try {
+            const child = spawn(binary, ['daemon', '--socket', this.socketPath, '--idle-seconds', '1800'], {
+                stdio: ['ignore', 'pipe', 'pipe'],
+                detached: false,
+            });
+            // Mirror daemon stderr to ours so errors surface in Alma's MCP logs.
+            child.stderr?.on('data', (buf: Buffer) => process.stderr.write(buf));
+            child.on('exit', (code, sig) => {
+                if (this.child === child) this.child = null;
+                if (code !== 0 && code !== null) {
+                    process.stderr.write(`[computer-use-mcp] daemon exited code=${code} sig=${sig}\n`);
+                }
+            });
+            this.child = child;
+        } catch (e) {
+            throw new Error(`Failed to spawn computer-use daemon: ${String(e)}`);
+        }
+    }
+}
+
+// --------------------------------------------------------------------------
+// Shared helpers
+// --------------------------------------------------------------------------
+
+const daemon = new DaemonClient();
+
+type TargetRef = { bundle?: string; pid?: number; window_id?: number };
+
+/**
+ * After a mutating action, take a fresh screenshot of the target app's
+ * window and return it as an MCP image block. Failure-tolerant: if the
+ * screenshot fails, we return just the text status with a note.
+ */
+async function screenshotTarget(
+    target: TargetRef | null
+): Promise<{ type: 'image'; data: string; mimeType: 'image/jpeg' } | { type: 'text'; text: string } | null> {
+    if (!target || (!target.bundle && target.pid === undefined)) return null;
+    try {
+        const state = (await daemon.call(
+            'get_app_state',
+            {
+                bundle: target.bundle,
+                pid: target.pid,
+                window_id: target.window_id,
+                include_screenshot: true,
+                interactive_only: true,
+                depth: 0, // we only need the screenshot, skip the AX walk
+                screenshot_max_width: 1280,
+            },
+            30_000
+        )) as { screenshot?: { path: string; width: number; height: number } };
+        const shotPath = state.screenshot?.path;
+        if (!shotPath) return { type: 'text', text: 'Post-action screenshot unavailable.' };
+        const buf = await (await import('node:fs/promises')).readFile(shotPath);
+        return { type: 'image', data: buf.toString('base64'), mimeType: 'image/jpeg' };
+    } catch (e) {
+        return { type: 'text', text: `Post-action screenshot failed: ${e instanceof Error ? e.message : String(e)}` };
+    }
+}
+
+// Discriminated-union content part matching the MCP spec. Keep types tight
+// so the SDK's callback return-type inference is satisfied without casts.
+type CUContentPart = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
+
+function textBlock(text: string): CUContentPart {
+    return { type: 'text', text };
+}
+
+/** Build the MCP response content array: a text line + optional image. */
+async function respond(summary: string, target: TargetRef | null): Promise<{ content: CUContentPart[] }> {
+    const content: CUContentPart[] = [textBlock(summary)];
+    const shot = await screenshotTarget(target);
+    if (shot) {
+        if (shot.type === 'image') content.push({ type: 'image', data: shot.data, mimeType: shot.mimeType });
+        else content.push(textBlock(shot.text));
+    }
+    return { content };
+}
+
+// --------------------------------------------------------------------------
+// MCP server + tools
+// --------------------------------------------------------------------------
+
+const server = new McpServer(
+    { name: 'alma-computer-use', version: '1.0.0' },
+    {
+        instructions: [
+            'Drive native macOS apps via the Accessibility API and CGEvent.',
+            'Start every turn with `get_app_state <bundle|pid>` — it returns a',
+            'screenshot + AX tree. Subsequent action tools automatically return',
+            'a fresh post-action screenshot so you can see the effect.',
+            'Prefer element refs (e.g. "e7") when the AX tree has them; fall',
+            'back to pixel coordinates when elements is empty (Qt/custom apps).',
+        ].join(' '),
+    }
+);
+
+server.registerTool(
+    'list_apps',
+    {
+        description: 'List running apps plus any used in the last N days (default 14), with usage frequency. ' + 'Use this when picking which app to drive.',
+        inputSchema: {
+            days: z.number().int().positive().max(90).optional().describe('Lookback window for recency (days). Default 14.'),
+        },
+    },
+    async (args, _extra) => {
+        const res = (await daemon.call('list_apps', { days: args.days ?? 14 })) as { apps: unknown[] };
+        return { content: [textBlock(JSON.stringify(res, null, 2))] };
+    }
+);
+
+const targetShape = {
+    bundle: z.string().optional().describe('Bundle id (com.apple.Music). Either bundle or pid is required.'),
+    pid: z.number().int().positive().optional().describe('Process id. Either bundle or pid is required.'),
+    window_id: z.number().int().optional().describe('Specific CGWindowID (optional).'),
+};
+
+server.registerTool(
+    'get_app_state',
+    {
+        description:
+            'Snapshot the target app: returns the AX tree + a window screenshot. ' +
+            'Call this at the start of every turn before acting. On apps with no AX ' +
+            'tree (Qt / custom-drawn) the elements list is empty but the screenshot is ' +
+            'still captured so you can click by pixel.',
+        inputSchema: {
+            ...targetShape,
+            depth: z.number().int().min(0).max(20).optional().describe('AX tree depth. Default 6.'),
+            interactive_only: z.boolean().optional().describe('Limit to interactive elements. Default true.'),
+            screenshot_max_width: z.number().int().positive().optional().describe('Downsample width for the screenshot (default 1280).'),
+        },
+    },
+    async (args, _extra) => {
+        const res = (await daemon.call(
+            'get_app_state',
+            {
+                bundle: args.bundle,
+                pid: args.pid,
+                window_id: args.window_id,
+                depth: args.depth ?? 6,
+                interactive_only: args.interactive_only ?? true,
+                include_screenshot: true,
+                screenshot_max_width: args.screenshot_max_width ?? 1280,
+            },
+            30_000
+        )) as {
+            screenshot?: { path: string; width: number; height: number };
+            screenshot_error?: string;
+        } & Record<string, unknown>;
+
+        const content: CUContentPart[] = [];
+        const body = { ...res };
+        // Pull screenshot out of the JSON so the model gets it as a real image.
+        delete body.screenshot;
+        content.push(textBlock(JSON.stringify(body, null, 2)));
+        if (res.screenshot?.path) {
+            try {
+                const buf = await (await import('node:fs/promises')).readFile(res.screenshot.path);
+                content.push({ type: 'image', data: buf.toString('base64'), mimeType: 'image/jpeg' });
+            } catch (e) {
+                content.push(textBlock(`screenshot read failed: ${e instanceof Error ? e.message : String(e)}`));
+            }
+        } else if (res.screenshot_error) {
+            content.push(textBlock(`screenshot error: ${res.screenshot_error}`));
+        }
+        return { content };
+    }
+);
+
+const clickInput = {
+    ref: z.string().optional().describe('Element ref from get_app_state (e.g. "e7"). Either ref or {x, y} is required.'),
+    x: z.number().optional().describe('Absolute screen x (points). Required when ref is omitted.'),
+    y: z.number().optional().describe('Absolute screen y (points). Required when ref is omitted.'),
+    button: z.enum(['left', 'right', 'middle']).optional().describe('Mouse button. Default left.'),
+    click_count: z.number().int().min(1).max(3).optional().describe('1=single, 2=double, 3=triple. Default 1.'),
+    strategy: z.enum(['auto', 'physical', 'ax']).optional().describe('auto (default) prefers CGEvent if bounds known.'),
+    ...targetShape, // used to pick the app for the post-action screenshot
+};
+
+server.registerTool(
+    'click',
+    {
+        description:
+            'Click an element by ref (from get_app_state) or at absolute pixel (x, y) coordinates. ' +
+            'Returns a post-action screenshot of the target app so you can see the result.',
+        inputSchema: clickInput,
+    },
+    async (args, _extra) => {
+        const payload: Record<string, unknown> = {
+            button: args.button ?? 'left',
+            click_count: args.click_count ?? 1,
+            strategy: args.strategy ?? 'auto',
+            show_cursor: true,
+        };
+        if (args.ref) payload.ref = args.ref;
+        else if (args.x !== undefined && args.y !== undefined) {
+            payload.x = args.x;
+            payload.y = args.y;
+            if (args.pid !== undefined) payload.pid = args.pid;
+        } else {
+            throw new Error('click requires either `ref` or both `x` and `y`');
+        }
+        await daemon.call('click', payload);
+        return respond(`click ok (${args.ref ?? `${args.x},${args.y}`})`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+    }
+);
+
+server.registerTool(
+    'perform_secondary_action',
+    {
+        description: 'Right-click / open context menu on an element or at a pixel. Returns a post-action screenshot.',
+        inputSchema: {
+            ref: z.string().optional(),
+            x: z.number().optional(),
+            y: z.number().optional(),
+            ...targetShape,
+        },
+    },
+    async (args, _extra) => {
+        const payload: Record<string, unknown> = { show_cursor: true };
+        if (args.ref) payload.ref = args.ref;
+        else if (args.x !== undefined && args.y !== undefined) {
+            payload.x = args.x;
+            payload.y = args.y;
+            if (args.pid !== undefined) payload.pid = args.pid;
+        } else {
+            throw new Error('perform_secondary_action requires either `ref` or both `x` and `y`');
+        }
+        await daemon.call('perform_secondary_action', payload);
+        return respond(`secondary click ok`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+    }
+);
+
+server.registerTool(
+    'drag',
+    {
+        description: 'Mouse drag from one screen point to another. Returns a post-action screenshot.',
+        inputSchema: {
+            start_x: z.number(),
+            start_y: z.number(),
+            end_x: z.number(),
+            end_y: z.number(),
+            button: z.enum(['left', 'right', 'middle']).optional(),
+            ...targetShape,
+        },
+    },
+    async (args, _extra) => {
+        await daemon.call('drag', {
+            start_x: args.start_x,
+            start_y: args.start_y,
+            end_x: args.end_x,
+            end_y: args.end_y,
+            button: args.button ?? 'left',
+            pid: args.pid,
+            show_cursor: true,
+        });
+        return respond(`drag ok (${args.start_x},${args.start_y} → ${args.end_x},${args.end_y})`, {
+            bundle: args.bundle,
+            pid: args.pid,
+            window_id: args.window_id,
+        });
+    }
+);
+
+server.registerTool(
+    'type_text',
+    {
+        description:
+            'Keystroke text entry via CGEvent. Target must already have keyboard focus — click it first. ' +
+            'Supports non-US layouts and emoji. Returns a post-action screenshot.',
+        inputSchema: {
+            text: z.string(),
+            ...targetShape,
+        },
+    },
+    async (args, _extra) => {
+        await daemon.call('type_text', { text: args.text, pid: args.pid });
+        return respond(`typed ${args.text.length} chars`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+    }
+);
+
+server.registerTool(
+    'press_key',
+    {
+        description:
+            'Press a key or combo in xdotool syntax — cmd+s, ctrl+shift+t, Return, Escape, F1, cmd+opt+esc. ' +
+            'Modifiers: cmd|command|meta, ctrl|control, shift, opt|option|alt, fn.',
+        inputSchema: {
+            key: z.string().describe('xdotool-style key combo, e.g. "cmd+s" or "Return"'),
+            ...targetShape,
+        },
+    },
+    async (args, _extra) => {
+        await daemon.call('press_key', { key: args.key, pid: args.pid });
+        return respond(`pressed ${args.key}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+    }
+);
+
+server.registerTool(
+    'scroll',
+    {
+        description: 'Scroll an element (AX-based). Returns a post-action screenshot.',
+        inputSchema: {
+            ref: z.string(),
+            direction: z.enum(['up', 'down', 'left', 'right']),
+            pages: z.number().int().positive().max(20).optional(),
+            ...targetShape,
+        },
+    },
+    async (args, _extra) => {
+        await daemon.call('scroll', {
+            ref: args.ref,
+            direction: args.direction,
+            pages: args.pages ?? 1,
+            show_cursor: true,
+        });
+        return respond(`scrolled ${args.direction} ×${args.pages ?? 1}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+    }
+);
+
+server.registerTool(
+    'set_value',
+    {
+        description:
+            'Directly set AXValue on an element (sliders, steppers, text fields). Skips keystroke simulation. ' + 'Value can be a string, number, or boolean.',
+        inputSchema: {
+            ref: z.string(),
+            value: z.union([z.string(), z.number(), z.boolean()]),
+            ...targetShape,
+        },
+    },
+    async (args, _extra) => {
+        await daemon.call('set_value', { ref: args.ref, value: args.value });
+        return respond(`set ${args.ref} = ${JSON.stringify(args.value)}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+    }
+);
+
+server.registerTool(
+    'permissions',
+    {
+        description: 'Check whether Alma Computer Use has Accessibility + Screen Recording permissions.',
+        inputSchema: {},
+    },
+    async (_args, _extra) => {
+        const res = await daemon.call('permissions');
+        return { content: [textBlock(JSON.stringify(res, null, 2))] };
+    }
+);
+
+server.registerTool(
+    'grant',
+    {
+        description: 'Trigger the macOS Accessibility permission dialog. Caller should poll `permissions` after.',
+        inputSchema: {},
+    },
+    async (_args, _extra) => {
+        const res = await daemon.call('grant');
+        return { content: [textBlock(JSON.stringify(res, null, 2))] };
+    }
+);
+
+// --------------------------------------------------------------------------
+// Boot
+// --------------------------------------------------------------------------
+
+async function main() {
+    const transport = new StdioServerTransport();
+    await server.connect(transport);
+    // Signal readiness to stderr (visible in Alma's MCP log buffer).
+    process.stderr.write('[alma-cu-mcp] ready on stdio\n');
+}
+
+main().catch(err => {
+    process.stderr.write(`[alma-cu-mcp] fatal: ${err instanceof Error ? err.stack || err.message : String(err)}\n`);
+    process.exit(1);
+});

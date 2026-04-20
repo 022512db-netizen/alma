@@ -611,20 +611,97 @@ class MCPClientManager extends EventEmitter {
                     inputSchema: zodSchema(inputSchema),
                     execute: async args => {
                         try {
+                            // Preserve the full MCP result — image/audio/resource
+                            // parts are routed to the model via toModelOutput
+                            // below. Previously this path flattened content to
+                            // text, which silently dropped screenshots coming
+                            // back from MCP servers (e.g. Playwright, our
+                            // computer-use bridge).
                             const result = await this.callTool(serverName, mcpTool.name, args);
-                            // MCP tool results are typically { content: [...] }
-                            if (result.content && Array.isArray(result.content)) {
-                                // Extract text content
-                                const textContent = result.content
-                                    .filter((c: any) => c.type === 'text')
-                                    .map((c: any) => c.text)
-                                    .join('\n');
-                                return textContent || JSON.stringify(result);
-                            }
-                            return JSON.stringify(result);
+                            return result;
                         } catch (error) {
-                            return `Error calling MCP tool: ${error instanceof Error ? error.message : String(error)}`;
+                            return {
+                                __mcp_error: true,
+                                message: error instanceof Error ? error.message : String(error),
+                            };
                         }
+                    },
+                    // Translate MCP content parts into AI SDK v6 tool result
+                    // output. MCP spec content types:
+                    //   text    → { type: 'text', text }
+                    //   image   → { type: 'image-data', data: base64, mediaType }
+                    //   audio   → { type: 'file-data', data: base64, mediaType }
+                    //   resource (with text or blob) → text with URI / file-data
+                    toModelOutput: ({ output }) => {
+                        if (output && typeof output === 'object' && '__mcp_error' in output) {
+                            return {
+                                type: 'error-text' as const,
+                                value: String((output as any).message || 'MCP tool error'),
+                            };
+                        }
+
+                        const result = output as { content?: unknown; isError?: boolean };
+                        const contentArr = Array.isArray(result?.content) ? (result.content as any[]) : [];
+                        if (contentArr.length === 0) {
+                            return { type: 'text' as const, value: JSON.stringify(output) };
+                        }
+
+                        const parts: Array<
+                            | { type: 'text'; text: string }
+                            | { type: 'image-data'; data: string; mediaType: string }
+                            | { type: 'file-data'; data: string; mediaType: string; filename?: string }
+                        > = [];
+
+                        for (const c of contentArr) {
+                            if (!c || typeof c !== 'object') continue;
+                            switch (c.type) {
+                                case 'text':
+                                    if (typeof c.text === 'string') parts.push({ type: 'text', text: c.text });
+                                    break;
+                                case 'image':
+                                    if (typeof c.data === 'string' && typeof c.mimeType === 'string') {
+                                        parts.push({ type: 'image-data', data: c.data, mediaType: c.mimeType });
+                                    }
+                                    break;
+                                case 'audio':
+                                    if (typeof c.data === 'string' && typeof c.mimeType === 'string') {
+                                        parts.push({ type: 'file-data', data: c.data, mediaType: c.mimeType });
+                                    }
+                                    break;
+                                case 'resource': {
+                                    // MCP embedded resource: text or blob
+                                    const res = c.resource as any;
+                                    if (!res) break;
+                                    if (typeof res.text === 'string') {
+                                        parts.push({ type: 'text', text: res.uri ? `[${res.uri}]\n${res.text}` : res.text });
+                                    } else if (typeof res.blob === 'string' && typeof res.mimeType === 'string') {
+                                        parts.push({
+                                            type: 'file-data',
+                                            data: res.blob,
+                                            mediaType: res.mimeType,
+                                            filename: res.uri,
+                                        });
+                                    } else if (typeof res.uri === 'string') {
+                                        parts.push({ type: 'text', text: `[resource: ${res.uri}]` });
+                                    }
+                                    break;
+                                }
+                                case 'resource_link':
+                                    if (typeof c.uri === 'string') {
+                                        parts.push({ type: 'text', text: `[resource: ${c.uri}]` });
+                                    }
+                                    break;
+                                default:
+                                    // Unknown content type — include its JSON so the model at
+                                    // least has a handle on it, instead of silently dropping.
+                                    parts.push({ type: 'text', text: JSON.stringify(c) });
+                            }
+                        }
+
+                        if (parts.length === 0) {
+                            return { type: 'text' as const, value: JSON.stringify(output) };
+                        }
+                        return { type: 'content' as const, value: parts };
                     },
                 });
             }
