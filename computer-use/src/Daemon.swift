@@ -337,6 +337,16 @@ final class Daemon {
                 depth: depth, interactiveOnly: interactiveOnly, store: store
             )
             var out = snapToDict(snap)
+
+            // Enumerate menu-bar keyboard shortcuts (Codex-parity):
+            // the model can prefer press_key over clicking menus when a
+            // shortcut exists. Cheap — bounded at 200 items.
+            let shortcuts = MenuShortcuts.collect(for: snap.app)
+            if !shortcuts.isEmpty {
+                out["menu_shortcuts"] = shortcuts.map {
+                    ["path": $0.path, "combo": $0.combo] as [String: Any?]
+                }
+            }
             if wantShot, let wid = snap.windowId {
                 let outPath = req.args.str("screenshot_path")
                     ?? "/tmp/alma-cu-state-\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
