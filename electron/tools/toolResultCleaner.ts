@@ -361,13 +361,41 @@ function cleanValue(
     }
     seen.add(value);
 
-    const entries = Object.entries(value as Record<string, unknown>).map(([key, nestedValue]) => [
-        key,
-        cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen),
-    ]);
+    const obj = value as Record<string, unknown>;
+
+    // MCP / AI-SDK content blocks carrying binary payloads: preserve the
+    // base64 field untouched. Truncating a base64 string mid-group yields
+    // an invalid payload that gets rejected by providers (Anthropic error:
+    // "content.N.image.source.base64: invalid base64 data"). The shape is
+    // identified by the `type` discriminator, not the `data` key name — so
+    // we can't just add `data` to BINARY_STRING_KEYS without over-matching
+    // regular tool outputs.
+    const typeVal = obj.type;
+    if (typeof typeVal === 'string' && BINARY_CONTENT_BLOCK_TYPES.has(typeVal)) {
+        const copy: Record<string, unknown> = {};
+        for (const [key, nested] of Object.entries(obj)) {
+            if (key === 'data' || key === 'blob') {
+                copy[key] = nested;
+            } else {
+                copy[key] = cleanValue(toolName, nested, profile, scale, [...path, key], seen);
+            }
+        }
+        return copy;
+    }
+
+    const entries = Object.entries(obj).map(([key, nestedValue]) => [key, cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen)]);
 
     return Object.fromEntries(entries);
 }
+
+// Both the MCP spec types and the AI SDK v6 tool-result-content types
+// we emit downstream. Keep in sync with mcp-client.ts and read.ts.
+const BINARY_CONTENT_BLOCK_TYPES = new Set([
+    'image', // MCP spec
+    'audio', // MCP spec
+    'image-data', // AI SDK v6
+    'file-data', // AI SDK v6
+]);
 
 export function getToolResultSafetyMode(toolName: string): ToolResultSafetyMode {
     const override = toolSafetyModeOverrides.get(toolName);

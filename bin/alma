@@ -4844,6 +4844,15 @@ stale across turns, so the screenshot is your visual anchor.
             return;
         }
 
+        if (subcmd === 'launch_app' || subcmd === 'launch') {
+            const bundle = args[2];
+            if (!bundle) { console.error('Usage: alma cu launch_app <bundle> [--activates]'); process.exit(1); }
+            const body = { bundle, activates: hasFlag('activates') };
+            const data = await api('POST', '/api/computer-use/launch_app', body);
+            console.log(`${data.app.name || bundle} pid=${data.app.pid}${data.activates ? ' (foreground)' : ' (background)'}`);
+            return;
+        }
+
         if (subcmd === 'list_apps') {
             const body = {};
             const d = flag('days'); if (d) body.days = parseInt(d, 10);

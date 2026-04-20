@@ -315,6 +315,25 @@ const server = new McpServer(
 );
 
 server.registerTool(
+    'launch_app',
+    {
+        description:
+            'Launch an app by bundle id WITHOUT bringing it to the foreground. ' +
+            "The user's frontmost app stays put; the launched app opens in the background so Alma can drive it. " +
+            'If the app is already running, this is a no-op. ' +
+            '`get_app_state` auto-launches too, so you usually do not need to call this explicitly.',
+        inputSchema: {
+            bundle: z.string().describe('Bundle id, e.g. com.netease.163music.'),
+            activates: z.boolean().optional().describe('Force foreground activation. Default false.'),
+        },
+    },
+    async (args, _extra) => {
+        const res = await daemon.call('launch_app', { bundle: args.bundle, activates: args.activates ?? false });
+        return { content: [textBlock(JSON.stringify(res, null, 2))] };
+    }
+);
+
+server.registerTool(
     'list_apps',
     {
         description: 'List running apps plus any used in the last N days (default 14), with usage frequency. ' + 'Use this when picking which app to drive.',
@@ -341,12 +360,16 @@ server.registerTool(
             'Snapshot the target app: returns the AX tree + a window screenshot. ' +
             'Call this at the start of every turn before acting. On apps with no AX ' +
             'tree (Qt / custom-drawn) the elements list is empty but the screenshot is ' +
-            'still captured so you can click by pixel.',
+            'still captured so you can click by pixel. ' +
+            'AUTO-LAUNCH: if `bundle` is given and the app is not running, it is ' +
+            "launched in the BACKGROUND — the user's frontmost app stays put. " +
+            'Pass `auto_launch: false` to disable.',
         inputSchema: {
             ...targetShape,
             depth: z.number().int().min(0).max(20).optional().describe('AX tree depth. Default 6.'),
             interactive_only: z.boolean().optional().describe('Limit to interactive elements. Default true.'),
             screenshot_max_width: z.number().int().positive().optional().describe('Downsample width for the screenshot (default 1280).'),
+            auto_launch: z.boolean().optional().describe('Auto-launch the app in the background if not running. Default true.'),
         },
     },
     async (args, _extra) => {
@@ -360,6 +383,7 @@ server.registerTool(
                 interactive_only: args.interactive_only ?? true,
                 include_screenshot: true,
                 screenshot_max_width: args.screenshot_max_width ?? 1280,
+                auto_launch: args.auto_launch ?? true,
             },
             30_000
         )) as {

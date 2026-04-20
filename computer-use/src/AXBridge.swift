@@ -64,6 +64,31 @@ enum AXBridge {
         throw CUError.appNotFound(bundle ?? "pid=\(pid ?? 0)")
     }
 
+    /// Launch `bundle` without bringing it to the foreground — the critical
+    /// difference from `open -b <bundle>` (which defaults to activates=true).
+    /// Codex's computer-use does the same via
+    /// `openApplicationAtURL:configuration:` with `setActivates:NO` and
+    /// `setAddsToRecentItems:NO`; we match that so the user's frontmost
+    /// app and current Space are undisturbed while Alma drives the target
+    /// in the background.
+    ///
+    /// If the app is already running, this is a no-op that returns the
+    /// existing instance (including cases where the app would otherwise
+    /// be brought forward).
+    static func launchApp(bundle: String, activates: Bool = false) async throws -> NSRunningApplication {
+        if let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first {
+            return existing
+        }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
+            throw CUError.appNotFound(bundle)
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = activates
+        config.addsToRecentItems = false
+        config.hides = false // don't hide it — we need to screenshot the window
+        return try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+    }
+
     struct WindowInfo {
         let element: AXUIElement
         let id: CGWindowID

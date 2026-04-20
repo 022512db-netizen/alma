@@ -2518,6 +2518,9 @@ export class APIServer {
         this.app.post('/api/computer-use/grant', (_req, res) => cuSend(res, () => computerUseManager.grant()));
         this.app.get('/api/computer-use/apps', (_req, res) => cuSend(res, () => computerUseManager.apps()));
         this.app.post('/api/computer-use/list_apps', (req, res) => cuSend(res, () => computerUseManager.listApps(req.body || {})));
+        this.app.post('/api/computer-use/launch_app', (req, res) =>
+            cuSend(res, () => computerUseManager.launchApp(req.body?.bundle, req.body?.activates === true))
+        );
         this.app.post('/api/computer-use/windows', (req, res) => cuSend(res, () => computerUseManager.windows(req.body || {})));
         this.app.post('/api/computer-use/snap', (req, res) => cuSend(res, () => computerUseManager.snap(req.body || {})));
         this.app.post('/api/computer-use/get_app_state', (req, res) => cuSend(res, () => computerUseManager.getAppState(req.body || {})));

@@ -106,6 +106,7 @@ type Cmd =
     | 'grant'
     | 'apps'
     | 'list_apps'
+    | 'launch_app'
     | 'windows'
     | 'snap'
     | 'get_app_state'
@@ -199,6 +200,14 @@ class ComputerUseManager {
     async apps(): Promise<{ apps: Array<{ bundle: string | null; name: string; pid: number; active: boolean }> }> {
         return this.call('apps') as Promise<{
             apps: Array<{ bundle: string | null; name: string; pid: number; active: boolean }>;
+        }>;
+    }
+
+    async launchApp(bundle: string, activates = false) {
+        return this.call('launch_app', { bundle, activates }) as Promise<{
+            launched: boolean;
+            activates: boolean;
+            app: { bundle: string | null; name: string | null; pid: number };
         }>;
     }
 

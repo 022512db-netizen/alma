@@ -46,12 +46,27 @@ automation pipelines). Same verbs, same semantics, but output is text
 only — to see the screen after an action you have to call
 `get_app_state` separately and `Read` the resulting JPG path.
 
+## Opening apps — DO NOT use `open -b`
+
+`open -b <bundle>` activates the app by default, which steals focus from
+whatever the user is doing. **Never use it.** Instead:
+
+- `get_app_state` **auto-launches** the target app in the background if it
+  is not running. This is the default — just call it.
+- For explicit control, use `launch_app` / `alma cu launch_app <bundle>` —
+  it wraps `NSWorkspace.openApplication` with `activates: false` (matches
+  Codex's behaviour).
+
+The goal: the user's frontmost app and current Space are never disturbed,
+even when Alma is launching an app from cold.
+
 ## Core workflow
 
 Always start each turn with **`get_app_state`**. It returns the AX tree
 AND a window screenshot in one round trip — refs for AX-reachable
 elements, plus a visual anchor for pixel coordinates when AX is
-incomplete.
+incomplete. If the target isn't running, it will be launched in the
+background automatically.
 
 Via MCP (image returns inline):
 
@@ -90,6 +105,7 @@ permission. Errors surface as structured codes
 
 | Verb                          | MCP name                                | Bash form                                                     | Notes                                                          |
 |-------------------------------|-----------------------------------------|---------------------------------------------------------------|----------------------------------------------------------------|
+| Launch app (background)       | `computer-use__launch_app`              | `alma cu launch_app <bundle>`                                  | No foreground activation; no-op if already running             |
 | List apps w/ recency          | `computer-use__list_apps`               | `alma cu list_apps [--days=14]`                                | Running + recently-used with usage frequency                   |
 | Snapshot (tree + screenshot)  | `computer-use__get_app_state`           | `alma cu get_app_state <bundle\|pid>`                          | Call once per turn before acting                               |
 | Click by ref or pixel         | `computer-use__click`                   | `alma cu click <ref>` / `alma cu click --pixel <x> <y>`         | MCP auto-returns post-action screenshot                        |

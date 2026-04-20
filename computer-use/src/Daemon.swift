@@ -256,12 +256,41 @@ final class Daemon {
             )
             return snapToDict(snap)
 
+        case "launch_app":
+            // Launch an app without bringing it to the foreground — matches
+            // Codex's behaviour. If already running, returns the existing
+            // instance. By default, the user's frontmost app is preserved.
+            let bundle = try requireStr(req, "bundle")
+            let activates = req.args.bool("activates") ?? false
+            let app = try runAsync {
+                try await AXBridge.launchApp(bundle: bundle, activates: activates)
+            }
+            // Give the app a brief moment to register an AX tree before we
+            // return, so the next get_app_state call doesn't race.
+            Thread.sleep(forTimeInterval: 0.2)
+            return [
+                "launched": true,
+                "activates": activates,
+                "app": [
+                    "bundle": app.bundleIdentifier as Any?,
+                    "name": app.localizedName as Any?,
+                    "pid": Int(app.processIdentifier),
+                ] as [String: Any?],
+            ]
+
         case "get_app_state":
             // Codex-compatible combo: AX snapshot + window screenshot in one
             // round trip. This is what agents should call at the start of
             // every turn. On apps with no AX tree (Qt / custom-drawn) the
             // elements list is empty but the screenshot is still captured so
             // the model can pick coordinates.
+            //
+            // Auto-launch: if `bundle` is given and the app isn't running,
+            // launch it in the BACKGROUND (activates=false). This mirrors
+            // Codex's "Start an app use session if needed" behaviour and is
+            // the key reason Alma previously foregrounded apps — the skill
+            // had no launch path, so models resorted to `open -b` which
+            // activates by default.
             let bundle = req.args.str("bundle")
             let pid = req.args.int("pid").map { pid_t($0) }
             let windowId = req.args.int("window_id").map { CGWindowID($0) }
@@ -269,6 +298,31 @@ final class Daemon {
             let interactiveOnly = req.args.bool("interactive_only") ?? true
             let maxW = req.args.int("screenshot_max_width") ?? 1600
             let wantShot = req.args.bool("include_screenshot") ?? true
+            let autoLaunch = req.args.bool("auto_launch") ?? true
+
+            if autoLaunch, let b = bundle, pid == nil,
+               NSRunningApplication.runningApplications(withBundleIdentifier: b).isEmpty,
+               NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == b }) == nil
+            {
+                // Launch in background, then poll until the app is ready —
+                // heavy Electron/Qt apps (网易云音乐, Spotify, Discord) can
+                // take 2–4 seconds to register a window. Cap at 8s so a
+                // broken app doesn't hang the daemon forever.
+                if let launched = try? runAsync({ try await AXBridge.launchApp(bundle: b, activates: false) }) {
+                    let deadline = Date().addingTimeInterval(8.0)
+                    while Date() < deadline {
+                        // Prefer a real AX window. If the app publishes no
+                        // AX tree (Qt), fall back to CGWindowList.
+                        if let wins = try? AXBridge.windows(of: launched), !wins.isEmpty {
+                            break
+                        }
+                        if WindowList.topWindow(for: launched.processIdentifier) != nil {
+                            break
+                        }
+                        Thread.sleep(forTimeInterval: 0.15)
+                    }
+                }
+            }
 
             let snap = try AXBridge.snapshot(
                 bundle: bundle, pid: pid, windowId: windowId,
