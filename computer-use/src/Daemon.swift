@@ -35,6 +35,14 @@ final class Daemon {
     private var lastMapping: [pid_t: ScreenshotMapping] = [:]
     private let mappingLock = NSLock()
 
+    /// Fallback-indexing (P8): when AX tree is empty, get_app_state runs
+    /// Vision OCR on the screenshot and registers each text region as a
+    /// `v*` visual-ref. Clicks can target these refs the same way they
+    /// target AX `e*` refs — the click handler resolves the bounds and
+    /// converts the centre to screen points.
+    private var visualRefs: [pid_t: [String: CGRect]] = [:]
+    private let visualLock = NSLock()
+
     init(socketPath: String, idleTimeoutSec: TimeInterval = 600) {
         self.socketPath = socketPath
         self.idleTimeoutSec = idleTimeoutSec
@@ -386,6 +394,34 @@ final class Daemon {
                         )
                         mappingLock.unlock()
                     }
+                    // Fallback visual indexing: if the AX tree is empty /
+                    // useless, run OCR and expose each text region as a
+                    // `v*` ref the model can click by. Only triggered when
+                    // AX yielded 0 or 1 (just the window shell) elements,
+                    // to avoid double-paying cost on rich AX apps.
+                    if snap.elements.count <= 1 {
+                        let regions = VisualIndex.index(imagePath: shot.path, maxResults: 80)
+                        if !regions.isEmpty {
+                            visualLock.lock()
+                            var bounds: [String: CGRect] = [:]
+                            for r in regions { bounds[r.ref] = r.bounds }
+                            visualRefs[snap.app.processIdentifier] = bounds
+                            visualLock.unlock()
+                            out["visual_refs"] = regions.map { r in
+                                [
+                                    "ref": r.ref,
+                                    "text": r.text,
+                                    "bounds": [
+                                        "x": Double(r.bounds.origin.x),
+                                        "y": Double(r.bounds.origin.y),
+                                        "w": Double(r.bounds.size.width),
+                                        "h": Double(r.bounds.size.height),
+                                    ] as [String: Any?],
+                                    "confidence": Double(r.confidence),
+                                ] as [String: Any?]
+                            }
+                        }
+                    }
                 } catch {
                     // Screenshot failure shouldn't break the whole call —
                     // surface it alongside the tree so the agent can decide.
@@ -420,6 +456,33 @@ final class Daemon {
                 ]
             }
             let ref = try requireStr(req, "ref")
+            // Visual refs (v*) resolve to screenshot-pixel bounds from the
+            // last get_app_state. Route through clickAtPoint so the focus
+            // stealth + coord translation apply consistently.
+            if ref.hasPrefix("v") {
+                guard let p = req.args.int("pid").map({ pid_t($0) }) else {
+                    throw CUError.invalidArg("visual refs (v*) require pid")
+                }
+                visualLock.lock()
+                let bounds = visualRefs[p]?[ref]
+                visualLock.unlock()
+                guard let b = bounds else {
+                    throw CUError.elementNotFound(ref)
+                }
+                guard let translated = translateScreenshotCoord(pid: p, x: Double(b.midX), y: Double(b.midY)) else {
+                    throw CUError.internalError("no screenshot mapping for pid \(p); run get_app_state first")
+                }
+                try AXBridge.clickAtPoint(
+                    at: CGPoint(x: translated.0, y: translated.1), pid: p,
+                    button: button, clickCount: clickCount, showCursor: show
+                )
+                return [
+                    "clicked": ref,
+                    "clicked_at": ["x": translated.0, "y": translated.1],
+                    "button": button.rawValue,
+                    "clicks": clickCount,
+                ]
+            }
             try AXBridge.click(
                 ref: ref, store: store, strategy: strategy,
                 button: button, clickCount: clickCount, showCursor: show
