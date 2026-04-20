@@ -320,23 +320,15 @@ final class Daemon {
                NSRunningApplication.runningApplications(withBundleIdentifier: b).isEmpty,
                NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == b }) == nil
             {
-                // Launch in background, then poll until the app is ready —
-                // heavy Electron/Qt apps (网易云音乐, Spotify, Discord) can
-                // take 2–4 seconds to register a window. Cap at 8s so a
-                // broken app doesn't hang the daemon forever.
+                // Launch in background, then wait in two phases:
+                //   (1) window exists — fast path (Qt apps are ready here)
+                //   (2) content stable — two consecutive screenshots hash
+                //       equal OR AX element count plateaus. Needed for
+                //       CEF/Electron apps (NetEase, Spotify, Discord)
+                //       whose renderer paints shimmer placeholders for
+                //       1-3s after the window appears.
                 if let launched = try? runAsync({ try await AXBridge.launchApp(bundle: b, activates: false) }) {
-                    let deadline = Date().addingTimeInterval(8.0)
-                    while Date() < deadline {
-                        // Prefer a real AX window. If the app publishes no
-                        // AX tree (Qt), fall back to CGWindowList.
-                        if let wins = try? AXBridge.windows(of: launched), !wins.isEmpty {
-                            break
-                        }
-                        if WindowList.topWindow(for: launched.processIdentifier) != nil {
-                            break
-                        }
-                        Thread.sleep(forTimeInterval: 0.15)
-                    }
+                    waitUntilReady(app: launched, timeout: 10.0)
                 }
             }
 
@@ -553,6 +545,97 @@ final class Daemon {
         default:
             throw CUError.invalidArg("unknown cmd: \(req.cmd)")
         }
+    }
+
+    /// Wait for the target app's UI to stabilise after launch. Two-phase:
+    ///   Phase A — wait for any usable window (AX or CGWindowList), up to 3s.
+    ///   Phase B — wait for the AX element count OR screenshot pixel hash
+    ///             to be equal across two consecutive samples, up to the
+    ///             remaining budget. Samples every 350ms.
+    /// Returns immediately when both phases pass or the timeout elapses.
+    private func waitUntilReady(app: NSRunningApplication, timeout: TimeInterval) {
+        let start = Date()
+        let pid = app.processIdentifier
+
+        // Phase A: any window
+        while Date().timeIntervalSince(start) < min(3.0, timeout) {
+            if let wins = try? AXBridge.windows(of: app), !wins.isEmpty { break }
+            if WindowList.topWindow(for: pid) != nil { break }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+
+        // Phase B: content stable (two consecutive equal signatures)
+        var lastSig: UInt64 = 0
+        var matchCount = 0
+        while Date().timeIntervalSince(start) < timeout {
+            let sig = signature(for: app)
+            if sig != 0, sig == lastSig {
+                matchCount += 1
+                if matchCount >= 1 {
+                    // Two consecutive equal → stable enough.
+                    return
+                }
+            } else {
+                matchCount = 0
+            }
+            lastSig = sig
+            Thread.sleep(forTimeInterval: 0.35)
+        }
+    }
+
+    /// Cheap scalar signature of the app's current UI state: combines AX
+    /// element count with a quick CGImage pixel digest. Identical values
+    /// across samples mean "content is no longer changing".
+    private func signature(for app: NSRunningApplication) -> UInt64 {
+        var elementCount: UInt64 = 0
+        if let wins = try? AXBridge.windows(of: app), let first = wins.first {
+            elementCount = UInt64(axSubtreeCount(first.element, cap: 200))
+        }
+        var pixelHash: UInt64 = 0
+        if let wid = WindowList.topWindow(for: app.processIdentifier)?.id {
+            pixelHash = UInt64(cheapWindowPixelHash(windowId: wid))
+        }
+        return (elementCount << 32) ^ pixelHash
+    }
+
+    /// Walk `el` and return a count of its descendants, bounded by `cap`
+    /// so a deep tree doesn't cost more than a few ms per sample.
+    private func axSubtreeCount(_ el: AXUIElement, cap: Int) -> Int {
+        var stack: [AXUIElement] = [el]
+        var count = 0
+        while let next = stack.popLast() {
+            count += 1
+            if count >= cap { break }
+            var raw: CFTypeRef?
+            let err = AXUIElementCopyAttributeValue(next, kAXChildrenAttribute as CFString, &raw)
+            if err == .success, let kids = raw as? [AXUIElement] {
+                stack.append(contentsOf: kids)
+            }
+        }
+        return count
+    }
+
+    /// A very cheap pixel hash of the given window — sample ~64 pixels
+    /// across the captured CGImage. Good enough to spot "still loading"
+    /// shimmer vs "content painted".
+    private func cheapWindowPixelHash(windowId: CGWindowID) -> UInt32 {
+        let opts: CGWindowListOption = [.optionIncludingWindow]
+        guard let img = CGWindowListCreateImage(
+            .null, opts, windowId,
+            [.boundsIgnoreFraming, .nominalResolution]
+        ) else { return 0 }
+        guard let data = img.dataProvider?.data as Data? else { return 0 }
+        var h: UInt32 = 0xDEAD_BEEF
+        let count = data.count
+        let step = max(1, count / 64)
+        data.withUnsafeBytes { buf in
+            var i = 0
+            while i < count {
+                h = (h &* 16777619) ^ UInt32(buf[i])
+                i += step
+            }
+        }
+        return h
     }
 
     /// Translate a screenshot-pixel coordinate into a screen-point
