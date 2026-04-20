@@ -332,10 +332,26 @@ final class Daemon {
                 }
             }
 
-            let snap = try AXBridge.snapshot(
+            var snap = try AXBridge.snapshot(
                 bundle: bundle, pid: pid, windowId: windowId,
                 depth: depth, interactiveOnly: interactiveOnly, store: store
             )
+            // Cross-Space + minimized handling: ScreenCaptureKit captures
+            // any windowID regardless of Mission Control Space, but a
+            // minimized window draws nothing. If the target is minimized,
+            // un-hide it silently (no activation) so subsequent screenshots
+            // and clicks actually land.
+            if wantShot, let wins = try? AXBridge.windows(of: snap.app),
+               let targetWin = wins.first(where: { $0.id == snap.windowId })
+            {
+                if AXBridge.unminimizeIfNeeded(targetWin.element) {
+                    // Re-snapshot so bounds reflect the restored window.
+                    snap = (try? AXBridge.snapshot(
+                        bundle: bundle, pid: pid, windowId: windowId,
+                        depth: depth, interactiveOnly: interactiveOnly, store: store
+                    )) ?? snap
+                }
+            }
             var out = snapToDict(snap)
 
             // Enumerate menu-bar keyboard shortcuts (Codex-parity):

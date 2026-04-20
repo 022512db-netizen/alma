@@ -64,6 +64,23 @@ enum AXBridge {
         throw CUError.appNotFound(bundle ?? "pid=\(pid ?? 0)")
     }
 
+    /// Restore a minimized window so ScreenCaptureKit can capture it.
+    /// A minimized window draws nothing, so screenshots fail with an
+    /// SCStream error. Setting `kAXMinimizedAttribute = false` un-hides
+    /// the window WITHOUT activating its app — the window reappears in
+    /// its prior position but does not come to front. Returns true if a
+    /// restoration was performed, false otherwise (already visible).
+    static func unminimizeIfNeeded(_ window: AXUIElement) -> Bool {
+        var raw: CFTypeRef?
+        let err = AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &raw)
+        guard err == .success, let minimized = raw as? Bool, minimized else { return false }
+        _ = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        // Give the window server a beat to redraw it so the next screenshot
+        // catches content rather than a half-drawn frame.
+        Thread.sleep(forTimeInterval: 0.2)
+        return true
+    }
+
     /// Launch `bundle` without bringing it to the foreground — the critical
     /// difference from `open -b <bundle>` (which defaults to activates=true).
     /// Codex's computer-use does the same via
