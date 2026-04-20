@@ -825,6 +825,22 @@ export const ToolOutput = ({ className, output, errorText, defaultCollapsed = fa
     const diffContents = useMemo(() => extractDiffContents(output), [output]);
     const hasDiffContent = diffContents.length > 0;
 
+    // Detect image output from Alma's Read / Screenshot tools so we can
+    // render a thumbnail instead of dumping the base64 string as JSON.
+    // Matches the shape returned by electron/tools/read.ts (image files)
+    // and electron/tools/screenshot.ts.
+    const imagePayload = useMemo(() => {
+        if (!isPlainObject(output)) return null;
+        const b64 = (output.image_base64 ?? output.thumbBase64) as unknown;
+        const mime = (output.mime_type as unknown) ?? (output.mediaType as unknown) ?? (output.mimeType as unknown) ?? 'image/jpeg';
+        if (typeof b64 !== 'string' || b64.length < 16) return null;
+        if (typeof mime !== 'string') return null;
+        const width = typeof output.width === 'number' ? output.width : undefined;
+        const height = typeof output.height === 'number' ? output.height : undefined;
+        const caption = typeof output.content === 'string' ? output.content : undefined;
+        return { base64: b64, mime, width, height, caption };
+    }, [output]);
+
     // Only compute formatted output when tool has been opened (lazy)
     const formattedOutput = useMemo(() => {
         if (!hasOutput) return '';
@@ -888,6 +904,25 @@ export const ToolOutput = ({ className, output, errorText, defaultCollapsed = fa
                         <EditToolDiff oldString={diff.oldText || ''} newString={diff.newText} filePath={diff.path} />
                     </div>
                 ))}
+            </div>
+        );
+    }
+
+    // Image output (Read on an image file, Screenshot, etc.) — render the
+    // image inline instead of showing the raw JSON + base64 string.
+    if (imagePayload && hasBeenOpened && !errorText) {
+        return (
+            <div className={cn('space-y-2 p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <div className="space-y-2 rounded-md border border-muted bg-muted/40 p-3">
+                    <img
+                        src={`data:${imagePayload.mime};base64,${imagePayload.base64}`}
+                        alt={imagePayload.caption || 'Image result'}
+                        className="max-h-[60vh] w-full rounded border border-border/60 object-contain"
+                        loading="lazy"
+                    />
+                    {imagePayload.caption && <p className="text-xs text-muted-foreground">{imagePayload.caption}</p>}
+                </div>
             </div>
         );
     }
