@@ -63,7 +63,7 @@ enum EventDispatch {
         pid: pid_t? = nil,
         modifiers: CGEventFlags = []
     ) throws {
-        try withFocusPreserved {
+        try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
             }
@@ -113,7 +113,7 @@ enum EventDispatch {
         pages: Int = 1,
         pid: pid_t? = nil
     ) throws {
-        try withFocusPreserved {
+        try withFocusPreserved(activating: pid) {
             let (dy, dx) = scrollDeltas(direction: direction, pages: max(1, pages))
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
@@ -159,7 +159,7 @@ enum EventDispatch {
         pid: pid_t? = nil,
         steps: Int = 12
     ) throws {
-        try withFocusPreserved {
+        try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
             }
@@ -200,7 +200,7 @@ enum EventDispatch {
     /// shift, opt|option|alt.
     static func pressKey(_ combo: String, pid: pid_t? = nil) throws {
         let parsed = try KeyParser.parse(combo)
-        try withFocusPreserved {
+        try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
             }
@@ -223,7 +223,7 @@ enum EventDispatch {
     /// CGEvent keyboard events with `keyboardSetUnicodeString`. This bypasses
     /// the physical layout, so non-US layouts and emoji all work.
     static func typeText(_ text: String, pid: pid_t? = nil) throws {
-        try withFocusPreserved {
+        try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
             }
@@ -253,16 +253,44 @@ enum EventDispatch {
         }
     }
 
-    // MARK: - Focus-steal suppression
+    // MARK: - Focus-steal suppression + transient activation
+    //
+    // CEF / Electron apps (网易云音乐, Slack, Discord, VS Code, ...) route
+    // CGEvents through their renderer's own event loop, which silently
+    // drops events whose target window is not key. `CGEventPostToPid`
+    // alone isn't enough — the app checks its active state first.
+    //
+    // Codex's helper solves this with a private Swift class
+    // `SyntheticAppFocusEnforcer`; ours does the simpler equivalent:
+    // briefly activate the target app just before dispatching, then
+    // immediately restore the user's frontmost. The flash is ~150ms —
+    // short enough that the user perceives a "flicker" at worst, not a
+    // context switch. For apps that don't gate on focus (Finder, Notes,
+    // most Cocoa native apps) the activation is a no-op.
 
-    /// Run `body`, then if the frontmost application changed during the call,
-    /// re-activate the original. Kept narrow: we save/restore exactly
-    /// `frontmostApplication`, not the full z-order. For most CGEvent clicks on
-    /// background windows this is sufficient.
-    private static func withFocusPreserved<T>(_ body: () throws -> T) throws -> T {
+    /// Run `body`, optionally activating `targetPid` first so events
+    /// actually reach the app, then restoring the original frontmost app.
+    private static func withFocusPreserved<T>(activating targetPid: pid_t? = nil, _ body: () throws -> T) throws -> T {
         let originalFront = NSWorkspace.shared.frontmostApplication
+
+        // If asked to activate a background target, do it before the click.
+        var activated = false
+        if let pid = targetPid, pid > 0,
+           originalFront?.processIdentifier != pid,
+           let target = NSRunningApplication(processIdentifier: pid),
+           !target.isTerminated
+        {
+            target.activate(options: [])
+            // Give the window server a moment to deliver the activation
+            // and for the app's runloop to mark the window as key.
+            usleep(150_000)
+            activated = true
+        }
+
         let result = try body()
-        // Yield so NSWorkspace sees any pending activation notifications.
+
+        // After the event, restore the user's frontmost app if we
+        // perturbed it OR if a side-effect activation happened.
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         if let orig = originalFront,
            let current = NSWorkspace.shared.frontmostApplication,
@@ -271,6 +299,7 @@ enum EventDispatch {
         {
             orig.activate(options: [])
         }
+        _ = activated
         return result
     }
 
