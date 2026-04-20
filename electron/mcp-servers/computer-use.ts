@@ -412,8 +412,12 @@ server.registerTool(
 
 const clickInput = {
     ref: z.string().optional().describe('Element ref from get_app_state (e.g. "e7"). Either ref or {x, y} is required.'),
-    x: z.number().optional().describe('Absolute screen x (points). Required when ref is omitted.'),
-    y: z.number().optional().describe('Absolute screen y (points). Required when ref is omitted.'),
+    x: z.number().optional().describe('X coordinate (screenshot pixel by default; see coord_space).'),
+    y: z.number().optional().describe('Y coordinate (screenshot pixel by default; see coord_space).'),
+    coord_space: z
+        .enum(['screenshot', 'screen'])
+        .optional()
+        .describe('"screenshot" (default) — coords are pixels in the last get_app_state screenshot. "screen" — raw screen points.'),
     button: z.enum(['left', 'right', 'middle']).optional().describe('Mouse button. Default left.'),
     click_count: z.number().int().min(1).max(3).optional().describe('1=single, 2=double, 3=triple. Default 1.'),
     strategy: z.enum(['auto', 'physical', 'ax']).optional().describe('auto (default) prefers CGEvent if bounds known.'),
@@ -439,6 +443,7 @@ server.registerTool(
         else if (args.x !== undefined && args.y !== undefined) {
             payload.x = args.x;
             payload.y = args.y;
+            payload.coord_space = args.coord_space ?? 'screenshot';
             if (args.pid !== undefined) payload.pid = args.pid;
         } else {
             throw new Error('click requires either `ref` or both `x` and `y`');
@@ -454,8 +459,9 @@ server.registerTool(
         description: 'Right-click / open context menu on an element or at a pixel. Returns a post-action screenshot.',
         inputSchema: {
             ref: z.string().optional(),
-            x: z.number().optional(),
-            y: z.number().optional(),
+            x: z.number().optional().describe('X coordinate (screenshot pixel by default).'),
+            y: z.number().optional().describe('Y coordinate (screenshot pixel by default).'),
+            coord_space: z.enum(['screenshot', 'screen']).optional(),
             ...targetShape,
         },
     },
@@ -465,6 +471,7 @@ server.registerTool(
         else if (args.x !== undefined && args.y !== undefined) {
             payload.x = args.x;
             payload.y = args.y;
+            payload.coord_space = args.coord_space ?? 'screenshot';
             if (args.pid !== undefined) payload.pid = args.pid;
         } else {
             throw new Error('perform_secondary_action requires either `ref` or both `x` and `y`');
@@ -477,12 +484,14 @@ server.registerTool(
 server.registerTool(
     'drag',
     {
-        description: 'Mouse drag from one screen point to another. Returns a post-action screenshot.',
+        description:
+            'Mouse drag from one point to another. Coordinates default to screenshot pixels; pass coord_space="screen" for raw points. Returns a post-action screenshot.',
         inputSchema: {
             start_x: z.number(),
             start_y: z.number(),
             end_x: z.number(),
             end_y: z.number(),
+            coord_space: z.enum(['screenshot', 'screen']).optional(),
             button: z.enum(['left', 'right', 'middle']).optional(),
             ...targetShape,
         },
@@ -493,6 +502,7 @@ server.registerTool(
             start_y: args.start_y,
             end_x: args.end_x,
             end_y: args.end_y,
+            coord_space: args.coord_space ?? 'screenshot',
             button: args.button ?? 'left',
             pid: args.pid,
             show_cursor: true,

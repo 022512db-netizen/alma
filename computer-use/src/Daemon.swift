@@ -19,6 +19,22 @@ final class Daemon {
     private var lastActivity: Date = Date()
     private var idleTimer: DispatchSourceTimer?
 
+    /// Records the window bounds (in points) and screenshot dimensions (in
+    /// pixels) for the last screenshot taken of each target app. Used to
+    /// translate coord_space="screenshot" click coordinates to the screen
+    /// points CGEvent expects. Keyed by pid.
+    ///
+    /// Codex's equivalent is `cursorPositionInScaledCoordinates` /
+    /// `pointPixelScale` — the helper does the translation so the model
+    /// can stop worrying about Retina factors or sips downsampling.
+    private struct ScreenshotMapping {
+        let windowOrigin: CGPoint   // screen points
+        let windowSize: CGSize       // screen points
+        let imageSize: CGSize         // screenshot pixels
+    }
+    private var lastMapping: [pid_t: ScreenshotMapping] = [:]
+    private let mappingLock = NSLock()
+
     init(socketPath: String, idleTimeoutSec: TimeInterval = 600) {
         self.socketPath = socketPath
         self.idleTimeoutSec = idleTimeoutSec
@@ -341,6 +357,17 @@ final class Daemon {
                         "width": shot.width,
                         "height": shot.height,
                     ] as [String: Any?]
+                    // Record the window-point / image-pixel mapping so
+                    // subsequent actions can accept coord_space="screenshot".
+                    if let bounds = snap.windowBounds {
+                        mappingLock.lock()
+                        lastMapping[snap.app.processIdentifier] = ScreenshotMapping(
+                            windowOrigin: bounds.origin,
+                            windowSize: bounds.size,
+                            imageSize: CGSize(width: shot.width, height: shot.height)
+                        )
+                        mappingLock.unlock()
+                    }
                 } catch {
                     // Screenshot failure shouldn't break the whole call —
                     // surface it alongside the tree so the agent can decide.
@@ -358,13 +385,21 @@ final class Daemon {
             let clickCount = req.args.int("click_count") ?? 1
             let show = req.args.bool("show_cursor") ?? true
             let strategy = AXBridge.ClickStrategy(rawValue: req.args.str("strategy") ?? "auto") ?? .auto
-            if let x = req.args.double("x"), let y = req.args.double("y") {
+            if req.args.double("x") != nil {
                 let pid = req.args.int("pid").map { pid_t($0) }
+                guard let p = resolvePoint(req, pid: pid) else {
+                    throw CUError.invalidArg("click --pixel requires both x and y")
+                }
                 try AXBridge.clickAtPoint(
-                    at: CGPoint(x: x, y: y), pid: pid,
+                    at: p, pid: pid,
                     button: button, clickCount: clickCount, showCursor: show
                 )
-                return ["clicked_at": ["x": x, "y": y], "button": button.rawValue, "clicks": clickCount]
+                return [
+                    "clicked_at": ["x": p.x, "y": p.y],
+                    "button": button.rawValue,
+                    "clicks": clickCount,
+                    "coord_space": req.args.str("coord_space") ?? "screenshot",
+                ]
             }
             let ref = try requireStr(req, "ref")
             try AXBridge.click(
@@ -412,13 +447,16 @@ final class Daemon {
         case "perform_secondary_action":
             // Codex: right-click / AXShowMenu. Accepts either a ref or a point.
             let show = req.args.bool("show_cursor") ?? true
-            if let x = req.args.double("x"), let y = req.args.double("y") {
+            if req.args.double("x") != nil {
                 let pid = req.args.int("pid").map { pid_t($0) }
+                guard let p = resolvePoint(req, pid: pid) else {
+                    throw CUError.invalidArg("perform_secondary_action --pixel requires both x and y")
+                }
                 try AXBridge.clickAtPoint(
-                    at: CGPoint(x: x, y: y), pid: pid,
+                    at: p, pid: pid,
                     button: .right, clickCount: 1, showCursor: show
                 )
-                return ["opened_menu_at": ["x": x, "y": y]]
+                return ["opened_menu_at": ["x": p.x, "y": p.y]]
             }
             let ref = try requireStr(req, "ref")
             try AXBridge.performSecondaryAction(ref: ref, store: store, showCursor: show)
@@ -432,14 +470,31 @@ final class Daemon {
             let pid = req.args.int("pid").map { pid_t($0) }
             let button = EventDispatch.MouseButton(rawValue: req.args.str("button") ?? "left") ?? .left
             let show = req.args.bool("show_cursor") ?? true
+            // Apply coord_space translation to BOTH endpoints consistently.
+            let space = req.args.str("coord_space")
+            let fromP: CGPoint = {
+                if space == "screen" { return CGPoint(x: fx, y: fy) }
+                if let p = pid, let t = translateScreenshotCoord(pid: p, x: fx, y: fy) {
+                    return CGPoint(x: t.0, y: t.1)
+                }
+                return CGPoint(x: fx, y: fy)
+            }()
+            let toP: CGPoint = {
+                if space == "screen" { return CGPoint(x: tx, y: ty) }
+                if let p = pid, let t = translateScreenshotCoord(pid: p, x: tx, y: ty) {
+                    return CGPoint(x: t.0, y: t.1)
+                }
+                return CGPoint(x: tx, y: ty)
+            }()
             try AXBridge.drag(
-                from: CGPoint(x: fx, y: fy), to: CGPoint(x: tx, y: ty),
+                from: fromP, to: toP,
                 pid: pid, button: button, showCursor: show
             )
             return ["dragged": [
-                "from": ["x": fx, "y": fy],
-                "to": ["x": tx, "y": ty],
+                "from": ["x": fromP.x, "y": fromP.y],
+                "to": ["x": toP.x, "y": toP.y],
                 "button": button.rawValue,
+                "coord_space": space ?? "screenshot",
             ]]
 
         case "set_value":
@@ -498,6 +553,37 @@ final class Daemon {
         default:
             throw CUError.invalidArg("unknown cmd: \(req.cmd)")
         }
+    }
+
+    /// Translate a screenshot-pixel coordinate into a screen-point
+    /// coordinate using the last recorded screenshot mapping for `pid`.
+    /// Returns nil when no mapping is known.
+    private func translateScreenshotCoord(pid: pid_t, x: Double, y: Double) -> (Double, Double)? {
+        mappingLock.lock(); defer { mappingLock.unlock() }
+        guard let m = lastMapping[pid] else { return nil }
+        let sx = m.windowOrigin.x + CGFloat(x) * (m.windowSize.width / m.imageSize.width)
+        let sy = m.windowOrigin.y + CGFloat(y) * (m.windowSize.height / m.imageSize.height)
+        return (Double(sx), Double(sy))
+    }
+
+    /// Resolve `x`/`y` from a request, honouring `coord_space`:
+    ///   "screenshot" (default when last mapping exists) — input is in
+    ///     screenshot pixels; we map to screen points.
+    ///   "screen" — input is already in screen points.
+    private func resolvePoint(_ req: Request, pid: pid_t?) -> CGPoint? {
+        guard let x = req.args.double("x"), let y = req.args.double("y") else { return nil }
+        let space = req.args.str("coord_space")
+        let resolved: (Double, Double)
+        if space == "screen" {
+            resolved = (x, y)
+        } else if let p = pid, let translated = translateScreenshotCoord(pid: p, x: x, y: y) {
+            resolved = translated
+        } else {
+            // No mapping available and no explicit "screen" hint — assume
+            // screen points to match legacy behaviour.
+            resolved = (x, y)
+        }
+        return CGPoint(x: resolved.0, y: resolved.1)
     }
 
     private func snapToDict(_ snap: AXBridge.SnapshotResult) -> [String: Any?] {
