@@ -86,17 +86,23 @@ export const screenshotTool = tool<z.infer<typeof screenshotInputSchema>, z.infe
             return { success: false, error: err instanceof Error ? err.message : 'Screenshot failed' };
         }
     },
-    // Provide the resized image as visual content so multimodal models can "see" it
-    experimental_toToolResultContent: result => {
-        if (result.success && result.image_base64) {
-            return [
-                {
-                    type: 'text' as const,
-                    text: `Screenshot captured (${result.width}x${result.height}, resized to ${MAX_MODEL_WIDTH}px wide for context). Full resolution saved at: ${result.full_image_path}`,
-                },
-                { type: 'image' as const, data: result.image_base64, mimeType: 'image/jpeg' as const },
-            ];
+    // AI SDK v6: use `toModelOutput` (not the old `experimental_toToolResultContent`
+    // — that was silently ignored on v6, meaning the model was never actually
+    // seeing screenshots). Emit an `image-data` content part so the base64
+    // reaches the provider as a vision input.
+    toModelOutput: ({ output }) => {
+        if (output.success && output.image_base64) {
+            return {
+                type: 'content' as const,
+                value: [
+                    {
+                        type: 'text' as const,
+                        text: `Screenshot captured (${output.width}x${output.height}, resized to ${MAX_MODEL_WIDTH}px wide for context). Full resolution saved at: ${output.full_image_path}`,
+                    },
+                    { type: 'image-data' as const, data: output.image_base64, mediaType: 'image/jpeg' as const },
+                ],
+            };
         }
-        return [{ type: 'text' as const, text: result.error || 'Screenshot failed' }];
+        return { type: 'text' as const, value: output.error || 'Screenshot failed' };
     },
 });

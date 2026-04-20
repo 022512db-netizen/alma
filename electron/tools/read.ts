@@ -1,11 +1,30 @@
 import fs from 'node:fs/promises';
+import { execSync } from 'node:child_process';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, assertFileExists, isHashlineEnabled } from './utils';
 import { computeLineHash } from './hashline';
 
 const MAX_LINES = 2000;
-const MAX_BYTES = 50 * 1024; // 50KB per read
+const MAX_BYTES = 50 * 1024; // 50KB per read (text only)
+
+// Keep image payloads under ~400KB base64 so tool-result context doesn't blow up.
+// sips `-Z N` resamples to fit within N px on the longest side, preserving aspect.
+const MAX_IMAGE_LONGEST_SIDE = 1600;
+
+const IMAGE_EXTENSIONS: Record<string, 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' | 'image/bmp' | 'image/tiff' | 'image/heic'> = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.bmp': 'image/bmp',
+    '.tif': 'image/tiff',
+    '.tiff': 'image/tiff',
+    '.heic': 'image/heic',
+};
 
 const readInputSchema = z.object({
     file_path: z.string().describe('Path to the file to read (relative to workspace or absolute)'),
@@ -15,15 +34,30 @@ const readInputSchema = z.object({
 
 const readOutputSchema = z.object({
     content: z.string(),
+    // Image-only fields; populated when the target is an image file.
+    is_image: z.boolean().optional(),
+    image_base64: z.string().optional(),
+    mime_type: z.string().optional(),
+    width: z.number().optional(),
+    height: z.number().optional(),
 });
 
 export const readTool = tool<z.infer<typeof readInputSchema>, z.infer<typeof readOutputSchema>>({
-    description: `Read text from a file. Output is truncated to ${MAX_LINES} lines or ${MAX_BYTES / 1024}KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.`,
+    description: `Read a file. Text files: output is truncated to ${MAX_LINES} lines or ${MAX_BYTES / 1024}KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit ${MAX_IMAGE_LONGEST_SIDE}px on the longest side.`,
     inputSchema: zodSchema(readInputSchema),
     outputSchema: zodSchema(readOutputSchema),
     execute: async ({ file_path, offset = 1, limit }) => {
         const resolved = resolveWorkspacePath(file_path);
         await assertFileExists(resolved);
+
+        // Route by extension first — cheap and avoids loading a 10MB JPEG
+        // as UTF-8 before discovering it's binary.
+        const ext = path.extname(resolved).toLowerCase();
+        const imageMime = IMAGE_EXTENSIONS[ext];
+        if (imageMime) {
+            return await readImage(resolved, imageMime);
+        }
+
         const buffer = await fs.readFile(resolved);
         const totalBytes = buffer.byteLength;
 
@@ -81,4 +115,106 @@ export const readTool = tool<z.infer<typeof readInputSchema>, z.infer<typeof rea
 
         return { content };
     },
+    // Multimodal models "see" tool results as a list of content blocks.
+    // AI SDK v6 routes this through `toModelOutput`, which produces a
+    // `ToolResultOutput` — for images we emit a `content` output containing
+    // a text summary plus an `image-data` part so the base64 reaches the
+    // provider as a real visual input, not as JSON text.
+    toModelOutput: ({ output }) => {
+        if (output.is_image && output.image_base64 && output.mime_type) {
+            return {
+                type: 'content' as const,
+                value: [
+                    { type: 'text' as const, text: output.content },
+                    { type: 'image-data' as const, data: output.image_base64, mediaType: output.mime_type },
+                ],
+            };
+        }
+        return { type: 'text' as const, value: output.content };
+    },
 });
+
+/**
+ * Read + downsample an image for model consumption.
+ *
+ * We always re-encode through sips with `-Z MAX_IMAGE_LONGEST_SIDE` so:
+ *   • a huge screenshot doesn't blow up the model's context window, and
+ *   • HEIC / TIFF / BMP are all normalised to something every multimodal
+ *     model is guaranteed to understand (JPEG).
+ *
+ * For tiny images (< MAX_IMAGE_LONGEST_SIDE on both axes) we still re-encode
+ * to JPEG if the source isn't already a web-safe format — simpler than
+ * tracking per-format passthrough rules.
+ */
+async function readImage(resolved: string, originalMime: string): Promise<z.infer<typeof readOutputSchema>> {
+    // Probe original dimensions.
+    let origW = 0;
+    let origH = 0;
+    try {
+        const sipsOut = execSync(`/usr/bin/sips -g pixelWidth -g pixelHeight ${shellQuote(resolved)} 2>/dev/null`, { encoding: 'utf8' });
+        origW = parseInt(sipsOut.match(/pixelWidth:\s*(\d+)/)?.[1] ?? '0', 10) || 0;
+        origH = parseInt(sipsOut.match(/pixelHeight:\s*(\d+)/)?.[1] ?? '0', 10) || 0;
+    } catch {
+        /* sips not installed / unreadable — fall through to raw read */
+    }
+
+    const longest = Math.max(origW, origH);
+    const needsResize = longest > MAX_IMAGE_LONGEST_SIDE;
+    const needsReencode = originalMime !== 'image/jpeg' && originalMime !== 'image/png';
+
+    let bytes: Buffer;
+    let finalMime: string;
+    let finalW = origW;
+    let finalH = origH;
+
+    if (needsResize || needsReencode) {
+        const outPath = path.join(tmpdir(), `alma-read-img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`);
+        try {
+            const zFlag = needsResize ? `-Z ${MAX_IMAGE_LONGEST_SIDE}` : '';
+            execSync(`/usr/bin/sips -s format jpeg -s formatOptions 80 ${zFlag} ${shellQuote(resolved)} --out ${shellQuote(outPath)} 2>/dev/null`, {
+                timeout: 15_000,
+            });
+            bytes = await fs.readFile(outPath);
+            finalMime = 'image/jpeg';
+            if (needsResize && origW > 0 && origH > 0) {
+                const ratio = MAX_IMAGE_LONGEST_SIDE / longest;
+                finalW = Math.round(origW * ratio);
+                finalH = Math.round(origH * ratio);
+            }
+            try {
+                await fs.unlink(outPath);
+            } catch {
+                /* ignore */
+            }
+        } catch {
+            // Resize / re-encode failed; fall back to raw bytes in the
+            // original format. Very large images will blow past model
+            // context limits, but that's better than an opaque failure.
+            bytes = await fs.readFile(resolved);
+            finalMime = originalMime;
+        }
+    } else {
+        bytes = await fs.readFile(resolved);
+        finalMime = originalMime;
+    }
+
+    const base64 = bytes.toString('base64');
+    const sizeKB = (bytes.byteLength / 1024).toFixed(1);
+    const dimsNote = finalW && finalH ? `${finalW}×${finalH}` : '(dimensions unknown)';
+    const resizeNote = needsResize ? ` (resized from ${origW}×${origH} for context budget)` : '';
+    const content = `Image ${resolved}: ${dimsNote}, ${finalMime}, ${sizeKB}KB${resizeNote}.`;
+
+    return {
+        content,
+        is_image: true,
+        image_base64: base64,
+        mime_type: finalMime,
+        width: finalW || undefined,
+        height: finalH || undefined,
+    };
+}
+
+/** Minimal single-quote shell escaping for paths. */
+function shellQuote(s: string): string {
+    return `'${s.replace(/'/g, `'\\''`)}'`;
+}
