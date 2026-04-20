@@ -23,6 +23,7 @@ SOURCES=(
     "$SRC_DIR/ElementStore.swift"
     "$SRC_DIR/AXBridge.swift"
     "$SRC_DIR/EventDispatch.swift"
+    "$SRC_DIR/FocusStealth.swift"
     "$SRC_DIR/WindowList.swift"
     "$SRC_DIR/AppUsage.swift"
     "$SRC_DIR/Capture.swift"

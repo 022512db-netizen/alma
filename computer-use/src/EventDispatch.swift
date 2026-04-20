@@ -253,59 +253,63 @@ enum EventDispatch {
         }
     }
 
-    // MARK: - Focus-steal suppression + transient activation
+    // MARK: - Focus-steal suppression (no-flicker background events)
     //
     // CEF / Electron apps (网易云音乐, Slack, Discord, VS Code, ...) route
     // CGEvents through their renderer's own event loop, which silently
     // drops events whose target window is not key. `CGEventPostToPid`
     // alone isn't enough — the app checks its active state first.
     //
-    // Codex's helper solves this with a private Swift class
-    // `SyntheticAppFocusEnforcer`; ours does the simpler equivalent:
-    // briefly activate the target app just before dispatching, then
-    // immediately restore the user's frontmost. The flash is ~150ms —
-    // short enough that the user perceives a "flicker" at worst, not a
-    // context switch. For apps that don't gate on focus (Finder, Notes,
-    // most Cocoa native apps) the activation is a no-op.
+    // Codex's helper solves this with two Swift classes in tandem:
+    //   • `AXEnablementAssertion` — sets AXManualAccessibility +
+    //     AXEnhancedUserInterface on the target app, forcing CEF to
+    //     populate its AX tree and to respond to events as if a screen
+    //     reader were watching. NO activation required.
+    //   • `SystemFocusStealPreventer` — installs a kCGAnnotatedSessionEvent
+    //     tap that DROPS every NSAppKitDefined event in flight, which is
+    //     the channel WindowServer uses to notify AppKit of frontmost-app
+    //     changes. With these notifications suppressed, AppKit never
+    //     draws the deactivate/activate animation — no visible flicker.
+    //
+    // Our own synthesized events carry a sentinel in kCGEventSourceUserData
+    // (`AlmaSyntheticEventSentinel`) so the tap lets them through. See
+    // FocusStealth.swift for the tap + assertion classes.
 
-    /// Run `body`, optionally activating `targetPid` first so events
-    /// actually reach the app, then restoring the original frontmost app.
+    /// Run `body` with background-app event dispatch fully stealthed: the
+    /// target app's AX tree is forced live and WindowServer focus-change
+    /// notifications are dropped for the duration of the call.
+    /// `NSRunningApplication.activate()` is NOT called — zero visible
+    /// flicker on Electron/CEF apps, no-op on native Cocoa apps.
     private static func withFocusPreserved<T>(activating targetPid: pid_t? = nil, _ body: () throws -> T) throws -> T {
-        let originalFront = NSWorkspace.shared.frontmostApplication
+        var assertion: AXEnablementAssertion?
+        if let pid = targetPid, pid > 0 {
+            assertion = AXEnablementAssertion(pid: pid)
+        }
+        let preventer = FocusStealPreventer()
+        preventer.begin()
 
-        // If asked to activate a background target, do it before the click.
-        var activated = false
-        if let pid = targetPid, pid > 0,
-           originalFront?.processIdentifier != pid,
-           let target = NSRunningApplication(processIdentifier: pid),
-           !target.isTerminated
-        {
-            target.activate(options: [])
-            // Give the window server a moment to deliver the activation
-            // and for the app's runloop to mark the window as key.
-            usleep(150_000)
-            activated = true
+        defer {
+            preventer.end()
+            // Assertion deinit restores prior AX attribute values.
+            assertion = nil
+            _ = assertion
         }
 
-        let result = try body()
+        // Let the CFMachPort settle on its run-loop source before posting.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.001))
 
-        // After the event, restore the user's frontmost app if we
-        // perturbed it OR if a side-effect activation happened.
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-        if let orig = originalFront,
-           let current = NSWorkspace.shared.frontmostApplication,
-           orig.processIdentifier != current.processIdentifier,
-           !orig.isTerminated
-        {
-            orig.activate(options: [])
-        }
-        _ = activated
-        return result
+        return try body()
     }
 
     // MARK: - Posting
+    //
+    // Every event carries the Alma sentinel in kCGEventSourceUserData so
+    // the focus-steal tap recognises it as one of ours and lets it
+    // through rather than dropping it alongside the system focus-change
+    // notifications it's filtering.
 
     private static func post(_ event: CGEvent, toPid pid: pid_t?) {
+        event.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
         if let p = pid, p > 0 {
             event.postToPid(p)
         } else {
