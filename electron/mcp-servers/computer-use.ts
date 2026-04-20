@@ -32,6 +32,32 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as os from 'node:os';
 
+// Per-app playbooks — inlined at build time via esbuild's `.md` text loader.
+// Matches Codex's AppInstructions/*.md bundled with the plugin.
+// When `get_app_state` targets a bundle that has a playbook, we prepend the
+// markdown as a text content block so the model gets app-specific guidance
+// without having to `Read` the file separately.
+import appleMusicPlaybook from '../skills/bundled/computer-use/playbooks/AppleMusic.md';
+import spotifyPlaybook from '../skills/bundled/computer-use/playbooks/Spotify.md';
+import notionPlaybook from '../skills/bundled/computer-use/playbooks/Notion.md';
+import clockPlaybook from '../skills/bundled/computer-use/playbooks/Clock.md';
+import numbersPlaybook from '../skills/bundled/computer-use/playbooks/Numbers.md';
+import neteasePlaybook from '../skills/bundled/computer-use/playbooks/NetEaseMusic.md';
+
+const PLAYBOOKS: Record<string, string> = {
+    'com.apple.Music': appleMusicPlaybook,
+    'com.spotify.client': spotifyPlaybook,
+    'notion.id': notionPlaybook,
+    'com.apple.clock': clockPlaybook,
+    'com.apple.iWork.Numbers': numbersPlaybook,
+    'com.netease.163music': neteasePlaybook,
+};
+
+function playbookFor(bundle: string | undefined): string | null {
+    if (!bundle) return null;
+    return PLAYBOOKS[bundle] ?? null;
+}
+
 // --------------------------------------------------------------------------
 // Helper binary resolution — mirrors computerUseManager.ts but runs
 // standalone (no Electron `app` module available here). ALMA_CU_HELPER can
@@ -392,6 +418,16 @@ server.registerTool(
         } & Record<string, unknown>;
 
         const content: CUContentPart[] = [];
+
+        // If we have a bundled playbook for this app, prepend it so the
+        // model gets app-specific guidance every turn without having to
+        // Read the file separately. Cheap token-wise (playbooks are ~1-3KB
+        // each); huge reliability win for Music / Spotify / Notion / etc.
+        const playbook = playbookFor(args.bundle ?? ((res as Record<string, unknown>).app as { bundle?: string } | undefined)?.bundle);
+        if (playbook) {
+            content.push(textBlock(`## App playbook (auto-injected)\n\n${playbook}`));
+        }
+
         const body = { ...res };
         // Pull screenshot out of the JSON so the model gets it as a real image.
         delete body.screenshot;

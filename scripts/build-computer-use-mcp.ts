@@ -30,6 +30,12 @@ const result = await esbuild.build({
     banner: {
         js: ['import { createRequire as __cu_createRequire } from "module";', 'const require = __cu_createRequire(import.meta.url);'].join('\n'),
     },
+    // Per-app playbook .md files are imported as plain text so get_app_state
+    // can auto-inject the relevant cheat sheet into its response. See the
+    // `playbookFor` map in electron/mcp-servers/computer-use.ts.
+    loader: {
+        '.md': 'text',
+    },
     minify: false,
     sourcemap: false,
     logLevel: 'info',
