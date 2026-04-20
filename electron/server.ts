@@ -2517,15 +2517,22 @@ export class APIServer {
         this.app.get('/api/computer-use/permissions', (_req, res) => cuSend(res, () => computerUseManager.permissions()));
         this.app.post('/api/computer-use/grant', (_req, res) => cuSend(res, () => computerUseManager.grant()));
         this.app.get('/api/computer-use/apps', (_req, res) => cuSend(res, () => computerUseManager.apps()));
+        this.app.post('/api/computer-use/list_apps', (req, res) => cuSend(res, () => computerUseManager.listApps(req.body || {})));
         this.app.post('/api/computer-use/windows', (req, res) => cuSend(res, () => computerUseManager.windows(req.body || {})));
         this.app.post('/api/computer-use/snap', (req, res) => cuSend(res, () => computerUseManager.snap(req.body || {})));
-        this.app.post('/api/computer-use/click', (req, res) => cuSend(res, () => computerUseManager.click(req.body?.ref, req.body?.show_cursor !== false)));
+        this.app.post('/api/computer-use/get_app_state', (req, res) => cuSend(res, () => computerUseManager.getAppState(req.body || {})));
+        this.app.post('/api/computer-use/click', (req, res) => cuSend(res, () => computerUseManager.click(req.body || {})));
+        this.app.post('/api/computer-use/perform_secondary_action', (req, res) => cuSend(res, () => computerUseManager.performSecondaryAction(req.body || {})));
+        this.app.post('/api/computer-use/drag', (req, res) => cuSend(res, () => computerUseManager.drag(req.body || {})));
         this.app.post('/api/computer-use/type', (req, res) =>
             cuSend(res, () => computerUseManager.type(req.body?.ref, req.body?.text ?? '', req.body?.replace !== false, req.body?.show_cursor !== false))
         );
+        this.app.post('/api/computer-use/type_text', (req, res) => cuSend(res, () => computerUseManager.typeText(req.body?.text ?? '', req.body?.pid)));
         this.app.post('/api/computer-use/press', (req, res) =>
             cuSend(res, () => computerUseManager.press(req.body?.ref, req.body?.key, req.body?.show_cursor !== false))
         );
+        this.app.post('/api/computer-use/press_key', (req, res) => cuSend(res, () => computerUseManager.pressKey(req.body?.key, req.body?.pid)));
+        this.app.post('/api/computer-use/set_value', (req, res) => cuSend(res, () => computerUseManager.setValue(req.body?.ref, req.body?.value)));
         this.app.post('/api/computer-use/scroll', (req, res) =>
             cuSend(res, () => computerUseManager.scroll(req.body?.ref, req.body?.direction, req.body?.pages ?? 1, req.body?.show_cursor !== false))
         );

@@ -4756,30 +4756,46 @@ Examples:
         const asJson = hasFlag('json');
 
         if (!subcmd || subcmd === 'help') {
-            console.log(`alma cu — macOS desktop automation (clicks without stealing focus)
+            console.log(`alma cu — macOS desktop automation (Codex-compatible verb set)
 
+DISCOVERY
   alma cu status                      Helper bundle + daemon status
   alma cu doctor                      Ping daemon + report permissions
   alma cu grant                       Trigger AX permission dialog
-  alma cu apps [--json]               List running apps
+  alma cu list_apps [--days=14]       Running + recently-used apps (w/ freq)
+  alma cu apps [--json]               Running apps only (legacy)
   alma cu windows <bundle|pid>        List AX windows of an app
+
+STATE (call once per turn)
+  alma cu get_app_state <bundle|pid> [--window=ID] [--depth=N] [--no-shot]
+                                      AX tree + window screenshot combined
   alma cu snap <bundle|pid> [--window=ID] [--depth=N] [--all]
-                                      Snapshot AX tree, returns refs (e1, e2…)
-                                      --all includes non-interactive elements
-  alma cu click <ref>                 AXPress (no cursor movement)
-  alma cu type <ref> <text> [--append]   Set value (default) or append
-  alma cu press <ref> <key>           Enter, Escape, Space, Increment, Decrement
+                                      AX tree only (legacy)
+
+ACTIONS
+  alma cu click <ref> [--strategy=auto|physical|ax] [--button=left|right|middle]
+                [--clicks=N]
+  alma cu click --pixel <x> <y> [--pid=N] [--button=left|right|middle] [--clicks=N]
+  alma cu perform_secondary_action <ref>
+  alma cu perform_secondary_action --pixel <x> <y> [--pid=N]
+  alma cu drag <x1> <y1> <x2> <y2> [--pid=N] [--button=left|right|middle]
+  alma cu type <ref> <text> [--append]          AX-scoped text replacement
+  alma cu type_text <text> [--pid=N]            CGEvent keystroke input
+  alma cu press <ref> <key>                     Enter|Escape|Space|Increment|Decrement|ShowMenu
+  alma cu press_key <combo> [--pid=N]           xdotool syntax: cmd+s, ctrl+shift+t, Return…
+  alma cu set_value <ref> <value>               Direct AXValue set (sliders, inputs)
   alma cu scroll <ref> <up|down|left|right> [--pages=N]
+
+OTHER
   alma cu raise <bundle|pid> [--window=ID]
-                                      Bring window forward, don't activate app
   alma cu shot <bundle|pid> [--window=ID] [--out=PATH] [--max-width=N]
-                                      Capture one window via ScreenCaptureKit
-  alma cu lens <on|off|toggle>        Show/hide the virtual-cursor overlay
-  alma cu shutdown                    Stop the daemon
+  alma cu lens <on|off|toggle>
+  alma cu shutdown
 
-Action flags: --no-cursor hides the lens for that one action.
+Action flags: --no-cursor hides the lens for one action.
 
-Hint: run \`alma cu snap <bundle>\` first, then reference elements by ref (e1, e2…).
+Hint: start every turn with \`alma cu get_app_state <bundle>\` — refs become
+stale across turns, so the screenshot is your visual anchor.
 `);
             return;
         }
@@ -4828,6 +4844,20 @@ Hint: run \`alma cu snap <bundle>\` first, then reference elements by ref (e1, e
             return;
         }
 
+        if (subcmd === 'list_apps') {
+            const body = {};
+            const d = flag('days'); if (d) body.days = parseInt(d, 10);
+            const data = await api('POST', '/api/computer-use/list_apps', body);
+            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            for (const a of data.apps) {
+                const mark = a.active ? '*' : (a.running ? 'R' : ' ');
+                const pid = a.pid != null ? String(a.pid).padStart(6) : '     -';
+                const freq = a.use_count != null ? `(${a.use_count}×)` : '';
+                console.log(`${mark} [${pid}] ${(a.bundle || '?').padEnd(32)}  ${a.name}  ${freq}`);
+            }
+            return;
+        }
+
         if (subcmd === 'windows') {
             const target = parseTarget(args[2]);
             if (!target.bundle && !target.pid) { console.error('Usage: alma cu windows <bundle|pid>'); process.exit(1); }
@@ -4837,6 +4867,43 @@ Hint: run \`alma cu snap <bundle>\` first, then reference elements by ref (e1, e
                 const f = w.focused ? '*' : ' ';
                 const m = w.minimized ? ' (minimized)' : '';
                 console.log(`${f} [${w.id}] ${w.title || '(untitled)'} ${Math.round(w.bounds.w)}×${Math.round(w.bounds.h)}${m}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'get_app_state') {
+            const target = parseTarget(args[2]);
+            if (!target.bundle && !target.pid) {
+                console.error('Usage: alma cu get_app_state <bundle|pid> [--window=ID] [--depth=N] [--no-shot] [--shot-out=PATH] [--shot-max-width=N]');
+                process.exit(1);
+            }
+            const body = { ...target };
+            const w = flag('window'); if (w) body.window_id = parseInt(w, 10);
+            const d = flag('depth'); if (d) body.depth = parseInt(d, 10);
+            if (hasFlag('all')) body.interactive_only = false;
+            if (hasFlag('no-shot')) body.include_screenshot = false;
+            const sp = flag('shot-out'); if (sp) body.screenshot_path = sp;
+            const smw = flag('shot-max-width'); if (smw) body.screenshot_max_width = parseInt(smw, 10);
+            const data = await api('POST', '/api/computer-use/get_app_state', body);
+            if (asJson) { console.log(JSON.stringify(data, null, 2)); return; }
+            console.log(`${data.app.name} (${data.app.bundle || 'pid=' + data.app.pid})`);
+            console.log(`window: ${data.window.title || ''} [${data.window.id ?? '?'}]`);
+            if (data.screenshot) {
+                console.log(`screenshot: ${data.screenshot.path} ${data.screenshot.width}×${data.screenshot.height}`);
+            } else if (data.screenshot_error) {
+                console.log(`screenshot: FAILED (${data.screenshot_error})`);
+            }
+            console.log(`snapshot: ${data.snapshot_id}  elements: ${data.elements.length}`);
+            console.log('');
+            for (const el of data.elements) {
+                const parts = [`${el.ref.padEnd(5)}`, el.role];
+                if (el.subrole) parts.push(`(${el.subrole})`);
+                if (el.title) parts.push(`"${el.title}"`);
+                else if (el.value) parts.push(`= ${JSON.stringify(String(el.value).slice(0, 60))}`);
+                else if (el.description) parts.push(`~ ${JSON.stringify(String(el.description).slice(0, 60))}`);
+                if (!el.enabled) parts.push('[disabled]');
+                if (el.focused) parts.push('[focused]');
+                console.log(parts.join(' '));
             }
             return;
         }
@@ -4868,12 +4935,111 @@ Hint: run \`alma cu snap <bundle>\` first, then reference elements by ref (e1, e
         }
 
         const showCursor = !hasFlag('no-cursor');
+        const buttonArg = (() => {
+            const b = flag('button');
+            if (!b) return 'left';
+            if (!['left', 'right', 'middle'].includes(b)) { console.error(`--button must be left|right|middle`); process.exit(1); }
+            return b;
+        })();
+        const clickCountArg = parseInt(flag('clicks') || '1', 10);
 
         if (subcmd === 'click') {
+            // Two forms:
+            //   alma cu click <ref> [--strategy=...] [--button=...] [--clicks=N]
+            //   alma cu click --pixel <x> <y> [--pid=N] [--button=...] [--clicks=N]
+            if (hasFlag('pixel')) {
+                const xi = args.indexOf('--pixel');
+                const x = parseFloat(args[xi + 1]);
+                const y = parseFloat(args[xi + 2]);
+                if (!Number.isFinite(x) || !Number.isFinite(y)) {
+                    console.error('Usage: alma cu click --pixel <x> <y> [--pid=N] [--button=...] [--clicks=N]');
+                    process.exit(1);
+                }
+                const body = { x, y, button: buttonArg, click_count: clickCountArg, show_cursor: showCursor };
+                const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
+                const data = await api('POST', '/api/computer-use/click', body);
+                console.log(`clicked @${x},${y} (${data.button}×${data.clicks})`);
+                return;
+            }
             const ref = args[2];
-            if (!ref) { console.error('Usage: alma cu click <ref> [--no-cursor]'); process.exit(1); }
-            const data = await api('POST', '/api/computer-use/click', { ref, show_cursor: showCursor });
-            console.log(`clicked ${data.clicked}`);
+            if (!ref) { console.error('Usage: alma cu click <ref> | --pixel <x> <y>'); process.exit(1); }
+            const strategy = flag('strategy') || 'auto';
+            const body = { ref, strategy, button: buttonArg, click_count: clickCountArg, show_cursor: showCursor };
+            const data = await api('POST', '/api/computer-use/click', body);
+            console.log(`clicked ${data.clicked} (${data.strategy}, ${data.button}×${data.clicks})`);
+            return;
+        }
+
+        if (subcmd === 'perform_secondary_action') {
+            if (hasFlag('pixel')) {
+                const xi = args.indexOf('--pixel');
+                const x = parseFloat(args[xi + 1]);
+                const y = parseFloat(args[xi + 2]);
+                if (!Number.isFinite(x) || !Number.isFinite(y)) {
+                    console.error('Usage: alma cu perform_secondary_action --pixel <x> <y> [--pid=N]');
+                    process.exit(1);
+                }
+                const body = { x, y, show_cursor: showCursor };
+                const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
+                await api('POST', '/api/computer-use/perform_secondary_action', body);
+                console.log(`secondary click @${x},${y}`);
+                return;
+            }
+            const ref = args[2];
+            if (!ref) { console.error('Usage: alma cu perform_secondary_action <ref> | --pixel <x> <y>'); process.exit(1); }
+            await api('POST', '/api/computer-use/perform_secondary_action', { ref, show_cursor: showCursor });
+            console.log(`secondary click on ${ref}`);
+            return;
+        }
+
+        if (subcmd === 'drag') {
+            const x1 = parseFloat(args[2]);
+            const y1 = parseFloat(args[3]);
+            const x2 = parseFloat(args[4]);
+            const y2 = parseFloat(args[5]);
+            if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) {
+                console.error('Usage: alma cu drag <x1> <y1> <x2> <y2> [--pid=N] [--button=...]');
+                process.exit(1);
+            }
+            const body = { start_x: x1, start_y: y1, end_x: x2, end_y: y2, button: buttonArg, show_cursor: showCursor };
+            const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
+            await api('POST', '/api/computer-use/drag', body);
+            console.log(`dragged ${x1},${y1} → ${x2},${y2}`);
+            return;
+        }
+
+        if (subcmd === 'type_text') {
+            const text = args[2];
+            if (text === undefined) { console.error('Usage: alma cu type_text <text> [--pid=N]'); process.exit(1); }
+            const body = { text };
+            const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
+            await api('POST', '/api/computer-use/type_text', body);
+            console.log(`typed ${text.length} chars`);
+            return;
+        }
+
+        if (subcmd === 'press_key') {
+            const combo = args[2];
+            if (!combo) { console.error('Usage: alma cu press_key <combo> [--pid=N]  e.g. cmd+s, ctrl+shift+t, Return'); process.exit(1); }
+            const body = { key: combo };
+            const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
+            await api('POST', '/api/computer-use/press_key', body);
+            console.log(`pressed ${combo}`);
+            return;
+        }
+
+        if (subcmd === 'set_value') {
+            const ref = args[2];
+            const raw = args[3];
+            if (!ref || raw === undefined) { console.error('Usage: alma cu set_value <ref> <value>'); process.exit(1); }
+            // Coerce number / bool / fallback to string.
+            let value;
+            if (raw === 'true') value = true;
+            else if (raw === 'false') value = false;
+            else if (!Number.isNaN(Number(raw)) && raw.trim() !== '') value = Number(raw);
+            else value = raw;
+            await api('POST', '/api/computer-use/set_value', { ref, value });
+            console.log(`set ${ref} = ${JSON.stringify(value)}`);
             return;
         }
 

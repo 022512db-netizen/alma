@@ -181,10 +181,23 @@ extension Optional where Wrapped == [String: AnyCodable] {
         if let s = v as? String { return Int(s) }
         return nil
     }
+    func double(_ k: String) -> Double? {
+        guard case let .some(d) = self, let v = d[k]?.value else { return nil }
+        if let d = v as? Double { return d }
+        if let i = v as? Int { return Double(i) }
+        if let s = v as? String { return Double(s) }
+        return nil
+    }
     func bool(_ k: String) -> Bool? {
         guard case let .some(d) = self, let v = d[k]?.value else { return nil }
         if let b = v as? Bool { return b }
         if let i = v as? Int { return i != 0 }
         return nil
+    }
+    /// Raw value without any decoding. Preserves `null` as `Any?.none` so
+    /// callers can distinguish "absent" from "explicit null" if needed.
+    func any(_ k: String) -> Any? {
+        guard case let .some(d) = self else { return nil }
+        return d[k]?.value
     }
 }

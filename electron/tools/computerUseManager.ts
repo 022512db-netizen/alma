@@ -100,7 +100,69 @@ const CONNECT_TIMEOUT_MS = 4_000;
 const REQUEST_TIMEOUT_MS = 20_000;
 const SHOT_TIMEOUT_MS = 30_000;
 
-type Cmd = 'ping' | 'permissions' | 'grant' | 'apps' | 'windows' | 'snap' | 'click' | 'type' | 'press' | 'scroll' | 'raise' | 'shot' | 'lens' | 'shutdown';
+type Cmd =
+    | 'ping'
+    | 'permissions'
+    | 'grant'
+    | 'apps'
+    | 'list_apps'
+    | 'windows'
+    | 'snap'
+    | 'get_app_state'
+    | 'click'
+    | 'perform_secondary_action'
+    | 'drag'
+    | 'type'
+    | 'type_text'
+    | 'press'
+    | 'press_key'
+    | 'set_value'
+    | 'scroll'
+    | 'raise'
+    | 'shot'
+    | 'lens'
+    | 'shutdown';
+
+export type MouseButton = 'left' | 'right' | 'middle';
+export type ClickStrategy = 'auto' | 'physical' | 'ax';
+
+export interface ClickRefArgs {
+    ref: string;
+    strategy?: ClickStrategy;
+    button?: MouseButton;
+    click_count?: number;
+    show_cursor?: boolean;
+}
+
+export interface ClickPixelArgs {
+    x: number;
+    y: number;
+    pid?: number;
+    button?: MouseButton;
+    click_count?: number;
+    show_cursor?: boolean;
+}
+
+export interface GetAppStateArgs {
+    bundle?: string;
+    pid?: number;
+    window_id?: number;
+    depth?: number;
+    interactive_only?: boolean;
+    include_screenshot?: boolean;
+    screenshot_max_width?: number;
+    screenshot_path?: string;
+}
+
+export interface DragArgs {
+    start_x: number;
+    start_y: number;
+    end_x: number;
+    end_y: number;
+    pid?: number;
+    button?: MouseButton;
+    show_cursor?: boolean;
+}
 
 class ComputerUseManager {
     private child: ChildProcess | null = null;
@@ -140,6 +202,21 @@ class ComputerUseManager {
         }>;
     }
 
+    async listApps(args: { days?: number } = {}) {
+        return this.call('list_apps', args) as Promise<{
+            apps: Array<{
+                bundle: string | null;
+                name: string;
+                pid: number | null;
+                active: boolean;
+                running: boolean;
+                path: string | null;
+                use_count: number | null;
+                last_used_at: string | null;
+            }>;
+        }>;
+    }
+
     async windows(args: { bundle?: string; pid?: number }) {
         return this.call('windows', args);
     }
@@ -148,16 +225,44 @@ class ComputerUseManager {
         return this.call('snap', args);
     }
 
-    async click(ref: string, showCursor = true) {
-        return this.call('click', { ref, show_cursor: showCursor });
+    async getAppState(args: GetAppStateArgs) {
+        return this.call('get_app_state', args, SHOT_TIMEOUT_MS);
+    }
+
+    /**
+     * Click an element by ref OR click at absolute pixel coordinates.
+     * The two forms are distinguished by whether `ref` or `{x, y}` is present.
+     */
+    async click(args: ClickRefArgs | ClickPixelArgs) {
+        return this.call('click', args as Record<string, unknown>);
+    }
+
+    async performSecondaryAction(args: { ref?: string; x?: number; y?: number; pid?: number; show_cursor?: boolean }) {
+        return this.call('perform_secondary_action', args);
+    }
+
+    async drag(args: DragArgs) {
+        return this.call('drag', args);
     }
 
     async type(ref: string, text: string, replace = true, showCursor = true) {
         return this.call('type', { ref, text, replace, show_cursor: showCursor });
     }
 
+    async typeText(text: string, pid?: number) {
+        return this.call('type_text', { text, pid });
+    }
+
     async press(ref: string, key: string, showCursor = true) {
         return this.call('press', { ref, key, show_cursor: showCursor });
+    }
+
+    async pressKey(combo: string, pid?: number) {
+        return this.call('press_key', { key: combo, pid });
+    }
+
+    async setValue(ref: string, value: string | number | boolean) {
+        return this.call('set_value', { ref, value });
     }
 
     async scroll(ref: string, direction: 'up' | 'down' | 'left' | 'right', pages = 1, showCursor = true) {

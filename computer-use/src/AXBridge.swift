@@ -164,26 +164,40 @@ enum AXBridge {
         let app = try resolveApp(bundle: bundle, pid: pid)
         setEnhancedUI(app, on: true)
 
-        let wins = try windows(of: app)
-        guard !wins.isEmpty else {
-            throw CUError.internalError("App \(app.localizedName ?? "?") has no AX windows (is it minimized, or does it hide its AX tree?).")
-        }
-        let target: WindowInfo = {
-            if let wid = windowId, let m = wins.first(where: { $0.id == wid }) { return m }
-            return wins.first(where: { $0.focused }) ?? wins[0]
-        }()
-
+        let wins = (try? windows(of: app)) ?? []
+        // Empty AX tree is not fatal — Qt / custom-drawn / locked-down apps
+        // (网易云音乐, some games) expose zero AX windows. Callers that also
+        // want a screenshot will go through get_app_state; snapshot itself
+        // returns an empty element list and a best-effort window derived from
+        // the CGWindowList so action commands can still target by pixel.
         let snapId = store.beginSnapshot()
         var out: [SerializedElement] = []
-        walk(target.element, depth: depth, maxDepth: depth, interactiveOnly: interactiveOnly,
-             pid: app.processIdentifier, snapId: snapId, store: store, out: &out)
+        var targetId: CGWindowID?
+        var targetTitle: String?
+        var targetBounds: CGRect?
+
+        if !wins.isEmpty {
+            let target: WindowInfo = {
+                if let wid = windowId, let m = wins.first(where: { $0.id == wid }) { return m }
+                return wins.first(where: { $0.focused }) ?? wins[0]
+            }()
+            targetId = target.id
+            targetTitle = target.title
+            targetBounds = target.bounds
+            walk(target.element, depth: depth, maxDepth: depth, interactiveOnly: interactiveOnly,
+                 pid: app.processIdentifier, snapId: snapId, store: store, out: &out)
+        } else if let wlist = WindowList.topWindow(for: app.processIdentifier) {
+            targetId = wlist.id
+            targetTitle = wlist.title
+            targetBounds = wlist.bounds
+        }
 
         return SnapshotResult(
             snapshotId: snapId,
             app: app,
-            windowId: target.id,
-            windowTitle: target.title,
-            windowBounds: target.bounds,
+            windowId: targetId,
+            windowTitle: targetTitle,
+            windowBounds: targetBounds,
             elements: out
         )
     }
@@ -262,21 +276,152 @@ enum AXBridge {
 
     // MARK: - Actions (click / type / press / scroll / raise)
 
-    static func click(ref: String, store: ElementStore, showCursor: Bool = true) throws {
+    /// Click strategy — matches Codex's `feature/computerUseAlwaysSimulateClick`.
+    /// `.auto` (default): CGEvent physical click if we can resolve element
+    ///   bounds (Codex's strong default — more reliable across Electron, Qt,
+    ///   and apps with quirky AXPress handlers); fall back to AXPress if not.
+    /// `.physical`: always CGEvent. Best for double-clicks and drag targets.
+    /// `.ax`: legacy AXUIElementPerformAction path. Keeps the old "no cursor
+    ///   movement, no focus steal" guarantee at the cost of failing on apps
+    ///   whose AX targets ignore Press.
+    enum ClickStrategy: String { case auto, physical, ax }
+
+    static func click(
+        ref: String,
+        store: ElementStore,
+        strategy: ClickStrategy = .auto,
+        button: EventDispatch.MouseButton = .left,
+        clickCount: Int = 1,
+        showCursor: Bool = true
+    ) throws {
         let entry = try resolveRef(ref, store: store)
-        let actions = copyActionNames(entry.element)
-        let center = boundsRect(entry.element).map { CGPoint(x: $0.midX, y: $0.midY) }
+        let bounds = boundsRect(entry.element)
+        let center = bounds.map { CGPoint(x: $0.midX, y: $0.midY) }
         let shouldRenderLens = showCursor && isTargetForeground(element: entry.element, pid: entry.pid)
         if shouldRenderLens, let c = center { LensOverlay.shared.showAt(axPoint: c) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
-        // Preferred action order matches how Codex's service binary looks up actions.
+
+        let prefersPhysical: Bool = {
+            switch strategy {
+            case .physical: return true
+            case .ax: return false
+            case .auto: return center != nil
+            }
+        }()
+
+        if prefersPhysical, let c = center {
+            try EventDispatch.click(at: c, button: button, clickCount: clickCount, pid: entry.pid)
+            if shouldRenderLens { LensOverlay.shared.clickPulse() }
+            return
+        }
+
+        // AX fallback. Only meaningful for a left single-click — CGEvent is the
+        // only path for right-click / double-click.
+        guard button == .left, clickCount <= 1 else {
+            throw CUError.actionUnsupported("click (strategy=\(strategy) but element has no screen bounds)")
+        }
+        let actions = copyActionNames(entry.element)
         for a in [kAXPressAction, kAXPickAction, kAXConfirmAction] where actions.contains(a as String) {
             let err = AXUIElementPerformAction(entry.element, a as CFString)
             try throwIfAXError(err, context: "performing \(a)", ref: ref)
             if shouldRenderLens { LensOverlay.shared.clickPulse() }
             return
         }
-        throw CUError.actionUnsupported("click (no AXPress/AXPick/AXConfirm on element)")
+        throw CUError.actionUnsupported("click (no AXPress/AXPick/AXConfirm, and no bounds for a physical click)")
+    }
+
+    /// Pixel-coordinate click, no AX ref required. Used when the target app
+    /// exposes no usable AX tree (Codex's fallback indexing path).
+    static func clickAtPoint(
+        at point: CGPoint,
+        pid: pid_t?,
+        button: EventDispatch.MouseButton = .left,
+        clickCount: Int = 1,
+        showCursor: Bool = true
+    ) throws {
+        // Only render the lens if the target is the frontmost app; we don't
+        // have an AX element to gate visibility, so gate by pid instead.
+        let shouldRenderLens: Bool = {
+            guard showCursor, let p = pid else { return false }
+            return NSWorkspace.shared.frontmostApplication?.processIdentifier == p
+        }()
+        if shouldRenderLens { LensOverlay.shared.showAt(axPoint: point) }
+        defer { if shouldRenderLens { LensOverlay.shared.hide() } }
+
+        try EventDispatch.click(at: point, button: button, clickCount: clickCount, pid: pid)
+        if shouldRenderLens { LensOverlay.shared.clickPulse() }
+    }
+
+    /// Secondary (right) click. Codex exposes this as a first-class verb
+    /// because lots of apps (Music, Finder, Notes) hide menus behind the
+    /// context menu rather than AX actions. Try AXShowMenu first so the
+    /// keyboard focus stays put when possible; fall back to a physical
+    /// right-click if AXShowMenu isn't exposed.
+    static func performSecondaryAction(
+        ref: String,
+        store: ElementStore,
+        showCursor: Bool = true
+    ) throws {
+        let entry = try resolveRef(ref, store: store)
+        let actions = copyActionNames(entry.element)
+        let center = boundsRect(entry.element).map { CGPoint(x: $0.midX, y: $0.midY) }
+        let shouldRenderLens = showCursor && isTargetForeground(element: entry.element, pid: entry.pid)
+        if shouldRenderLens, let c = center { LensOverlay.shared.showAt(axPoint: c) }
+        defer { if shouldRenderLens { LensOverlay.shared.hide() } }
+
+        if actions.contains(kAXShowMenuAction as String) {
+            let err = AXUIElementPerformAction(entry.element, kAXShowMenuAction as CFString)
+            try throwIfAXError(err, context: "performing AXShowMenu", ref: ref)
+            if shouldRenderLens { LensOverlay.shared.clickPulse() }
+            return
+        }
+        guard let c = center else {
+            throw CUError.actionUnsupported("perform_secondary_action (no AXShowMenu and no bounds)")
+        }
+        try EventDispatch.secondaryClick(at: c, pid: entry.pid)
+        if shouldRenderLens { LensOverlay.shared.clickPulse() }
+    }
+
+    /// Drag between two pixel points. Currently coordinate-based only —
+    /// Codex's `drag` is also coordinate-based; AX has no drag action to fall
+    /// back to.
+    static func drag(
+        from start: CGPoint,
+        to end: CGPoint,
+        pid: pid_t?,
+        button: EventDispatch.MouseButton = .left,
+        showCursor: Bool = true
+    ) throws {
+        let shouldRenderLens: Bool = {
+            guard showCursor, let p = pid else { return false }
+            return NSWorkspace.shared.frontmostApplication?.processIdentifier == p
+        }()
+        if shouldRenderLens { LensOverlay.shared.showAt(axPoint: start) }
+        defer { if shouldRenderLens { LensOverlay.shared.hide() } }
+        try EventDispatch.drag(from: start, to: end, button: button, pid: pid)
+        if shouldRenderLens { LensOverlay.shared.clickPulse() }
+    }
+
+    /// Directly set `AXValue` on an element (Codex's `set_value`). Unlike
+    /// `type`, this skips the "focus first then set" dance and does not route
+    /// through the keyboard simulator — good for sliders, steppers, and text
+    /// fields where we want a clean overwrite rather than keystroke echo.
+    static func setValue(ref: String, value: Any, store: ElementStore) throws {
+        let entry = try resolveRef(ref, store: store)
+        var settable: DarwinBoolean = false
+        let q = AXUIElementIsAttributeSettable(entry.element, kAXValueAttribute as CFString, &settable)
+        guard q == .success, settable.boolValue else {
+            throw CUError.actionUnsupported("set_value (AXValue not settable on this element)")
+        }
+        let cfValue: CFTypeRef
+        switch value {
+        case let s as String: cfValue = s as CFString
+        case let n as NSNumber: cfValue = n
+        case let b as Bool: cfValue = b as CFBoolean
+        default: cfValue = String(describing: value) as CFString
+        }
+        let err = AXUIElementSetAttributeValue(entry.element, kAXValueAttribute as CFString, cfValue)
+        try throwIfAXError(err, context: "setting AXValue", ref: ref)
     }
 
     static func type(ref: String, text: String, replace: Bool, store: ElementStore, showCursor: Bool = true) throws {
@@ -438,11 +583,18 @@ enum AXBridge {
 
     // MARK: - Enhanced UI toggle
     //
-    // Electron/Chromium lazily populate their AX tree. Setting
-    // AXEnhancedUserInterface=true forces the full tree. We restore the
-    // previous value on daemon shutdown.
-    private static var enhancedOriginal: [pid_t: Bool] = [:]
+    // Two levers, both set when we first touch an app:
+    //   • AXEnhancedUserInterface — Electron/Chromium heuristic. Setting true
+    //     forces the renderer to stream the full AX tree to the platform.
+    //   • AXManualAccessibility — what Codex also flips. Some apps (including
+    //     certain Qt builds and Xcode) respond to this second toggle where the
+    //     first is a no-op. Harmless on apps that ignore it.
+    //
+    // We restore both to their pre-daemon values on shutdown.
+    private static var enhancedOriginal: [pid_t: (Bool, Bool)] = [:]
     private static let enhancedLock = NSLock()
+    private static let axEnhanced = "AXEnhancedUserInterface"
+    private static let axManual = "AXManualAccessibility"
 
     static func setEnhancedUI(_ app: NSRunningApplication, on: Bool) {
         enhancedLock.lock(); defer { enhancedLock.unlock() }
@@ -450,14 +602,18 @@ enum AXBridge {
         let el = AXUIElementCreateApplication(pid)
         if on {
             if enhancedOriginal[pid] == nil {
-                let prev = (try? copyAttr(el, "AXEnhancedUserInterface") as? Bool) ?? false
-                enhancedOriginal[pid] = prev
+                let prevE = (try? copyAttr(el, axEnhanced) as? Bool) ?? false
+                let prevM = (try? copyAttr(el, axManual) as? Bool) ?? false
+                enhancedOriginal[pid] = (prevE, prevM)
             }
-            _ = AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+            _ = AXUIElementSetAttributeValue(el, axEnhanced as CFString, kCFBooleanTrue)
+            _ = AXUIElementSetAttributeValue(el, axManual as CFString, kCFBooleanTrue)
         } else {
-            let prev = enhancedOriginal[pid] ?? false
-            _ = AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString,
-                                             prev ? kCFBooleanTrue : kCFBooleanFalse)
+            let (prevE, prevM) = enhancedOriginal[pid] ?? (false, false)
+            _ = AXUIElementSetAttributeValue(el, axEnhanced as CFString,
+                                             prevE ? kCFBooleanTrue : kCFBooleanFalse)
+            _ = AXUIElementSetAttributeValue(el, axManual as CFString,
+                                             prevM ? kCFBooleanTrue : kCFBooleanFalse)
             enhancedOriginal.removeValue(forKey: pid)
         }
     }
@@ -467,10 +623,12 @@ enum AXBridge {
         let snapshot = enhancedOriginal
         enhancedOriginal.removeAll()
         enhancedLock.unlock()
-        for (pid, prev) in snapshot {
+        for (pid, pair) in snapshot {
             let el = AXUIElementCreateApplication(pid)
-            _ = AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString,
-                                             prev ? kCFBooleanTrue : kCFBooleanFalse)
+            _ = AXUIElementSetAttributeValue(el, axEnhanced as CFString,
+                                             pair.0 ? kCFBooleanTrue : kCFBooleanFalse)
+            _ = AXUIElementSetAttributeValue(el, axManual as CFString,
+                                             pair.1 ? kCFBooleanTrue : kCFBooleanFalse)
         }
     }
 

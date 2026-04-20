@@ -204,6 +204,27 @@ final class Daemon {
                 }
             ]
 
+        case "list_apps":
+            // Codex-compatible: running + recently-used (14 days default) with
+            // usage frequency. Agents are expected to use this instead of
+            // `apps` when they need to pick between several candidate apps.
+            let days = req.args.int("days") ?? 14
+            let apps = AppUsage.listApps(days: days)
+            return [
+                "apps": apps.map { a in
+                    [
+                        "bundle": a.bundleId as Any?,
+                        "name": a.name,
+                        "pid": a.pid.map { Int($0) } as Any?,
+                        "active": a.active,
+                        "running": a.running,
+                        "path": a.path as Any?,
+                        "use_count": a.useCount as Any?,
+                        "last_used_at": a.lastUsedAt.map { ISO8601DateFormatter().string(from: $0) } as Any?,
+                    ] as [String: Any?]
+                }
+            ]
+
         case "windows":
             let bundle = req.args.str("bundle")
             let pid = req.args.int("pid").map { pid_t($0) }
@@ -233,30 +254,74 @@ final class Daemon {
                 bundle: bundle, pid: pid, windowId: windowId,
                 depth: depth, interactiveOnly: interactiveOnly, store: store
             )
-            return [
-                "snapshot_id": snap.snapshotId,
-                "app": [
-                    "bundle": snap.app.bundleIdentifier as Any?,
-                    "name": snap.app.localizedName as Any?,
-                    "pid": Int(snap.app.processIdentifier),
-                ],
-                "window": [
-                    "id": snap.windowId.map { Int($0) } as Any?,
-                    "title": snap.windowTitle as Any?,
-                    "bounds": snap.windowBounds.map {
-                        ["x": $0.origin.x, "y": $0.origin.y, "w": $0.size.width, "h": $0.size.height]
-                    } as Any?,
-                ],
-                "elements": snap.elements.map { $0.toDict() },
-            ]
+            return snapToDict(snap)
+
+        case "get_app_state":
+            // Codex-compatible combo: AX snapshot + window screenshot in one
+            // round trip. This is what agents should call at the start of
+            // every turn. On apps with no AX tree (Qt / custom-drawn) the
+            // elements list is empty but the screenshot is still captured so
+            // the model can pick coordinates.
+            let bundle = req.args.str("bundle")
+            let pid = req.args.int("pid").map { pid_t($0) }
+            let windowId = req.args.int("window_id").map { CGWindowID($0) }
+            let depth = req.args.int("depth") ?? 6
+            let interactiveOnly = req.args.bool("interactive_only") ?? true
+            let maxW = req.args.int("screenshot_max_width") ?? 1600
+            let wantShot = req.args.bool("include_screenshot") ?? true
+
+            let snap = try AXBridge.snapshot(
+                bundle: bundle, pid: pid, windowId: windowId,
+                depth: depth, interactiveOnly: interactiveOnly, store: store
+            )
+            var out = snapToDict(snap)
+            if wantShot, let wid = snap.windowId {
+                let outPath = req.args.str("screenshot_path")
+                    ?? "/tmp/alma-cu-state-\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
+                do {
+                    let shot = try runAsync {
+                        try await Capture.captureWindow(windowId: wid, outputPath: outPath, maxWidth: maxW)
+                    }
+                    out["screenshot"] = [
+                        "path": shot.path,
+                        "width": shot.width,
+                        "height": shot.height,
+                    ] as [String: Any?]
+                } catch {
+                    // Screenshot failure shouldn't break the whole call —
+                    // surface it alongside the tree so the agent can decide.
+                    out["screenshot_error"] = String(describing: error)
+                }
+            }
+            return out
 
         case "click":
-            let ref = try requireStr(req, "ref")
+            // Three modes:
+            //   • by ref (existing behaviour)
+            //   • by pixel (x, y) with optional pid — for apps with no usable
+            //     AX tree, matches Codex's `click` coordinate form
+            let button = EventDispatch.MouseButton(rawValue: req.args.str("button") ?? "left") ?? .left
+            let clickCount = req.args.int("click_count") ?? 1
             let show = req.args.bool("show_cursor") ?? true
-            try AXBridge.click(ref: ref, store: store, showCursor: show)
-            return ["clicked": ref]
+            let strategy = AXBridge.ClickStrategy(rawValue: req.args.str("strategy") ?? "auto") ?? .auto
+            if let x = req.args.double("x"), let y = req.args.double("y") {
+                let pid = req.args.int("pid").map { pid_t($0) }
+                try AXBridge.clickAtPoint(
+                    at: CGPoint(x: x, y: y), pid: pid,
+                    button: button, clickCount: clickCount, showCursor: show
+                )
+                return ["clicked_at": ["x": x, "y": y], "button": button.rawValue, "clicks": clickCount]
+            }
+            let ref = try requireStr(req, "ref")
+            try AXBridge.click(
+                ref: ref, store: store, strategy: strategy,
+                button: button, clickCount: clickCount, showCursor: show
+            )
+            return ["clicked": ref, "strategy": strategy.rawValue,
+                    "button": button.rawValue, "clicks": clickCount]
 
         case "type":
+            // Legacy "type into a ref" — kept for backward compat.
             let ref = try requireStr(req, "ref")
             let text = try requireStr(req, "text")
             let replace = req.args.bool("replace") ?? true
@@ -264,12 +329,72 @@ final class Daemon {
             try AXBridge.type(ref: ref, text: text, replace: replace, store: store, showCursor: show)
             return ["typed": ref, "length": text.count]
 
+        case "type_text":
+            // Codex-compatible: keyboard text entry without targeting a ref.
+            // The text goes to whatever has keyboard focus in the target app
+            // (caller is responsible for focusing first via click or AX).
+            let text = try requireStr(req, "text")
+            let pid = req.args.int("pid").map { pid_t($0) }
+            try EventDispatch.typeText(text, pid: pid)
+            return ["typed": true, "length": text.count]
+
         case "press":
+            // Legacy ref-scoped AX "press Enter/Escape/Increment" — unchanged.
             let ref = try requireStr(req, "ref")
             let key = try requireStr(req, "key")
             let show = req.args.bool("show_cursor") ?? true
             try AXBridge.press(ref: ref, key: key, store: store, showCursor: show)
             return ["pressed": key]
+
+        case "press_key":
+            // Codex-compatible: xdotool-style combo ("cmd+s", "ctrl+shift+t",
+            // "Return", "Escape"). Dispatched via CGEvent; supports any
+            // modifier combination — the thing Alma's v1 explicitly didn't.
+            let combo = try requireStr(req, "key")
+            let pid = req.args.int("pid").map { pid_t($0) }
+            try EventDispatch.pressKey(combo, pid: pid)
+            return ["pressed": combo]
+
+        case "perform_secondary_action":
+            // Codex: right-click / AXShowMenu. Accepts either a ref or a point.
+            let show = req.args.bool("show_cursor") ?? true
+            if let x = req.args.double("x"), let y = req.args.double("y") {
+                let pid = req.args.int("pid").map { pid_t($0) }
+                try AXBridge.clickAtPoint(
+                    at: CGPoint(x: x, y: y), pid: pid,
+                    button: .right, clickCount: 1, showCursor: show
+                )
+                return ["opened_menu_at": ["x": x, "y": y]]
+            }
+            let ref = try requireStr(req, "ref")
+            try AXBridge.performSecondaryAction(ref: ref, store: store, showCursor: show)
+            return ["opened_menu": ref]
+
+        case "drag":
+            let fx = try requireDouble(req, "start_x")
+            let fy = try requireDouble(req, "start_y")
+            let tx = try requireDouble(req, "end_x")
+            let ty = try requireDouble(req, "end_y")
+            let pid = req.args.int("pid").map { pid_t($0) }
+            let button = EventDispatch.MouseButton(rawValue: req.args.str("button") ?? "left") ?? .left
+            let show = req.args.bool("show_cursor") ?? true
+            try AXBridge.drag(
+                from: CGPoint(x: fx, y: fy), to: CGPoint(x: tx, y: ty),
+                pid: pid, button: button, showCursor: show
+            )
+            return ["dragged": [
+                "from": ["x": fx, "y": fy],
+                "to": ["x": tx, "y": ty],
+                "button": button.rawValue,
+            ]]
+
+        case "set_value":
+            let ref = try requireStr(req, "ref")
+            guard let value = req.args.any("value") else {
+                throw CUError.invalidArg("missing \"value\"")
+            }
+            try AXBridge.setValue(ref: ref, value: value, store: store)
+            return ["set": ref]
 
         case "scroll":
             let ref = try requireStr(req, "ref")
@@ -321,8 +446,32 @@ final class Daemon {
         }
     }
 
+    private func snapToDict(_ snap: AXBridge.SnapshotResult) -> [String: Any?] {
+        return [
+            "snapshot_id": snap.snapshotId,
+            "app": [
+                "bundle": snap.app.bundleIdentifier as Any?,
+                "name": snap.app.localizedName as Any?,
+                "pid": Int(snap.app.processIdentifier),
+            ] as [String: Any?],
+            "window": [
+                "id": snap.windowId.map { Int($0) } as Any?,
+                "title": snap.windowTitle as Any?,
+                "bounds": snap.windowBounds.map {
+                    ["x": $0.origin.x, "y": $0.origin.y, "w": $0.size.width, "h": $0.size.height]
+                } as Any?,
+            ] as [String: Any?],
+            "elements": snap.elements.map { $0.toDict() },
+        ]
+    }
+
     private func requireStr(_ req: Request, _ key: String) throws -> String {
         guard let v = req.args.str(key), !v.isEmpty else { throw CUError.invalidArg("missing \"\(key)\"") }
+        return v
+    }
+
+    private func requireDouble(_ req: Request, _ key: String) throws -> Double {
+        guard let v = req.args.double(key) else { throw CUError.invalidArg("missing \"\(key)\"") }
         return v
     }
 
