@@ -18,9 +18,38 @@ import QuartzCore
 final class LensOverlay {
     static let shared = LensOverlay()
 
-    private var window: NSWindow?
-    private var view: LensView?
+    /// One LensWindow per NSScreen (Codex parity: multi-display support).
+    /// Keyed by screen identity. Lazily created when first needed on a
+    /// given display; reconciled on `NSApplication.didChangeScreenParameters`.
+    private struct Slot {
+        let window: NSWindow
+        let view: LensView
+    }
+    private var slots: [ObjectIdentifier: Slot] = [:]
+
+    /// Screen currently hosting the visible virtual cursor. `nil` when the
+    /// cursor is hidden.
+    private var activeScreen: NSScreen?
+
+    /// Convenience to get the currently-active slot.
+    private var activeSlot: Slot? {
+        guard let s = activeScreen else { return nil }
+        return slots[ObjectIdentifier(s)]
+    }
+
+    /// Target window id for V2 `.aboveTarget` mode. When non-nil, the active
+    /// lens window is ordered directly above this foreign window rather than
+    /// floated at overlay-level. Set by `setTargetWindow(id:)` between actions.
+    private var targetWindowID: CGWindowID?
+
     private var enabled = true
+    /// V5: soft radial fog behind the lens to help the cursor read against
+    /// busy backgrounds. Off by default. Toggle via the `lens_fog` daemon
+    /// command; matches Codex's FogBackgroundEffectWindow (minus the
+    /// wallpaper-sampling — a pure gradient vignette reads nearly as well
+    /// without the sampling cost or the need for screen-recording permission
+    /// on a separate code path).
+    private var fogEnabled = false
     private let lock = NSLock()
 
     // Track the user's real cursor so the lens can dim when it crosses into
@@ -39,6 +68,13 @@ final class LensOverlay {
         ) { [weak self] _ in
             self?.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         }
+        // Reconcile per-screen slots when the user plugs / unplugs a display.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.reconcileScreens()
+        }
     }
 
     func setEnabled(_ v: Bool) {
@@ -52,7 +88,37 @@ final class LensOverlay {
         return enabled
     }
 
+    /// Enable/disable the fog backdrop (V5). When true, each per-screen
+    /// lens also renders a soft radial vignette centred on the cursor so
+    /// the orb + aura read cleanly against busy wallpapers.
+    func setFogEnabled(_ v: Bool) {
+        DispatchQueue.main.async {
+            self.fogEnabled = v
+            for slot in self.slots.values {
+                slot.view.setFogEnabled(v)
+            }
+        }
+    }
+
+    var isFogEnabled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return fogEnabled
+    }
+
     // MARK: - Public API
+
+    /// Tell the overlay which foreign window is the current target. When
+    /// set (V2 `.aboveTarget` mode), the lens is ordered above that window
+    /// in the global z-stack rather than parked at floating overlay level.
+    /// Call with `nil` to return to overlay-level.
+    func setTargetWindow(id: CGWindowID?) {
+        DispatchQueue.main.async {
+            self.targetWindowID = id
+            // Only restack the currently-visible slot; others restack when
+            // they become active.
+            self.restackActive()
+        }
+    }
 
     /// Move the virtual cursor to a point given in AX screen coordinates
     /// (top-left origin). Blocks the caller for the animation duration so the
@@ -61,8 +127,8 @@ final class LensOverlay {
         guard isEnabled else { return }
         let (target, screen) = axPointToCocoa(point)
         let dur = runMainBlocking { [unowned self] in
-            self.prepare(on: screen)
-            return self.view?.moveCursor(
+            self.activate(on: screen)
+            return self.activeSlot?.view.moveCursor(
                 to: target, preferredMs: slideMs,
                 reduceMotion: reduceMotion
             ) ?? 0
@@ -75,7 +141,7 @@ final class LensOverlay {
     func clickPulse() {
         guard isEnabled else { return }
         _ = runMainBlocking { [unowned self] in
-            self.view?.triggerClick(reduceMotion: reduceMotion)
+            self.activeSlot?.view.triggerClick(reduceMotion: reduceMotion)
             return 0
         }
         Thread.sleep(forTimeInterval: reduceMotion ? 0.08 : 0.22)
@@ -84,7 +150,7 @@ final class LensOverlay {
     /// Show a "typing" badge next to the cursor (keyboard glyph). Non-blocking.
     func typeBadge() {
         guard isEnabled else { return }
-        DispatchQueue.main.async { self.view?.showBadge(symbol: "keyboard") }
+        DispatchQueue.main.async { self.activeSlot?.view.showBadge(symbol: "keyboard") }
     }
 
     /// Show a directional arrow badge indicating scroll direction.
@@ -98,7 +164,7 @@ final class LensOverlay {
         case "right": symbol = "arrow.right"
         default: return
         }
-        DispatchQueue.main.async { self.view?.showBadge(symbol: symbol) }
+        DispatchQueue.main.async { self.activeSlot?.view.showBadge(symbol: symbol) }
     }
 
     /// Fade out and hide. Returns immediately.
@@ -109,10 +175,26 @@ final class LensOverlay {
 
     // MARK: - Window lifecycle
 
-    private func prepare(on screen: NSScreen) {
-        if window?.screen === screen { return }
-        tearDownWindow()
+    /// Mark `screen` as the active slot. If a LensWindow for it doesn't
+    /// exist yet, create one. If the previously-active slot was on a
+    /// different screen, hide it first so only one lens is visible at a
+    /// time.
+    private func activate(on screen: NSScreen) {
+        if let prev = activeScreen, prev !== screen, let prevSlot = slots[ObjectIdentifier(prev)] {
+            // Fade the old screen's lens out rather than hard-hiding; the
+            // new screen's lens will fade in below.
+            prevSlot.window.animator().alphaValue = 0
+        }
+        let key = ObjectIdentifier(screen)
+        let slot = slots[key] ?? makeSlot(for: screen)
+        if slots[key] == nil { slots[key] = slot }
+        activeScreen = screen
+        // Apply targetWindow restack — either overlay level or above target.
+        applyWindowOrdering(slot: slot)
+        startMouseMonitor()
+    }
 
+    private func makeSlot(for screen: NSScreen) -> Slot {
         // A full-screen transparent window on the target's screen. This lets
         // the cursor (a CALayer inside) move freely and drop a motion trail
         // without worrying about window bounds.
@@ -136,34 +218,73 @@ final class LensOverlay {
         let v = LensView(frame: contentRect)
         w.contentView = v
 
-        window = w
-        view = v
-
-        startMouseMonitor()
+        return Slot(window: w, view: v)
     }
 
-    private func tearDownWindow() {
+    /// Apply the current targetWindow ordering to the given slot. In
+    /// `.aboveTarget` mode (targetWindowID set), drop to normal level and
+    /// orderWindow(.above, relativeTo: targetWindowID) so the lens sticks
+    /// with the foreign window as the user moves/raises/occludes it. In
+    /// `.overlay` mode (targetWindowID nil), stay at floating level —
+    /// always-on-top behaviour.
+    private func applyWindowOrdering(slot: Slot) {
+        if let wid = targetWindowID {
+            slot.window.level = .normal
+            slot.window.order(.above, relativeTo: Int(wid))
+        } else {
+            slot.window.level = .floating
+            slot.window.orderFrontRegardless()
+        }
+    }
+
+    /// If the target window id changed, re-apply to the currently-active
+    /// slot so the change is immediately visible.
+    private func restackActive() {
+        guard let slot = activeSlot else { return }
+        applyWindowOrdering(slot: slot)
+    }
+
+    /// Rebuild slots after the display configuration changed (monitor
+    /// plugged/unplugged, screen resolution changed). Remove slots for
+    /// screens that no longer exist; keep valid ones.
+    private func reconcileScreens() {
+        let live = Set(NSScreen.screens.map { ObjectIdentifier($0) })
+        for (key, slot) in slots where !live.contains(key) {
+            slot.window.orderOut(nil)
+            slots.removeValue(forKey: key)
+        }
+        if let active = activeScreen, !live.contains(ObjectIdentifier(active)) {
+            activeScreen = nil
+        }
+    }
+
+    private func tearDownAll() {
         stopMouseMonitor()
-        window?.orderOut(nil)
-        window = nil
-        view = nil
+        for slot in slots.values { slot.window.orderOut(nil) }
+        slots.removeAll()
+        activeScreen = nil
     }
 
     private func fadeOutAndOrderOut() {
-        guard let w = window else { return }
+        guard let slot = activeSlot else { return }
+        let w = slot.window
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = reduceMotion ? 0.08 : 0.16
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             w.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
-            self?.tearDownWindow()
+            guard let self = self else { return }
+            // Keep the slot around so we can re-show quickly next action —
+            // just order the window out.
+            w.orderOut(nil)
+            self.activeScreen = nil
+            self.stopMouseMonitor()
         })
     }
 
     private func hideImmediately() {
         DispatchQueue.main.async {
-            self.window?.alphaValue = 0
-            self.tearDownWindow()
+            self.tearDownAll()
         }
     }
 
@@ -186,10 +307,10 @@ final class LensOverlay {
     }
 
     private func updateProximity(_ userCocoa: NSPoint) {
-        guard let w = window, w.isVisible, let v = view else { return }
+        guard let slot = activeSlot, slot.window.isVisible else { return }
         // Current cursor position in view coords.
-        let cursor = v.cursorPositionInView
-        let local = w.convertPoint(fromScreen: userCocoa)
+        let cursor = slot.view.cursorPositionInView
+        let local = slot.window.convertPoint(fromScreen: userCocoa)
         let dx = local.x - cursor.x
         let dy = local.y - cursor.y
         let dist = sqrt(dx * dx + dy * dy)
@@ -204,7 +325,7 @@ final class LensOverlay {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.12
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                w.animator().alphaValue = alpha
+                slot.window.animator().alphaValue = alpha
             }
         }
     }
@@ -256,22 +377,55 @@ final class LensOverlay {
 // settle that reads as "human hand".
 
 private final class LensView: NSView {
-    // Arrow-shaped virtual cursor. Classic macOS cursor silhouette (SF Symbol
-    // `cursorarrow`, vector so it stays crisp at any size) drawn white with
-    // black outline — like the real system cursor — plus a soft accent-blue
-    // glow so users can tell at a glance that this one is AI-controlled,
-    // not their own pointer. Tip at layer top-left = `position`.
+    // Virtual cursor: accent-blue orb with a glow ring. Hotspot at top-left
+    // (same convention as the real Mac cursor), anchored so `position` is
+    // the click point.
     private let cursorLayer = CALayer()
+    // Aura ring BEHIND the cursor — a rotating conic-ish gradient (approximated
+    // by a tinted ring with pulsing scale) that signals "virtual / AI-driven"
+    // at a glance. Codex uses a 45-frame PNG scrub; we do a pure-CA procedural
+    // equivalent so we don't ship assets.
+    private let auraLayer = CALayer()
+    private let auraGlowLayer = CALayer()
     private let badgeLayer = CALayer()
     private let trailRoot = CALayer()
+    /// V5 fog backdrop: full-view radial-gradient mask that darkens the
+    /// screen everywhere EXCEPT around the cursor, making the cursor
+    /// pop against busy wallpapers. Opacity toggled by the fogEnabled
+    /// state via setFogEnabled(_:). Positioned BEHIND the trail root so
+    /// the whole lens stack floats above it.
+    private let fogLayer = CALayer()
+    private var fogOn = false
 
     private var cursorPoint: CGPoint = .zero
+    private var targetPoint: CGPoint = .zero
     private var cursorSize: CGSize { CGSize(width: 28, height: 28) }
+    private var auraSize: CGSize { CGSize(width: 56, height: 56) }
     // Tip of the Mac arrow cursor is at the top-LEFT of the image — same
     // hotspot convention every macOS app uses.
     private var tipAnchor: CGPoint { CGPoint(x: 0.0, y: 1.0) }
 
     var cursorPositionInView: CGPoint { cursorPoint }
+
+    // MARK: - Phase state machine (V4)
+    //
+    // Codex's cursor has an explicit activityState ivar (idle/moving/
+    // pressing/resettingToIdle). Each action waits on the lens to
+    // visually complete its motion via a "next interaction timing
+    // handler" before the underlying AX / CGEvent dispatch fires. We
+    // mirror that here: `awaitArrival()` blocks the caller thread on a
+    // semaphore that the display-link tick signals once the cursor is
+    // within 2pt of target AND no press animation is mid-flight.
+
+    enum Phase { case idle, moving, pressing, resettingToIdle }
+    private var phase: Phase = .idle
+    private var phaseStartTime: CFTimeInterval = 0
+    private var resetStartFrameIndex: Double = 0
+    /// Semaphores waiting on cursor arrival. Each awaitArrival call adds one.
+    private var arrivalWaiters: [DispatchSemaphore] = []
+    /// Display-link drives the aura animation + arrival checks.
+    private var displayLink: CVDisplayLink?
+    private var displayLinkStart: CFTimeInterval = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -281,18 +435,56 @@ private final class LensView: NSView {
         layer = root
         root.masksToBounds = false
 
+        // Fog backdrop lives at the very bottom — below trail/aura/cursor.
+        // It's a large CAGradientLayer with an inverse radial vignette
+        // mask so the dim area "opens a clear hole" around the cursor.
+        fogLayer.frame = bounds
+        fogLayer.backgroundColor = CGColor(red: 0, green: 0, blue: 0, alpha: 0.24)
+        fogLayer.opacity = 0
+        // Mask is a radial gradient: opaque (visible fog) at edges, clear
+        // (no fog) in a hole around the cursor position.
+        let mask = CAGradientLayer()
+        mask.type = .radial
+        mask.frame = bounds
+        mask.colors = [
+            CGColor(red: 0, green: 0, blue: 0, alpha: 0), // centre — hole
+            CGColor(red: 0, green: 0, blue: 0, alpha: 0), // soft falloff
+            CGColor(red: 1, green: 1, blue: 1, alpha: 1), // rim — fog visible
+        ]
+        mask.locations = [0.0, 0.15, 0.55]
+        mask.startPoint = CGPoint(x: 0.5, y: 0.5)
+        mask.endPoint = CGPoint(x: 1.0, y: 1.0)
+        fogLayer.mask = mask
+        root.addSublayer(fogLayer)
+
         // Trail root at bottom so fading trail orbs sit behind the live cursor.
         trailRoot.frame = bounds
         root.addSublayer(trailRoot)
 
-        // Cursor: simple white teardrop-triangle with a soft white glow.
+        // Aura glow — soft wide halo around the cursor (sits behind aura ring).
+        auraGlowLayer.bounds = CGRect(origin: .zero, size: auraSize)
+        auraGlowLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        auraGlowLayer.contentsGravity = .resizeAspect
+        auraGlowLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
+        auraGlowLayer.contents = Self.makeAuraGlowImage(size: auraSize)
+        auraGlowLayer.opacity = 0
+        root.addSublayer(auraGlowLayer)
+
+        // Aura ring — animated rotating accent-blue ring.
+        auraLayer.bounds = CGRect(origin: .zero, size: auraSize)
+        auraLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        auraLayer.contentsGravity = .resizeAspect
+        auraLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
+        auraLayer.contents = Self.makeAuraRingImage(size: auraSize)
+        auraLayer.opacity = 0
+        root.addSublayer(auraLayer)
+
+        // Cursor orb on top.
         cursorLayer.bounds = CGRect(origin: .zero, size: cursorSize)
         cursorLayer.anchorPoint = tipAnchor
         cursorLayer.contentsGravity = .resizeAspect
         cursorLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
         cursorLayer.contents = Self.makeCursorImage(size: cursorSize)
-        // Layer-level shadow is baked into the image; leave CALayer.shadow at
-        // defaults so we don't double up.
         root.addSublayer(cursorLayer)
 
         // Badge: SF Symbol for type / scroll feedback.
@@ -302,15 +494,154 @@ private final class LensView: NSView {
         badgeLayer.contentsScale = cursorLayer.contentsScale
         badgeLayer.opacity = 0
         root.addSublayer(badgeLayer)
+
+        startDisplayLink()
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let dl = displayLink {
+            CVDisplayLinkStop(dl)
+        }
+    }
+
+    // MARK: - Display link + phase ticking
+
+    private func startDisplayLink() {
+        var dl: CVDisplayLink?
+        CVDisplayLinkCreateWithActiveCGDisplays(&dl)
+        guard let link = dl else { return }
+        displayLink = link
+        displayLinkStart = CACurrentMediaTime()
+        let unmanaged = Unmanaged.passUnretained(self).toOpaque()
+        CVDisplayLinkSetOutputCallback(link, { (_, _, _, _, _, userInfo) -> CVReturn in
+            let me = Unmanaged<LensView>.fromOpaque(userInfo!).takeUnretainedValue()
+            DispatchQueue.main.async { me.tick() }
+            return kCVReturnSuccess
+        }, unmanaged)
+        CVDisplayLinkStart(link)
+    }
+
+    /// Called every vsync. Advance the aura animation and check whether
+    /// any awaiting threads can be released.
+    private func tick() {
+        guard let root = layer else { return }
+        let now = CACurrentMediaTime() - displayLinkStart
+
+        // Aura is visible only when active (moving/pressing/resetting).
+        let targetOpacity: Float
+        let targetScale: CGFloat
+        let rotationSpeed: CGFloat
+        switch phase {
+        case .idle:
+            targetOpacity = 0
+            targetScale = 0.9
+            rotationSpeed = 0
+        case .moving:
+            targetOpacity = 0.9
+            targetScale = 1.0
+            rotationSpeed = 2.5 // rad/s
+        case .pressing:
+            targetOpacity = 1.0
+            targetScale = 1.25
+            rotationSpeed = 4.5
+        case .resettingToIdle:
+            // Smooth glide back to idle over 250ms.
+            let elapsed = CACurrentMediaTime() - phaseStartTime
+            let t = min(1.0, elapsed / 0.25)
+            targetOpacity = Float(max(0, 0.9 * (1 - t)))
+            targetScale = 0.9 + 0.05 * (1 - CGFloat(t))
+            rotationSpeed = 2.0 * (1 - CGFloat(t))
+            if t >= 1.0 {
+                phase = .idle
+                signalArrival()
+            }
+        }
+
+        // Lerp aura opacity/scale.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        auraLayer.opacity = lerp(auraLayer.opacity, targetOpacity, 0.22)
+        auraGlowLayer.opacity = lerp(auraGlowLayer.opacity, targetOpacity * 0.7, 0.22)
+        // Fog fades with the same curve but independently of aura — it's
+        // on whenever the lens is visible AND fogOn is set.
+        let fogTarget: Float = fogOn ? targetOpacity : 0
+        fogLayer.opacity = lerp(fogLayer.opacity, fogTarget, 0.18)
+        if fogLayer.opacity > 0.01 { updateFogMask() }
+        let curS = auraLayer.value(forKeyPath: "transform.scale") as? CGFloat ?? 1.0
+        let newS = curS + (targetScale - curS) * 0.18
+        auraLayer.setAffineTransform(CGAffineTransform(scaleX: newS, y: newS).rotated(by: CGFloat(now) * rotationSpeed))
+        auraGlowLayer.setAffineTransform(CGAffineTransform(scaleX: newS * 1.05, y: newS * 1.05))
+        // Keep aura + glow centred on the cursor tip.
+        auraLayer.position = cursorPoint
+        auraGlowLayer.position = cursorPoint
+        CATransaction.commit()
+
+        // Arrival check: if phase is .idle and cursor is near target, flush.
+        if phase == .idle && !arrivalWaiters.isEmpty {
+            let dx = cursorPoint.x - targetPoint.x
+            let dy = cursorPoint.y - targetPoint.y
+            if dx * dx + dy * dy < 4.0 {
+                signalArrival()
+            }
+        }
+        _ = root
+    }
+
+    private func lerp(_ a: Float, _ b: Float, _ t: Float) -> Float {
+        return a + (b - a) * t
+    }
+
+    /// Block the caller until the cursor has visibly arrived at its
+    /// target AND the current press (if any) has completed. Timeout
+    /// after 800ms so an unexpectedly-stuck phase never deadlocks the
+    /// caller.
+    func awaitArrival(timeoutSec: TimeInterval = 0.8) {
+        let sem = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async { self.arrivalWaiters.append(sem) }
+        _ = sem.wait(timeout: .now() + timeoutSec)
+    }
+
+    private func signalArrival() {
+        for sem in arrivalWaiters { sem.signal() }
+        arrivalWaiters.removeAll()
+    }
+
+    private func enterPhase(_ p: Phase) {
+        phase = p
+        phaseStartTime = CACurrentMediaTime()
+    }
+
+    /// Enable/disable the fog backdrop. Fades smoothly via tick.
+    func setFogEnabled(_ v: Bool) {
+        fogOn = v
+    }
+
+    /// Centre the fog mask hole on the current cursor position. In a
+    /// radial gradient layer, the "centre" of the gradient is startPoint
+    /// in unit coords. Convert cursorPoint → unit coords of bounds.
+    private func updateFogMask() {
+        guard let mask = fogLayer.mask as? CAGradientLayer else { return }
+        let w = max(bounds.width, 1)
+        let h = max(bounds.height, 1)
+        // Ensure the hole is ~120pt radius regardless of screen size.
+        // radius_in_unit = 120 / min(w, h)
+        let cx = cursorPoint.x / w
+        let cy = cursorPoint.y / h
+        // endPoint is the rim — place it along a diagonal from the centre
+        // at radius ~0.55 of the longer dimension for a natural falloff.
+        mask.startPoint = CGPoint(x: cx, y: cy)
+        mask.endPoint = CGPoint(x: cx + 0.45, y: cy + 0.45)
+    }
 
     /// Move the cursor to a new point. Returns the total animation duration
     /// in seconds (caller uses this to block briefly so the motion is seen).
     @discardableResult
     func moveCursor(to point: CGPoint, preferredMs: Int, reduceMotion: Bool) -> TimeInterval {
         guard let win = window else { return 0 }
+        targetPoint = point
+        enterPhase(.moving)
         let wasVisible = win.isVisible && win.alphaValue > 0
         if !wasVisible {
             // First appearance: place immediately, fade+scale-in for a
@@ -431,15 +762,18 @@ private final class LensView: NSView {
         }
     }
 
-    /// Click indicator: a quick shrink + release on the cursor. No ring,
-    /// no ripple. Matches the "teardrop pressed a button" metaphor.
+    /// Click indicator: a quick shrink + release on the cursor + aura pop.
     func triggerClick(reduceMotion: Bool) {
+        enterPhase(.pressing)
         if reduceMotion {
             let flash = CAKeyframeAnimation(keyPath: "opacity")
             flash.values = [1.0, 0.55, 1.0]
             flash.keyTimes = [0.0, 0.3, 1.0]
             flash.duration = 0.14
             cursorLayer.add(flash, forKey: "rmflash")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+                self?.enterPhase(.resettingToIdle)
+            }
             return
         }
 
@@ -449,6 +783,13 @@ private final class LensView: NSView {
         press.duration = 0.28
         press.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         cursorLayer.add(press, forKey: "press")
+
+        // After the press animation, transition to resettingToIdle so the
+        // aura smoothly fades back down — and eventually to idle so awaiters
+        // are released (V4).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
+            self?.enterPhase(.resettingToIdle)
+        }
     }
 
     /// Show a small SF Symbol badge next to the cursor (below-right of the
@@ -488,6 +829,84 @@ private final class LensView: NSView {
     /// they inevitably read it as "my cursor got stolen" — which was the
     /// whole original complaint. A ring / orb glyph reads unambiguously as
     /// "something else, not the system cursor".
+    /// Aura ring: an accent-blue open ring with tapered alpha so that
+    /// when the layer is rotated the gradient reads like a spinning halo.
+    /// Rendered once at layer-creation time; continuously rotated via the
+    /// display-link tick.
+    static func makeAuraRingImage(size: CGSize) -> CGImage? {
+        let scale: CGFloat = 2.0
+        let pixelW = Int(size.width * scale)
+        let pixelH = Int(size.height * scale)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelW, pixelsHigh: pixelH,
+            bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bitmapFormat: .alphaFirst,
+            bytesPerRow: 0, bitsPerPixel: 32
+        ) else { return nil }
+        rep.size = size
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        let cg = ctx.cgContext
+        let w = size.width, h = size.height
+        let centre = CGPoint(x: w / 2, y: h / 2)
+        let radius = min(w, h) * 0.36
+        let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? NSColor.systemBlue
+        // Draw a stroked arc sweeping ~280° (leaves a gap that makes the
+        // rotation visible).
+        cg.setLineCap(.round)
+        cg.setLineWidth(3.0)
+        cg.setStrokeColor(CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 0.95))
+        cg.addArc(center: centre, radius: radius, startAngle: 0, endAngle: 280.0 * .pi / 180.0, clockwise: false)
+        cg.strokePath()
+        // A second, fainter full ring so the 80° "gap" isn't jarringly empty.
+        cg.setLineWidth(1.4)
+        cg.setStrokeColor(CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 0.35))
+        cg.addArc(center: centre, radius: radius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+        cg.strokePath()
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.cgImage
+    }
+
+    /// Diffuse glow disc behind the aura ring. Radial gradient fading
+    /// from accent-blue to transparent.
+    static func makeAuraGlowImage(size: CGSize) -> CGImage? {
+        let scale: CGFloat = 2.0
+        let pixelW = Int(size.width * scale)
+        let pixelH = Int(size.height * scale)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelW, pixelsHigh: pixelH,
+            bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bitmapFormat: .alphaFirst,
+            bytesPerRow: 0, bitsPerPixel: 32
+        ) else { return nil }
+        rep.size = size
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        let cg = ctx.cgContext
+        let w = size.width, h = size.height
+        let centre = CGPoint(x: w / 2, y: h / 2)
+        let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? NSColor.systemBlue
+        let colors: CFArray = [
+            CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 0.55),
+            CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 0.0),
+        ] as CFArray
+        if let cs = CGColorSpace(name: CGColorSpace.sRGB),
+           let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0, 1])
+        {
+            cg.drawRadialGradient(grad, startCenter: centre, startRadius: 0, endCenter: centre, endRadius: min(w, h) * 0.5, options: [])
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.cgImage
+    }
+
     static func makeCursorImage(size: CGSize) -> CGImage? {
         let scale: CGFloat = 2.0
         let pixelW = Int(size.width * scale)

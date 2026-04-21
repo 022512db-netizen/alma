@@ -31,6 +31,7 @@ final class Daemon {
         let windowOrigin: CGPoint   // screen points
         let windowSize: CGSize       // screen points
         let imageSize: CGSize         // screenshot pixels
+        let windowId: CGWindowID      // so the lens can orderWindow:relativeTo:
     }
     private var lastMapping: [pid_t: ScreenshotMapping] = [:]
     private let mappingLock = NSLock()
@@ -197,6 +198,20 @@ final class Daemon {
     }
 
     private func dispatch(_ req: Request) throws -> Any? {
+        // V2: for any action that targets a pid, prime the lens overlay
+        // with the last-known window id so it orders above that specific
+        // window rather than floating globally-topmost. Read-only commands
+        // are exempt (they don't show the lens).
+        let actionCmds: Set<String> = [
+            "click", "perform_secondary_action", "drag",
+            "type", "type_text", "press", "press_key",
+            "scroll", "set_value",
+        ]
+        if actionCmds.contains(req.cmd) {
+            let actionPid = req.args.int("pid").map { pid_t($0) }
+            primeLensTargetWindow(pid: actionPid)
+        }
+
         switch req.cmd {
         case "ping":
             return ["pong": true, "version": version, "uptime_s": Int(ProcessInfo.processInfo.systemUptime)]
@@ -385,12 +400,13 @@ final class Daemon {
                     ] as [String: Any?]
                     // Record the window-point / image-pixel mapping so
                     // subsequent actions can accept coord_space="screenshot".
-                    if let bounds = snap.windowBounds {
+                    if let bounds = snap.windowBounds, let wid = snap.windowId {
                         mappingLock.lock()
                         lastMapping[snap.app.processIdentifier] = ScreenshotMapping(
                             windowOrigin: bounds.origin,
                             windowSize: bounds.size,
-                            imageSize: CGSize(width: shot.width, height: shot.height)
+                            imageSize: CGSize(width: shot.width, height: shot.height),
+                            windowId: wid
                         )
                         mappingLock.unlock()
                     }
@@ -595,11 +611,19 @@ final class Daemon {
             return ["scrolled": dir, "pages": pages]
 
         case "lens":
-            // Runtime toggle — useful for the CLI and for scripted runs.
+            // Runtime toggles — useful for the CLI and scripted runs.
+            // Optional `enabled`: master on/off for the whole lens overlay.
+            // Optional `fog`: toggle the V5 radial-vignette fog backdrop.
             if let on = req.args.bool("enabled") {
                 LensOverlay.shared.setEnabled(on)
             }
-            return ["enabled": LensOverlay.shared.isEnabled]
+            if let fog = req.args.bool("fog") {
+                LensOverlay.shared.setFogEnabled(fog)
+            }
+            return [
+                "enabled": LensOverlay.shared.isEnabled,
+                "fog": LensOverlay.shared.isFogEnabled,
+            ]
 
         case "raise":
             let bundle = req.args.str("bundle")
@@ -725,6 +749,27 @@ final class Daemon {
             }
         }
         return h
+    }
+
+    /// Before dispatching an action that targets `pid`, prime the lens
+    /// overlay with the target's window id so it can order itself above
+    /// that specific window (Codex V2 `.aboveTarget` mode). When the
+    /// target moves to another Space / gets lowered, the lens goes with
+    /// it — staying visually bound to the thing Alma is acting on,
+    /// rather than floating on top of everything.
+    ///
+    /// No-op if we don't have a screenshot mapping yet (e.g. pure coord
+    /// click without a prior get_app_state) — the lens falls back to
+    /// plain overlay-level.
+    private func primeLensTargetWindow(pid: pid_t?) {
+        guard let p = pid else {
+            LensOverlay.shared.setTargetWindow(id: nil)
+            return
+        }
+        mappingLock.lock()
+        let wid = lastMapping[p]?.windowId
+        mappingLock.unlock()
+        LensOverlay.shared.setTargetWindow(id: wid)
     }
 
     /// Translate a screenshot-pixel coordinate into a screen-point
