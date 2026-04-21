@@ -295,54 +295,50 @@ enum EventDispatch {
     /// `getKeyFocusProcess`, `releaseKeyFocus` — the whole CPS private-
     /// API vocabulary. See FocusStealth.swift for the implementation.
     private static func withFocusPreserved<T>(activating targetPid: pid_t, _ body: () throws -> T) throws -> T {
+        // Capture the user's real frontmost app NOW, before we touch
+        // anything. We'll lock the CPS tap to this pid — any activation
+        // targeting anyone else (including the target itself when it
+        // self-activates from its click handler) is dropped in flight.
+        let originalFrontPid: pid_t = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        // If the user's own frontmost IS the target, there's no one to
+        // steal from — skip the lock so we don't accidentally block the
+        // target's own normal activation events.
+        let lockFrontmost = originalFrontPid > 0 && originalFrontPid != targetPid
+
         var assertion: AXEnablementAssertion? = AXEnablementAssertion(pid: targetPid)
         let preventer = FocusStealPreventer()
         preventer.begin()
 
-        // Snapshot the user's real frontmost app.
-        let originalFrontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        // Belt-and-braces: explicitly mark the target as disallowed so
+        // even if onlyAllowPid is later cleared, trailing self-activations
+        // from async startup/click code are still dropped.
+        FocusStealPreventer.addDisallowed(targetPid)
 
-        // Activation watcher — snaps the original back the instant anyone
-        // (target self-activating, or otherwise) becomes frontmost. Runs
-        // inside the main-thread runloop, so it fires same tick as the
-        // Window Server's activation notification.
-        var watcher: PreserveFrontmostWatcher?
-        if let orig = originalFrontPid {
-            let w = PreserveFrontmostWatcher(preservePid: orig)
-            w.begin()
-            watcher = w
+        // Primary guard: onlyAllow lockdown — every activation not aimed
+        // at the user's original frontmost is dropped by the tap before
+        // the Window Server commits.
+        if lockFrontmost {
+            FocusStealPreventer.setOnlyAllow(originalFrontPid)
         }
 
-        // Invisible activation: target's frontmost window gains key status
-        // at the CPS layer without the process itself becoming the system
-        // frontmost.
+        // Target's front window gains key status at the CPS layer so
+        // CEF/Cocoa apps that gate dispatch on window-key actually
+        // handle the event.
         _ = makeWindowKeyWithoutActivating(pid: targetPid)
 
         defer {
-            // Immediate restore in case body caused a delayed activation
-            // that hadn't yet fired its notification.
-            if let orig = originalFrontPid,
-               NSWorkspace.shared.frontmostApplication?.processIdentifier != orig
-            {
-                _ = restoreFrontProcess(pid: orig)
-            }
-            // Keep the watcher alive for another ~500ms after body returns
-            // to catch delayed self-activations (apps that post their
-            // activation via perform(selector:) or DispatchQueue.main.async
-            // from the click handler). The tap + assertion also stay up for
-            // this window.
-            if let w = watcher {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    w.end()
+            // Keep the pid disallowed for another ~600ms after body
+            // returns — apps that post their activation via
+            // DispatchQueue.main.async or perform(selector:) from the
+            // click handler fire later, and we still want those swallowed.
+            let pidToRelease = targetPid
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if lockFrontmost {
+                    FocusStealPreventer.setOnlyAllow(nil)
                 }
-            }
-            // Tap lifetime matches the watcher — keep it running for the
-            // late-restore window too so any tail-end kCPSNotify* events
-            // are swallowed.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                FocusStealPreventer.removeDisallowed(pidToRelease)
                 preventer.end()
             }
-            // Assertion can go now.
             assertion = nil
             _ = assertion
         }

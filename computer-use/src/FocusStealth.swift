@@ -160,44 +160,110 @@ final class AXEnablementAssertion {
     }
 }
 
-/// Installs a `kCGAnnotatedSessionEventTap` that DROPS every
-/// `NSAppKitDefined` event in flight — the channel through which the
-/// WindowServer notifies AppKit that the frontmost app has changed, which
-/// is what triggers the visible deactivate/activate animation ("flicker").
+/// `SystemFocusStealPreventer`-equivalent.
 ///
-/// Strategy:
-///   • Tap at session scope, head-insert, default options.
-///   • Let our own synthesized events through via the sentinel in
-///     `kCGEventSourceUserData`.
-///   • Drop every NSAppKitDefined (CGEvent type 13) event — they are the
-///     `kCPSNotify*` family AppKit listens for. Other events (mouse /
-///     keyboard / tablet / ...) flow normally, so no observable behaviour
-///     changes for anything except focus animations.
+/// Mechanism (reverse-engineered from Codex's helper binary):
 ///
-/// This is Codex's `SystemFocusStealPreventer` reimplemented without the
-/// ViewBridge-tap second channel for now — ViewBridge leaks only affect
-/// specific Sonoma+ Electron text inputs, a later iteration can add it.
+///   Codex's flicker-free activation isn't "activate then restore" — it's
+///   DROPPING the `kCPSNotifyNewFront` / `kCPSNotifyKeyFocusTaken` CPS
+///   notification BEFORE the Window Server commits the frontmost change.
+///   With the event dropped in flight, AppKit is never told, Dock is
+///   never told, menu bar is never swapped, Cmd-Tab order doesn't shift.
+///
+///   The events are delivered as CGEventType 14 (`NSSystemDefined`) with
+///   subtype 8 (`kCPSEventNotify`) — NOT type 13 (`NSAppKitDefined`) as
+///   the first iteration of this file assumed. Type 14 is the earlier
+///   channel through which the Window Server notifies the session of
+///   process-lifecycle events; AppKit / CPS observers downstream listen
+///   here. Dropping the event at this tap is like it never happened.
+///
+///   The tap checks whether the event's target pid is in the
+///   `disallowedThiefPids` set we maintain. Only those pids have their
+///   activation notifications swallowed; every other app on the system
+///   activates normally.
 final class FocusStealPreventer {
     private var tap: CFMachPort?
     private var src: CFRunLoopSource?
+    /// Shared set of pids for which activation notifications should be
+    /// swallowed. Members added before launching / clicking a target,
+    /// removed after the operation settles.
+    private static var disallowedThiefPids = Set<pid_t>()
+    /// When set, EVERY activation targeting a pid different from this
+    /// allowed pid is swallowed. Used during cold-launches where we
+    /// don't yet know the target's pid — we lock frontmost to the
+    /// user's original for the launch window.
+    private static var onlyAllowPid: pid_t?
+    private static let lock = NSLock()
+
+    static func addDisallowed(_ pid: pid_t) {
+        lock.lock(); defer { lock.unlock() }
+        disallowedThiefPids.insert(pid)
+    }
+
+    static func removeDisallowed(_ pid: pid_t) {
+        lock.lock(); defer { lock.unlock() }
+        disallowedThiefPids.remove(pid)
+    }
+
+    /// Lock frontmost to `pid` — drop activations targeting anyone else.
+    /// Pass nil to release the lock.
+    static func setOnlyAllow(_ pid: pid_t?) {
+        lock.lock(); defer { lock.unlock() }
+        onlyAllowPid = pid
+    }
+
+    static func shouldDrop(targetPid pid: pid_t) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if disallowedThiefPids.contains(pid) { return true }
+        if let only = onlyAllowPid, pid != only { return true }
+        return false
+    }
 
     func begin() {
-        // CGEventType rawValue 13 == NSEvent.EventType.appKitDefined.
-        // We intentionally do NOT filter by pid inside the callback — the
-        // notifications come from the WindowServer session, not a specific
-        // app, so filtering by pid would miss them.
-        let mask: CGEventMask = (1 << 13)
+        // Type 14 = NSEventType.systemDefined. This is the CPS notification
+        // channel. We also keep type 13 in the mask to swallow any trailing
+        // NSAppKitDefined focus-change that slips past (belt + braces).
+        let mask: CGEventMask = (1 << 14) | (1 << 13)
 
         let cb: CGEventTapCallBack = { _, _, event, _ in
-            // Let Alma's own synthesized events through untouched. The
-            // sentinel marks every event dispatched via `EventDispatch`.
+            // Let Alma's own synthesized events through untouched.
             let userData = event.getIntegerValueField(.eventSourceUserData)
             if userData == AlmaSyntheticEventSentinel {
                 return Unmanaged.passUnretained(event)
             }
-            // Everything else at type 13 is a focus/activation notification
-            // while the tap is active — drop it so AppKit never animates.
-            return nil
+            // Convert to NSEvent to read subtype + data1. For NSSystemDefined
+            // (type 14), subtype 8 is kCPSEventNotify. data1 carries the
+            // affected pid packed as a PSN.
+            guard let nse = NSEvent(cgEvent: event) else {
+                return Unmanaged.passUnretained(event)
+            }
+            // Subtype is reachable only for system/app-kit-defined types.
+            // On other types, `subtype` throws — so branch by .type first.
+            switch nse.type {
+            case .systemDefined:
+                // subtype 8 == kCPSEventNotify
+                if nse.subtype.rawValue == 8 {
+                    // data1's low word is typically the target pid for
+                    // new-front / key-focus CPS notifications. Drop if
+                    // the pid is one we're silencing OR if onlyAllowPid
+                    // is set and this isn't it.
+                    let pid = pid_t(Int32(truncatingIfNeeded: nse.data1))
+                    if FocusStealPreventer.shouldDrop(targetPid: pid) {
+                        return nil
+                    }
+                }
+            case .appKitDefined:
+                // AppKit-defined activation events (trailing confirmation
+                // of CPS notifications) — drop for the same pid set.
+                // data1 carries a window number / pid depending on subtype.
+                let pid = pid_t(Int32(truncatingIfNeeded: nse.data1))
+                if FocusStealPreventer.shouldDrop(targetPid: pid) {
+                    return nil
+                }
+            default:
+                break
+            }
+            return Unmanaged.passUnretained(event)
         }
 
         guard

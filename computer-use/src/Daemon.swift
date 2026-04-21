@@ -342,14 +342,16 @@ final class Daemon {
                NSRunningApplication.runningApplications(withBundleIdentifier: b).isEmpty,
                NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == b }) == nil
             {
-                // Launch in background, then wait in two phases:
-                //   (1) window exists — fast path (Qt apps are ready here)
-                //   (2) content stable — two consecutive screenshots hash
-                //       equal OR AX element count plateaus. Needed for
-                //       CEF/Electron apps (NetEase, Spotify, Discord)
-                //       whose renderer paints shimmer placeholders for
-                //       1-3s after the window appears.
-                if let launched = try? runAsync({ try await AXBridge.launchApp(bundle: b, activates: false) }) {
+                // Launch in background WITH a PreserveFrontmostWatcher so
+                // the CEF/Electron startup's self-activation
+                // ([NSApp activateIgnoringOtherApps:] in its
+                // applicationDidFinishLaunching) doesn't visibly bring
+                // it forward. The watcher snaps the user's real
+                // frontmost back the instant the target tries to take
+                // focus — before Dock / menu bar / window chrome
+                // redraw. Then waitUntilReady polls content stability
+                // in its normal way.
+                if let launched = launchWithFrontmostPreserved(bundle: b) {
                     waitUntilReady(app: launched, timeout: 10.0)
                 }
             }
@@ -768,28 +770,77 @@ final class Daemon {
     ///     the app isn't running, we launch it in the background so
     ///     the caller doesn't have to orchestrate get_app_state + click
     ///     separately.
-    /// which keeps the MCP tool surface forgiving while still
-    /// guaranteeing we have a concrete pid before CGEvent dispatch
-    /// (no fallback to "global post" ever — pid is required for
-    /// posting without moving the user's real cursor).
+    /// Auto-launch path is WRAPPED IN A FRONTMOST-PRESERVE WATCHER so
+    /// that if the launching CEF/Cocoa app calls
+    /// `[NSApp activateIgnoringOtherApps:]` in its own startup code
+    /// (very common), the activation notification is caught and the
+    /// user's real frontmost is snapped back immediately — no visible
+    /// flicker during cold-launch.
     private func resolveActionPid(_ req: Request) -> pid_t? {
         if let p = req.args.int("pid").map({ pid_t($0) }), p > 0 { return p }
         guard let bundle = req.args.str("bundle") else { return nil }
         if let app = try? AXBridge.resolveApp(bundle: bundle, pid: nil) {
             return app.processIdentifier
         }
-        // Bundle given but app not running — launch it in the BACKGROUND
-        // (no foreground activation) and resolve again. Matches
-        // get_app_state's auto-launch semantics so every action that
-        // names a bundle "just works" the same way.
-        if let app = try? runAsync({ try await AXBridge.launchApp(bundle: bundle, activates: false) }) {
-            // Give the app a beat to register its pid before we hand it to
-            // CGEventPostToPid. 400ms is typically enough for a cold CEF
-            // launch to have a pid even before its window appears.
-            Thread.sleep(forTimeInterval: 0.4)
-            return app.processIdentifier
+        return launchWithFrontmostPreserved(bundle: bundle)?.processIdentifier
+    }
+
+    /// Launch a bundle in the background while a PreserveFrontmostWatcher
+    /// is active. The watcher catches any app that tries to become
+    /// frontmost during the launch (including the new app itself on its
+    /// first NSApp.finishLaunching) and re-asserts the user's original
+    /// frontmost via SetFrontProcessWithOptions. All in the same main-
+    /// loop cycle, so Dock / menu bar / window chrome don't have time to
+    /// redraw.
+    fileprivate func launchWithFrontmostPreserved(bundle: String) -> NSRunningApplication? {
+        // Capture the user's original frontmost app BEFORE we do anything.
+        // We'll lock the tap to allow ONLY this pid's activations during
+        // the launch window — everyone else is silenced. This is critical
+        // because NSWorkspace.openApplication's completion fires AFTER
+        // the new app's applicationDidFinishLaunching, so a reactive
+        // pid-blacklist-after-launch is always too late to catch the
+        // very first kCPSNotifyNewFront.
+        let originalFrontPid: pid_t = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+
+        // Install the CPS-notification tap BEFORE doing anything. Any
+        // activation notification targeting a pid other than the locked
+        // one is dropped before the Window Server commits frontmost.
+        let preventer = FocusStealPreventer()
+        preventer.begin()
+        if originalFrontPid > 0 {
+            FocusStealPreventer.setOnlyAllow(originalFrontPid)
         }
-        return nil
+
+        let app = try? runAsync({ try await AXBridge.launchApp(bundle: bundle, activates: false) })
+
+        // Also mark the new pid as permanently disallowed for a short
+        // window so trailing delayed self-activations (e.g. from async
+        // startup work) are caught even after we release the only-allow
+        // lock.
+        let newPid: pid_t? = app?.processIdentifier
+        if let p = newPid {
+            FocusStealPreventer.addDisallowed(p)
+        }
+
+        // Give the app ~800ms to run its finishLaunching (where it typically
+        // calls activateIgnoringOtherApps:). Any activation events it
+        // triggers are swallowed by the tap.
+        Thread.sleep(forTimeInterval: 0.8)
+
+        // Release only-allow lock ~1.5s after launch so any late-posted
+        // activation from startup is still caught; new-pid blacklist
+        // trails until 2.5s. Tap stays alive until the blacklist clears.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            FocusStealPreventer.setOnlyAllow(nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            if let p = newPid {
+                FocusStealPreventer.removeDisallowed(p)
+            }
+            preventer.end()
+        }
+
+        return app
     }
 
     /// Before dispatching an action that targets `pid`, prime the lens
