@@ -907,89 +907,21 @@ private final class LensView: NSView {
         return rep.cgImage
     }
 
+    /// Virtual cursor glyph: the actual macOS system arrow, straight from
+    /// `NSCursor.arrow.image`. Codex does the same — its `SoftwareCursorStyle`
+    /// is a plain arrow NSImageView. The virtual cursor MUST read instantly
+    /// as "a cursor" so the user's brain parses what they see as "Alma is
+    /// clicking here", not as some abstract icon.
+    ///
+    /// What distinguishes it from the user's OWN pointer is the rotating
+    /// accent-blue aura ring (auraLayer + V3 display-link animation) drawn
+    /// behind it. With the aura pulsing, spinning, and scaling, the two
+    /// cursors are visually unambiguous even though they share the same
+    /// arrow shape.
     static func makeCursorImage(size: CGSize) -> CGImage? {
-        let scale: CGFloat = 2.0
-        let pixelW = Int(size.width * scale)
-        let pixelH = Int(size.height * scale)
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: pixelW, pixelsHigh: pixelH,
-            bitsPerSample: 8, samplesPerPixel: 4,
-            hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bitmapFormat: .alphaFirst,
-            bytesPerRow: 0, bitsPerPixel: 32
-        ) else { return nil }
-        rep.size = size
-
-        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = ctx
-        let cg = ctx.cgContext
-
-        let w = size.width
-        let h = size.height
-        // Place the orb in the top-left quadrant so its visual centre lands
-        // close to the `position` point (top-left anchor). A diameter of
-        // ~60% of the layer gives room for the outer glow.
-        let diameter = min(w, h) * 0.62
-        let orbOrigin = CGPoint(x: 2, y: h - diameter - 2) // top-left quadrant (Cocoa y-flipped)
-        let orbRect = CGRect(origin: orbOrigin, size: CGSize(width: diameter, height: diameter))
-        let center = CGPoint(x: orbRect.midX, y: orbRect.midY)
-
-        // Soft outer glow ring — widens the visual footprint without
-        // claiming more click area.
-        let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB)
-            ?? NSColor(calibratedRed: 0.039, green: 0.518, blue: 1.0, alpha: 1.0)
-        let accentCG = CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 1.0)
-        let glowColors: CFArray = [
-            CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 0.55),
-            CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 0.0),
-        ] as CFArray
-        if let cs = CGColorSpace(name: CGColorSpace.sRGB),
-           let glow = CGGradient(colorsSpace: cs, colors: glowColors, locations: [0.0, 1.0])
-        {
-            cg.drawRadialGradient(
-                glow,
-                startCenter: center, startRadius: diameter * 0.45,
-                endCenter: center, endRadius: diameter * 1.05,
-                options: [.drawsAfterEndLocation]
-            )
-        }
-
-        // Filled orb with a white specular highlight top-left.
-        cg.setFillColor(accentCG)
-        cg.fillEllipse(in: orbRect)
-
-        let specularCenter = CGPoint(x: orbRect.minX + diameter * 0.32, y: orbRect.maxY - diameter * 0.32)
-        if let cs = CGColorSpace(name: CGColorSpace.sRGB),
-           let spec = CGGradient(
-               colorsSpace: cs,
-               colors: [
-                   CGColor(red: 1, green: 1, blue: 1, alpha: 0.55),
-                   CGColor(red: 1, green: 1, blue: 1, alpha: 0.0),
-               ] as CFArray,
-               locations: [0.0, 1.0]
-           )
-        {
-            cg.saveGState()
-            cg.addEllipse(in: orbRect); cg.clip()
-            cg.drawRadialGradient(
-                spec,
-                startCenter: specularCenter, startRadius: 0,
-                endCenter: specularCenter, endRadius: diameter * 0.55,
-                options: []
-            )
-            cg.restoreGState()
-        }
-
-        // Thin white rim so the orb reads cleanly against dark/light BGs.
-        cg.setLineWidth(1.25)
-        cg.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
-        cg.strokeEllipse(in: orbRect.insetBy(dx: 0.6, dy: 0.6))
-
-        NSGraphicsContext.restoreGraphicsState()
-        return rep.cgImage
+        let systemCursor = NSCursor.arrow.image
+        var rect = NSRect(origin: .zero, size: systemCursor.size)
+        return systemCursor.cgImage(forProposedRect: &rect, context: nil, hints: nil)
     }
 
     /// Draw the orb base (unused; kept for future alternative style).
