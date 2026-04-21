@@ -275,21 +275,25 @@ enum EventDispatch {
     // (`AlmaSyntheticEventSentinel`) so the tap lets them through. See
     // FocusStealth.swift for the tap + assertion classes.
 
-    /// Run `body` with background-app event dispatch stealthed: the
-    /// target app's AX tree is forced live and Window-Server focus-change
-    /// notifications are dropped for the duration of the call.
-    /// `NSRunningApplication.activate()` is NOT called — calling it is a
-    /// user-visible side effect (menu-bar swap, dock-icon highlight,
-    /// target window raise-to-front) that the kCPSNotify* tap cannot
-    /// suppress, because those are driven at the Window Server level
-    /// rather than by AppKit notifications.
+    /// Run `body` with background-app event dispatch fully stealthed:
+    /// the target app's AX tree is forced live, Window-Server focus-change
+    /// notifications are dropped, AND the target window is made the key
+    /// window via the private CPS API `SetFrontProcessWithOptions` with
+    /// the `kSetFrontProcessFrontWindowOnly` flag.
     ///
-    /// Consequence: for CEF / Cocoa apps that gate event handling on
-    /// `NSApp.isActive`, CGEvent dispatch alone may not register. In
-    /// those cases the caller should prefer the AXPress path (which is
-    /// routed through the accessibility server and does not require
-    /// frontmost activation) — `AXBridge.click` already prefers AX
-    /// actions when the element exposes them.
+    /// Critical difference vs `NSRunningApplication.activate()`:
+    /// `kSetFrontProcessFrontWindowOnly` operates at the CPS layer and
+    /// only promotes the target process's frontmost window to KEY
+    /// status — it does NOT change the system's front process. Dock
+    /// highlight, menu bar, and cmd-tab order all stay on the user's
+    /// real frontmost app. But CGEventPostToPid now lands in a live,
+    /// event-processing window, so CEF / Cocoa apps that gate dispatch
+    /// on window-key status actually handle the event.
+    ///
+    /// This is the mechanism Codex uses. Strings in their helper
+    /// binary confirm it: `kCPSNotifyKeyFocusTaken`, `setFrontProcess`,
+    /// `getKeyFocusProcess`, `releaseKeyFocus` — the whole CPS private-
+    /// API vocabulary. See FocusStealth.swift for the implementation.
     private static func withFocusPreserved<T>(activating targetPid: pid_t? = nil, _ body: () throws -> T) throws -> T {
         var assertion: AXEnablementAssertion?
         if let pid = targetPid, pid > 0 {
@@ -298,7 +302,32 @@ enum EventDispatch {
         let preventer = FocusStealPreventer()
         preventer.begin()
 
+        // Snapshot the user's real frontmost app BEFORE we touch anything,
+        // so we can restore it at the end in case the click causes the
+        // target to self-activate (many Cocoa apps call
+        // `[NSApp activateIgnoringOtherApps:]` from their own click
+        // handlers — we don't control that).
+        let originalFrontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+
+        // Invisible activation: target's frontmost window gains key
+        // status at the CPS layer without the process becoming the
+        // system front process.
+        if let pid = targetPid, pid > 0 {
+            _ = makeWindowKeyWithoutActivating(pid: pid)
+        }
+
         defer {
+            // Reassert the user's original frontmost if the target (or
+            // anyone else) became front during the body. This is Codex's
+            // reenableKFocusSteal pattern — restoration runs INSIDE the
+            // FocusStealPreventer tap window so the Dock / menu bar
+            // never observe the intermediate state.
+            if let orig = originalFrontPid,
+               let pid = targetPid, pid > 0,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier != orig
+            {
+                _ = restoreFrontProcess(pid: orig)
+            }
             preventer.end()
             assertion = nil
             _ = assertion
