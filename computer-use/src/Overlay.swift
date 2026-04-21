@@ -123,8 +123,24 @@ final class LensOverlay {
     /// Move the virtual cursor to a point given in AX screen coordinates
     /// (top-left origin). Blocks the caller for the animation duration so the
     /// subsequent AX action is visible rather than instantaneous.
+    ///
+    /// Occlusion gate: if the current targetWindowID has been set (V2) AND
+    /// that window isn't the topmost on-screen window at `point`, we skip
+    /// rendering. The lens would otherwise float above the user's active
+    /// app at a spot it doesn't belong — users perceive that as Alma
+    /// showing up in their workspace uninvited.
     func showAt(axPoint point: CGPoint, slideMs: Int = 180) {
         guard isEnabled else { return }
+        // Occlusion check — skip lens when the target is hidden behind
+        // another window at this point.
+        if let wid = targetWindowID,
+           !WindowList.isWindowVisibleAtPoint(windowId: wid, point: point)
+        {
+            // Hide any previously-visible slot so a stale cursor isn't
+            // left sitting over the user's work.
+            DispatchQueue.main.async { self.fadeOutAndOrderOut() }
+            return
+        }
         let (target, screen) = axPointToCocoa(point)
         let dur = runMainBlocking { [unowned self] in
             self.activate(on: screen)

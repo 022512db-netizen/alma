@@ -27,6 +27,45 @@ enum WindowList {
             ?? entries.first
     }
 
+    /// Is `windowId` the topmost non-menubar window covering the screen
+    /// point `point` (AX coords, top-left origin)?
+    ///
+    /// Used by the lens overlay to decide whether to render. If some
+    /// OTHER app's window sits on top of the target at the point where
+    /// we're about to click, the user can't see the target there —
+    /// drawing the virtual cursor on top of whatever is actually visible
+    /// would put a floating arrow over the user's current app. Better
+    /// to skip the lens in that case and just do the click silently
+    /// (the PIP window, if enabled, still shows what's happening).
+    static func isWindowVisibleAtPoint(windowId: CGWindowID, point: CGPoint) -> Bool {
+        let opts: CGWindowListOption = [.excludeDesktopElements, .optionOnScreenOnly]
+        guard let arr = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else {
+            return true // Fall open — assume visible when we can't tell.
+        }
+        // CGWindowList is ordered front-to-back. Walk it and find the
+        // first window whose bounds contain `point` at layer 0 (normal
+        // windows, not floating panels / menubars).
+        for info in arr {
+            let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
+            guard layer == 0 else { continue }
+            guard let wid = info[kCGWindowNumber as String] as? CGWindowID else { continue }
+            guard let boundsDict = info[kCGWindowBounds as String] as? [String: Any] else { continue }
+            let rect = CGRect(
+                x: (boundsDict["X"] as? CGFloat) ?? 0,
+                y: (boundsDict["Y"] as? CGFloat) ?? 0,
+                width: (boundsDict["Width"] as? CGFloat) ?? 0,
+                height: (boundsDict["Height"] as? CGFloat) ?? 0
+            )
+            if rect.contains(point) {
+                // Topmost window at this point. If it's our target, the
+                // target is visible here. If it's some other window,
+                // our target is occluded at this point.
+                return wid == windowId
+            }
+        }
+        return false
+    }
+
     static func windows(for pid: pid_t) -> [Entry] {
         let opts: CGWindowListOption = [.excludeDesktopElements, .optionOnScreenOnly]
         guard let arr = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else {
