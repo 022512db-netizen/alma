@@ -2521,6 +2521,95 @@ export class APIServer {
         this.app.post('/api/computer-use/launch_app', (req, res) =>
             cuSend(res, () => computerUseManager.launchApp(req.body?.bundle, req.body?.activates === true))
         );
+
+        // Per-app approval gate (P10) + action log (P11).
+        this.app.get('/api/computer-use/approvals', (_req, res) => {
+            try {
+                res.json({ approvals: databaseService.listComputerUseAppApprovals() });
+            } catch (e) {
+                res.status(500).json({ error: (e as Error).message });
+            }
+        });
+        this.app.post('/api/computer-use/approvals', (req, res) => {
+            try {
+                const { bundle_id, app_name } = req.body || {};
+                if (!bundle_id) {
+                    res.status(400).json({ error: 'bundle_id required' });
+                    return;
+                }
+                databaseService.approveComputerUseApp(bundle_id, app_name);
+                res.json({ approved: true, bundle_id });
+            } catch (e) {
+                res.status(500).json({ error: (e as Error).message });
+            }
+        });
+        this.app.delete('/api/computer-use/approvals/:bundle', (req, res) => {
+            try {
+                databaseService.revokeComputerUseApp(req.params.bundle);
+                res.json({ revoked: true, bundle_id: req.params.bundle });
+            } catch (e) {
+                res.status(500).json({ error: (e as Error).message });
+            }
+        });
+        // Called by the MCP subprocess before every action that targets a
+        // specific bundle. Strict mode (settings.computerUseStrictApproval)
+        // blocks unknown apps — the model then asks the user to approve.
+        this.app.get('/api/computer-use/check_approval', (req, res) => {
+            try {
+                const bundle = String(req.query.bundle || '');
+                const appName = req.query.app_name ? String(req.query.app_name) : undefined;
+                if (!bundle) {
+                    res.status(400).json({ error: 'bundle required' });
+                    return;
+                }
+                const settings = databaseService.getAllSettings() as Record<string, unknown>;
+                const strict = settings?.computerUseStrictApproval === true;
+                const existing = databaseService.getComputerUseAppApproval(bundle);
+                if (existing && existing.approvedAt && !existing.revokedAt) {
+                    databaseService.bumpComputerUseAppUsage(bundle);
+                    res.json({ approved: true, strict_mode: strict });
+                    return;
+                }
+                if (!strict) {
+                    databaseService.approveComputerUseApp(bundle, appName);
+                    databaseService.bumpComputerUseAppUsage(bundle);
+                    res.json({ approved: true, auto_approved: true, strict_mode: false });
+                    return;
+                }
+                res.json({ approved: false, strict_mode: true });
+            } catch (e) {
+                res.status(500).json({ error: (e as Error).message });
+            }
+        });
+        this.app.get('/api/computer-use/action_log', (req, res) => {
+            try {
+                const limit = Math.min(Number(req.query.limit) || 100, 1000);
+                res.json({ entries: databaseService.listComputerUseActionLog(limit) });
+            } catch (e) {
+                res.status(500).json({ error: (e as Error).message });
+            }
+        });
+        this.app.post('/api/computer-use/action_log', (req, res) => {
+            try {
+                const settings = databaseService.getAllSettings() as Record<string, unknown>;
+                if (settings?.computerUseActionLogging !== true) {
+                    res.json({ logged: false, reason: 'logging_disabled' });
+                    return;
+                }
+                databaseService.logComputerUseAction({
+                    toolName: req.body?.tool_name,
+                    bundleId: req.body?.bundle_id,
+                    pid: req.body?.pid,
+                    args: req.body?.args,
+                    durationMs: req.body?.duration_ms ?? 0,
+                    screenshotSha: req.body?.screenshot_sha,
+                    errorCode: req.body?.error_code,
+                });
+                res.json({ logged: true });
+            } catch (e) {
+                res.status(500).json({ error: (e as Error).message });
+            }
+        });
         this.app.post('/api/computer-use/windows', (req, res) => cuSend(res, () => computerUseManager.windows(req.body || {})));
         this.app.post('/api/computer-use/snap', (req, res) => cuSend(res, () => computerUseManager.snap(req.body || {})));
         this.app.post('/api/computer-use/get_app_state', (req, res) => cuSend(res, () => computerUseManager.getAppState(req.body || {})));

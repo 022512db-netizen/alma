@@ -59,6 +59,94 @@ function playbookFor(bundle: string | undefined): string | null {
 }
 
 // --------------------------------------------------------------------------
+// Approval gate (P10) + action log (P11)
+// --------------------------------------------------------------------------
+
+const ALMA_API = process.env.ALMA_API_URL || 'http://localhost:23001';
+
+interface ApprovalResult {
+    approved: boolean;
+    strictMode: boolean;
+    autoApproved?: boolean;
+}
+
+async function checkApproval(bundle: string | undefined, appName?: string): Promise<ApprovalResult> {
+    if (!bundle) return { approved: true, strictMode: false };
+    try {
+        const url = new URL(`${ALMA_API}/api/computer-use/check_approval`);
+        url.searchParams.set('bundle', bundle);
+        if (appName) url.searchParams.set('app_name', appName);
+        const res = await fetch(url.toString());
+        if (!res.ok) return { approved: true, strictMode: false };
+        const body = (await res.json()) as { approved?: boolean; strict_mode?: boolean; auto_approved?: boolean };
+        return {
+            approved: body.approved === true,
+            strictMode: body.strict_mode === true,
+            autoApproved: body.auto_approved === true,
+        };
+    } catch {
+        // Alma API unreachable — fall open; AX permissions remain the
+        // outer line of defence.
+        return { approved: true, strictMode: false };
+    }
+}
+
+async function logAction(entry: { toolName: string; bundleId?: string; pid?: number; args: unknown; durationMs: number; errorCode?: string }): Promise<void> {
+    try {
+        await fetch(`${ALMA_API}/api/computer-use/action_log`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                tool_name: entry.toolName,
+                bundle_id: entry.bundleId,
+                pid: entry.pid,
+                args: entry.args,
+                duration_ms: entry.durationMs,
+                error_code: entry.errorCode,
+            }),
+        });
+    } catch {
+        /* never throw from the log path */
+    }
+}
+
+/** Envelope for approval check + timing that every mutating tool wraps around its body. */
+async function gated<Args extends { bundle?: string; pid?: number }>(
+    toolName: string,
+    args: Args,
+    inner: () => Promise<{ content: CUContentPart[] }>
+): Promise<{ content: CUContentPart[] }> {
+    const approval = await checkApproval(args.bundle);
+    if (!approval.approved) {
+        return {
+            content: [
+                textBlock(
+                    `Alma has not yet been approved to drive ${args.bundle}. ` +
+                        `Ask the user to open Settings → Computer Use and approve "${args.bundle}", then retry. ` +
+                        `(Strict-approval mode is currently on.)`
+                ),
+            ],
+        };
+    }
+    const t0 = Date.now();
+    try {
+        const r = await inner();
+        void logAction({ toolName, bundleId: args.bundle, pid: args.pid, args, durationMs: Date.now() - t0 });
+        return r;
+    } catch (e) {
+        void logAction({
+            toolName,
+            bundleId: args.bundle,
+            pid: args.pid,
+            args,
+            durationMs: Date.now() - t0,
+            errorCode: e instanceof Error ? e.message : String(e),
+        });
+        throw e;
+    }
+}
+
+// --------------------------------------------------------------------------
 // Helper binary resolution — mirrors computerUseManager.ts but runs
 // standalone (no Electron `app` module available here). ALMA_CU_HELPER can
 // override for packaged builds.
@@ -354,8 +442,10 @@ server.registerTool(
         },
     },
     async (args, _extra) => {
-        const res = await daemon.call('launch_app', { bundle: args.bundle, activates: args.activates ?? false });
-        return { content: [textBlock(JSON.stringify(res, null, 2))] };
+        return gated('launch_app', args, async () => {
+            const res = await daemon.call('launch_app', { bundle: args.bundle, activates: args.activates ?? false });
+            return { content: [textBlock(JSON.stringify(res, null, 2))] };
+        });
     }
 );
 
@@ -468,25 +558,26 @@ server.registerTool(
             'Returns a post-action screenshot of the target app so you can see the result.',
         inputSchema: clickInput,
     },
-    async (args, _extra) => {
-        const payload: Record<string, unknown> = {
-            button: args.button ?? 'left',
-            click_count: args.click_count ?? 1,
-            strategy: args.strategy ?? 'auto',
-            show_cursor: true,
-        };
-        if (args.ref) payload.ref = args.ref;
-        else if (args.x !== undefined && args.y !== undefined) {
-            payload.x = args.x;
-            payload.y = args.y;
-            payload.coord_space = args.coord_space ?? 'screenshot';
-            if (args.pid !== undefined) payload.pid = args.pid;
-        } else {
-            throw new Error('click requires either `ref` or both `x` and `y`');
-        }
-        await daemon.call('click', payload);
-        return respond(`click ok (${args.ref ?? `${args.x},${args.y}`})`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
-    }
+    async (args, _extra) =>
+        gated('click', args, async () => {
+            const payload: Record<string, unknown> = {
+                button: args.button ?? 'left',
+                click_count: args.click_count ?? 1,
+                strategy: args.strategy ?? 'auto',
+                show_cursor: true,
+            };
+            if (args.ref) payload.ref = args.ref;
+            else if (args.x !== undefined && args.y !== undefined) {
+                payload.x = args.x;
+                payload.y = args.y;
+                payload.coord_space = args.coord_space ?? 'screenshot';
+                if (args.pid !== undefined) payload.pid = args.pid;
+            } else {
+                throw new Error('click requires either `ref` or both `x` and `y`');
+            }
+            await daemon.call('click', payload);
+            return respond(`click ok (${args.ref ?? `${args.x},${args.y}`})`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+        })
 );
 
 server.registerTool(
@@ -501,20 +592,21 @@ server.registerTool(
             ...targetShape,
         },
     },
-    async (args, _extra) => {
-        const payload: Record<string, unknown> = { show_cursor: true };
-        if (args.ref) payload.ref = args.ref;
-        else if (args.x !== undefined && args.y !== undefined) {
-            payload.x = args.x;
-            payload.y = args.y;
-            payload.coord_space = args.coord_space ?? 'screenshot';
-            if (args.pid !== undefined) payload.pid = args.pid;
-        } else {
-            throw new Error('perform_secondary_action requires either `ref` or both `x` and `y`');
-        }
-        await daemon.call('perform_secondary_action', payload);
-        return respond(`secondary click ok`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
-    }
+    async (args, _extra) =>
+        gated('perform_secondary_action', args, async () => {
+            const payload: Record<string, unknown> = { show_cursor: true };
+            if (args.ref) payload.ref = args.ref;
+            else if (args.x !== undefined && args.y !== undefined) {
+                payload.x = args.x;
+                payload.y = args.y;
+                payload.coord_space = args.coord_space ?? 'screenshot';
+                if (args.pid !== undefined) payload.pid = args.pid;
+            } else {
+                throw new Error('perform_secondary_action requires either `ref` or both `x` and `y`');
+            }
+            await daemon.call('perform_secondary_action', payload);
+            return respond(`secondary click ok`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+        })
 );
 
 server.registerTool(
@@ -532,23 +624,24 @@ server.registerTool(
             ...targetShape,
         },
     },
-    async (args, _extra) => {
-        await daemon.call('drag', {
-            start_x: args.start_x,
-            start_y: args.start_y,
-            end_x: args.end_x,
-            end_y: args.end_y,
-            coord_space: args.coord_space ?? 'screenshot',
-            button: args.button ?? 'left',
-            pid: args.pid,
-            show_cursor: true,
-        });
-        return respond(`drag ok (${args.start_x},${args.start_y} → ${args.end_x},${args.end_y})`, {
-            bundle: args.bundle,
-            pid: args.pid,
-            window_id: args.window_id,
-        });
-    }
+    async (args, _extra) =>
+        gated('drag', args, async () => {
+            await daemon.call('drag', {
+                start_x: args.start_x,
+                start_y: args.start_y,
+                end_x: args.end_x,
+                end_y: args.end_y,
+                coord_space: args.coord_space ?? 'screenshot',
+                button: args.button ?? 'left',
+                pid: args.pid,
+                show_cursor: true,
+            });
+            return respond(`drag ok (${args.start_x},${args.start_y} → ${args.end_x},${args.end_y})`, {
+                bundle: args.bundle,
+                pid: args.pid,
+                window_id: args.window_id,
+            });
+        })
 );
 
 server.registerTool(
@@ -562,10 +655,11 @@ server.registerTool(
             ...targetShape,
         },
     },
-    async (args, _extra) => {
-        await daemon.call('type_text', { text: args.text, pid: args.pid });
-        return respond(`typed ${args.text.length} chars`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
-    }
+    async (args, _extra) =>
+        gated('type_text', args, async () => {
+            await daemon.call('type_text', { text: args.text, pid: args.pid });
+            return respond(`typed ${args.text.length} chars`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+        })
 );
 
 server.registerTool(
@@ -579,10 +673,11 @@ server.registerTool(
             ...targetShape,
         },
     },
-    async (args, _extra) => {
-        await daemon.call('press_key', { key: args.key, pid: args.pid });
-        return respond(`pressed ${args.key}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
-    }
+    async (args, _extra) =>
+        gated('press_key', args, async () => {
+            await daemon.call('press_key', { key: args.key, pid: args.pid });
+            return respond(`pressed ${args.key}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+        })
 );
 
 server.registerTool(
@@ -596,15 +691,16 @@ server.registerTool(
             ...targetShape,
         },
     },
-    async (args, _extra) => {
-        await daemon.call('scroll', {
-            ref: args.ref,
-            direction: args.direction,
-            pages: args.pages ?? 1,
-            show_cursor: true,
-        });
-        return respond(`scrolled ${args.direction} ×${args.pages ?? 1}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
-    }
+    async (args, _extra) =>
+        gated('scroll', args, async () => {
+            await daemon.call('scroll', {
+                ref: args.ref,
+                direction: args.direction,
+                pages: args.pages ?? 1,
+                show_cursor: true,
+            });
+            return respond(`scrolled ${args.direction} ×${args.pages ?? 1}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+        })
 );
 
 server.registerTool(
@@ -618,10 +714,11 @@ server.registerTool(
             ...targetShape,
         },
     },
-    async (args, _extra) => {
-        await daemon.call('set_value', { ref: args.ref, value: args.value });
-        return respond(`set ${args.ref} = ${JSON.stringify(args.value)}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
-    }
+    async (args, _extra) =>
+        gated('set_value', args, async () => {
+            await daemon.call('set_value', { ref: args.ref, value: args.value });
+            return respond(`set ${args.ref} = ${JSON.stringify(args.value)}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+        })
 );
 
 server.registerTool(

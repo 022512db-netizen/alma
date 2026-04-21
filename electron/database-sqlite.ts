@@ -155,6 +155,27 @@ export interface ThreadSearchResult {
     messages: ChatMessage[];
 }
 
+export interface ComputerUseAppApproval {
+    bundleId: string;
+    appName: string | null;
+    approvedAt: string | null;
+    revokedAt: string | null;
+    useCount: number;
+    lastUsedAt: string | null;
+}
+
+export interface ComputerUseActionLogEntry {
+    id: number;
+    loggedAt: string;
+    toolName: string;
+    bundleId: string | null;
+    pid: number | null;
+    args: unknown;
+    durationMs: number;
+    screenshotSha: string | null;
+    errorCode: string | null;
+}
+
 export class DatabaseService {
     private sqlite: Database.Database | null = null;
     private db: ReturnType<typeof drizzle> | null = null;
@@ -837,6 +858,38 @@ export class DatabaseService {
         this.sqlite.exec(createActivitySnapshotsTable);
         this.sqlite.exec(createActivityOcrFramesTable);
         this.sqlite.exec(createActivitySummariesTable);
+
+        // Computer Use: per-app approval gate. Matches Codex's
+        // computer_use_mcp_app_approval_requested flow — the first time
+        // a session targets a new app, the user must approve.
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS computer_use_app_approvals (
+                bundle_id TEXT PRIMARY KEY,
+                app_name TEXT,
+                approved_at TEXT,
+                revoked_at TEXT,
+                use_count INTEGER NOT NULL DEFAULT 0,
+                last_used_at TEXT
+            )
+        `);
+
+        // Computer Use: opt-in action log for debugging / training traces.
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS computer_use_action_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                logged_at TEXT NOT NULL,
+                tool_name TEXT NOT NULL,
+                bundle_id TEXT,
+                pid INTEGER,
+                args_json TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL,
+                screenshot_sha TEXT,
+                error_code TEXT
+            )
+        `);
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_cu_action_log_bundle_time ON computer_use_action_log (bundle_id, logged_at)');
+        } catch {}
 
         // Migration: rename legacy "crystal_*" columns to "analysis_*" on
         // databases that were created with the older schema. SQLite 3.25+
@@ -4528,6 +4581,112 @@ export class DatabaseService {
 
         const result = this.db.delete(mcpServers).where(eq(mcpServers.id, id)).run();
         return result.changes > 0;
+    }
+
+    // Computer Use — per-app approval gate (P10)
+
+    getComputerUseAppApproval(bundleId: string): ComputerUseAppApproval | undefined {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const row = this.sqlite.prepare('SELECT * FROM computer_use_app_approvals WHERE bundle_id = ?').get(bundleId) as any;
+        if (!row) return undefined;
+        return {
+            bundleId: row.bundle_id,
+            appName: row.app_name,
+            approvedAt: row.approved_at,
+            revokedAt: row.revoked_at,
+            useCount: row.use_count,
+            lastUsedAt: row.last_used_at,
+        };
+    }
+
+    listComputerUseAppApprovals(): ComputerUseAppApproval[] {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const rows = this.sqlite.prepare('SELECT * FROM computer_use_app_approvals ORDER BY approved_at DESC').all() as any[];
+        return rows.map(r => ({
+            bundleId: r.bundle_id,
+            appName: r.app_name,
+            approvedAt: r.approved_at,
+            revokedAt: r.revoked_at,
+            useCount: r.use_count,
+            lastUsedAt: r.last_used_at,
+        }));
+    }
+
+    approveComputerUseApp(bundleId: string, appName?: string): void {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const now = new Date().toISOString();
+        this.sqlite
+            .prepare(
+                `INSERT INTO computer_use_app_approvals (bundle_id, app_name, approved_at, revoked_at, use_count, last_used_at)
+                 VALUES (?, ?, ?, NULL, 0, NULL)
+                 ON CONFLICT(bundle_id) DO UPDATE SET approved_at = excluded.approved_at, revoked_at = NULL, app_name = COALESCE(excluded.app_name, app_name)`
+            )
+            .run(bundleId, appName ?? null, now);
+    }
+
+    revokeComputerUseApp(bundleId: string): void {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const now = new Date().toISOString();
+        this.sqlite.prepare(`UPDATE computer_use_app_approvals SET revoked_at = ? WHERE bundle_id = ?`).run(now, bundleId);
+    }
+
+    bumpComputerUseAppUsage(bundleId: string): void {
+        if (!this.sqlite) return;
+        const now = new Date().toISOString();
+        this.sqlite.prepare(`UPDATE computer_use_app_approvals SET use_count = use_count + 1, last_used_at = ? WHERE bundle_id = ?`).run(now, bundleId);
+    }
+
+    // Computer Use — action log (P11)
+
+    logComputerUseAction(entry: {
+        toolName: string;
+        bundleId?: string;
+        pid?: number;
+        args: unknown;
+        durationMs: number;
+        screenshotSha?: string;
+        errorCode?: string;
+    }): void {
+        if (!this.sqlite) return;
+        const now = new Date().toISOString();
+        this.sqlite
+            .prepare(
+                `INSERT INTO computer_use_action_log (logged_at, tool_name, bundle_id, pid, args_json, duration_ms, screenshot_sha, error_code)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(
+                now,
+                entry.toolName,
+                entry.bundleId ?? null,
+                entry.pid ?? null,
+                JSON.stringify(entry.args),
+                entry.durationMs,
+                entry.screenshotSha ?? null,
+                entry.errorCode ?? null
+            );
+    }
+
+    listComputerUseActionLog(limit = 100): ComputerUseActionLogEntry[] {
+        if (!this.sqlite) throw new Error('Database not initialized');
+        const rows = this.sqlite.prepare('SELECT * FROM computer_use_action_log ORDER BY id DESC LIMIT ?').all(limit) as any[];
+        return rows.map(r => ({
+            id: r.id,
+            loggedAt: r.logged_at,
+            toolName: r.tool_name,
+            bundleId: r.bundle_id,
+            pid: r.pid,
+            args: JSON.parse(r.args_json || 'null'),
+            durationMs: r.duration_ms,
+            screenshotSha: r.screenshot_sha,
+            errorCode: r.error_code,
+        }));
+    }
+
+    trimComputerUseActionLog(maxRows = 5000): void {
+        if (!this.sqlite) return;
+        this.sqlite
+            .prepare(`DELETE FROM computer_use_action_log WHERE id NOT IN (SELECT id FROM computer_use_action_log ORDER BY id DESC LIMIT ?)`)
+            .run(maxRows);
     }
 
     // MCP OAuth Token CRUD operations
