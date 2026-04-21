@@ -275,19 +275,21 @@ enum EventDispatch {
     // (`AlmaSyntheticEventSentinel`) so the tap lets them through. See
     // FocusStealth.swift for the tap + assertion classes.
 
-    /// Run `body` with background-app event dispatch fully stealthed: the
-    /// target app's AX tree is forced live, Window-Server focus-change
-    /// notifications are dropped for the duration of the call, AND the
-    /// target app is briefly activated so Cocoa / CEF apps that gate event
-    /// handling on `NSApp.isActive` actually receive the events.
+    /// Run `body` with background-app event dispatch stealthed: the
+    /// target app's AX tree is forced live and Window-Server focus-change
+    /// notifications are dropped for the duration of the call.
+    /// `NSRunningApplication.activate()` is NOT called — calling it is a
+    /// user-visible side effect (menu-bar swap, dock-icon highlight,
+    /// target window raise-to-front) that the kCPSNotify* tap cannot
+    /// suppress, because those are driven at the Window Server level
+    /// rather than by AppKit notifications.
     ///
-    /// The FocusStealPreventer tap is installed BEFORE activate() so the
-    /// kCPSNotify* events the Window Server emits never reach AppKit in
-    /// either the user's previously-frontmost app or other observers;
-    /// the visible flicker (menu-bar swap, activate/deactivate animations,
-    /// window-list reshuffles) is all driven by those notifications, so
-    /// suppressing them suppresses the flicker. After the body runs, the
-    /// original frontmost is re-activated (also swallowed by the tap).
+    /// Consequence: for CEF / Cocoa apps that gate event handling on
+    /// `NSApp.isActive`, CGEvent dispatch alone may not register. In
+    /// those cases the caller should prefer the AXPress path (which is
+    /// routed through the accessibility server and does not require
+    /// frontmost activation) — `AXBridge.click` already prefers AX
+    /// actions when the element exposes them.
     private static func withFocusPreserved<T>(activating targetPid: pid_t? = nil, _ body: () throws -> T) throws -> T {
         var assertion: AXEnablementAssertion?
         if let pid = targetPid, pid > 0 {
@@ -296,40 +298,8 @@ enum EventDispatch {
         let preventer = FocusStealPreventer()
         preventer.begin()
 
-        // Snapshot the original frontmost BEFORE we activate the target,
-        // so we can restore it on the way out.
-        let originalFront = NSWorkspace.shared.frontmostApplication
-        var activatedTarget: NSRunningApplication?
-        if let pid = targetPid, pid > 0,
-           let target = NSRunningApplication(processIdentifier: pid),
-           !target.isTerminated,
-           originalFront?.processIdentifier != pid
-        {
-            // Activate without the "ignoringOtherApps" flag first — some
-            // apps respond to just .activate() when AX is asserted. Fall
-            // back to the stronger flag if target is NOT the frontmost
-            // after the yield. Either way, the tap swallows kCPSNotify*.
-            target.activate(options: [.activateIgnoringOtherApps])
-            activatedTarget = target
-            // Tiny yield so the Window Server delivers the activation +
-            // the tap has a chance to drop the resulting notifications
-            // before AppKit can draw anything.
-            usleep(60_000)
-        }
-
         defer {
-            // Restore the user's original frontmost. Tap still active, so
-            // this reactivation is also invisible.
-            if let orig = originalFront,
-               let acted = activatedTarget,
-               orig.processIdentifier != acted.processIdentifier,
-               !orig.isTerminated
-            {
-                orig.activate(options: [.activateIgnoringOtherApps])
-                usleep(30_000)
-            }
             preventer.end()
-            // Assertion deinit restores prior AX attribute values.
             assertion = nil
             _ = assertion
         }
