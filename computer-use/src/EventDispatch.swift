@@ -60,7 +60,7 @@ enum EventDispatch {
         at point: CGPoint,
         button: MouseButton = .left,
         clickCount: Int = 1,
-        pid: pid_t? = nil,
+        pid: pid_t,
         modifiers: CGEventFlags = []
     ) throws {
         try withFocusPreserved(activating: pid) {
@@ -99,7 +99,7 @@ enum EventDispatch {
     /// Right-click (a.k.a. secondary click). Distinct from "hold control and
     /// left-click" — this dispatches a real `rightMouseDown/Up` pair, which is
     /// what context-menu-sensitive apps listen for.
-    static func secondaryClick(at point: CGPoint, pid: pid_t? = nil) throws {
+    static func secondaryClick(at point: CGPoint, pid: pid_t) throws {
         try click(at: point, button: .right, clickCount: 1, pid: pid)
     }
 
@@ -111,7 +111,7 @@ enum EventDispatch {
         at point: CGPoint,
         direction: String,
         pages: Int = 1,
-        pid: pid_t? = nil
+        pid: pid_t
     ) throws {
         try withFocusPreserved(activating: pid) {
             let (dy, dx) = scrollDeltas(direction: direction, pages: max(1, pages))
@@ -156,7 +156,7 @@ enum EventDispatch {
         from start: CGPoint,
         to end: CGPoint,
         button: MouseButton = .left,
-        pid: pid_t? = nil,
+        pid: pid_t,
         steps: Int = 12
     ) throws {
         try withFocusPreserved(activating: pid) {
@@ -198,7 +198,7 @@ enum EventDispatch {
     /// Examples: "cmd+s", "cmd+shift+t", "Return", "Escape", "ctrl+Left".
     /// Modifiers (case-insensitive): cmd|command|meta, ctrl|control,
     /// shift, opt|option|alt.
-    static func pressKey(_ combo: String, pid: pid_t? = nil) throws {
+    static func pressKey(_ combo: String, pid: pid_t) throws {
         let parsed = try KeyParser.parse(combo)
         try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
@@ -222,7 +222,7 @@ enum EventDispatch {
     /// Type literal text by decomposing it into unicode scalars and posting
     /// CGEvent keyboard events with `keyboardSetUnicodeString`. This bypasses
     /// the physical layout, so non-US layouts and emoji all work.
-    static func typeText(_ text: String, pid: pid_t? = nil) throws {
+    static func typeText(_ text: String, pid: pid_t) throws {
         try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
@@ -294,36 +294,28 @@ enum EventDispatch {
     /// binary confirm it: `kCPSNotifyKeyFocusTaken`, `setFrontProcess`,
     /// `getKeyFocusProcess`, `releaseKeyFocus` — the whole CPS private-
     /// API vocabulary. See FocusStealth.swift for the implementation.
-    private static func withFocusPreserved<T>(activating targetPid: pid_t? = nil, _ body: () throws -> T) throws -> T {
-        var assertion: AXEnablementAssertion?
-        if let pid = targetPid, pid > 0 {
-            assertion = AXEnablementAssertion(pid: pid)
-        }
+    private static func withFocusPreserved<T>(activating targetPid: pid_t, _ body: () throws -> T) throws -> T {
+        var assertion: AXEnablementAssertion? = AXEnablementAssertion(pid: targetPid)
         let preventer = FocusStealPreventer()
         preventer.begin()
 
         // Snapshot the user's real frontmost app BEFORE we touch anything,
-        // so we can restore it at the end in case the click causes the
-        // target to self-activate (many Cocoa apps call
-        // `[NSApp activateIgnoringOtherApps:]` from their own click
-        // handlers — we don't control that).
+        // so we can restore it if the target self-activates during its
+        // click handler (a common Cocoa behaviour — we don't control it,
+        // but we restore fast so the Window Server never redraws).
         let originalFrontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
 
-        // Invisible activation: target's frontmost window gains key
-        // status at the CPS layer without the process becoming the
-        // system front process.
-        if let pid = targetPid, pid > 0 {
-            _ = makeWindowKeyWithoutActivating(pid: pid)
-        }
+        // Invisible activation: target's frontmost window gains key status
+        // at the CPS layer without the process itself becoming the system
+        // frontmost. Dock / menu bar / cmd-tab order stay on the user's
+        // real frontmost app.
+        _ = makeWindowKeyWithoutActivating(pid: targetPid)
 
         defer {
-            // Reassert the user's original frontmost if the target (or
-            // anyone else) became front during the body. This is Codex's
-            // reenableKFocusSteal pattern — restoration runs INSIDE the
-            // FocusStealPreventer tap window so the Dock / menu bar
+            // Codex's reenableKFocusSteal pattern: restore the original
+            // front-process inside the tap window so the Dock / menu bar
             // never observe the intermediate state.
             if let orig = originalFrontPid,
-               let pid = targetPid, pid > 0,
                NSWorkspace.shared.frontmostApplication?.processIdentifier != orig
             {
                 _ = restoreFrontProcess(pid: orig)
@@ -341,40 +333,22 @@ enum EventDispatch {
 
     // MARK: - Posting
     //
-    // CRITICAL: `event.post(tap: .cghidEventTap)` is the HID-tap global
-    // post path — it routes the event through the Window Server which
-    // ALSO moves the real cursor to the event's `mouseCursorPosition`.
-    // That's the "Alma just stole my cursor" behaviour the user sees.
-    //
-    // `event.postToPid(pid)` is the correct path: the event is delivered
-    // directly into the target process's event queue, bypassing the
-    // Window Server's cursor-routing entirely. The user's real cursor
-    // NEVER moves.
-    //
-    // Rule: always postToPid. If the caller didn't supply a pid, fall
-    // back to the current frontmost app's pid (still postToPid). Never
-    // reach event.post(), ever, under any condition. A missing pid
-    // must not silently become "steal the user's cursor".
+    // There is ONE and only ONE posting path: `CGEvent.postToPid(pid)`.
+    // Every callable in this file takes a non-optional `pid` — enforced at
+    // compile time. There is no fallback, no alternative path, no global
+    // post. The forbidden API `event.post(tap:)` (HID-tap global post) is
+    // never called. It routes through the Window Server which moves the
+    // real cursor to the event's `mouseCursorPosition`; that would be
+    // "Alma stealing the user's cursor" and the entire design of this file
+    // exists to prevent it.
     //
     // The sentinel in kCGEventSourceUserData is for our FocusStealPreventer
-    // tap so it knows which events came from us vs. the Window Server's
-    // own focus-change notifications.
+    // tap so it recognises our own events and lets them through rather
+    // than dropping them alongside the system's focus-change notifications.
 
-    private static func post(_ event: CGEvent, toPid pid: pid_t?) {
+    private static func post(_ event: CGEvent, toPid pid: pid_t) {
         event.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
-        let effective: pid_t = {
-            if let p = pid, p > 0 { return p }
-            // Fallback: user's current frontmost app. Using postToPid on
-            // this pid is equivalent to posting to whichever app the
-            // user is currently working with — still no cursor movement.
-            return NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
-        }()
-        if effective > 0 {
-            event.postToPid(effective)
-        }
-        // No else: if we can't resolve any pid, DROP the event rather
-        // than move the user's cursor. An undelivered click beats a
-        // stolen cursor every time.
+        event.postToPid(pid)
     }
 }
 

@@ -376,17 +376,16 @@ enum AXBridge {
         throw CUError.actionUnsupported("click (no AXPress/AXPick/AXConfirm, and no bounds for a physical click)")
     }
 
-    /// Pixel-coordinate click, no AX ref required. Used when the target app
-    /// exposes no usable AX tree (Codex's fallback indexing path).
+    /// Pixel-coordinate click, no AX ref required. `pid` is required —
+    /// without it we'd have no way to route the CGEvent without going
+    /// through the global HID tap (which moves the real cursor).
     static func clickAtPoint(
         at point: CGPoint,
-        pid: pid_t?,
+        pid: pid_t,
         button: EventDispatch.MouseButton = .left,
         clickCount: Int = 1,
         showCursor: Bool = true
     ) throws {
-        // Only render the lens if the target is the frontmost app; we don't
-        // have an AX element to gate visibility, so gate by pid instead.
         let shouldRenderLens = showCursor
         if shouldRenderLens { LensOverlay.shared.showAt(axPoint: point) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
@@ -431,7 +430,7 @@ enum AXBridge {
     static func drag(
         from start: CGPoint,
         to end: CGPoint,
-        pid: pid_t?,
+        pid: pid_t,
         button: EventDispatch.MouseButton = .left,
         showCursor: Bool = true
     ) throws {

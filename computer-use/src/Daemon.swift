@@ -456,7 +456,9 @@ final class Daemon {
             let show = req.args.bool("show_cursor") ?? true
             let strategy = AXBridge.ClickStrategy(rawValue: req.args.str("strategy") ?? "auto") ?? .auto
             if req.args.double("x") != nil {
-                let pid = req.args.int("pid").map { pid_t($0) }
+                guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
+                    throw CUError.invalidArg("click by pixel requires `pid` — without it we can't route the event without moving the real cursor. Call get_app_state first, or pass pid explicitly.")
+                }
                 guard let p = resolvePoint(req, pid: pid) else {
                     throw CUError.invalidArg("click --pixel requires both x and y")
                 }
@@ -520,7 +522,9 @@ final class Daemon {
             // The text goes to whatever has keyboard focus in the target app
             // (caller is responsible for focusing first via click or AX).
             let text = try requireStr(req, "text")
-            let pid = req.args.int("pid").map { pid_t($0) }
+            guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
+                throw CUError.invalidArg("type_text requires `pid` — without it we can't route the event without affecting the user's real cursor context.")
+            }
             try EventDispatch.typeText(text, pid: pid)
             return ["typed": true, "length": text.count]
 
@@ -537,7 +541,9 @@ final class Daemon {
             // "Return", "Escape"). Dispatched via CGEvent; supports any
             // modifier combination — the thing Alma's v1 explicitly didn't.
             let combo = try requireStr(req, "key")
-            let pid = req.args.int("pid").map { pid_t($0) }
+            guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
+                throw CUError.invalidArg("press_key requires `pid`.")
+            }
             try EventDispatch.pressKey(combo, pid: pid)
             return ["pressed": combo]
 
@@ -545,7 +551,9 @@ final class Daemon {
             // Codex: right-click / AXShowMenu. Accepts either a ref or a point.
             let show = req.args.bool("show_cursor") ?? true
             if req.args.double("x") != nil {
-                let pid = req.args.int("pid").map { pid_t($0) }
+                guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
+                    throw CUError.invalidArg("perform_secondary_action by pixel requires `pid`.")
+                }
                 guard let p = resolvePoint(req, pid: pid) else {
                     throw CUError.invalidArg("perform_secondary_action --pixel requires both x and y")
                 }
@@ -564,21 +572,23 @@ final class Daemon {
             let fy = try requireDouble(req, "start_y")
             let tx = try requireDouble(req, "end_x")
             let ty = try requireDouble(req, "end_y")
-            let pid = req.args.int("pid").map { pid_t($0) }
+            guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
+                throw CUError.invalidArg("drag requires `pid` — CGEvent dispatch without a pid would move the real cursor.")
+            }
             let button = EventDispatch.MouseButton(rawValue: req.args.str("button") ?? "left") ?? .left
             let show = req.args.bool("show_cursor") ?? true
             // Apply coord_space translation to BOTH endpoints consistently.
             let space = req.args.str("coord_space")
             let fromP: CGPoint = {
                 if space == "screen" { return CGPoint(x: fx, y: fy) }
-                if let p = pid, let t = translateScreenshotCoord(pid: p, x: fx, y: fy) {
+                if let t = translateScreenshotCoord(pid: pid, x: fx, y: fy) {
                     return CGPoint(x: t.0, y: t.1)
                 }
                 return CGPoint(x: fx, y: fy)
             }()
             let toP: CGPoint = {
                 if space == "screen" { return CGPoint(x: tx, y: ty) }
-                if let p = pid, let t = translateScreenshotCoord(pid: p, x: tx, y: ty) {
+                if let t = translateScreenshotCoord(pid: pid, x: tx, y: ty) {
                     return CGPoint(x: t.0, y: t.1)
                 }
                 return CGPoint(x: tx, y: ty)
