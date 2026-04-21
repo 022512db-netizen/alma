@@ -28,6 +28,7 @@ import { RTKSavingsSettings } from '@/components/settings/RTKSavingsSettings';
 import { ChromeRelaySettings } from '@/components/settings/ChromeRelaySettings';
 import { AgentsSettings } from '@/components/settings/AgentsSettings';
 import { ActivityRecorderSettings } from '@/components/settings/ActivityRecorderSettings';
+import { ComputerUseSettings } from '@/components/settings/ComputerUseSettings';
 import {
     Bot,
     Cog,
@@ -54,6 +55,7 @@ import {
     MonitorSmartphone,
     Zap,
     Activity,
+    Cpu,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -131,6 +133,12 @@ export function SettingsWindow() {
             name: 'Activity Recorder',
             icon: <Activity size={18} strokeWidth={1.6} />,
             component: ActivityRecorderSettings,
+        },
+        {
+            id: 'computer-use',
+            name: 'Computer Use',
+            icon: <Cpu size={18} strokeWidth={1.6} />,
+            component: ComputerUseSettings,
         },
         {
             id: 'mcp',
