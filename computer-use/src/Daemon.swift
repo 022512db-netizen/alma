@@ -764,17 +764,30 @@ final class Daemon {
     /// request args. Action handlers should call this instead of
     /// reading `pid` directly — it lets the model pass EITHER:
     ///   • `pid: <int>` — explicit
-    ///   • `bundle: <string>` — we look up the running app's pid
+    ///   • `bundle: <string>` — we look up the running app's pid; if
+    ///     the app isn't running, we launch it in the background so
+    ///     the caller doesn't have to orchestrate get_app_state + click
+    ///     separately.
     /// which keeps the MCP tool surface forgiving while still
     /// guaranteeing we have a concrete pid before CGEvent dispatch
     /// (no fallback to "global post" ever — pid is required for
     /// posting without moving the user's real cursor).
     private func resolveActionPid(_ req: Request) -> pid_t? {
         if let p = req.args.int("pid").map({ pid_t($0) }), p > 0 { return p }
-        if let bundle = req.args.str("bundle") {
-            if let app = try? AXBridge.resolveApp(bundle: bundle, pid: nil) {
-                return app.processIdentifier
-            }
+        guard let bundle = req.args.str("bundle") else { return nil }
+        if let app = try? AXBridge.resolveApp(bundle: bundle, pid: nil) {
+            return app.processIdentifier
+        }
+        // Bundle given but app not running — launch it in the BACKGROUND
+        // (no foreground activation) and resolve again. Matches
+        // get_app_state's auto-launch semantics so every action that
+        // names a bundle "just works" the same way.
+        if let app = try? runAsync({ try await AXBridge.launchApp(bundle: bundle, activates: false) }) {
+            // Give the app a beat to register its pid before we hand it to
+            // CGEventPostToPid. 400ms is typically enough for a cold CEF
+            // launch to have a pid even before its window appears.
+            Thread.sleep(forTimeInterval: 0.4)
+            return app.processIdentifier
         }
         return nil
     }
