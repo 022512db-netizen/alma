@@ -208,8 +208,7 @@ final class Daemon {
             "scroll", "set_value",
         ]
         if actionCmds.contains(req.cmd) {
-            let actionPid = req.args.int("pid").map { pid_t($0) }
-            primeLensTargetWindow(pid: actionPid)
+            primeLensTargetWindow(pid: resolveActionPid(req))
         }
 
         switch req.cmd {
@@ -456,8 +455,8 @@ final class Daemon {
             let show = req.args.bool("show_cursor") ?? true
             let strategy = AXBridge.ClickStrategy(rawValue: req.args.str("strategy") ?? "auto") ?? .auto
             if req.args.double("x") != nil {
-                guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
-                    throw CUError.invalidArg("click by pixel requires `pid` — without it we can't route the event without moving the real cursor. Call get_app_state first, or pass pid explicitly.")
+                guard let pid = resolveActionPid(req) else {
+                    throw CUError.invalidArg("click by pixel requires either `pid` or `bundle` of a running app — without a target we'd have to post globally and move the real cursor.")
                 }
                 guard let p = resolvePoint(req, pid: pid) else {
                     throw CUError.invalidArg("click --pixel requires both x and y")
@@ -478,8 +477,8 @@ final class Daemon {
             // last get_app_state. Route through clickAtPoint so the focus
             // stealth + coord translation apply consistently.
             if ref.hasPrefix("v") {
-                guard let p = req.args.int("pid").map({ pid_t($0) }) else {
-                    throw CUError.invalidArg("visual refs (v*) require pid")
+                guard let p = resolveActionPid(req) else {
+                    throw CUError.invalidArg("visual refs (v*) require `pid` or `bundle`")
                 }
                 visualLock.lock()
                 let bounds = visualRefs[p]?[ref]
@@ -522,8 +521,8 @@ final class Daemon {
             // The text goes to whatever has keyboard focus in the target app
             // (caller is responsible for focusing first via click or AX).
             let text = try requireStr(req, "text")
-            guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
-                throw CUError.invalidArg("type_text requires `pid` — without it we can't route the event without affecting the user's real cursor context.")
+            guard let pid = resolveActionPid(req) else {
+                throw CUError.invalidArg("type_text requires `pid` or `bundle` of a running app.")
             }
             try EventDispatch.typeText(text, pid: pid)
             return ["typed": true, "length": text.count]
@@ -541,8 +540,8 @@ final class Daemon {
             // "Return", "Escape"). Dispatched via CGEvent; supports any
             // modifier combination — the thing Alma's v1 explicitly didn't.
             let combo = try requireStr(req, "key")
-            guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
-                throw CUError.invalidArg("press_key requires `pid`.")
+            guard let pid = resolveActionPid(req) else {
+                throw CUError.invalidArg("press_key requires `pid` or `bundle` of a running app.")
             }
             try EventDispatch.pressKey(combo, pid: pid)
             return ["pressed": combo]
@@ -551,8 +550,8 @@ final class Daemon {
             // Codex: right-click / AXShowMenu. Accepts either a ref or a point.
             let show = req.args.bool("show_cursor") ?? true
             if req.args.double("x") != nil {
-                guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
-                    throw CUError.invalidArg("perform_secondary_action by pixel requires `pid`.")
+                guard let pid = resolveActionPid(req) else {
+                    throw CUError.invalidArg("perform_secondary_action by pixel requires `pid` or `bundle`.")
                 }
                 guard let p = resolvePoint(req, pid: pid) else {
                     throw CUError.invalidArg("perform_secondary_action --pixel requires both x and y")
@@ -572,8 +571,8 @@ final class Daemon {
             let fy = try requireDouble(req, "start_y")
             let tx = try requireDouble(req, "end_x")
             let ty = try requireDouble(req, "end_y")
-            guard let pid = req.args.int("pid").map({ pid_t($0) }) else {
-                throw CUError.invalidArg("drag requires `pid` — CGEvent dispatch without a pid would move the real cursor.")
+            guard let pid = resolveActionPid(req) else {
+                throw CUError.invalidArg("drag requires `pid` or `bundle` of a running app.")
             }
             let button = EventDispatch.MouseButton(rawValue: req.args.str("button") ?? "left") ?? .left
             let show = req.args.bool("show_cursor") ?? true
@@ -759,6 +758,25 @@ final class Daemon {
             }
         }
         return h
+    }
+
+    /// Resolve the target pid from either `pid` or `bundle` in the
+    /// request args. Action handlers should call this instead of
+    /// reading `pid` directly — it lets the model pass EITHER:
+    ///   • `pid: <int>` — explicit
+    ///   • `bundle: <string>` — we look up the running app's pid
+    /// which keeps the MCP tool surface forgiving while still
+    /// guaranteeing we have a concrete pid before CGEvent dispatch
+    /// (no fallback to "global post" ever — pid is required for
+    /// posting without moving the user's real cursor).
+    private func resolveActionPid(_ req: Request) -> pid_t? {
+        if let p = req.args.int("pid").map({ pid_t($0) }), p > 0 { return p }
+        if let bundle = req.args.str("bundle") {
+            if let app = try? AXBridge.resolveApp(bundle: bundle, pid: nil) {
+                return app.processIdentifier
+            }
+        }
+        return nil
     }
 
     /// Before dispatching an action that targets `pid`, prime the lens
