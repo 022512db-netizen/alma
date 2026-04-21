@@ -299,28 +299,50 @@ enum EventDispatch {
         let preventer = FocusStealPreventer()
         preventer.begin()
 
-        // Snapshot the user's real frontmost app BEFORE we touch anything,
-        // so we can restore it if the target self-activates during its
-        // click handler (a common Cocoa behaviour — we don't control it,
-        // but we restore fast so the Window Server never redraws).
+        // Snapshot the user's real frontmost app.
         let originalFrontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+
+        // Activation watcher — snaps the original back the instant anyone
+        // (target self-activating, or otherwise) becomes frontmost. Runs
+        // inside the main-thread runloop, so it fires same tick as the
+        // Window Server's activation notification.
+        var watcher: PreserveFrontmostWatcher?
+        if let orig = originalFrontPid {
+            let w = PreserveFrontmostWatcher(preservePid: orig)
+            w.begin()
+            watcher = w
+        }
 
         // Invisible activation: target's frontmost window gains key status
         // at the CPS layer without the process itself becoming the system
-        // frontmost. Dock / menu bar / cmd-tab order stay on the user's
-        // real frontmost app.
+        // frontmost.
         _ = makeWindowKeyWithoutActivating(pid: targetPid)
 
         defer {
-            // Codex's reenableKFocusSteal pattern: restore the original
-            // front-process inside the tap window so the Dock / menu bar
-            // never observe the intermediate state.
+            // Immediate restore in case body caused a delayed activation
+            // that hadn't yet fired its notification.
             if let orig = originalFrontPid,
                NSWorkspace.shared.frontmostApplication?.processIdentifier != orig
             {
                 _ = restoreFrontProcess(pid: orig)
             }
-            preventer.end()
+            // Keep the watcher alive for another ~500ms after body returns
+            // to catch delayed self-activations (apps that post their
+            // activation via perform(selector:) or DispatchQueue.main.async
+            // from the click handler). The tap + assertion also stay up for
+            // this window.
+            if let w = watcher {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    w.end()
+                }
+            }
+            // Tap lifetime matches the watcher — keep it running for the
+            // late-restore window too so any tail-end kCPSNotify* events
+            // are swallowed.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                preventer.end()
+            }
+            // Assertion can go now.
             assertion = nil
             _ = assertion
         }

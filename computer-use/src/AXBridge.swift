@@ -318,14 +318,16 @@ enum AXBridge {
 
     // MARK: - Actions (click / type / press / scroll / raise)
 
-    /// Click strategy — matches Codex's `feature/computerUseAlwaysSimulateClick`.
-    /// `.auto` (default): CGEvent physical click if we can resolve element
-    ///   bounds (Codex's strong default — more reliable across Electron, Qt,
-    ///   and apps with quirky AXPress handlers); fall back to AXPress if not.
-    /// `.physical`: always CGEvent. Best for double-clicks and drag targets.
-    /// `.ax`: legacy AXUIElementPerformAction path. Keeps the old "no cursor
-    ///   movement, no focus steal" guarantee at the cost of failing on apps
-    ///   whose AX targets ignore Press.
+    /// Click strategy.
+    /// `.auto` (default): AX action (AXPress/AXPick/AXConfirm) when the
+    ///   element exposes one — this path routes through the accessibility
+    ///   server, doesn't require the target app to be active, and doesn't
+    ///   trigger the target's mouse-click handler (which many Cocoa / CEF
+    ///   apps use as a cue to self-activate via `[NSApp activateIgnoringOtherApps:]`).
+    ///   Falls back to CGEvent only when the element has NO AX action.
+    /// `.physical`: always CGEvent (use when a specific click cannot be
+    ///   done via AX — e.g. double-click to play a track in Music.app).
+    /// `.ax`: force AX only; fail if no AX action exists.
     enum ClickStrategy: String { case auto, physical, ax }
 
     static func click(
@@ -339,41 +341,38 @@ enum AXBridge {
         let entry = try resolveRef(ref, store: store)
         let bounds = boundsRect(entry.element)
         let center = bounds.map { CGPoint(x: $0.midX, y: $0.midY) }
-        // Virtual cursor is ALWAYS shown when enabled — regardless of whether
-        // the target app is foreground. That's the whole point: the user sees
-        // a distinct Alma-cursor working in the background without ever losing
-        // their own real cursor.
         let shouldRenderLens = showCursor
         if shouldRenderLens, let c = center { LensOverlay.shared.showAt(axPoint: c) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
 
-        let prefersPhysical: Bool = {
-            switch strategy {
-            case .physical: return true
-            case .ax: return false
-            case .auto: return center != nil
+        // Try AX first on `.auto` and `.ax`. AXPress via AXUIElementPerformAction
+        // is routed through the accessibility server — it doesn't deliver a
+        // mouse event to the app's event loop, so the app's click-handler
+        // self-activation cue (NSApp.activateIgnoringOtherApps:) doesn't fire.
+        // Net: target handles the click, stays backgrounded.
+        let wantAX = (strategy != .physical) && button == .left && clickCount <= 1
+        if wantAX {
+            let actions = copyActionNames(entry.element)
+            for a in [kAXPressAction, kAXPickAction, kAXConfirmAction] where actions.contains(a as String) {
+                let err = AXUIElementPerformAction(entry.element, a as CFString)
+                try throwIfAXError(err, context: "performing \(a)", ref: ref)
+                if shouldRenderLens { LensOverlay.shared.clickPulse() }
+                return
             }
-        }()
-
-        if prefersPhysical, let c = center {
-            try EventDispatch.click(at: c, button: button, clickCount: clickCount, pid: entry.pid)
-            if shouldRenderLens { LensOverlay.shared.clickPulse() }
-            return
+            if strategy == .ax {
+                throw CUError.actionUnsupported("click with strategy=ax: no AXPress/AXPick/AXConfirm on element")
+            }
+            // .auto with no AX action → fall through to CGEvent below.
         }
 
-        // AX fallback. Only meaningful for a left single-click — CGEvent is the
-        // only path for right-click / double-click.
-        guard button == .left, clickCount <= 1 else {
-            throw CUError.actionUnsupported("click (strategy=\(strategy) but element has no screen bounds)")
+        // CGEvent path. Used for:
+        //   • `.physical` explicitly (double/triple click, right click)
+        //   • `.auto` where the element has no AX action
+        guard let c = center else {
+            throw CUError.actionUnsupported("click: element has no AX action and no screen bounds for a physical click")
         }
-        let actions = copyActionNames(entry.element)
-        for a in [kAXPressAction, kAXPickAction, kAXConfirmAction] where actions.contains(a as String) {
-            let err = AXUIElementPerformAction(entry.element, a as CFString)
-            try throwIfAXError(err, context: "performing \(a)", ref: ref)
-            if shouldRenderLens { LensOverlay.shared.clickPulse() }
-            return
-        }
-        throw CUError.actionUnsupported("click (no AXPress/AXPick/AXConfirm, and no bounds for a physical click)")
+        try EventDispatch.click(at: c, button: button, clickCount: clickCount, pid: entry.pid)
+        if shouldRenderLens { LensOverlay.shared.clickPulse() }
     }
 
     /// Pixel-coordinate click, no AX ref required. `pid` is required —

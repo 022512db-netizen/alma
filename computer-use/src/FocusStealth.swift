@@ -82,6 +82,49 @@ func restoreFrontProcess(pid: pid_t) -> Bool {
     return err == 0
 }
 
+/// Watch `NSWorkspace.didActivateApplicationNotification` while active.
+/// If ANY process other than `preservePid` becomes frontmost, snap back
+/// to `preservePid` immediately — no delay, no polling.
+///
+/// Why this exists: many Cocoa / CEF apps respond to a mouse click by
+/// calling `[NSApp activateIgnoringOtherApps:]` in their click handler.
+/// We can't prevent that (it's the target's own code). But we can
+/// observe the activation notification the moment it fires and undo
+/// it in the same main-loop cycle, so the user sees no menu-bar swap
+/// or dock-highlight jump.
+final class PreserveFrontmostWatcher {
+    private let preservePid: pid_t
+    private var observer: NSObjectProtocol?
+
+    init(preservePid: pid_t) {
+        self.preservePid = preservePid
+    }
+
+    func begin() {
+        let center = NSWorkspace.shared.notificationCenter
+        observer = center.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notif in
+            guard let self = self else { return }
+            guard let app = notif.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            if app.processIdentifier != self.preservePid {
+                // Someone else (likely the click target self-activating)
+                // just became frontmost. Force the original back right now.
+                _ = restoreFrontProcess(pid: self.preservePid)
+            }
+        }
+    }
+
+    func end() {
+        if let o = observer {
+            NSWorkspace.shared.notificationCenter.removeObserver(o)
+        }
+        observer = nil
+    }
+}
+
 /// RAII handle that asserts AXManualAccessibility + AXEnhancedUserInterface
 /// on a target app while held. Matches Codex's `AXEnablementAssertion`.
 ///
