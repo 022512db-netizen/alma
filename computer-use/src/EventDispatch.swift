@@ -341,18 +341,40 @@ enum EventDispatch {
 
     // MARK: - Posting
     //
-    // Every event carries the Alma sentinel in kCGEventSourceUserData so
-    // the focus-steal tap recognises it as one of ours and lets it
-    // through rather than dropping it alongside the system focus-change
-    // notifications it's filtering.
+    // CRITICAL: `event.post(tap: .cghidEventTap)` is the HID-tap global
+    // post path — it routes the event through the Window Server which
+    // ALSO moves the real cursor to the event's `mouseCursorPosition`.
+    // That's the "Alma just stole my cursor" behaviour the user sees.
+    //
+    // `event.postToPid(pid)` is the correct path: the event is delivered
+    // directly into the target process's event queue, bypassing the
+    // Window Server's cursor-routing entirely. The user's real cursor
+    // NEVER moves.
+    //
+    // Rule: always postToPid. If the caller didn't supply a pid, fall
+    // back to the current frontmost app's pid (still postToPid). Never
+    // reach event.post(), ever, under any condition. A missing pid
+    // must not silently become "steal the user's cursor".
+    //
+    // The sentinel in kCGEventSourceUserData is for our FocusStealPreventer
+    // tap so it knows which events came from us vs. the Window Server's
+    // own focus-change notifications.
 
     private static func post(_ event: CGEvent, toPid pid: pid_t?) {
         event.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
-        if let p = pid, p > 0 {
-            event.postToPid(p)
-        } else {
-            event.post(tap: .cghidEventTap)
+        let effective: pid_t = {
+            if let p = pid, p > 0 { return p }
+            // Fallback: user's current frontmost app. Using postToPid on
+            // this pid is equivalent to posting to whichever app the
+            // user is currently working with — still no cursor movement.
+            return NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        }()
+        if effective > 0 {
+            event.postToPid(effective)
         }
+        // No else: if we can't resolve any pid, DROP the event rather
+        // than move the user's cursor. An undelivered click beats a
+        // stolen cursor every time.
     }
 }
 
