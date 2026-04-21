@@ -802,13 +802,18 @@ final class Daemon {
         // very first kCPSNotifyNewFront.
         let originalFrontPid: pid_t = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
 
-        // Install the CPS-notification tap BEFORE doing anything. Any
-        // activation notification targeting a pid other than the locked
-        // one is dropped before the Window Server commits frontmost.
+        // Install the CPS-notification tap + reactive snap-back watcher
+        // BEFORE doing anything. The tap drops activation notifications
+        // targeting anyone other than originalFrontPid; the watcher is
+        // a belt-and-braces snap-back for activations that bypass the
+        // tap (Electron's AppKit-layer self-activation sometimes does).
         let preventer = FocusStealPreventer()
         preventer.begin()
+        var watcher: PreserveFrontmostWatcher?
         if originalFrontPid > 0 {
             FocusStealPreventer.setOnlyAllow(originalFrontPid)
+            watcher = PreserveFrontmostWatcher(preservePid: originalFrontPid)
+            watcher?.begin()
         }
 
         let app = try? runAsync({ try await AXBridge.launchApp(bundle: bundle, activates: false) })
@@ -824,20 +829,20 @@ final class Daemon {
 
         // Give the app ~800ms to run its finishLaunching (where it typically
         // calls activateIgnoringOtherApps:). Any activation events it
-        // triggers are swallowed by the tap.
+        // triggers are swallowed by the tap + watcher.
         Thread.sleep(forTimeInterval: 0.8)
 
-        // Release only-allow lock ~1.5s after launch so any late-posted
-        // activation from startup is still caught; new-pid blacklist
-        // trails until 2.5s. Tap stays alive until the blacklist clears.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        // Hold guards for 8s post-launch — Electron's late self-activation
+        // window (renderer → main IPC → activateIgnoringOtherApps) can
+        // easily span several seconds. After that we tear everything down.
+        let w = watcher
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) {
             FocusStealPreventer.setOnlyAllow(nil)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             if let p = newPid {
                 FocusStealPreventer.removeDisallowed(p)
             }
             preventer.end()
+            w?.end()
         }
 
         return app

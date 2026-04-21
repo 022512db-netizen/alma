@@ -321,23 +321,37 @@ enum EventDispatch {
             FocusStealPreventer.setOnlyAllow(originalFrontPid)
         }
 
+        // Secondary guard: NSWorkspace observer that catches any activation
+        // that slipped past the tap (e.g. Electron's renderer → main IPC
+        // delays the click handler → activateIgnoringOtherApps by >3s;
+        // Electron's AppKit-layer activation sometimes bypasses the CPS
+        // notification channel entirely). Synchronously re-asserts the
+        // user's original frontmost via SetFrontProcessWithOptions BEFORE
+        // Dock / menu bar / window chrome have a chance to redraw.
+        let watcher: PreserveFrontmostWatcher? = lockFrontmost
+            ? PreserveFrontmostWatcher(preservePid: originalFrontPid)
+            : nil
+        watcher?.begin()
+
         // Target's front window gains key status at the CPS layer so
         // CEF/Cocoa apps that gate dispatch on window-key actually
         // handle the event.
         _ = makeWindowKeyWithoutActivating(pid: targetPid)
 
         defer {
-            // Keep the pid disallowed for another ~600ms after body
-            // returns — apps that post their activation via
-            // DispatchQueue.main.async or perform(selector:) from the
-            // click handler fire later, and we still want those swallowed.
+            // Keep the pid disallowed + watcher armed for ~5s after body
+            // returns. Electron apps route clicks through renderer→main
+            // IPC and often call activateIgnoringOtherApps 1-3s LATER,
+            // long past any reasonable "tight window" threshold.
             let pidToRelease = targetPid
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            let w = watcher
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
                 if lockFrontmost {
                     FocusStealPreventer.setOnlyAllow(nil)
                 }
                 FocusStealPreventer.removeDisallowed(pidToRelease)
                 preventer.end()
+                w?.end()
             }
             assertion = nil
             _ = assertion
