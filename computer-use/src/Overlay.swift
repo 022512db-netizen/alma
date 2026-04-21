@@ -122,10 +122,12 @@ final class LensOverlay {
         w.hasShadow = false
         w.level = .floating
         w.ignoresMouseEvents = true
-        // `.moveToActiveSpace` (not canJoinAllSpaces) so the lens never leaks
-        // into a Space the user isn't viewing. `.fullScreenAuxiliary` allows
-        // it over full-screen apps.
-        w.collectionBehavior = [.moveToActiveSpace, .transient, .ignoresCycle, .fullScreenAuxiliary]
+        // The virtual cursor follows the USER, not the target app — so we
+        // ALWAYS want it on the user's current Space. Using
+        // `.canJoinAllSpaces` means the overlay is already present wherever
+        // the user is, no matter which Space the target app lives on.
+        // `.fullScreenAuxiliary` lets it show above full-screen apps.
+        w.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle, .fullScreenAuxiliary, .stationary]
         w.hidesOnDeactivate = false
         w.alphaValue = 0.0
         w.setFrame(screen.frame, display: false)
@@ -476,13 +478,99 @@ private final class LensView: NSView {
             ?? NSColor(calibratedRed: 0.039, green: 0.518, blue: 1.0, alpha: 1.0)
     }
 
-    /// The real macOS arrow cursor, straight from `NSCursor.arrow.image`.
-    /// No tint, no mirror, no glow, no shadow — exactly what the user sees
-    /// when they move their own pointer.
+    /// A virtual cursor visually DISTINCT from the system arrow — users
+    /// must never mistake it for their own pointer. We draw an accent-blue
+    /// filled circular orb with a subtle glow ring, anchored at top-left
+    /// (same hotspot as the real cursor, so clicks and visuals align).
+    ///
+    /// Why not a tinted arrow: when the user glances at the screen and sees
+    /// something that looks like their cursor at a spot they didn't move to,
+    /// they inevitably read it as "my cursor got stolen" — which was the
+    /// whole original complaint. A ring / orb glyph reads unambiguously as
+    /// "something else, not the system cursor".
     static func makeCursorImage(size: CGSize) -> CGImage? {
-        let systemCursor = NSCursor.arrow.image
-        var rect = NSRect(origin: .zero, size: systemCursor.size)
-        return systemCursor.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+        let scale: CGFloat = 2.0
+        let pixelW = Int(size.width * scale)
+        let pixelH = Int(size.height * scale)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelW, pixelsHigh: pixelH,
+            bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bitmapFormat: .alphaFirst,
+            bytesPerRow: 0, bitsPerPixel: 32
+        ) else { return nil }
+        rep.size = size
+
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        let cg = ctx.cgContext
+
+        let w = size.width
+        let h = size.height
+        // Place the orb in the top-left quadrant so its visual centre lands
+        // close to the `position` point (top-left anchor). A diameter of
+        // ~60% of the layer gives room for the outer glow.
+        let diameter = min(w, h) * 0.62
+        let orbOrigin = CGPoint(x: 2, y: h - diameter - 2) // top-left quadrant (Cocoa y-flipped)
+        let orbRect = CGRect(origin: orbOrigin, size: CGSize(width: diameter, height: diameter))
+        let center = CGPoint(x: orbRect.midX, y: orbRect.midY)
+
+        // Soft outer glow ring — widens the visual footprint without
+        // claiming more click area.
+        let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB)
+            ?? NSColor(calibratedRed: 0.039, green: 0.518, blue: 1.0, alpha: 1.0)
+        let accentCG = CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 1.0)
+        let glowColors: CFArray = [
+            CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 0.55),
+            CGColor(red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 0.0),
+        ] as CFArray
+        if let cs = CGColorSpace(name: CGColorSpace.sRGB),
+           let glow = CGGradient(colorsSpace: cs, colors: glowColors, locations: [0.0, 1.0])
+        {
+            cg.drawRadialGradient(
+                glow,
+                startCenter: center, startRadius: diameter * 0.45,
+                endCenter: center, endRadius: diameter * 1.05,
+                options: [.drawsAfterEndLocation]
+            )
+        }
+
+        // Filled orb with a white specular highlight top-left.
+        cg.setFillColor(accentCG)
+        cg.fillEllipse(in: orbRect)
+
+        let specularCenter = CGPoint(x: orbRect.minX + diameter * 0.32, y: orbRect.maxY - diameter * 0.32)
+        if let cs = CGColorSpace(name: CGColorSpace.sRGB),
+           let spec = CGGradient(
+               colorsSpace: cs,
+               colors: [
+                   CGColor(red: 1, green: 1, blue: 1, alpha: 0.55),
+                   CGColor(red: 1, green: 1, blue: 1, alpha: 0.0),
+               ] as CFArray,
+               locations: [0.0, 1.0]
+           )
+        {
+            cg.saveGState()
+            cg.addEllipse(in: orbRect); cg.clip()
+            cg.drawRadialGradient(
+                spec,
+                startCenter: specularCenter, startRadius: 0,
+                endCenter: specularCenter, endRadius: diameter * 0.55,
+                options: []
+            )
+            cg.restoreGState()
+        }
+
+        // Thin white rim so the orb reads cleanly against dark/light BGs.
+        cg.setLineWidth(1.25)
+        cg.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9))
+        cg.strokeEllipse(in: orbRect.insetBy(dx: 0.6, dy: 0.6))
+
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.cgImage
     }
 
     /// Draw the orb base (unused; kept for future alternative style).

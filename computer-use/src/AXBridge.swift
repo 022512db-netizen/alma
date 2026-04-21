@@ -339,7 +339,11 @@ enum AXBridge {
         let entry = try resolveRef(ref, store: store)
         let bounds = boundsRect(entry.element)
         let center = bounds.map { CGPoint(x: $0.midX, y: $0.midY) }
-        let shouldRenderLens = showCursor && isTargetForeground(element: entry.element, pid: entry.pid)
+        // Virtual cursor is ALWAYS shown when enabled — regardless of whether
+        // the target app is foreground. That's the whole point: the user sees
+        // a distinct Alma-cursor working in the background without ever losing
+        // their own real cursor.
+        let shouldRenderLens = showCursor
         if shouldRenderLens, let c = center { LensOverlay.shared.showAt(axPoint: c) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
 
@@ -383,10 +387,7 @@ enum AXBridge {
     ) throws {
         // Only render the lens if the target is the frontmost app; we don't
         // have an AX element to gate visibility, so gate by pid instead.
-        let shouldRenderLens: Bool = {
-            guard showCursor, let p = pid else { return false }
-            return NSWorkspace.shared.frontmostApplication?.processIdentifier == p
-        }()
+        let shouldRenderLens = showCursor
         if shouldRenderLens { LensOverlay.shared.showAt(axPoint: point) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
 
@@ -407,7 +408,7 @@ enum AXBridge {
         let entry = try resolveRef(ref, store: store)
         let actions = copyActionNames(entry.element)
         let center = boundsRect(entry.element).map { CGPoint(x: $0.midX, y: $0.midY) }
-        let shouldRenderLens = showCursor && isTargetForeground(element: entry.element, pid: entry.pid)
+        let shouldRenderLens = showCursor
         if shouldRenderLens, let c = center { LensOverlay.shared.showAt(axPoint: c) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
 
@@ -434,10 +435,7 @@ enum AXBridge {
         button: EventDispatch.MouseButton = .left,
         showCursor: Bool = true
     ) throws {
-        let shouldRenderLens: Bool = {
-            guard showCursor, let p = pid else { return false }
-            return NSWorkspace.shared.frontmostApplication?.processIdentifier == p
-        }()
+        let shouldRenderLens = showCursor
         if shouldRenderLens { LensOverlay.shared.showAt(axPoint: start) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
         try EventDispatch.drag(from: start, to: end, button: button, pid: pid)
@@ -469,7 +467,7 @@ enum AXBridge {
     static func type(ref: String, text: String, replace: Bool, store: ElementStore, showCursor: Bool = true) throws {
         let entry = try resolveRef(ref, store: store)
         let center = boundsRect(entry.element).map { CGPoint(x: $0.midX, y: $0.midY) }
-        let shouldRenderLens = showCursor && isTargetForeground(element: entry.element, pid: entry.pid)
+        let shouldRenderLens = showCursor
         if shouldRenderLens, let c = center {
             LensOverlay.shared.showAt(axPoint: c, slideMs: 140)
             LensOverlay.shared.typeBadge()
@@ -503,7 +501,7 @@ enum AXBridge {
     static func press(ref: String, key: String, store: ElementStore, showCursor: Bool = true) throws {
         let entry = try resolveRef(ref, store: store)
         let center = boundsRect(entry.element).map { CGPoint(x: $0.midX, y: $0.midY) }
-        let shouldRenderLens = showCursor && isTargetForeground(element: entry.element, pid: entry.pid)
+        let shouldRenderLens = showCursor
         if shouldRenderLens, let c = center { LensOverlay.shared.showAt(axPoint: c) }
         defer { if shouldRenderLens { LensOverlay.shared.hide() } }
         let actions = copyActionNames(entry.element)
@@ -534,7 +532,7 @@ enum AXBridge {
     static func scroll(ref: String, direction: String, pages: Int, store: ElementStore, showCursor: Bool = true) throws {
         let entry = try resolveRef(ref, store: store)
         let center = boundsRect(entry.element).map { CGPoint(x: $0.midX, y: $0.midY) }
-        let shouldRenderLens = showCursor && isTargetForeground(element: entry.element, pid: entry.pid)
+        let shouldRenderLens = showCursor
         if shouldRenderLens, let c = center {
             LensOverlay.shared.showAt(axPoint: c, slideMs: 140)
             LensOverlay.shared.scrollBadge(direction: direction)
