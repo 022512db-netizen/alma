@@ -880,6 +880,46 @@ final class Daemon {
         case "mcp_status":
             return MCPServer.shared.statusSnapshot()
 
+        case "mcp_allow":
+            // Whitelist an MCP peer by any of: team_id, bundle_id, pid.
+            // Optional ttl_seconds makes the entry ephemeral (auto-drops
+            // after expiry). An entry with NO fields set is rejected so
+            // we never accidentally create a match-anything rule.
+            let teamId = req.args.str("team_id")
+            let bundleId = req.args.str("bundle_id")
+            let pid = req.args.int("pid").map { pid_t($0) }
+            let ttl = req.args.double("ttl_seconds")
+            if teamId == nil && bundleId == nil && pid == nil {
+                throw CUError.invalidArg("need at least one of team_id / bundle_id / pid")
+            }
+            MCPServer.shared.addWhitelist(teamId: teamId, bundleId: bundleId, pid: pid, ttlSeconds: ttl)
+            return [
+                "allowed": true,
+                "team_id": teamId as Any?,
+                "bundle_id": bundleId as Any?,
+                "pid": pid.map { Int($0) } as Any?,
+                "ttl_seconds": ttl as Any?,
+            ] as [String: Any?]
+
+        case "mcp_deny_all":
+            // Blunt instrument: wipe the whole whitelist.
+            MCPServer.shared.clearWhitelist()
+            return ["cleared": true]
+
+        case "mcp_whitelist":
+            return ["entries": MCPServer.shared.whitelistList()]
+
+        case "mcp_arm_peer":
+            // Convenience shorthand for the common "let THIS specific
+            // pid complete the OAuth flow" case. Equivalent to
+            // `mcp_allow { pid: P, ttl_seconds: T }`.
+            guard let pidInt = req.args.int("pid") else {
+                throw CUError.invalidArg("missing `pid`")
+            }
+            let ttl = req.args.double("ttl_seconds") ?? 120
+            MCPServer.shared.addWhitelist(teamId: nil, bundleId: nil, pid: pid_t(pidInt), ttlSeconds: ttl)
+            return ["armed": true, "pid": pidInt, "ttl_seconds": ttl]
+
         case "raise":
             let bundle = req.args.str("bundle")
             let pid = req.args.int("pid").map { pid_t($0) }

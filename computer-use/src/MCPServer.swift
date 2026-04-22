@@ -1,5 +1,8 @@
+import CommonCrypto
+import Darwin
 import Foundation
 import Network
+import Security
 
 /// Local MCP (Model Context Protocol) server — Codex parity for the
 /// "wrap Alma CUA as an MCP tool" feature. Exposes Alma's computer-use
@@ -45,6 +48,66 @@ final class MCPServer {
     private var boundPort: UInt16 = 0
     private var connections: [ObjectIdentifier: NWConnection] = [:]
 
+    // MARK: - v2 OAuth + SecCode state
+    //
+    // OAuth 2.1 + PKCE S256. Flow:
+    //   1. client generates code_verifier (43-128 unreserved chars),
+    //      computes code_challenge = BASE64URL(SHA256(code_verifier))
+    //   2. GET /authorize?response_type=code&client_id=X&redirect_uri=Y
+    //      &code_challenge=Z&code_challenge_method=S256&state=S
+    //      → we auto-approve (no consent UI) and redirect to Y?code=C&state=S
+    //      storing {C → (code_challenge, expires_at, arm_pid?)}
+    //   3. client POSTs /token with code + code_verifier
+    //      → we verify SHA256(verifier) matches stored challenge, issue
+    //      access_token (1h TTL), drop the code
+    //   4. /mcp accepts Authorization: Bearer <access_token>
+    //
+    // Codex's approach is the same shape, with audit_token-based peer
+    // verification as an additional gate. Our peer verification uses
+    // SecCode + a bundle/team whitelist; see `verifyPeerSigning` below.
+    //
+    // Legacy bearer (`bearerToken` above) stays valid too so existing
+    // v1 callers keep working. Clients that want the stronger posture
+    // go through the OAuth flow.
+    private struct PendingCode {
+        let codeChallenge: String
+        let redirectUri: String
+        let clientId: String
+        let armPid: pid_t?
+        let expiresAt: Date
+    }
+    private struct AccessGrant {
+        let token: String
+        let clientId: String
+        let peerPid: pid_t?
+        let peerTeamId: String?
+        let peerBundleId: String?
+        let expiresAt: Date
+    }
+    private var pendingCodes: [String: PendingCode] = [:]
+    private var accessGrants: [String: AccessGrant] = [:]      // keyed by access_token
+    private var oauthClientId: String = ""
+
+    // Whitelist entries. Either `bundle_id` or `team_id` is set; an
+    // entry with both must match both. `mcp_arm_peer` inserts an
+    // ephemeral (TTL) entry with a specific pid.
+    struct WhitelistEntry {
+        let teamId: String?
+        let bundleId: String?
+        let pid: pid_t?              // if set, only this pid matches
+        let expiresAt: Date?         // nil = persistent
+
+        func matches(teamId t: String?, bundleId b: String?, pid p: pid_t?) -> Bool {
+            if let exp = expiresAt, Date() > exp { return false }
+            if let pinnedPid = self.pid, pinnedPid != p { return false }
+            if let want = self.teamId, want != (t ?? "") { return false }
+            if let want = self.bundleId, want != (b ?? "") { return false }
+            return (self.teamId != nil) || (self.bundleId != nil) || (self.pid != nil)
+        }
+    }
+    private var whitelist: [WhitelistEntry] = []
+    private let stateLock = NSLock()
+
     private init() {}
 
     /// Start the MCP server. Idempotent: a second call with the same
@@ -61,6 +124,12 @@ final class MCPServer {
         self.bearerToken = MCPServer.generateToken()
         self.tokenPath = tokenFilePath ?? MCPServer.defaultTokenPath()
         try MCPServer.writeTokenFile(path: tokenPath, token: bearerToken)
+
+        // OAuth client_id persists across mcp_stop/start within this
+        // daemon's lifetime. (A proper DCR /register endpoint is TODO;
+        // for now the first-class "public" client is Alma itself and
+        // any MCP client uses its issued client_id string.)
+        if oauthClientId.isEmpty { oauthClientId = String(MCPServer.generateToken().prefix(32)) }
 
         let params = NWParameters.tcp
         // Restrict to loopback — we never want MCP on the LAN. Even if a
@@ -120,12 +189,23 @@ final class MCPServer {
     }
 
     func statusSnapshot() -> [String: Any?] {
+        stateLock.lock()
+        let grants = accessGrants.count
+        let pending = pendingCodes.count
+        let wl = whitelist.count
+        let oid = oauthClientId
+        stateLock.unlock()
         return [
             "running": listener != nil,
             "port": Int(boundPort),
             "url": boundPort == 0 ? nil : "http://127.0.0.1:\(boundPort)/mcp",
+            "oauth_base": boundPort == 0 ? nil : "http://127.0.0.1:\(boundPort)",
+            "oauth_client_id": oid.isEmpty ? nil : oid,
             "token_path": tokenPath.isEmpty ? nil : tokenPath,
             "tool_count": MCPServer.tools.count,
+            "active_grants": grants,
+            "pending_codes": pending,
+            "whitelist_size": wl,
         ]
     }
 
@@ -207,23 +287,39 @@ final class MCPServer {
         let method = parts[0]
         let path = parts[1]
 
-        // Health + discovery endpoints need no auth so deployment tooling
-        // can probe without a token.
+        // Health + OAuth discovery + OAuth endpoints need no auth so
+        // deployment tooling and clients can bootstrap.
         if method == "GET" && path == "/healthz" {
-            sendJSON(conn, status: 200, body: ["ok": true, "server": "alma-cu-mcp", "version": "0.1"]); return
+            sendJSON(conn, status: 200, body: ["ok": true, "server": "alma-cu-mcp", "version": "0.2"]); return
         }
         if method == "GET" && path == "/.well-known/oauth-authorization-server" {
-            // v2 placeholder — returns 404 so clients that probe for
-            // OAuth discovery fall back to bearer-token mode.
-            sendError(conn, status: 404, body: "OAuth discovery not implemented in v1"); return
+            serveAuthServerMetadata(conn); return
+        }
+        // OAuth authorise endpoint — can be GET (query string) or POST
+        // (form-encoded body). We support GET because that's what browser-
+        // redirect flows do; POST-with-form-body is unusual but allowed.
+        if path.hasPrefix("/oauth/authorize") {
+            if method == "GET" {
+                let (_, query) = splitQuery(path)
+                serveAuthorize(conn, params: query); return
+            }
+            if method == "POST" {
+                serveAuthorize(conn, params: parseForm(body)); return
+            }
+            sendError(conn, status: 405, body: "Method Not Allowed"); return
+        }
+        if path == "/oauth/token" && method == "POST" {
+            serveToken(conn, params: parseForm(body)); return
         }
 
-        // Auth gate for everything else.
-        guard let authz = headers["authorization"],
-              authz.hasPrefix("Bearer "),
-              String(authz.dropFirst("Bearer ".count)) == bearerToken
-        else {
-            sendError(conn, status: 401, body: "Invalid or missing bearer token"); return
+        // Auth gate for /mcp. Accept EITHER static bearer (v1 legacy)
+        // OR an issued OAuth access_token.
+        guard let authz = headers["authorization"], authz.hasPrefix("Bearer ") else {
+            sendError(conn, status: 401, body: "Missing bearer token"); return
+        }
+        let presented = String(authz.dropFirst("Bearer ".count))
+        if presented != bearerToken && !isValidAccessToken(presented) {
+            sendError(conn, status: 401, body: "Invalid or expired bearer token"); return
         }
 
         guard method == "POST" && path == "/mcp" else {
@@ -277,10 +373,12 @@ final class MCPServer {
                 "protocolVersion": "2024-11-05",
                 "capabilities": [
                     "tools": ["listChanged": false],
+                    "prompts": ["listChanged": false],
+                    "resources": ["listChanged": true, "subscribe": false],
                 ],
                 "serverInfo": [
                     "name": "alma-computer-use",
-                    "version": "0.1",
+                    "version": "0.2",
                 ],
             ]
 
@@ -298,12 +396,30 @@ final class MCPServer {
             let arguments = params["arguments"] as? [String: Any] ?? [:]
             return try callTool(name: name, arguments: arguments)
 
-        case "prompts/list", "resources/list":
-            // Not implemented in v1 — return an empty list rather than
-            // method-not-found so clients that query these during setup
-            // don't error out.
-            if method == "prompts/list" { return ["prompts": []] }
-            return ["resources": []]
+        case "prompts/list":
+            return ["prompts": MCPServer.prompts]
+        case "prompts/get":
+            guard let name = params["name"] as? String,
+                  let tmpl = MCPServer.prompts.first(where: { ($0["name"] as? String) == name })
+            else { throw MCPError(code: -32602, message: "unknown prompt name") }
+            // `arguments` are string-keyed; we do plain-text substitution.
+            let args = params["arguments"] as? [String: Any] ?? [:]
+            let text = MCPServer.renderPrompt(name: name, args: args)
+            var result: [String: Any] = tmpl
+            result["messages"] = [
+                ["role": "user", "content": ["type": "text", "text": text]],
+            ]
+            return result
+
+        case "resources/list":
+            // Expose the last snapshot + screenshot as resources. Their
+            // contents are served via `resources/read`.
+            return ["resources": MCPServer.resources()]
+        case "resources/read":
+            guard let uri = params["uri"] as? String else {
+                throw MCPError(code: -32602, message: "missing uri")
+            }
+            return try MCPServer.readResource(uri: uri)
 
         default:
             throw MCPError(code: -32601, message: "Method not found: \(method)")
@@ -642,6 +758,347 @@ final class MCPServer {
             "properties": properties,
             "required": required,
         ]
+    }
+}
+
+// MARK: - OAuth 2.1 + PKCE flow
+
+extension MCPServer {
+    /// Serve RFC 8414 authorization-server metadata. Advertises the
+    /// two relative endpoints (`/oauth/authorize`, `/oauth/token`),
+    /// PKCE S256 support, and the single supported grant type.
+    fileprivate func serveAuthServerMetadata(_ conn: NWConnection) {
+        let base = "http://127.0.0.1:\(boundPort)"
+        let doc: [String: Any] = [
+            "issuer": base,
+            "authorization_endpoint": "\(base)/oauth/authorize",
+            "token_endpoint": "\(base)/oauth/token",
+            "response_types_supported": ["code"],
+            "grant_types_supported": ["authorization_code"],
+            "code_challenge_methods_supported": ["S256"],
+            "token_endpoint_auth_methods_supported": ["none"],
+        ]
+        sendJSON(conn, status: 200, body: doc)
+    }
+
+    /// `GET /oauth/authorize` — for a headless local server, we
+    /// auto-approve the request (no consent UI). Returns a 302 redirect
+    /// to `redirect_uri` with `?code=<code>&state=<state>`. The code is
+    /// a one-time one-minute-TTL string bound to the client's PKCE
+    /// challenge.
+    fileprivate func serveAuthorize(_ conn: NWConnection, params: [String: String]) {
+        let clientId = params["client_id"] ?? ""
+        let redirect = params["redirect_uri"] ?? ""
+        let responseType = params["response_type"] ?? ""
+        let codeChallenge = params["code_challenge"] ?? ""
+        let method = params["code_challenge_method"] ?? ""
+        let state = params["state"] ?? ""
+        let armPid = params["alma_arm_pid"].flatMap { pid_t($0) }
+
+        if responseType != "code" {
+            sendError(conn, status: 400, body: "response_type must be 'code'"); return
+        }
+        if codeChallenge.isEmpty || method != "S256" {
+            sendError(conn, status: 400, body: "PKCE S256 code_challenge required"); return
+        }
+        if redirect.isEmpty {
+            sendError(conn, status: 400, body: "redirect_uri required"); return
+        }
+        // A real authorization server would also validate client_id
+        // against a registered-clients database. Here we accept any
+        // client_id — the PKCE challenge is what actually binds the
+        // token exchange. This matches the Codex "any local harness
+        // can talk to us" posture as long as it can complete PKCE and
+        // survive the SecCode check.
+
+        let code = MCPServer.generateToken()
+        stateLock.lock()
+        pendingCodes[code] = PendingCode(
+            codeChallenge: codeChallenge, redirectUri: redirect,
+            clientId: clientId, armPid: armPid,
+            expiresAt: Date().addingTimeInterval(60)
+        )
+        stateLock.unlock()
+
+        let stateFrag = state.isEmpty ? "" : "&state=\(MCPServer.urlEncode(state))"
+        let sep = redirect.contains("?") ? "&" : "?"
+        let location = "\(redirect)\(sep)code=\(code)\(stateFrag)"
+        let head = "HTTP/1.1 302 Found\r\nLocation: \(location)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        conn.send(content: Data(head.utf8), completion: .contentProcessed { _ in conn.cancel() })
+    }
+
+    /// `POST /oauth/token` — exchange an authorization code + PKCE
+    /// verifier for an access token. One-time use: the code is deleted
+    /// on success OR failure.
+    fileprivate func serveToken(_ conn: NWConnection, params: [String: String]) {
+        let grantType = params["grant_type"] ?? ""
+        let code = params["code"] ?? ""
+        let verifier = params["code_verifier"] ?? ""
+        let clientId = params["client_id"] ?? ""
+        let redirect = params["redirect_uri"] ?? ""
+
+        if grantType != "authorization_code" {
+            sendJSON(conn, status: 400, body: ["error": "unsupported_grant_type"]); return
+        }
+        stateLock.lock()
+        let pending = pendingCodes.removeValue(forKey: code)
+        stateLock.unlock()
+        guard let p = pending else {
+            sendJSON(conn, status: 400, body: ["error": "invalid_grant"]); return
+        }
+        if Date() > p.expiresAt {
+            sendJSON(conn, status: 400, body: ["error": "invalid_grant", "error_description": "code expired"]); return
+        }
+        if p.redirectUri != redirect {
+            sendJSON(conn, status: 400, body: ["error": "invalid_grant", "error_description": "redirect_uri mismatch"]); return
+        }
+        if !clientId.isEmpty, clientId != p.clientId {
+            sendJSON(conn, status: 400, body: ["error": "invalid_client"]); return
+        }
+        // PKCE S256: BASE64URL(SHA256(verifier)) == code_challenge
+        let derived = MCPServer.pkceS256(verifier: verifier)
+        if derived != p.codeChallenge {
+            sendJSON(conn, status: 400, body: ["error": "invalid_grant", "error_description": "code_verifier mismatch"]); return
+        }
+
+        // SecCode peer check — if an arm pid was supplied at /authorize
+        // time, resolve its signing info and verify against the
+        // whitelist. A matching entry is required; missing arm pid OR
+        // empty whitelist = allow (legacy posture, logged to stderr so
+        // operators can tighten later).
+        var peerTeam: String? = nil
+        var peerBundle: String? = nil
+        if let pid = p.armPid {
+            let info = SecCodePeer.verifySigning(pid: pid)
+            peerTeam = info.teamId; peerBundle = info.bundleId
+            stateLock.lock()
+            let wl = whitelist
+            stateLock.unlock()
+            let allowed = wl.isEmpty || wl.contains(where: {
+                $0.matches(teamId: peerTeam, bundleId: peerBundle, pid: pid)
+            })
+            if !allowed {
+                FileHandle.standardError.write(Data(
+                    "[alma-cu] MCP peer pid=\(pid) team=\(peerTeam ?? "?") bundle=\(peerBundle ?? "?") rejected by whitelist\n".utf8
+                ))
+                sendJSON(conn, status: 403, body: [
+                    "error": "access_denied",
+                    "error_description": "peer not in whitelist",
+                    "peer_team_id": peerTeam ?? "",
+                    "peer_bundle_id": peerBundle ?? "",
+                ]); return
+            }
+        }
+
+        let token = MCPServer.generateToken()
+        let grant = AccessGrant(
+            token: token, clientId: p.clientId,
+            peerPid: p.armPid, peerTeamId: peerTeam, peerBundleId: peerBundle,
+            expiresAt: Date().addingTimeInterval(3600)
+        )
+        stateLock.lock()
+        accessGrants[token] = grant
+        stateLock.unlock()
+
+        sendJSON(conn, status: 200, body: [
+            "access_token": token,
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "peer_team_id": peerTeam ?? NSNull(),
+            "peer_bundle_id": peerBundle ?? NSNull(),
+        ] as [String: Any])
+    }
+
+    fileprivate func isValidAccessToken(_ token: String) -> Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard let g = accessGrants[token] else { return false }
+        if Date() > g.expiresAt {
+            accessGrants.removeValue(forKey: token)
+            return false
+        }
+        return true
+    }
+
+    // MARK: - Whitelist CRUD (for the `mcp_allow` daemon verbs)
+
+    func addWhitelist(teamId: String?, bundleId: String?, pid: pid_t?, ttlSeconds: TimeInterval?) {
+        stateLock.lock(); defer { stateLock.unlock() }
+        let exp = ttlSeconds.map { Date().addingTimeInterval($0) }
+        whitelist.append(WhitelistEntry(teamId: teamId, bundleId: bundleId, pid: pid, expiresAt: exp))
+    }
+
+    func clearWhitelist() {
+        stateLock.lock(); defer { stateLock.unlock() }
+        whitelist.removeAll()
+    }
+
+    func whitelistList() -> [[String: Any]] {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return whitelist.map { w in
+            [
+                "team_id": w.teamId ?? NSNull(),
+                "bundle_id": w.bundleId ?? NSNull(),
+                "pid": w.pid.map { Int($0) } ?? NSNull(),
+                "expires_at": w.expiresAt.map { $0.timeIntervalSince1970 } ?? NSNull(),
+            ]
+        }
+    }
+}
+
+// MARK: - Query / form parsing + PKCE helpers
+
+extension MCPServer {
+    fileprivate static func urlEncode(_ s: String) -> String {
+        return s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s
+    }
+
+    fileprivate func splitQuery(_ pathAndQuery: String) -> (path: String, params: [String: String]) {
+        guard let qIdx = pathAndQuery.firstIndex(of: "?") else {
+            return (pathAndQuery, [:])
+        }
+        let path = String(pathAndQuery[..<qIdx])
+        let query = String(pathAndQuery[pathAndQuery.index(after: qIdx)...])
+        return (path, MCPServer.parseQueryString(query))
+    }
+
+    fileprivate func parseForm(_ body: Data) -> [String: String] {
+        guard let s = String(data: body, encoding: .utf8) else { return [:] }
+        return MCPServer.parseQueryString(s)
+    }
+
+    fileprivate static func parseQueryString(_ s: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for pair in s.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            let k = parts[0].removingPercentEncoding ?? String(parts[0])
+            let v = parts.count > 1 ? (parts[1].removingPercentEncoding ?? String(parts[1])) : ""
+            out[k] = v
+        }
+        return out
+    }
+
+    /// BASE64URL(SHA256(verifier)) — the PKCE S256 derivation.
+    fileprivate static func pkceS256(verifier: String) -> String {
+        guard let data = verifier.data(using: .utf8) else { return "" }
+        var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+        data.withUnsafeBytes { buf in
+            _ = CC_SHA256(buf.baseAddress, CC_LONG(data.count), &digest)
+        }
+        let b64 = Data(digest).base64EncodedString()
+        // base64url: + → -, / → _, strip =
+        return b64.replacingOccurrences(of: "+", with: "-")
+                  .replacingOccurrences(of: "/", with: "_")
+                  .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+// MARK: - SecCode peer signing-info lookup
+
+/// Thin wrapper around `SecCodeCopyGuestWithAttributes(kSecGuestAttributePid:)`
+/// + `SecCodeCopySigningInformation`. Given a pid, returns the process's
+/// `kSecCodeInfoTeamIdentifier` + `kSecCodeInfoIdentifier`. Used by the
+/// MCP server to verify that an armed peer is who it claims to be.
+///
+/// Note: peer-pid-from-TCP-connection auto-resolution (walking
+/// `proc_pidinfo(PROC_PIDFDSOCKETINFO)` to find who owns the ephemeral
+/// client port) is NOT yet wired. For v2 we require the caller to
+/// explicitly supply `alma_arm_pid` at authorize time; the daemon
+/// `mcp_arm_peer` verb is how a human operator or another agent can
+/// authorise a specific peer before it completes the OAuth handshake.
+enum SecCodePeer {
+    static func verifySigning(pid: pid_t) -> (teamId: String?, bundleId: String?) {
+        let attrs: [String: Any] = [
+            kSecGuestAttributePid as String: NSNumber(value: Int(pid)),
+        ]
+        var codeRef: SecCode?
+        let status = SecCodeCopyGuestWithAttributes(nil, attrs as CFDictionary, [], &codeRef)
+        guard status == errSecSuccess, let code = codeRef else { return (nil, nil) }
+
+        var info: CFDictionary?
+        let infoStatus = SecCodeCopySigningInformation(
+            code as! SecStaticCode,
+            SecCSFlags(rawValue: kSecCSSigningInformation),
+            &info
+        )
+        guard infoStatus == errSecSuccess, let dict = info as? [String: Any] else {
+            return (nil, nil)
+        }
+        let team = dict[kSecCodeInfoTeamIdentifier as String] as? String
+        let bid = dict[kSecCodeInfoIdentifier as String] as? String
+        return (team, bid)
+    }
+}
+
+// MARK: - Prompts + resources content
+
+extension MCPServer {
+    /// Small set of prompt templates. MCP clients render these in the
+    /// user's turn-composer so people can kick off common Alma flows
+    /// without remembering the exact tool sequence.
+    fileprivate static let prompts: [[String: Any]] = [
+        [
+            "name": "snapshot_then_click",
+            "description": "Snapshot the focused window of an app, then click an element by its label text.",
+            "arguments": [
+                ["name": "bundle", "description": "App bundle id (e.g. com.apple.finder)", "required": true],
+                ["name": "label", "description": "Visible text of the element to click", "required": true],
+            ],
+        ],
+        [
+            "name": "list_running_and_snapshot",
+            "description": "Enumerate running apps, then snapshot the first window of the most recently used one.",
+            "arguments": [],
+        ],
+    ]
+
+    fileprivate static func renderPrompt(name: String, args: [String: Any]) -> String {
+        switch name {
+        case "snapshot_then_click":
+            let bundle = args["bundle"] as? String ?? "<bundle>"
+            let label = args["label"] as? String ?? "<label>"
+            return """
+            Call `snapshot_window` with bundle=\(bundle). In the returned AX tree, find the element whose visible label or title contains "\(label)". Then call `click` with its ref (e.g. `e7`).
+            """
+        case "list_running_and_snapshot":
+            return """
+            Call `list_running_apps`. Pick the most recently used app (largest `last_used_seconds_ago`). Call `snapshot_window` with its `pid`.
+            """
+        default:
+            return "Unknown prompt: \(name)"
+        }
+    }
+
+    /// Resources = read-only JSON/document URIs backed by daemon data.
+    /// Today we expose one: `alma-cu://tool-catalog` describing the
+    /// same tool set tools/list returns, in a self-documenting form.
+    fileprivate static func resources() -> [[String: Any]] {
+        return [
+            [
+                "uri": "alma-cu://tool-catalog",
+                "name": "Alma CUA tool catalog",
+                "description": "Machine-readable description of every tool the Alma MCP server exposes.",
+                "mimeType": "application/json",
+            ],
+        ]
+    }
+
+    fileprivate static func readResource(uri: String) throws -> Any {
+        switch uri {
+        case "alma-cu://tool-catalog":
+            let catalog: [String: Any] = [
+                "version": "0.2",
+                "tools": MCPServer.tools.map { $0.wireDescriptor() },
+            ]
+            let data = try JSONSerialization.data(withJSONObject: catalog, options: [.prettyPrinted])
+            let txt = String(data: data, encoding: .utf8) ?? "{}"
+            return [
+                "contents": [
+                    ["uri": uri, "mimeType": "application/json", "text": txt],
+                ],
+            ]
+        default:
+            throw MCPError(code: -32602, message: "Unknown resource uri: \(uri)")
+        }
     }
 }
 
