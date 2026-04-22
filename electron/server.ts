@@ -8647,6 +8647,9 @@ export class APIServer {
                 console.error('[ACP] Error cleaning up sessions for deleted thread:', error);
             });
 
+            // Kill terminal sessions associated with this thread
+            terminalManager.killSessionsByThread(id);
+
             // Notify thread sync clients
             this.broadcastThreadSync('thread_deleted', { id });
 
@@ -21568,7 +21571,7 @@ ${result.logs}
     // Terminal operations
     private createTerminal(req: express.Request, res: express.Response) {
         try {
-            const { workspaceId, name } = req.body;
+            const { workspaceId, threadId, name } = req.body;
 
             if (!workspaceId) {
                 return res.status(400).json({ error: 'workspaceId is required' });
@@ -21580,8 +21583,8 @@ ${result.logs}
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            const sessionId = terminalManager.createSession(workspaceId, workspace.path, name);
-            res.json({ sessionId, workspaceId });
+            const sessionId = terminalManager.createSession(workspaceId, workspace.path, threadId ?? null, name);
+            res.json({ sessionId, workspaceId, threadId: threadId ?? null });
         } catch (error) {
             console.error('Error creating terminal:', error);
             res.status(500).json({ error: `Failed to create terminal: ${error instanceof Error ? error.message : String(error)}` });
@@ -21606,11 +21609,19 @@ ${result.logs}
 
     private getTerminalSessions(req: express.Request, res: express.Response) {
         try {
-            const { workspaceId } = req.query;
-            const allSessions = workspaceId ? terminalManager.getSessionsByWorkspace(workspaceId as string) : terminalManager.getAllSessions();
+            const { workspaceId, threadId } = req.query;
+            let allSessions;
+            if (threadId) {
+                allSessions = terminalManager.getSessionsByThread(threadId as string);
+            } else if (workspaceId) {
+                allSessions = terminalManager.getSessionsByWorkspace(workspaceId as string);
+            } else {
+                allSessions = terminalManager.getAllSessions();
+            }
             const sessions = allSessions.map(s => ({
                 id: s.id,
                 workspaceId: s.workspaceId,
+                threadId: s.threadId,
                 name: s.name,
                 createdAt: s.createdAt,
             }));

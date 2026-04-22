@@ -6,6 +6,7 @@ export interface TerminalSession {
     id: string;
     workspaceId: string;
     workspacePath: string;
+    threadId: string | null;
     name: string;
     pty: pty.IPty;
     clients: Set<WebSocket>;
@@ -21,7 +22,7 @@ class TerminalManager {
     private sessions = new Map<string, TerminalSession>();
     private dataCallbacks = new Set<TerminalDataCallback>();
 
-    createSession(workspaceId: string, workspacePath: string, name?: string): string {
+    createSession(workspaceId: string, workspacePath: string, threadId: string | null, name?: string): string {
         const sessionId = this.generateId();
         const shell = getInteractiveShell();
 
@@ -40,6 +41,7 @@ class TerminalManager {
             id: sessionId,
             workspaceId,
             workspacePath,
+            threadId: threadId ?? null,
             name: name || '',
             pty: ptyProcess,
             clients: new Set(),
@@ -77,7 +79,7 @@ class TerminalManager {
         });
 
         this.sessions.set(sessionId, session);
-        console.log(`Created terminal session ${sessionId} for workspace ${workspaceId}`);
+        console.log(`Created terminal session ${sessionId} for workspace ${workspaceId}, thread ${threadId ?? '(none)'}`);
 
         return sessionId;
     }
@@ -88,6 +90,21 @@ class TerminalManager {
 
     getSessionsByWorkspace(workspaceId: string): TerminalSession[] {
         return Array.from(this.sessions.values()).filter(s => s.workspaceId === workspaceId);
+    }
+
+    getSessionsByThread(threadId: string): TerminalSession[] {
+        return Array.from(this.sessions.values()).filter(s => s.threadId === threadId);
+    }
+
+    killSessionsByThread(threadId: string): number {
+        let count = 0;
+        for (const [sessionId, session] of this.sessions) {
+            if (session.threadId === threadId) {
+                this.killSession(sessionId);
+                count++;
+            }
+        }
+        return count;
     }
 
     write(sessionId: string, data: string): boolean {

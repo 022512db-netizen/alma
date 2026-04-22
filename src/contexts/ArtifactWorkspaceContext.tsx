@@ -7,6 +7,7 @@ import { chatApiClient } from '@/services';
 
 // Module-level state to persist across component remounts (e.g., React StrictMode)
 let globalInitializedWorkspaceId: string | null = null;
+let globalInitializedThreadId: string | null = null;
 let globalInitializing = false;
 
 // Per-workspace sidebar state persistence using localStorage
@@ -405,7 +406,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         try {
             const newCounter = terminalCounterRef.current + 1;
             const name = `Terminal ${newCounter}`;
-            const data = await workspaceApiClient.createTerminal(workspaceId, name);
+            const data = await workspaceApiClient.createTerminal(workspaceId, currentThreadId, name);
             terminalCounterRef.current = newCounter;
             const newSession: TerminalSession = {
                 id: data.sessionId,
@@ -417,7 +418,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         } catch (error) {
             console.error('Failed to create terminal:', error);
         }
-    }, [workspaceId]);
+    }, [workspaceId, currentThreadId]);
 
     const killTerminal = useCallback(
         async (sessionId: string) => {
@@ -444,6 +445,42 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setActiveTerminalId(sessionId);
     }, []);
 
+    // Load terminal sessions for a given thread (or clear if no thread)
+    const loadTerminalSessionsForThread = useCallback(
+        async (threadId: string | null) => {
+            const shouldPersist = settings?.terminal?.persistTerminals ?? true;
+            if (!shouldPersist || !threadId) {
+                setTerminalSessions([]);
+                setActiveTerminalId(null);
+                terminalCounterRef.current = 0;
+                return;
+            }
+            try {
+                const { sessions } = await workspaceApiClient.getTerminalSessions({ threadId });
+                if (sessions.length > 0) {
+                    const restored: TerminalSession[] = sessions.map((s, i) => ({
+                        id: s.id,
+                        name: s.name || `Terminal ${i + 1}`,
+                        createdAt: s.createdAt,
+                    }));
+                    setTerminalSessions(restored);
+                    setActiveTerminalId(restored[0].id);
+                    terminalCounterRef.current = restored.length;
+                } else {
+                    setTerminalSessions([]);
+                    setActiveTerminalId(null);
+                    terminalCounterRef.current = 0;
+                }
+            } catch (error) {
+                console.error('[ArtifactWorkspace] Failed to restore terminal sessions:', error);
+                setTerminalSessions([]);
+                setActiveTerminalId(null);
+                terminalCounterRef.current = 0;
+            }
+        },
+        [settings?.terminal?.persistTerminals]
+    );
+
     // Initialize workspace
     const initWorkspace = useCallback(
         async (newWorkspaceId: string, newWorkspacePath: string, enableArtifacts: boolean, initialShowHiddenFiles?: boolean, threadId?: string) => {
@@ -453,11 +490,24 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 return;
             }
 
-            // If already initialized with the same workspace, just refresh
-            // Only check globalInitializedWorkspaceId (not React state) to avoid race conditions
+            const newThreadId = threadId ?? null;
+
+            // If already initialized with the same workspace AND same thread, just refresh
+            // Only check globals (not React state) to avoid race conditions
             // where the state hasn't updated yet but the effect runs again
+            if (globalInitializedWorkspaceId === newWorkspaceId && globalInitializedThreadId === newThreadId) {
+                console.log('[ArtifactWorkspace] Same workspace and thread, refreshing file tree:', newWorkspaceId);
+                refreshFileTree();
+                return;
+            }
+
+            // Same workspace but thread changed: only swap thread-scoped state
+            // (terminal sessions are per-thread; workspace-level state can stay)
             if (globalInitializedWorkspaceId === newWorkspaceId) {
-                console.log('[ArtifactWorkspace] Same workspace, refreshing file tree:', newWorkspaceId);
+                console.log('[ArtifactWorkspace] Same workspace, switching thread:', globalInitializedThreadId, '->', newThreadId);
+                globalInitializedThreadId = newThreadId;
+                setCurrentThreadId(newThreadId);
+                await loadTerminalSessionsForThread(newThreadId);
                 refreshFileTree();
                 return;
             }
@@ -466,7 +516,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             globalInitializing = true;
             const previousWorkspaceId = globalInitializedWorkspaceId;
             globalInitializedWorkspaceId = newWorkspaceId;
-            console.log('[ArtifactWorkspace] Initializing workspace:', newWorkspaceId, '(previous:', previousWorkspaceId, ')');
+            globalInitializedThreadId = newThreadId;
+            console.log('[ArtifactWorkspace] Initializing workspace:', newWorkspaceId, '(previous:', previousWorkspaceId, ') thread:', newThreadId);
 
             // Clean up previous workspace connection
             if (wsRef.current) {
@@ -480,7 +531,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             const initialHidden = initialShowHiddenFiles ?? false;
             setShowHiddenFilesState(initialHidden);
             showHiddenFilesRef.current = initialHidden;
-            setCurrentThreadId(threadId ?? null);
+            setCurrentThreadId(newThreadId);
             setFileTree([]);
             setSelectedFilePath(null);
             setSelectedFileContent(null);
@@ -488,36 +539,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setStreamingFiles([]);
             setPreviewServer(null);
 
-            // Restore persisted terminal sessions or start fresh
-            const shouldPersist = settings?.terminal?.persistTerminals ?? true;
-            if (shouldPersist) {
-                try {
-                    const { sessions } = await workspaceApiClient.getTerminalSessions(newWorkspaceId);
-                    if (sessions.length > 0) {
-                        const restored: TerminalSession[] = sessions.map((s, i) => ({
-                            id: s.id,
-                            name: s.name || `Terminal ${i + 1}`,
-                            createdAt: s.createdAt,
-                        }));
-                        setTerminalSessions(restored);
-                        setActiveTerminalId(restored[0].id);
-                        terminalCounterRef.current = restored.length;
-                    } else {
-                        setTerminalSessions([]);
-                        setActiveTerminalId(null);
-                        terminalCounterRef.current = 0;
-                    }
-                } catch (error) {
-                    console.error('[ArtifactWorkspace] Failed to restore terminal sessions:', error);
-                    setTerminalSessions([]);
-                    setActiveTerminalId(null);
-                    terminalCounterRef.current = 0;
-                }
-            } else {
-                setTerminalSessions([]);
-                setActiveTerminalId(null);
-                terminalCounterRef.current = 0;
-            }
+            // Restore persisted terminal sessions for this thread, or start fresh
+            await loadTerminalSessionsForThread(newThreadId);
 
             // Connect WebSocket for any workspace (artifact mode or regular)
             if (newWorkspaceId) {
@@ -606,7 +629,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             // Mark initialization as complete
             globalInitializing = false;
         },
-        [refreshFileTree, settings?.terminal?.persistTerminals]
+        [refreshFileTree, loadTerminalSessionsForThread]
     );
 
     // Cleanup
@@ -625,6 +648,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         // Reset global state only when explicitly cleaning up (not on StrictMode remount)
         // This allows switching to a different workspace
         globalInitializedWorkspaceId = null;
+        globalInitializedThreadId = null;
         globalInitializing = false;
 
         // Kill terminal sessions only if persistence is disabled
