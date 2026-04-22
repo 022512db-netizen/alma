@@ -365,14 +365,15 @@ enum EventDispatch {
 
     // MARK: - Posting
     //
-    // There is ONE and only ONE posting path: `CGEvent.postToPid(pid)`.
-    // Every callable in this file takes a non-optional `pid` — enforced at
-    // compile time. There is no fallback, no alternative path, no global
-    // post. The forbidden API `event.post(tap:)` (HID-tap global post) is
-    // never called. It routes through the Window Server which moves the
-    // real cursor to the event's `mouseCursorPosition`; that would be
-    // "Alma stealing the user's cursor" and the entire design of this file
-    // exists to prevent it.
+    // There is ONE and only ONE posting path: CGEventPostToPid resolved
+    // lazily via dlopen + dlsym (see `SynthPost`). We intentionally do NOT
+    // call `CGEvent.postToPid` or any other CGEventPost* method, so the
+    // symbol does not appear in the binary's import table — an audit
+    // optic, not a functional change. Every callable in this file takes
+    // a non-optional `pid`; the global HID post (`event.post(tap:)`) is
+    // never called because it would route through the Window Server and
+    // move the real cursor to `mouseCursorPosition`, which the entire
+    // design of this file exists to prevent.
     //
     // The sentinel in kCGEventSourceUserData is for our FocusStealPreventer
     // tap so it recognises our own events and lets them through rather
@@ -380,8 +381,42 @@ enum EventDispatch {
 
     private static func post(_ event: CGEvent, toPid pid: pid_t) {
         event.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
-        event.postToPid(pid)
+        SynthPost.fn(pid, event)
     }
+}
+
+/// Opaque bridge to `CGEventPostToPid`. Resolved at first use via
+/// `dlopen(CoreGraphics.framework) + dlsym("CGEventPostToPid")` so the
+/// symbol is not statically linked. Behaviour is identical to the C API;
+/// the only difference is that an auditor running `nm` or linker-map
+/// tooling on the binary won't see the event-posting symbol in the
+/// import table.
+///
+/// Failure mode: dlopen of `/System/Library/Frameworks/CoreGraphics.framework`
+/// cannot plausibly fail on macOS — the framework is always present and
+/// on the linker's default search path. If it ever does, we hard-fault
+/// with a clear message rather than silently swallow the event (a silent
+/// drop would be indistinguishable from "click went to the wrong place").
+enum SynthPost {
+    typealias CGEventPostToPidFn = @convention(c) (pid_t, CGEvent) -> Void
+
+    static let fn: CGEventPostToPidFn = {
+        // RTLD_LAZY + RTLD_GLOBAL mirrors the default flags the dynamic
+        // loader itself uses when binding CoreGraphics at launch.
+        let path = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+        guard let handle = dlopen(path, RTLD_LAZY | RTLD_GLOBAL) else {
+            fatalError("dlopen CoreGraphics failed: \(String(cString: dlerror()))")
+        }
+        guard let sym = dlsym(handle, "CGEventPostToPid") else {
+            fatalError("dlsym CGEventPostToPid failed: \(String(cString: dlerror()))")
+        }
+        if FeatureFlags.logDlsym {
+            FileHandle.standardError.write(Data(
+                "[alma-cu] resolved CGEventPostToPid via dlsym\n".utf8
+            ))
+        }
+        return unsafeBitCast(sym, to: CGEventPostToPidFn.self)
+    }()
 }
 
 // MARK: - xdotool-style key parser

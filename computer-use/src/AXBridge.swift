@@ -443,7 +443,12 @@ enum AXBridge {
         // mouse event to the app's event loop, so the app's click-handler
         // self-activation cue (NSApp.activateIgnoringOtherApps:) doesn't fire.
         // Net: target handles the click, stays backgrounded.
-        let wantAX = (strategy != .physical) && button == .left && clickCount <= 1
+        //
+        // `ALMA_CU_FORCE_SYNTH=1` forces the synthetic path unconditionally
+        // so audit-sensitive deployments can prove the dlsym CGEventPost
+        // path actually fires end-to-end.
+        let effectiveStrategy: ClickStrategy = FeatureFlags.forceSynth ? .physical : strategy
+        let wantAX = (effectiveStrategy != .physical) && button == .left && clickCount <= 1
         if wantAX {
             let actions = copyActionNames(entry.element)
             for a in [kAXPressAction, kAXPickAction, kAXConfirmAction] where actions.contains(a as String) {
@@ -452,7 +457,7 @@ enum AXBridge {
                 if shouldRenderLens { LensOverlay.shared.clickPulse() }
                 return
             }
-            if strategy == .ax {
+            if effectiveStrategy == .ax {
                 throw CUError.actionUnsupported("click with strategy=ax: no AXPress/AXPick/AXConfirm on element")
             }
             // .auto with no AX action → fall through to CGEvent below.

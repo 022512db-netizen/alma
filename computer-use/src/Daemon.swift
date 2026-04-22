@@ -197,7 +197,10 @@ final class Daemon {
         (try? encoder.encode(r)) ?? Data("{\"ok\":false,\"error\":{\"code\":\"internal\",\"message\":\"encode failure\"}}".utf8)
     }
 
-    private func dispatch(_ req: Request) throws -> Any? {
+    /// Package-internal so `MCPServer` in the same binary can tools/call
+    /// directly into the dispatcher without round-tripping through the
+    /// unix socket. External callers still go through the socket.
+    func dispatch(_ req: Request) throws -> Any? {
         // V2: for any action that targets a pid, prime the lens overlay
         // with the last-known window id so it orders above that specific
         // window rather than floating globally-topmost. Read-only commands
@@ -859,6 +862,23 @@ final class Daemon {
             }
             let did = PIPMinimizeArmer.shared.disarm(windowId: CGWindowID(widInt))
             return ["disarmed": did, "window_id": widInt]
+
+        case "mcp_start":
+            // Optional `port` — when absent the OS assigns an ephemeral
+            // free port. Optional `token_path` — useful for CI or when
+            // the caller wants to place the token under a specific
+            // sandbox-readable path. See MCPServer.swift for the v1/v2
+            // auth story.
+            let port = req.args.int("port").flatMap { UInt16(exactly: $0) }
+            let tokenPath = req.args.str("token_path")
+            return try MCPServer.shared.start(daemon: self, port: port, tokenFilePath: tokenPath)
+
+        case "mcp_stop":
+            MCPServer.shared.stop()
+            return ["stopped": true]
+
+        case "mcp_status":
+            return MCPServer.shared.statusSnapshot()
 
         case "raise":
             let bundle = req.args.str("bundle")
