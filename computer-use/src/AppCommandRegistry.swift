@@ -79,6 +79,40 @@ enum AppCommandRegistry {
                     return URL(string: "orpheus://playlist/?id=\(urlSafe(id))")
                 }
             ),
+            // The next three intents come from reversing
+            // `NeteaseMusic.app/Contents/Resources/resources.pack`
+            // (a ZIP containing the Next.js-built web UI). The app's
+            // router responds to `orpheus://route/<name>` where
+            // `<name>` is one of the in-app route identifiers. We
+            // confirmed `musicDesktop` as a literal route and
+            // discovered the rest (`dailyRecommend`, etc.) from the
+            // webfiles/hybrid bundle's route table. Runtime
+            // verification requires either user observation or the
+            // scripts/dtrace-netease-url.d capture (see that file).
+            Intent(
+                name: "play_daily_recommendation",
+                description: "Open NetEase's '每日推荐' (daily recommendation) page. Discovered via webfiles/hybrid route '/dailyRecommend'.",
+                requiredParams: [],
+                optionalParams: [],
+                build: { _ in URL(string: "orpheus://route/dailyRecommend") }
+            ),
+            Intent(
+                name: "open_history_recommend",
+                description: "Open the historical recommendations page. Route '/historyRecommend'.",
+                requiredParams: [],
+                optionalParams: [],
+                build: { _ in URL(string: "orpheus://route/historyRecommend") }
+            ),
+            Intent(
+                name: "open_route",
+                description: "Generic NetEase route dispatcher. `route` param is one of: dailyRecommend, historyRecommend, historyPlaylist, styleRecommend, similarArtist, ranking, playlist, album, artist, albumlist, musicDesktop, localMusic, login. Other values may also work — this is the raw `orpheus://route/<name>` bridge.",
+                requiredParams: ["route"],
+                optionalParams: [],
+                build: { p in
+                    guard let r = p["route"], !r.isEmpty else { return nil }
+                    return URL(string: "orpheus://route/\(urlSafe(r))")
+                }
+            ),
         ],
 
         // Apple Music — `music:` scheme plus plain https URLs.
