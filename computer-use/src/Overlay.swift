@@ -2,6 +2,19 @@ import AppKit
 import Foundation
 import QuartzCore
 
+/// Broadcast channel so the PIP mirror lens (PIPWindow.swift) can shadow
+/// every real-lens event without tight coupling. The object sender is the
+/// LensOverlay singleton; observers hop to main as needed. Payloads use
+/// NSValue(point:) for CGPoint because Notification userInfo can't carry
+/// non-Hashable non-NSObject values directly.
+extension Notification.Name {
+    static let almaLensMove = Notification.Name("alma.lens.move")
+    static let almaLensClick = Notification.Name("alma.lens.click")
+    static let almaLensTypeBadge = Notification.Name("alma.lens.typeBadge")
+    static let almaLensScrollBadge = Notification.Name("alma.lens.scrollBadge")
+    static let almaLensHide = Notification.Name("alma.lens.hide")
+}
+
 /// A transparent, always-on-top, click-through overlay that renders a virtual
 /// cursor wherever Alma is about to act. Purely visual feedback: it never
 /// intercepts events, never moves the user's real pointer, never shows when
@@ -131,6 +144,13 @@ final class LensOverlay {
     /// showing up in their workspace uninvited.
     func showAt(axPoint point: CGPoint, slideMs: Int = 180) {
         guard isEnabled else { return }
+        // Always broadcast — PIP mirrors want to show the cursor even when
+        // the real lens is occluded on the main screen. The PIP window is
+        // a separate rendering target that may be fully visible.
+        NotificationCenter.default.post(
+            name: .almaLensMove, object: self,
+            userInfo: ["screenPoint": NSValue(point: point), "slideMs": slideMs]
+        )
         // Occlusion check — skip lens when the target is hidden behind
         // another window at this point.
         if let wid = targetWindowID,
@@ -156,6 +176,7 @@ final class LensOverlay {
     /// ripple is visible.
     func clickPulse() {
         guard isEnabled else { return }
+        NotificationCenter.default.post(name: .almaLensClick, object: self)
         _ = runMainBlocking { [unowned self] in
             self.activeSlot?.view.triggerClick(reduceMotion: reduceMotion)
             return 0
@@ -166,6 +187,7 @@ final class LensOverlay {
     /// Show a "typing" badge next to the cursor (keyboard glyph). Non-blocking.
     func typeBadge() {
         guard isEnabled else { return }
+        NotificationCenter.default.post(name: .almaLensTypeBadge, object: self)
         DispatchQueue.main.async { self.activeSlot?.view.showBadge(symbol: "keyboard") }
     }
 
@@ -180,12 +202,17 @@ final class LensOverlay {
         case "right": symbol = "arrow.right"
         default: return
         }
+        NotificationCenter.default.post(
+            name: .almaLensScrollBadge, object: self,
+            userInfo: ["symbol": symbol]
+        )
         DispatchQueue.main.async { self.activeSlot?.view.showBadge(symbol: symbol) }
     }
 
     /// Fade out and hide. Returns immediately.
     func hide() {
         guard isEnabled else { return }
+        NotificationCenter.default.post(name: .almaLensHide, object: self)
         DispatchQueue.main.async { self.fadeOutAndOrderOut() }
     }
 

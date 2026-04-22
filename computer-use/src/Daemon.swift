@@ -751,6 +751,115 @@ final class Daemon {
                 "fog": LensOverlay.shared.isFogEnabled,
             ]
 
+        case "pip_open":
+            // Resolve to a single CGWindowID. Three input shapes:
+            //   { window_id: N }                 — explicit
+            //   { pid: N, title?: "…" }          — pick window by pid (+ optional title match)
+            //   { bundle: "com.…", title?: "…" } — resolve bundle → pid → window
+            let explicitWid = req.args.int("window_id").map { CGWindowID($0) }
+            let wantedTitle = req.args.str("title")
+            let resolved: (wid: CGWindowID, pid: pid_t?, title: String) = try {
+                if let wid = explicitWid {
+                    // Best-effort enrichment so status reports are useful.
+                    let providedPid = req.args.int("pid").map { pid_t($0) }
+                    return (wid, providedPid, wantedTitle ?? "")
+                }
+                let bundle = req.args.str("bundle")
+                let pid = req.args.int("pid").map { pid_t($0) }
+                let app = try AXBridge.resolveApp(bundle: bundle, pid: pid)
+                let wins = (try? AXBridge.windows(of: app)) ?? []
+                guard !wins.isEmpty else {
+                    throw CUError.internalError("App has no windows to mirror.")
+                }
+                let pick: AXBridge.WindowInfo = {
+                    if let t = wantedTitle, !t.isEmpty,
+                       let m = wins.first(where: { $0.title == t })
+                        ?? wins.first(where: { $0.title.contains(t) })
+                    {
+                        return m
+                    }
+                    return wins.first(where: { $0.focused }) ?? wins[0]
+                }()
+                return (pick.id, app.processIdentifier, pick.title)
+            }()
+            // Optional preferred size.
+            var preferred: NSSize?
+            if let w = req.args.double("width"), let h = req.args.double("height"), w > 0, h > 0 {
+                preferred = NSSize(width: w, height: h)
+            }
+            let status = try PIPManager.shared.open(
+                windowId: resolved.wid, pid: resolved.pid,
+                title: resolved.title.isEmpty ? nil : resolved.title,
+                preferredSize: preferred
+            )
+            return ["opened": true, "session": status]
+
+        case "pip_close":
+            // Either { window_id: N } to close one, or { all: true } to close them all.
+            if req.args.bool("all") == true {
+                PIPManager.shared.closeAll()
+                return ["closed": "all"]
+            }
+            guard let widInt = req.args.int("window_id") else {
+                throw CUError.invalidArg("missing \"window_id\" (or pass \"all\": true)")
+            }
+            let wid = CGWindowID(widInt)
+            let did = PIPManager.shared.close(windowId: wid)
+            return ["closed": did, "window_id": Int(wid)]
+
+        case "pip_status":
+            return [
+                "sessions": PIPManager.shared.statusList(),
+                "armed": PIPMinimizeArmer.shared.statusList(),
+            ]
+
+        case "pip_arm":
+            // Subsystem-3 minimise-hijack: register an AX observer on the
+            // given window so that when the user clicks its minimise
+            // button, Alma auto-opens a PIP mirror. Same argument shape
+            // as pip_open: either { window_id, pid? } or
+            // { bundle | pid, title? } to resolve.
+            let explicitWid = req.args.int("window_id").map { CGWindowID($0) }
+            let wantedTitle = req.args.str("title")
+            let resolved: (wid: CGWindowID, pid: pid_t, title: String) = try {
+                if let wid = explicitWid, let p = req.args.int("pid").map({ pid_t($0) }) {
+                    return (wid, p, wantedTitle ?? "")
+                }
+                let bundle = req.args.str("bundle")
+                let pid = req.args.int("pid").map { pid_t($0) }
+                let app = try AXBridge.resolveApp(bundle: bundle, pid: pid)
+                let wins = (try? AXBridge.windows(of: app)) ?? []
+                guard !wins.isEmpty else {
+                    throw CUError.internalError("App has no windows to arm.")
+                }
+                let pick: AXBridge.WindowInfo = {
+                    if let t = wantedTitle, !t.isEmpty,
+                       let m = wins.first(where: { $0.title == t })
+                        ?? wins.first(where: { $0.title.contains(t) })
+                    {
+                        return m
+                    }
+                    return wins.first(where: { $0.focused }) ?? wins[0]
+                }()
+                return (pick.id, app.processIdentifier, pick.title)
+            }()
+            try PIPMinimizeArmer.shared.arm(
+                windowId: resolved.wid, pid: resolved.pid,
+                title: resolved.title.isEmpty ? nil : resolved.title
+            )
+            return ["armed": ["window_id": Int(resolved.wid), "pid": Int(resolved.pid), "title": resolved.title]]
+
+        case "pip_disarm":
+            if req.args.bool("all") == true {
+                PIPMinimizeArmer.shared.disarmAll()
+                return ["disarmed": "all"]
+            }
+            guard let widInt = req.args.int("window_id") else {
+                throw CUError.invalidArg("missing \"window_id\" (or pass \"all\": true)")
+            }
+            let did = PIPMinimizeArmer.shared.disarm(windowId: CGWindowID(widInt))
+            return ["disarmed": did, "window_id": widInt]
+
         case "raise":
             let bundle = req.args.str("bundle")
             let pid = req.args.int("pid").map { pid_t($0) }
