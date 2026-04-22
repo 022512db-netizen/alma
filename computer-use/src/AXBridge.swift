@@ -326,7 +326,8 @@ enum AXBridge {
         pid: pid_t,
         snapId: String,
         store: ElementStore,
-        out: inout [SerializedElement]
+        out: inout [SerializedElement],
+        parentRoles: [String] = []
     ) {
         let role = (try? copyAttr(el, kAXRoleAttribute) as? String) ?? ""
         let actions = copyActionNames(el)
@@ -357,10 +358,23 @@ enum AXBridge {
             let enabled = ((try? copyAttr(el, kAXEnabledAttribute)) as? Bool) ?? true
             let focused = ((try? copyAttr(el, kAXFocusedAttribute)) as? Bool) ?? false
             let selected = ((try? copyAttr(el, kAXSelectedAttribute)) as? Bool)
+            let identifier = (try? copyAttr(el, kAXIdentifierAttribute)) as? String
 
             let bounds = boundsRect(el)
 
-            let ref = store.register(el, snapshotId: snapId, pid: pid)
+            // Build the refetch descriptor from attrs we already read.
+            // Keep the last 8 parent roles only — deeper chains don't
+            // buy additional uniqueness in practice.
+            let chain = Array(parentRoles.suffix(8))
+            let descriptor = ElementDescriptor(
+                role: role, subrole: subrole,
+                title: title.flatMap(nonEmpty),
+                identifier: identifier.flatMap(nonEmpty),
+                roleDescription: roleDesc.flatMap(nonEmpty),
+                parentRoles: chain
+            )
+
+            let ref = store.register(el, snapshotId: snapId, pid: pid, descriptor: descriptor)
             out.append(SerializedElement(
                 ref: ref, role: role, subrole: subrole, roleDescription: roleDesc,
                 title: title.flatMap(nonEmpty),
@@ -373,10 +387,15 @@ enum AXBridge {
         }
 
         if depth > 0 {
+            // `el`'s role becomes part of the chain for its children.
+            // Even skipped (non-interactive) nodes contribute to the
+            // chain, so the descriptor's chain matches the live tree's
+            // chain regardless of filtering.
+            let childChain = parentRoles + [role]
             for child in children {
                 walk(child, depth: depth - 1, maxDepth: maxDepth,
                      interactiveOnly: interactiveOnly, pid: pid, snapId: snapId,
-                     store: store, out: &out)
+                     store: store, out: &out, parentRoles: childChain)
             }
         }
     }
@@ -751,7 +770,24 @@ enum AXBridge {
         // Cheap liveness check.
         var raw: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(entry.element, kAXRoleAttribute as CFString, &raw)
-        if err == .invalidUIElement { throw CUError.refStale(ref) }
+        if err == .invalidUIElement {
+            // Original element destroyed. Try to find an equivalent via
+            // the identity descriptor captured at register time. Three
+            // possible outcomes, mirroring Codex's RefetchableSkyshot
+            // AXTree:
+            //   • exactly 1 match  → silently rebind, agent never notices
+            //   • 0 matches        → element is truly gone → ref_stale
+            //   • ≥2 matches       → ambiguous → refuse, agent must re-snap
+            //
+            // The middle case (ambiguous) is safety-first: better to force
+            // a re-snap than accidentally click the wrong button. Codex's
+            // string `"Multiple existing equivalent elements; cannot
+            // guarantee uniqueness"` encodes the same stance.
+            if let fresh = store.refetchByDescriptor(ref) {
+                return fresh
+            }
+            throw CUError.refStale(ref)
+        }
         return entry
     }
 
