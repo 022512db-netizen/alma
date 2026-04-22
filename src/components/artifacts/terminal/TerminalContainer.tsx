@@ -84,6 +84,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
     const isDark = effectiveTheme === 'dark';
     const terminalFontFamily = settings?.terminal?.fontFamily || 'Menlo, Monaco, "Courier New", monospace';
     const terminalFontSize = settings?.terminal?.fontSize || 13;
+    const terminalCursorBlink = settings?.terminal?.cursorBlink ?? true;
 
     // Connect WebSocket for a terminal instance
     const connectWebSocket = useCallback(async (sessionId: string, instance: TerminalInstance) => {
@@ -154,7 +155,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
             if (terminalsRef.current.has(sessionId)) return;
 
             const xterm = new XTerm({
-                cursorBlink: true,
+                cursorBlink: terminalCursorBlink,
                 fontSize: terminalFontSize,
                 fontFamily: terminalFontFamily,
                 theme: buildTerminalThemeFromCSS(isDark),
@@ -186,7 +187,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
             // Connect WebSocket
             connectWebSocket(sessionId, instance);
         },
-        [connectWebSocket, isDark, terminalFontFamily, terminalFontSize]
+        [connectWebSocket, isDark, terminalFontFamily, terminalFontSize, terminalCursorBlink]
     );
 
     // Cleanup terminal instance
@@ -251,6 +252,13 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
             instance.fitAddon.fit();
         }
     }, [terminalFontFamily, terminalFontSize]);
+
+    // Update cursor blink setting for all terminals
+    useEffect(() => {
+        for (const instance of terminalsRef.current.values()) {
+            instance.xterm.options.cursorBlink = terminalCursorBlink;
+        }
+    }, [terminalCursorBlink]);
 
     // Fit and focus active terminal when visibility changes
     useEffect(() => {

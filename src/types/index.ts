@@ -246,6 +246,7 @@ export interface AppSettings {
         fontFamily: string; // Font family for terminal (e.g., 'Menlo', 'Fira Code')
         fontSize: number; // Font size in pixels (8-24)
         persistTerminals: boolean; // Keep terminals alive across thread switches
+        cursorBlink: boolean; // Whether the terminal cursor should blink
     };
 
     // Theme settings (base46 integration)

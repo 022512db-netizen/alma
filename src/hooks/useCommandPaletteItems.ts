@@ -480,6 +480,14 @@ const DEEP_SETTINGS_ITEMS: SettingsDeepItem[] = [
         tab: 'ui',
         anchor: 'settings-ui-terminal',
     },
+    {
+        type: 'settings-deep',
+        id: 'deep:ui.terminalCursorBlink',
+        labelKey: 'commandPalette.deep.terminalCursorBlink',
+        keywords: ['terminal', 'cursor', 'blink', 'caret'],
+        tab: 'ui',
+        anchor: 'settings-ui-terminal',
+    },
     // --- Network ---
     {
         type: 'settings-deep',

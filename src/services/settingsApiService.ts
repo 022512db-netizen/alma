@@ -161,6 +161,7 @@ const defaultSettings: AppSettings = {
         fontFamily: 'Menlo, Monaco, "Courier New", monospace',
         fontSize: 13,
         persistTerminals: true,
+        cursorBlink: true,
     },
     themeConfig: {
         darkTheme: null,

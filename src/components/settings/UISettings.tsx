@@ -545,6 +545,14 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                             onCheckedChange={checked => handleTerminalUpdate('persistTerminals', checked)}
                         />
                     </div>
+
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <label className="text-sm font-medium">{t('settings.ui.terminalCursorBlink')}</label>
+                            <p className="text-xs text-muted-foreground">{t('settings.ui.terminalCursorBlinkDesc')}</p>
+                        </div>
+                        <Switch checked={settings.terminal?.cursorBlink ?? true} onCheckedChange={checked => handleTerminalUpdate('cursorBlink', checked)} />
+                    </div>
                 </div>
             </Card>
 
