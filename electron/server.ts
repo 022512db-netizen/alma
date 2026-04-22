@@ -145,7 +145,7 @@ import { ActivityStore } from './services/activityStore';
 import { ActivityAnalyzer } from './services/activityAnalyzer';
 import { ActivityEmbedder } from './services/activityEmbedder';
 import { generateDailySummary, generateWeeklySummary, getCachedDailySummary, getCachedWeeklySummary } from './services/activitySummary';
-import { renderCapabilityHint, renderRichDigest } from './services/activityContext';
+import { renderCapabilityHint, renderRichDigest, getRelevantActivityContext, getRecentDigest } from './services/activityContext';
 import { probeFocusedWindow, renderHummingbirdContext, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
@@ -311,6 +311,26 @@ async function* withInactivityTimeout<T>(
     if (timedOut) {
         throw new Error('STREAM_INACTIVITY_TIMEOUT');
     }
+}
+
+/**
+ * Heuristic for short social messages where the user isn't asking a real
+ * question — used to decide whether to inject "what you were just doing"
+ * context so Alma can personalize the greeting instead of replying with a
+ * generic "Hi! How can I help?".
+ */
+const GREETING_PATTERNS: RegExp[] = [
+    /^(hi+|hello+|hey+|yo+|sup|hola|halo|howdy|aloha)[\s!.,~?]*$/i,
+    /^(good\s+(morning|afternoon|evening|night)|morning|afternoon|evening)[\s!.,~?]*$/i,
+    /^(你好|您好|嗨|哈喽|哈罗|早|早啊|早安|早上好|中午好|下午好|晚上好|晚安|喂|喵|在吗|在不|hi呀|hi啊)[\s!?。，~]*$/i,
+    /^(おはよう|こんにちは|こんばんは|やあ|もしもし|ハロー)[\s!?。、~]*$/i,
+    /^(안녕|안녕하세요)[\s!?~]*$/i,
+];
+
+function looksLikeGreeting(text: string): boolean {
+    const t = text.trim();
+    if (t.length === 0 || t.length > 30) return false;
+    return GREETING_PATTERNS.some(p => p.test(t));
 }
 
 /**
@@ -14967,6 +14987,90 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 // Reference: opencode's applyCaching function in transform.ts
                 const effectiveProviderType = pluginSdkType || provider?.type || '';
 
+                // Activity Recorder context injection.
+                //
+                // Two paths, mutually exclusive per turn:
+                //  - Greetings / very short social messages → fall back to a
+                //    "recent activity" digest + personalization hint, so Alma
+                //    can greet back with reference to what the user was just
+                //    doing instead of a generic "how can I help?".
+                //  - Substantive messages → embedding-based relevance retrieval
+                //    against past OCR frames; only injected when something
+                //    passes the similarity threshold.
+                //
+                // Output is appended to dynamicContext (which gets prefixed to
+                // the last user message), keeping the system prompt cache intact.
+                if (this.activityStore && modelMessages.length > 0) {
+                    try {
+                        const settingsRow = databaseService.getSettings();
+                        const parsedSettings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
+                        const ar = parsedSettings?.activityRecorder;
+                        if (!(ar && ar.enabled === false)) {
+                            // Extract the user's *actual typed input*. The chat pipeline
+                            // wraps the message with prepended context (Relevant Memories
+                            // injected as part[0]) and appended system guidelines (after
+                            // a `\n\n##` heading inside the same text part). The real user
+                            // payload is the head of the LAST text part, before the first
+                            // markdown-heading separator.
+                            let userInput = '';
+                            for (let i = modelMessages.length - 1; i >= 0; i--) {
+                                const msg = modelMessages[i];
+                                if (msg.role !== 'user') continue;
+                                let raw = '';
+                                if (typeof msg.content === 'string') {
+                                    raw = msg.content;
+                                } else if (Array.isArray(msg.content)) {
+                                    const textParts = msg.content
+                                        .filter((p: any) => p?.type === 'text' && typeof p.text === 'string')
+                                        .map((p: any) => p.text as string);
+                                    raw = textParts.length > 0 ? textParts[textParts.length - 1] : '';
+                                }
+                                // Cut at the first markdown-heading / horizontal-rule
+                                // separator — that's where system suffixes start.
+                                const cutoffMatch = raw.match(/\n\n(?:##\s|---\s*$)/m);
+                                userInput = (cutoffMatch ? raw.slice(0, cutoffMatch.index) : raw).trim();
+                                break;
+                            }
+                            const isGreeting = looksLikeGreeting(userInput);
+
+                            if (isGreeting) {
+                                // Greeting path: inject recent digest + personalization instruction.
+                                const digest = getRecentDigest(this.activityStore, {
+                                    lookbackMs: 48 * 60 * 60 * 1000,
+                                    maxAnalyzed: 5,
+                                    maxChars: 900,
+                                });
+                                if (digest) {
+                                    const hint = [
+                                        '## ⚠️ MANDATORY: Personalize this greeting reply',
+                                        '',
+                                        `The user just said "${userInput.slice(0, 60)}" — a bare greeting with no question. They are NOT asking for help. Your job is to make the reply feel like an actual friend who knows what they've been doing, NOT a generic assistant.`,
+                                        '',
+                                        '**Hard rules — do NOT violate any of these:**',
+                                        '1. You MUST reference at least ONE specific thing from the "Recent activity context" above (a project name, app, PR, topic, or what they just shipped). Be concrete — name the thing.',
+                                        '2. You MUST NOT use any of these phrases or anything similar: "How can I help?", "What can I help you with?", "What can I do for you?", "How may I assist?".',
+                                        '3. Keep the reply to 1–2 sentences. Warm, natural, slightly playful is fine. No lists, no headers, no asking what they need.',
+                                        '4. Do NOT recap or summarize what they did. Pick ONE thread and react to it like a friend would (curiosity, a tease, a "still on X?" — your call).',
+                                        '',
+                                        'If the recent activity context is empty/sparse, then and only then a brief warm greeting is acceptable — but never the generic "How can I help?" pattern.',
+                                    ].join('\n');
+                                    dynamicContext += `\n\n${digest}\n\n${hint}`;
+                                    console.log(`[ActivityContext] Greeting detected — injected recent digest (${digest.length} chars)`);
+                                }
+                            } else if (this.activityEmbedder && userInput.length >= 4) {
+                                // Substantive message path: semantic relevance retrieval.
+                                const relevant = await getRelevantActivityContext(this.activityStore, this.activityEmbedder, userInput);
+                                if (relevant) {
+                                    dynamicContext += `\n\n${relevant}`;
+                                    console.log(`[ActivityContext] Injected relevant past activity (${relevant.length} chars)`);
+                                }
+                            }
+                        }
+                    } catch (err) {
+                        console.error('[ActivityContext] injection failed:', err);
+                    }
+                }
+
                 // Inject dynamic context (date, emotion, fatigue) as a system message before the last user turn
                 // This keeps the main system prompt stable for better prompt caching
                 if (dynamicContext && modelMessages.length > 0) {
@@ -14997,10 +15101,27 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                 content: dynamicContext,
                             });
                         } else {
-                            // Prepend as context block to the last user message
-                            const lastUserMsg = modelMessages[lastUserIdx];
+                            // Prepend as context block to the last user message.
+                            // Handle both string content and parts-array content
+                            // (Vercel AI SDK ModelMessage.content can be either;
+                            // the renderer chat builds parts arrays).
+                            const lastUserMsg = modelMessages[lastUserIdx] as any;
+                            const contextBlock = `[Context: ${dynamicContext}]\n\n`;
                             if (typeof lastUserMsg.content === 'string') {
-                                lastUserMsg.content = `[Context: ${dynamicContext}]\n\n${lastUserMsg.content}`;
+                                lastUserMsg.content = `${contextBlock}${lastUserMsg.content}`;
+                            } else if (Array.isArray(lastUserMsg.content)) {
+                                const firstTextIdx = lastUserMsg.content.findIndex((p: any) => p?.type === 'text' && typeof p.text === 'string');
+                                if (firstTextIdx >= 0) {
+                                    const part = lastUserMsg.content[firstTextIdx];
+                                    lastUserMsg.content = [
+                                        ...lastUserMsg.content.slice(0, firstTextIdx),
+                                        { ...part, text: `${contextBlock}${part.text}` },
+                                        ...lastUserMsg.content.slice(firstTextIdx + 1),
+                                    ];
+                                } else {
+                                    // No text part — prepend one so context still lands
+                                    lastUserMsg.content = [{ type: 'text', text: contextBlock.trimEnd() }, ...lastUserMsg.content];
+                                }
                             }
                         }
                     }

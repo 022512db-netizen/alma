@@ -13,6 +13,7 @@
  */
 
 import type { ActivityStore, ActivitySessionRow } from './activityStore';
+import type { ActivityEmbedder } from './activityEmbedder';
 
 export interface DigestOptions {
     /** Look this far back (ms) — default 2h */
@@ -250,3 +251,117 @@ export function renderRichDigest(store: ActivityStore, opts: DigestOptions = {})
 // the recorder DB only knows what was OCR'd seconds-to-minutes ago, which is
 // the wrong substrate for Hummingbird-style injection. Use probeFocusedWindow
 // for live context; this module continues to serve historical recap.)
+
+// ── Relevance-based session retrieval ─────────────────────
+//
+// Unlike renderDigestMarkdown (which dumps a fixed time-window summary),
+// these helpers rank past sessions by embedding similarity to the user's
+// current message and only inject sessions that pass a similarity threshold.
+// Output is meant to be appended to the *dynamic* context block (i.e. prefixed
+// to the last user message), NOT into the static system prompt — the content
+// changes every turn and would otherwise bust prompt caches.
+
+export interface RelevanceOptions {
+    /** How many sessions to keep after aggregation. Default 3. */
+    topK?: number;
+    /** Minimum cosine score to consider relevant. Default 0.75 (tuned for multilingual-e5-small). */
+    threshold?: number;
+    /** Only consider OCR frames captured within this window. Default 24h. */
+    lookbackMs?: number;
+    /** OCR frames to fetch from the embedder before grouping. Default 5x topK. */
+    overFetch?: number;
+    /** Cap rendered output. Default 800. */
+    maxChars?: number;
+}
+
+const RELEVANCE_DEFAULTS: Required<RelevanceOptions> = {
+    topK: 3,
+    threshold: 0.75,
+    lookbackMs: 24 * 60 * 60 * 1000,
+    overFetch: 5,
+    maxChars: 800,
+};
+
+export interface RelevantSession {
+    session: ActivitySessionRow;
+    score: number;
+}
+
+export async function selectRelevantSessions(
+    store: ActivityStore,
+    embedder: ActivityEmbedder,
+    userMessage: string,
+    opts: RelevanceOptions = {}
+): Promise<RelevantSession[]> {
+    const o = { ...RELEVANCE_DEFAULTS, ...opts };
+    const text = (userMessage || '').trim();
+    if (!text) return [];
+
+    // Ask the embedder for OCR frame matches. Over-fetch because many top
+    // hits will collapse into the same session after aggregation.
+    const frameLimit = Math.max(o.topK * o.overFetch, 20);
+    const frameMatches = await embedder.search(text, frameLimit);
+    if (frameMatches.length === 0) return [];
+
+    const since = Date.now() - o.lookbackMs;
+    const bestPerSession = new Map<string, number>();
+    for (const { frame, score } of frameMatches) {
+        if (!Number.isFinite(score) || score < o.threshold) continue;
+        if (frame.createdAt < since) continue;
+        const cur = bestPerSession.get(frame.sessionId);
+        if (cur === undefined || score > cur) bestPerSession.set(frame.sessionId, score);
+    }
+    if (bestPerSession.size === 0) return [];
+
+    const ranked = [...bestPerSession.entries()]
+        .map(([sessionId, score]) => ({ sessionId, score }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, o.topK);
+
+    const result: RelevantSession[] = [];
+    for (const { sessionId, score } of ranked) {
+        const session = store.getSession(sessionId);
+        if (!session) continue;
+        // Skip sessions still pending analysis — we'd have nothing useful to render.
+        if (!session.analysisTitle) continue;
+        result.push({ session, score });
+    }
+    return result;
+}
+
+export function renderRelevantActivityContext(items: RelevantSession[], opts: { maxChars?: number } = {}): string {
+    if (items.length === 0) return '';
+    const maxChars = opts.maxChars ?? RELEVANCE_DEFAULTS.maxChars;
+    const lines: string[] = [];
+    lines.push('## Relevant past activity (matched to your message)');
+    const now = Date.now();
+    for (const { session: s, score } of items) {
+        const ageMin = Math.max(0, Math.round((now - s.startedAt) / 60000));
+        const dur = Math.round((s.durationMs ?? 0) / 60000);
+        const desc = (s.analysisDescription ?? '').replace(/\s+/g, ' ').slice(0, 160);
+        const when = ageMin < 60 ? `${ageMin}m ago` : `${Math.round(ageMin / 60)}h ago`;
+        const projectTag = s.project ? ` _[${s.project}]_` : '';
+        lines.push(`- ${when}, ~${dur}m: **${s.analysisTitle}**${projectTag} — ${desc} _(score ${score.toFixed(2)})_`);
+    }
+    let text = lines.join('\n');
+    if (text.length > maxChars) {
+        text = text.slice(0, maxChars - 15) + '\n… [truncated]';
+    }
+    return text;
+}
+
+/**
+ * Convenience: relevance-rank + render in one call. Returns null when no
+ * session passes the threshold so callers can cheaply skip injection.
+ */
+export async function getRelevantActivityContext(
+    store: ActivityStore,
+    embedder: ActivityEmbedder,
+    userMessage: string,
+    opts: RelevanceOptions = {}
+): Promise<string | null> {
+    const items = await selectRelevantSessions(store, embedder, userMessage, opts);
+    if (items.length === 0) return null;
+    const rendered = renderRelevantActivityContext(items, { maxChars: opts.maxChars });
+    return rendered || null;
+}
