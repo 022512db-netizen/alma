@@ -191,6 +191,18 @@ enum AXBridge {
         let windowTitle: String?
         let windowBounds: CGRect?
         let elements: [SerializedElement]
+        /// Number of walk attempts performed. 1 = populated on first try,
+        /// ≥2 = had to wait for AX tree to wake up on an Electron/CEF app.
+        let wakeupAttempts: Int
+        /// Total ms spent sleeping between wake-up retries. Zero for apps
+        /// that populated on first try or when no wake-up budget was given.
+        let wakeupDurationMs: Int
+        /// Classification of the final tree state:
+        ///   "populated"         — has interactive elements, ready for AX click.
+        ///   "woke_up"           — was empty initially, populated after wait.
+        ///   "empty_after_wakeup"— still empty after full wake-up budget.
+        ///   "no_wakeup_budget"  — empty, but caller didn't ask us to wait.
+        let axStatus: String
     }
 
     static func snapshot(
@@ -199,40 +211,99 @@ enum AXBridge {
         windowId: CGWindowID?,
         depth: Int,
         interactiveOnly: Bool,
-        store: ElementStore
+        store: ElementStore,
+        wakeupSeconds: Double = 0.0
     ) throws -> SnapshotResult {
         guard isTrusted(prompt: false) else { throw CUError.axDenied() }
 
         let app = try resolveApp(bundle: bundle, pid: pid)
         setEnhancedUI(app, on: true)
 
-        let wins = (try? windows(of: app)) ?? []
-        // Empty AX tree is not fatal — Qt / custom-drawn / locked-down apps
-        // (网易云音乐, some games) expose zero AX windows. Callers that also
-        // want a screenshot will go through get_app_state; snapshot itself
-        // returns an empty element list and a best-effort window derived from
-        // the CGWindowList so action commands can still target by pixel.
+        // Walking the tree is the read; it populates `out`. We do one
+        // pass, then if the result is empty AND the caller gave us a
+        // wake-up budget, we wait + re-flip AX attrs + re-walk. This
+        // catches Electron/CEF/Chromium apps that stream their AX tree
+        // lazily (100-500ms after the `AXEnhancedUserInterface` flip).
+        // Without this retry, those apps (Slack, Discord, VS Code, Notion,
+        // 飞书, 钉钉, 微信, ...) would always appear AX-empty on the first
+        // get_app_state and force Layer 3 synthesized clicks — which
+        // flicker on exactly the apps we care about.
+        //
+        // Apps that genuinely disable AX (网易云音乐) stay empty through
+        // the full budget, and the caller falls back to OCR + synth.
+
+        let deadline = Date().addingTimeInterval(wakeupSeconds)
         let snapId = store.beginSnapshot()
+
         var out: [SerializedElement] = []
         var targetId: CGWindowID?
         var targetTitle: String?
         var targetBounds: CGRect?
+        var attempts = 0
+        var waitedNs: UInt64 = 0
 
-        if !wins.isEmpty {
-            let target: WindowInfo = {
-                if let wid = windowId, let m = wins.first(where: { $0.id == wid }) { return m }
-                return wins.first(where: { $0.focused }) ?? wins[0]
-            }()
-            targetId = target.id
-            targetTitle = target.title
-            targetBounds = target.bounds
-            walk(target.element, depth: depth, maxDepth: depth, interactiveOnly: interactiveOnly,
-                 pid: app.processIdentifier, snapId: snapId, store: store, out: &out)
-        } else if let wlist = WindowList.topWindow(for: app.processIdentifier) {
-            targetId = wlist.id
-            targetTitle = wlist.title
-            targetBounds = wlist.bounds
+        func doWalk() {
+            out.removeAll(keepingCapacity: true)
+            targetId = nil; targetTitle = nil; targetBounds = nil
+            let wins = (try? windows(of: app)) ?? []
+            if !wins.isEmpty {
+                let target: WindowInfo = {
+                    if let wid = windowId, let m = wins.first(where: { $0.id == wid }) { return m }
+                    return wins.first(where: { $0.focused }) ?? wins[0]
+                }()
+                targetId = target.id
+                targetTitle = target.title
+                targetBounds = target.bounds
+                walk(target.element, depth: depth, maxDepth: depth,
+                     interactiveOnly: interactiveOnly,
+                     pid: app.processIdentifier, snapId: snapId,
+                     store: store, out: &out)
+            } else if let wlist = WindowList.topWindow(for: app.processIdentifier) {
+                targetId = wlist.id
+                targetTitle = wlist.title
+                targetBounds = wlist.bounds
+            }
         }
+
+        // "Effectively empty" = nothing the agent can act on. A lone window
+        // shell (out.count == 1, typically the AXWindow itself with an
+        // AXRaise action) tells us nothing about what's inside — it's the
+        // same as having no AX tree at all for targeting purposes. This
+        // matches the heuristic `get_app_state` uses to trigger OCR fallback.
+        func isEffectivelyEmpty(_ elems: [SerializedElement]) -> Bool {
+            elems.count <= 1
+        }
+
+        doWalk()
+        attempts = 1
+        let startedEmpty = isEffectivelyEmpty(out)
+
+        // Back-off schedule: 150, 250, 400ms. Typical Electron wake-up
+        // happens on the first retry (150ms); the escalation gives slow
+        // apps (Teams, some Qt wrappers) a fair chance without burning
+        // too much wall-clock.
+        let backoff: [TimeInterval] = [0.15, 0.25, 0.40]
+        var i = 0
+        while isEffectivelyEmpty(out), Date() < deadline, i < backoff.count {
+            let sleepFor = min(backoff[i], max(0, deadline.timeIntervalSinceNow))
+            if sleepFor <= 0 { break }
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            Thread.sleep(forTimeInterval: sleepFor)
+            waitedNs &+= DispatchTime.now().uptimeNanoseconds - t0
+            // Re-assert the AX flags. Some CEF builds reset them silently.
+            setEnhancedUI(app, on: true)
+            doWalk()
+            attempts += 1
+            i += 1
+        }
+
+        let empty = isEffectivelyEmpty(out)
+        let axStatus: String = {
+            if !empty && !startedEmpty { return "populated" }
+            if !empty && startedEmpty { return "woke_up" }
+            if wakeupSeconds > 0 { return "empty_after_wakeup" }
+            return "no_wakeup_budget"
+        }()
 
         return SnapshotResult(
             snapshotId: snapId,
@@ -240,7 +311,10 @@ enum AXBridge {
             windowId: targetId,
             windowTitle: targetTitle,
             windowBounds: targetBounds,
-            elements: out
+            elements: out,
+            wakeupAttempts: attempts,
+            wakeupDurationMs: Int(waitedNs / 1_000_000),
+            axStatus: axStatus
         )
     }
 

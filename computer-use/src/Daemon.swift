@@ -246,11 +246,18 @@ final class Daemon {
             // Codex-compatible: running + recently-used (14 days default) with
             // usage frequency. Agents are expected to use this instead of
             // `apps` when they need to pick between several candidate apps.
+            //
+            // We also attach each app's registered Layer-1 `intents` (from
+            // AppCommandRegistry) so the agent can pick a flicker-free
+            // URL-scheme dispatch over a Layer-2 click when one exists —
+            // e.g. "launch" NetEase via `orpheus://` instead of clicking
+            // its Dock icon.
             let days = req.args.int("days") ?? 14
             let apps = AppUsage.listApps(days: days)
             return [
                 "apps": apps.map { a in
-                    [
+                    let intents = a.bundleId.map { AppCommandRegistry.intents(for: $0) } ?? []
+                    return [
                         "bundle": a.bundleId as Any?,
                         "name": a.name,
                         "pid": a.pid.map { Int($0) } as Any?,
@@ -259,6 +266,14 @@ final class Daemon {
                         "path": a.path as Any?,
                         "use_count": a.useCount as Any?,
                         "last_used_at": a.lastUsedAt.map { ISO8601DateFormatter().string(from: $0) } as Any?,
+                        "intents": intents.map { intent in
+                            [
+                                "name": intent.name,
+                                "description": intent.description,
+                                "required_params": intent.requiredParams,
+                                "optional_params": intent.optionalParams,
+                            ] as [String: Any?]
+                        },
                     ] as [String: Any?]
                 }
             ]
@@ -288,9 +303,15 @@ final class Daemon {
             let windowId = req.args.int("window_id").map { CGWindowID($0) }
             let depth = req.args.int("depth") ?? 6
             let interactiveOnly = req.args.bool("interactive_only") ?? true
+            // Wake-up budget: how long to wait for an initially-empty AX
+            // tree to populate after the AXEnhancedUserInterface flip.
+            // Default 0 here (opt-in for `snap`); `get_app_state` is where
+            // it defaults to 1.5s for agent convenience.
+            let wakeup = req.args.double("wakeup_seconds") ?? 0.0
             let snap = try AXBridge.snapshot(
                 bundle: bundle, pid: pid, windowId: windowId,
-                depth: depth, interactiveOnly: interactiveOnly, store: store
+                depth: depth, interactiveOnly: interactiveOnly, store: store,
+                wakeupSeconds: wakeup
             )
             return snapToDict(snap)
 
@@ -316,6 +337,68 @@ final class Daemon {
                 ] as [String: Any?],
             ]
 
+        case "open_url":
+            // Layer-1 primitive: open any URL via LaunchServices without
+            // activating the handling app. Use this when you already know
+            // the exact URL to send (mailto, https, app-scheme). For
+            // known-app shortcuts, prefer `intent` which looks the URL
+            // template up from the registry.
+            //
+            // Optional `bundle` forces the URL to a specific handling app
+            // (useful when e.g. you want an https URL opened in Safari
+            // specifically, not the user's default browser).
+            let urlStr = try requireStr(req, "url")
+            guard let u = URL(string: urlStr) else {
+                throw CUError.invalidArg("invalid url: \(urlStr)")
+            }
+            let bundle = req.args.str("bundle")
+            try AppCommandRegistry.openQuietly(url: u, preferredBundleId: bundle)
+            return [
+                "opened": urlStr,
+                "via": bundle as Any?,
+            ] as [String: Any?]
+
+        case "intent":
+            // Layer-1 primary: look up a registered intent for a given
+            // bundle and dispatch it. Zero flicker, zero synthesized
+            // input — the target app receives the URL via its own URL
+            // scheme handler. Call `list_apps` to see which intents are
+            // registered for which bundles.
+            //
+            // Args:
+            //   bundle: string (required) — bundle id, e.g. "com.netease.163music"
+            //   intent: string (required) — name from list_apps, e.g. "play_song"
+            //   params: object (optional) — per-intent parameter map;
+            //           required keys are listed in `list_apps`.
+            let targetBundle = try requireStr(req, "bundle")
+            let intentName = try requireStr(req, "intent")
+            // `params` is a nested dict. AnyCodable decodes nested objects
+            // as `[String: Any?]`; we flatten to `[String: String]` since
+            // URL templates only need string params.
+            var params: [String: String] = [:]
+            if let raw = req.args?["params"]?.value as? [String: Any?] {
+                for (k, v) in raw {
+                    switch v {
+                    case let s as String: params[k] = s
+                    case let n as Int: params[k] = String(n)
+                    case let n as Double: params[k] = String(n)
+                    case let b as Bool: params[k] = b ? "true" : "false"
+                    case .none: continue
+                    case .some(let any): params[k] = String(describing: any)
+                    }
+                }
+            }
+            let opened = try AppCommandRegistry.dispatch(
+                bundleId: targetBundle,
+                intent: intentName,
+                params: params
+            )
+            return [
+                "bundle": targetBundle,
+                "intent": intentName,
+                "url": opened.absoluteString,
+            ]
+
         case "get_app_state":
             // Codex-compatible combo: AX snapshot + window screenshot in one
             // round trip. This is what agents should call at the start of
@@ -337,6 +420,13 @@ final class Daemon {
             let maxW = req.args.int("screenshot_max_width") ?? 1600
             let wantShot = req.args.bool("include_screenshot") ?? true
             let autoLaunch = req.args.bool("auto_launch") ?? true
+            // Default wake-up budget for CEF/Electron apps whose AX tree
+            // streams 100-500ms after the AXEnhancedUserInterface flip.
+            // 1.5s covers the common case (Slack, Discord, VS Code,
+            // Notion, 飞书, 钉钉, 微信); agents can override with
+            // `wakeup_seconds` — pass 0 to skip and go straight to OCR
+            // fallback for apps known to be AX-empty (网易云音乐).
+            let wakeup = req.args.double("wakeup_seconds") ?? 1.5
 
             if autoLaunch, let b = bundle, pid == nil,
                NSRunningApplication.runningApplications(withBundleIdentifier: b).isEmpty,
@@ -358,7 +448,8 @@ final class Daemon {
 
             var snap = try AXBridge.snapshot(
                 bundle: bundle, pid: pid, windowId: windowId,
-                depth: depth, interactiveOnly: interactiveOnly, store: store
+                depth: depth, interactiveOnly: interactiveOnly, store: store,
+                wakeupSeconds: wakeup
             )
             // Cross-Space + minimized handling: ScreenCaptureKit captures
             // any windowID regardless of Mission Control Space, but a
@@ -370,9 +461,12 @@ final class Daemon {
             {
                 if AXBridge.unminimizeIfNeeded(targetWin.element) {
                     // Re-snapshot so bounds reflect the restored window.
+                    // Skip wake-up retry here — the first call already
+                    // paid that cost.
                     snap = (try? AXBridge.snapshot(
                         bundle: bundle, pid: pid, windowId: windowId,
-                        depth: depth, interactiveOnly: interactiveOnly, store: store
+                        depth: depth, interactiveOnly: interactiveOnly, store: store,
+                        wakeupSeconds: 0.0
                     )) ?? snap
                 }
             }
@@ -903,6 +997,16 @@ final class Daemon {
     private func snapToDict(_ snap: AXBridge.SnapshotResult) -> [String: Any?] {
         return [
             "snapshot_id": snap.snapshotId,
+            // AX tree status — agents should branch on this:
+            //   "populated"          → use AX refs (e*) for clicking, Layer 2, no flicker.
+            //   "woke_up"            → ditto; just shows it took a moment.
+            //   "empty_after_wakeup" → AX tree really is empty (e.g. 网易云音乐);
+            //                          use v* OCR refs or intent command.
+            //   "no_wakeup_budget"   → caller didn't ask us to wait; retry with
+            //                          wakeup_seconds>0 if AX matters.
+            "ax_status": snap.axStatus,
+            "wakeup_attempts": snap.wakeupAttempts,
+            "wakeup_duration_ms": snap.wakeupDurationMs,
             "app": [
                 "bundle": snap.app.bundleIdentifier as Any?,
                 "name": snap.app.localizedName as Any?,

@@ -24,6 +24,7 @@ SOURCES=(
     "$SRC_DIR/AXBridge.swift"
     "$SRC_DIR/EventDispatch.swift"
     "$SRC_DIR/FocusStealth.swift"
+    "$SRC_DIR/AppCommandRegistry.swift"
     "$SRC_DIR/MenuShortcuts.swift"
     "$SRC_DIR/VisualIndex.swift"
     "$SRC_DIR/WindowList.swift"
