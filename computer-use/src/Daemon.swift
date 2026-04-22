@@ -906,6 +906,17 @@ final class Daemon {
             let result = try runAsync { try await Capture.captureWindow(windowId: windowId, outputPath: out, maxWidth: maxW) }
             return ["path": result.path, "width": result.width, "height": result.height]
 
+        case "stealth_stats":
+            // Forensic counters from VictimObserver. Callers can use
+            // this to verify a protected click caused zero observable
+            // intrusions, and to watch for tap-disable recoveries which
+            // indicate the callback was too slow (usually "main thread
+            // blocked during click window").
+            let reset = req.args.bool("reset") ?? false
+            let s = VictimObserver.stats()
+            if reset { VictimObserver.resetStats() }
+            return ["stats": s, "reset": reset]
+
         case "turn_ended":
             // Called by the agent loop at the end of every turn. Mirrors
             // Codex's `ComputerUseIPCCodexTurnEndedRequest` — all

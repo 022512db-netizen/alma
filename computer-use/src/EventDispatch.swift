@@ -314,6 +314,13 @@ enum EventDispatch {
         // from async startup/click code are still dropped.
         FocusStealPreventer.addDisallowed(targetPid)
 
+        // Per-pid observation tap on the victim + ViewBridge helper
+        // discovery. Observer is forensic (listen-only); helper
+        // discovery extends the disallow set over common out-of-process
+        // UI helpers (Save/Open panels, Safari content procs, etc.).
+        let observer = VictimObserver(pid: targetPid)
+        observer.begin()
+
         // Primary guard: onlyAllow lockdown — every activation not aimed
         // at the user's original frontmost is dropped by the tap before
         // the Window Server commits.
@@ -345,6 +352,7 @@ enum EventDispatch {
             // long past any reasonable "tight window" threshold.
             let pidToRelease = targetPid
             let w = watcher
+            let obs = observer
             DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
                 if lockFrontmost {
                     FocusStealPreventer.setOnlyAllow(nil)
@@ -352,6 +360,7 @@ enum EventDispatch {
                 FocusStealPreventer.removeDisallowed(pidToRelease)
                 preventer.end()
                 w?.end()
+                obs.end()
             }
             assertion = nil
             _ = assertion

@@ -243,7 +243,31 @@ final class FocusStealPreventer {
         // NSAppKitDefined focus-change that slips past (belt + braces).
         let mask: CGEventMask = (1 << 14) | (1 << 13)
 
-        let cb: CGEventTapCallBack = { _, _, event, _ in
+        // Hold a weak-ish back-reference so the tap callback can re-enable
+        // itself after a tap-disabled-by-timeout event. Without this, the
+        // first time the system decides our callback was too slow, the
+        // tap is silently suspended and EVERY activation from then on
+        // leaks through — flicker city. See comment below in the callback.
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+
+        let cb: CGEventTapCallBack = { _, type, event, info in
+            // Tap-disable recovery: the kernel disables an event tap if
+            // the callback takes longer than its timeout threshold (or
+            // an explicit user action). The tap stops firing silently
+            // until re-enabled. Reassert immediately on both disable
+            // event types — this is what keeps the whole suppression
+            // system robust under load (e.g. when the daemon is doing a
+            // ScreenCaptureKit grab on the main queue during a click).
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let info = info {
+                    let this = Unmanaged<FocusStealPreventer>.fromOpaque(info).takeUnretainedValue()
+                    if let t = this.tap { CGEvent.tapEnable(tap: t, enable: true) }
+                    FileHandle.standardError.write(Data(
+                        "[alma-cu] CGEventTap disabled (\(type == .tapDisabledByTimeout ? "timeout" : "user")); re-enabled\n".utf8
+                    ))
+                }
+                return Unmanaged.passUnretained(event)
+            }
             // Let Alma's own synthesized events through untouched.
             let userData = event.getIntegerValueField(.eventSourceUserData)
             if userData == AlmaSyntheticEventSentinel {
@@ -291,7 +315,7 @@ final class FocusStealPreventer {
                 options: .defaultTap,
                 eventsOfInterest: mask,
                 callback: cb,
-                userInfo: nil
+                userInfo: selfPtr
             )
         else {
             return
