@@ -44,11 +44,24 @@ final class ElementStore {
         let snapshotId: String
         let pid: pid_t
         let descriptor: ElementDescriptor?
+        /// Set by the AXObserver callback when the element is
+        /// destroyed. `resolveRef` checks this before the cheap
+        /// AX liveness probe, so we can skip straight to refetch
+        /// when we already know the element is gone.
+        var invalidated: Bool = false
     }
 
     private var table: [String: Entry] = [:]
     private var counter: Int = 0
     private let lock = NSLock()
+
+    /// One AXObserver per target pid, reused across all elements of
+    /// that pid. Ambient monitoring for `kAXUIElementDestroyedNotification`
+    /// — matches Codex's `UIElementTreeInvalidationMonitor`. On-demand
+    /// refetch (via cheap liveness probe in `resolveRef`) still runs
+    /// as backup for the window where the notification hasn't been
+    /// delivered yet.
+    private var observers: [pid_t: AXObserver] = [:]
 
     /// Refs minted during the current snapshot — used to dedupe when
     /// `walk` visits the same live AXUIElement that was already assigned
@@ -115,12 +128,68 @@ final class ElementStore {
             descriptor: descriptor
         )
         currentSnapshotRefs.insert(ref)
+        // Ambient invalidation: subscribe this element to the pid's
+        // AXObserver so we learn the moment the UI destroys it. On
+        // duplicate subscription AXObserverAddNotification returns
+        // `.notificationAlreadyRegistered` — harmless.
+        subscribeDestroyed(element: element, pid: pid)
         return ref
     }
 
     func resolve(_ ref: String) -> Entry? {
         lock.lock(); defer { lock.unlock() }
         return table[ref]
+    }
+
+    // MARK: - Ambient invalidation (AXObserver)
+
+    private func ensureObserver(pid: pid_t) -> AXObserver? {
+        // Called with `lock` held. Safe to mutate `observers`.
+        if let existing = observers[pid] { return existing }
+        var observer: AXObserver?
+        let cb: AXObserverCallback = { _, element, _, refcon in
+            guard let refcon = refcon else { return }
+            let store = Unmanaged<ElementStore>.fromOpaque(refcon).takeUnretainedValue()
+            store.handleDestroyed(element: element)
+        }
+        let err = AXObserverCreate(pid, cb, &observer)
+        guard err == .success, let obs = observer else { return nil }
+        // Attach to main run loop so callbacks fire in the daemon's
+        // RunLoop.main.run() loop. Same run loop where snapshots and
+        // actions are dispatched — no cross-thread concerns.
+        CFRunLoopAddSource(
+            CFRunLoopGetMain(),
+            AXObserverGetRunLoopSource(obs),
+            .defaultMode
+        )
+        observers[pid] = obs
+        return obs
+    }
+
+    private func subscribeDestroyed(element: AXUIElement, pid: pid_t) {
+        // Called with `lock` held (via `register`).
+        guard let obs = ensureObserver(pid: pid) else { return }
+        // Pass self as unretained pointer — ElementStore lives for
+        // the whole daemon lifetime, so it outlives every AXObserver.
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        _ = AXObserverAddNotification(
+            obs,
+            element,
+            kAXUIElementDestroyedNotification as CFString,
+            selfPtr
+        )
+    }
+
+    private func handleDestroyed(element: AXUIElement) {
+        lock.lock(); defer { lock.unlock() }
+        // Linear scan — typical table size is O(100) elements; finding
+        // by CFEqual is cheap (pointer compare under the hood for
+        // live AX elements). Hoist to a reverse-index later only if
+        // this shows up in profiles.
+        for (ref, var entry) in table where CFEqual(entry.element, element) {
+            entry.invalidated = true
+            table[ref] = entry
+        }
     }
 
     /// Attempt to rebind `ref` to a fresh live AXUIElement by searching
@@ -180,6 +249,17 @@ final class ElementStore {
         lock.lock(); defer { lock.unlock() }
         table.removeAll()
         counter = 0
+        // Tear down ambient observers. AXObserver is a CF type; once
+        // we drop our strong reference AND remove its run-loop source,
+        // it can be deallocated cleanly.
+        for obs in observers.values {
+            CFRunLoopRemoveSource(
+                CFRunLoopGetMain(),
+                AXObserverGetRunLoopSource(obs),
+                .defaultMode
+            )
+        }
+        observers.removeAll()
     }
 
     // MARK: - Matching

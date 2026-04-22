@@ -207,8 +207,29 @@ final class Daemon {
             "type", "type_text", "press", "press_key",
             "scroll", "set_value",
         ]
+        // Layer-1 cmds that target a bundle directly — include in the
+        // forbidden-target gate too, so an agent can't route around AX
+        // blocks by using `intent` to LSOpen a URL into System Settings.
+        let layer1Cmds: Set<String> = ["intent", "open_url"]
         if actionCmds.contains(req.cmd) {
             primeLensTargetWindow(pid: resolveActionPid(req))
+        }
+
+        // Forbidden-target guard: refuse to drive privacy UI, login
+        // prompts, Dock/LaunchPad, etc. `force_forbidden: true` in
+        // args is the explicit opt-out. Runs BEFORE any handler so
+        // there's no partial-state risk.
+        let forceForbidden = req.args.bool("force_forbidden") ?? false
+        if actionCmds.contains(req.cmd) {
+            try ForbiddenTargets.check(
+                pid: resolveActionPid(req),
+                allowOverride: forceForbidden
+            )
+        } else if layer1Cmds.contains(req.cmd) {
+            try ForbiddenTargets.check(
+                bundleId: req.args.str("bundle"),
+                allowOverride: forceForbidden
+            )
         }
 
         switch req.cmd {
@@ -755,6 +776,22 @@ final class Daemon {
             }
             let result = try runAsync { try await Capture.captureWindow(windowId: windowId, outputPath: out, maxWidth: maxW) }
             return ["path": result.path, "width": result.width, "height": result.height]
+
+        case "turn_ended":
+            // Called by the agent loop at the end of every turn. Mirrors
+            // Codex's `ComputerUseIPCCodexTurnEndedRequest` — all
+            // focus-suppression state that was set up for the turn's
+            // actions is released HERE, not 5s-after-each-action. This
+            // is the ONLY safe scope: if the agent hangs or crashes
+            // mid-turn, the process-level watchdog / user cancellation
+            // sends a `turn_ended` and the user's focus stops being
+            // pinned.
+            let released = FocusStealPreventer.releaseAll()
+            return [
+                "turn_ended": true,
+                "released_disallowed": released.disallowedCount,
+                "released_only_allow": released.hadOnlyAllow,
+            ]
 
         case "shutdown":
             DispatchQueue.main.async { self.shutdown() }

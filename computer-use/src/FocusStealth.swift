@@ -219,6 +219,24 @@ final class FocusStealPreventer {
         return false
     }
 
+    /// Drop all suppression state. Called from the `turn_ended` cmd so
+    /// that per-turn activation locks don't leak across agent turns —
+    /// matches Codex's `releasedTheft` at their `CodexTurnEndedNotification`
+    /// handler, which per memory is the ONLY safe scope for focus
+    /// suppression (anything longer risks pinning the user's real
+    /// frontmost for seconds after the agent hangs or crashes).
+    ///
+    /// Returns a small summary for the caller to log.
+    @discardableResult
+    static func releaseAll() -> (disallowedCount: Int, hadOnlyAllow: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        let count = disallowedThiefPids.count
+        let hadOnly = onlyAllowPid != nil
+        disallowedThiefPids.removeAll()
+        onlyAllowPid = nil
+        return (count, hadOnly)
+    }
+
     func begin() {
         // Type 14 = NSEventType.systemDefined. This is the CPS notification
         // channel. We also keep type 13 in the mask to swallow any trailing

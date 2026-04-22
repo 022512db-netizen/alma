@@ -767,7 +767,20 @@ enum AXBridge {
 
     private static func resolveRef(_ ref: String, store: ElementStore) throws -> ElementStore.Entry {
         guard let entry = store.resolve(ref) else { throw CUError.elementNotFound(ref) }
-        // Cheap liveness check.
+        // Ambient fast-path: if the AXObserver already told us this
+        // element is destroyed, skip the attribute probe and go
+        // straight to descriptor refetch. Saves one AX round-trip
+        // per stale ref and avoids the spurious `invalidUIElement`
+        // error the probe would otherwise log.
+        if entry.invalidated {
+            if let fresh = store.refetchByDescriptor(ref) { return fresh }
+            throw CUError.refStale(ref)
+        }
+        // Cheap liveness check — catches the window where the
+        // AXObserver hasn't delivered the destroyed notification yet
+        // (real but small: notifications are coalesced per run-loop
+        // cycle, so between a destroy and the next cycle we'd read
+        // `invalidated == false`).
         var raw: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(entry.element, kAXRoleAttribute as CFString, &raw)
         if err == .invalidUIElement {
