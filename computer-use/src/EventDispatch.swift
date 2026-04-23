@@ -28,6 +28,15 @@ enum EventDispatch {
             case .middle: return .center
             }
         }
+        /// Value written into CGEvent field 3 (`kCGMouseEventButtonNumber`)
+        /// per bgclick-rev invariant #3: 0 left, 1 right, 2 other.
+        var fieldValue: Int {
+            switch self {
+            case .left: return 0
+            case .right: return 1
+            case .middle: return 2
+            }
+        }
         // Down/up event pairs differ between left/right/middle.
         var downType: CGEventType {
             switch self {
@@ -50,12 +59,41 @@ enum EventDispatch {
             case .middle: return .otherMouseDragged
             }
         }
+        // NSEvent variants, used by the bgclick-rev synthesis path (click/drag).
+        var nsDownType: NSEvent.EventType {
+            switch self {
+            case .left: return .leftMouseDown
+            case .right: return .rightMouseDown
+            case .middle: return .otherMouseDown
+            }
+        }
+        var nsUpType: NSEvent.EventType {
+            switch self {
+            case .left: return .leftMouseUp
+            case .right: return .rightMouseUp
+            case .middle: return .otherMouseUp
+            }
+        }
+        var nsDraggedType: NSEvent.EventType {
+            switch self {
+            case .left: return .leftMouseDragged
+            case .right: return .rightMouseDragged
+            case .middle: return .otherMouseDragged
+            }
+        }
     }
 
-    /// Click at a screen point. `pid` is optional — when provided, events are
-    /// routed with `CGEventPostToPid` so they bypass the global focus check and
-    /// go straight into the target app's event loop, reducing the chance of
-    /// focus steal for apps that process events without requiring frontmost.
+    /// Click at a screen point, routed to a specific pid via `CGEventPostToPid`.
+    ///
+    /// Implementation follows Lakr233's bgclick-rev skill (9 invariants). The
+    /// CGEvent is constructed via `NSEvent.mouseEvent(...) → .cgEvent`, then
+    /// four fields are written explicitly (3 button, 7 subtype=3 magic,
+    /// 91/92 CGWindowID) and the location pipeline runs screen→windowLocal
+    /// via the private `CGEventSetWindowLocation`. When the target app is
+    /// backgrounded, the WindowServer filter is bypassed by OR-ing
+    /// `kCGEventFlagMaskCommand` (0x00100000) into the flags — this is the
+    /// "特殊比特位". NSEvent.cgEvent auto-fills 12 other fields (0, 1, 2, 41,
+    /// 43, 44, 50, 51, 55, 59, 102, 108); we never touch those.
     static func click(
         at point: CGPoint,
         button: MouseButton = .left,
@@ -63,28 +101,22 @@ enum EventDispatch {
         pid: pid_t,
         modifiers: CGEventFlags = []
     ) throws {
-        try withFocusPreserved(activating: pid) {
-            guard let src = CGEventSource(stateID: .combinedSessionState) else {
-                throw CUError.internalError("CGEventSource creation failed")
-            }
+        try withFocusPreserved(activating: pid, style: .bgclick) {
+            let cgWindowId = resolveClickWindowID(forPid: pid, screenPoint: point)
+            let winBounds = cgWindowId.flatMap { windowBounds(cgWindowId: $0) }
+            let targetIsActive = NSRunningApplication(processIdentifier: pid)?.isActive ?? false
+
             for i in 1...max(1, clickCount) {
-                guard
-                    let down = CGEvent(mouseEventSource: src, mouseType: button.downType,
-                                       mouseCursorPosition: point, mouseButton: button.cgButton),
-                    let up = CGEvent(mouseEventSource: src, mouseType: button.upType,
-                                     mouseCursorPosition: point, mouseButton: button.cgButton)
-                else {
-                    throw CUError.internalError("CGEvent creation failed (click)")
-                }
-                // clickCount is significant for double/triple clicks — apps
-                // read `mouseEventClickState` to decide whether a fast second
-                // click means "open" (e.g. Finder, Music).
-                down.setIntegerValueField(.mouseEventClickState, value: Int64(i))
-                up.setIntegerValueField(.mouseEventClickState, value: Int64(i))
-                if !modifiers.isEmpty {
-                    down.flags = modifiers
-                    up.flags = modifiers
-                }
+                let down = try makeClickEvent(
+                    type: button.nsDownType, button: button, clickIndex: i,
+                    screenPoint: point, cgWindowId: cgWindowId, winBounds: winBounds,
+                    modifiers: modifiers, targetIsActive: targetIsActive, isDown: true
+                )
+                let up = try makeClickEvent(
+                    type: button.nsUpType, button: button, clickIndex: i,
+                    screenPoint: point, cgWindowId: cgWindowId, winBounds: winBounds,
+                    modifiers: modifiers, targetIsActive: targetIsActive, isDown: false
+                )
                 post(down, toPid: pid)
                 post(up, toPid: pid)
                 if i < clickCount {
@@ -94,6 +126,75 @@ enum EventDispatch {
                 }
             }
         }
+    }
+
+    /// Build one mouse CGEvent per bgclick-rev invariants #2/#3/#4/#5/#7.
+    private static func makeClickEvent(
+        type: NSEvent.EventType,
+        button: MouseButton,
+        clickIndex: Int,
+        screenPoint: CGPoint,
+        cgWindowId: CGWindowID?,
+        winBounds: CGRect?,
+        modifiers: CGEventFlags,
+        targetIsActive: Bool,
+        isDown: Bool
+    ) throws -> CGEvent {
+        // NSEvent.mouseEvent location is overwritten below by the CGEvent
+        // location pipeline, so `.zero` is fine here. windowNumber=cgWindowId
+        // feeds field 51 (the private NSEvent.windowNumber mirror), which
+        // together with fields 91/92 gives WindowServer three routing hints.
+        guard let ns = NSEvent.mouseEvent(
+            with: type,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: Int(cgWindowId ?? 0),
+            context: nil,
+            eventNumber: Int(nextSyntheticEventNumber()),
+            clickCount: clickIndex,
+            pressure: isDown ? 1.0 : 0.0
+        ), let ev = ns.cgEvent else {
+            throw CUError.internalError("NSEvent→CGEvent failed (click)")
+        }
+
+        // Invariant #3: four explicit CGEventSetIntegerValueField writes.
+        ev.setIntegerValueField(CGEventField(rawValue: 3)!, value: Int64(button.fieldValue))
+        ev.setIntegerValueField(CGEventField(rawValue: 7)!, value: 3) // magic non-standard subtype
+        if let wid = cgWindowId {
+            ev.setIntegerValueField(CGEventField(rawValue: 91)!, value: Int64(wid))
+            ev.setIntegerValueField(CGEventField(rawValue: 92)!, value: Int64(wid))
+        }
+
+        // Invariant #4: location pipeline. Public setter takes screen
+        // coords; read back; translate to window-local; private setter
+        // stores the window-local point. CGEventSetWindowLocation is
+        // resolved via dlsym — the symbol exists on current macOS but
+        // isn't in the public SDK headers.
+        ev.location = screenPoint
+        if let bounds = winBounds, cgWindowId != nil {
+            let readBack = ev.location
+            let winLocal = CGPoint(
+                x: readBack.x - bounds.origin.x,
+                y: readBack.y - bounds.origin.y
+            )
+            SetWindowLocation.fn(ev, winLocal)
+        }
+
+        // Invariant #5: the "特殊比特位". When target isn't frontmost,
+        // the ⌘ modifier bit acts as a WindowServer filter bypass, letting
+        // the event reach the target window without activation. OR-ed
+        // with caller's modifiers — not a straight assignment — so a
+        // caller-requested shift-click still carries shift.
+        var flags: CGEventFlags = modifiers
+        if !targetIsActive {
+            flags.insert(.maskCommand)
+        }
+        if !flags.isEmpty {
+            ev.flags = flags
+        }
+
+        return ev
     }
 
     /// Right-click (a.k.a. secondary click). Distinct from "hold control and
@@ -149,9 +250,11 @@ enum EventDispatch {
         }
     }
 
-    /// Drag with the left mouse button from `start` to `end`. Intermediate
-    /// points are interpolated so apps that track `mouseDragged` see realistic
-    /// motion (single-jump drags are often ignored as "not a real drag").
+    /// Drag from `start` to `end` using the bgclick-rev synthesis path
+    /// (same NSEvent→cgEvent + 4 explicit fields as `click`). Intermediate
+    /// dragged events are posted at a constant CGWindowID so the WindowServer
+    /// keeps routing them to the starting window even when the cursor passes
+    /// over others.
     static func drag(
         from start: CGPoint,
         to end: CGPoint,
@@ -159,14 +262,16 @@ enum EventDispatch {
         pid: pid_t,
         steps: Int = 12
     ) throws {
-        try withFocusPreserved(activating: pid) {
-            guard let src = CGEventSource(stateID: .combinedSessionState) else {
-                throw CUError.internalError("CGEventSource creation failed")
-            }
-            guard let down = CGEvent(mouseEventSource: src, mouseType: button.downType,
-                                     mouseCursorPosition: start, mouseButton: button.cgButton) else {
-                throw CUError.internalError("CGEvent creation failed (drag down)")
-            }
+        try withFocusPreserved(activating: pid, style: .bgclick) {
+            let cgWindowId = resolveClickWindowID(forPid: pid, screenPoint: start)
+            let winBounds = cgWindowId.flatMap { windowBounds(cgWindowId: $0) }
+            let targetIsActive = NSRunningApplication(processIdentifier: pid)?.isActive ?? false
+
+            let down = try makeClickEvent(
+                type: button.nsDownType, button: button, clickIndex: 1,
+                screenPoint: start, cgWindowId: cgWindowId, winBounds: winBounds,
+                modifiers: [], targetIsActive: targetIsActive, isDown: true
+            )
             post(down, toPid: pid)
 
             let n = max(2, steps)
@@ -176,18 +281,25 @@ enum EventDispatch {
                     x: start.x + (end.x - start.x) * CGFloat(t),
                     y: start.y + (end.y - start.y) * CGFloat(t)
                 )
-                guard let mv = CGEvent(mouseEventSource: src, mouseType: button.draggedType,
-                                       mouseCursorPosition: p, mouseButton: button.cgButton) else {
+                let mv: CGEvent
+                do {
+                    mv = try makeClickEvent(
+                        type: button.nsDraggedType, button: button, clickIndex: 1,
+                        screenPoint: p, cgWindowId: cgWindowId, winBounds: winBounds,
+                        modifiers: [], targetIsActive: targetIsActive, isDown: true
+                    )
+                } catch {
                     continue
                 }
                 post(mv, toPid: pid)
                 usleep(8_000)
             }
 
-            guard let up = CGEvent(mouseEventSource: src, mouseType: button.upType,
-                                   mouseCursorPosition: end, mouseButton: button.cgButton) else {
-                throw CUError.internalError("CGEvent creation failed (drag up)")
-            }
+            let up = try makeClickEvent(
+                type: button.nsUpType, button: button, clickIndex: 1,
+                screenPoint: end, cgWindowId: cgWindowId, winBounds: winBounds,
+                modifiers: [], targetIsActive: targetIsActive, isDown: false
+            )
             post(up, toPid: pid)
         }
     }
@@ -275,26 +387,30 @@ enum EventDispatch {
     // (`AlmaSyntheticEventSentinel`) so the tap lets them through. See
     // FocusStealth.swift for the tap + assertion classes.
 
-    /// Run `body` with background-app event dispatch fully stealthed:
-    /// the target app's AX tree is forced live, Window-Server focus-change
-    /// notifications are dropped, AND the target window is made the key
-    /// window via the private CPS API `SetFrontProcessWithOptions` with
-    /// the `kSetFrontProcessFrontWindowOnly` flag.
-    ///
-    /// Critical difference vs `NSRunningApplication.activate()`:
-    /// `kSetFrontProcessFrontWindowOnly` operates at the CPS layer and
-    /// only promotes the target process's frontmost window to KEY
-    /// status — it does NOT change the system's front process. Dock
-    /// highlight, menu bar, and cmd-tab order all stay on the user's
-    /// real frontmost app. But CGEventPostToPid now lands in a live,
-    /// event-processing window, so CEF / Cocoa apps that gate dispatch
-    /// on window-key status actually handle the event.
-    ///
-    /// This is the mechanism Codex uses. Strings in their helper
-    /// binary confirm it: `kCPSNotifyKeyFocusTaken`, `setFrontProcess`,
-    /// `getKeyFocusProcess`, `releaseKeyFocus` — the whole CPS private-
-    /// API vocabulary. See FocusStealth.swift for the implementation.
-    private static func withFocusPreserved<T>(activating targetPid: pid_t, _ body: () throws -> T) throws -> T {
+    /// Dispatch styles for `withFocusPreserved`:
+    ///   • `.axAction` — the AX-PerformAction path. Installs
+    ///     AXEnablementAssertion (forces Electron/Chromium AX trees live)
+    ///     and promotes target window via CPS's
+    ///     `SetFrontProcessWithOptions(kSetFrontProcessFrontWindowOnly)`
+    ///     so cooperative AX dispatch works on backgrounded Electron apps.
+    ///   • `.bgclick` — the bgclick-rev CGEvent path. Skips the AX
+    ///     assertion AND the CPS window-key promotion. Invariant #8 of
+    ///     bgclick-rev is explicit: the click path touches zero activation
+    ///     API. The maskCommand filter bypass in the CGEvent flags, plus
+    ///     fields 91/92 carrying the target CGWindowID, are what let the
+    ///     event reach the target window on their own.
+    enum DispatchStyle { case axAction, bgclick }
+
+    /// Run `body` with focus-steal guards in place. In `.axAction` style
+    /// the target window is made key via CPS and AX flags are flipped;
+    /// in `.bgclick` style only the DEFENSIVE guards (FocusStealPreventer,
+    /// PreserveFrontmostWatcher, VictimObserver) are installed and no
+    /// activation API is ever invoked.
+    private static func withFocusPreserved<T>(
+        activating targetPid: pid_t,
+        style: DispatchStyle = .axAction,
+        _ body: () throws -> T
+    ) throws -> T {
         // Capture the user's real frontmost app NOW, before we touch
         // anything. We'll lock the CPS tap to this pid — any activation
         // targeting anyone else (including the target itself when it
@@ -305,7 +421,16 @@ enum EventDispatch {
         // target's own normal activation events.
         let lockFrontmost = originalFrontPid > 0 && originalFrontPid != targetPid
 
-        var assertion: AXEnablementAssertion? = AXEnablementAssertion(pid: targetPid)
+        // AX flags are needed only for the AX-PerformAction path — they
+        // force Electron/Chromium to reify their tree. Skipped for
+        // .bgclick (bgclick-rev invariant #8: zero activation-adjacent
+        // API on the click path). Flipping the AX bits here is what
+        // unblocks Electron's AX handler, which then calls
+        // activateIgnoringOtherApps — the exact failure we saw on the
+        // first EchoApp smoke run (3× NSApplicationDidBecomeActive).
+        var assertion: AXEnablementAssertion? = style == .axAction
+            ? AXEnablementAssertion(pid: targetPid)
+            : nil
         let preventer = FocusStealPreventer()
         preventer.begin()
 
@@ -342,8 +467,13 @@ enum EventDispatch {
 
         // Target's front window gains key status at the CPS layer so
         // CEF/Cocoa apps that gate dispatch on window-key actually
-        // handle the event.
-        _ = makeWindowKeyWithoutActivating(pid: targetPid)
+        // handle the event. Skipped for .bgclick: the skill's invariant
+        // #8 is explicit that the click path touches no activation-
+        // adjacent API, and fields 91/92 + maskCommand are enough to
+        // route the click to the right window on their own.
+        if style == .axAction {
+            _ = makeWindowKeyWithoutActivating(pid: targetPid)
+        }
 
         defer {
             // Keep the pid disallowed + watcher armed for ~5s after body
@@ -392,6 +522,52 @@ enum EventDispatch {
         event.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
         SynthPost.fn(pid, event)
     }
+
+    // MARK: - bgclick-rev helpers (CGWindowID resolution + event numbering)
+
+    /// Process-global monotonic counter for CGEvent field "eventNumber".
+    /// bgclick-rev invariant #7 / skill Phase 6 notes: Codex uses a global
+    /// counter; we do the same. Value is wrapped to 31 bits so it fits the
+    /// positive half of Int across NSEvent's `Int` parameter.
+    private static var eventNumberCounter: UInt32 = 0
+    private static let eventNumberLock = NSLock()
+    private static func nextSyntheticEventNumber() -> UInt32 {
+        eventNumberLock.lock(); defer { eventNumberLock.unlock() }
+        eventNumberCounter &+= 1
+        return eventNumberCounter & 0x7FFF_FFFF
+    }
+
+    /// Pick the CGWindowID that should receive a click at `screenPoint`.
+    /// Preferred match: an on-screen window owned by `pid` whose bounds
+    /// contain `screenPoint`. Fallback: the topmost (smallest layer) window
+    /// of `pid`. Returns nil if the pid has no on-screen window, in which
+    /// case the click-event builder skips the 91/92 field writes and relies
+    /// on WindowServer's standard hit-test for routing.
+    private static func resolveClickWindowID(forPid pid: pid_t, screenPoint: CGPoint) -> CGWindowID? {
+        let entries = WindowList.windows(for: pid)
+        if let hit = entries.first(where: { $0.bounds.contains(screenPoint) }) {
+            return hit.id
+        }
+        return entries.first?.id
+    }
+
+    /// Bounds of `cgWindowId` from CGWindowList, used to translate the
+    /// click's screen coordinates into window-local coordinates for
+    /// CGEventSetWindowLocation (bgclick-rev invariant #4).
+    private static func windowBounds(cgWindowId: CGWindowID) -> CGRect? {
+        let opts: CGWindowListOption = [.optionIncludingWindow]
+        guard
+            let arr = CGWindowListCopyWindowInfo(opts, cgWindowId) as? [[String: Any]],
+            let info = arr.first,
+            let boundsDict = info[kCGWindowBounds as String] as? [String: Any]
+        else { return nil }
+        return CGRect(
+            x: (boundsDict["X"] as? CGFloat) ?? 0,
+            y: (boundsDict["Y"] as? CGFloat) ?? 0,
+            width: (boundsDict["Width"] as? CGFloat) ?? 0,
+            height: (boundsDict["Height"] as? CGFloat) ?? 0
+        )
+    }
 }
 
 /// Opaque bridge to `CGEventPostToPid`. Resolved at first use via
@@ -425,6 +601,44 @@ enum SynthPost {
             ))
         }
         return unsafeBitCast(sym, to: CGEventPostToPidFn.self)
+    }()
+}
+
+/// Opaque bridge to the PRIVATE symbol `CGEventSetWindowLocation`. Used by
+/// the bgclick-rev click synthesis path (invariant #4) to set window-local
+/// coordinates on the CGEvent after `CGEventSetLocation` has set screen
+/// coordinates. The symbol is present in CoreGraphics on macOS 13+ but
+/// not declared in public headers; resolved via `dlsym(RTLD_DEFAULT, ...)`
+/// at first use. If the symbol is missing (older macOS, future removal),
+/// `fn` becomes a no-op so the click still fires with screen coordinates
+/// only — better than a hard failure, just less precisely routed.
+enum SetWindowLocation {
+    typealias CGEventSetWindowLocationFn = @convention(c) (CGEvent, CGPoint) -> Void
+
+    static let fn: CGEventSetWindowLocationFn = {
+        let path = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+        guard let handle = dlopen(path, RTLD_LAZY | RTLD_GLOBAL) else {
+            if FeatureFlags.logDlsym {
+                FileHandle.standardError.write(Data(
+                    "[alma-cu] dlopen CoreGraphics failed; window-local pipeline disabled\n".utf8
+                ))
+            }
+            return { _, _ in }
+        }
+        guard let sym = dlsym(handle, "CGEventSetWindowLocation") else {
+            if FeatureFlags.logDlsym {
+                FileHandle.standardError.write(Data(
+                    "[alma-cu] CGEventSetWindowLocation not found; window-local pipeline disabled\n".utf8
+                ))
+            }
+            return { _, _ in }
+        }
+        if FeatureFlags.logDlsym {
+            FileHandle.standardError.write(Data(
+                "[alma-cu] resolved CGEventSetWindowLocation via dlsym\n".utf8
+            ))
+        }
+        return unsafeBitCast(sym, to: CGEventSetWindowLocationFn.self)
     }()
 }
 

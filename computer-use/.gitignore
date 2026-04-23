@@ -1,2 +1,5 @@
 # Built universal helper app — produced by build.sh from sources in src/.
 Alma Computer Use.app/
+
+# Built test target — produced by EchoApp/build.sh from EchoApp/main.swift.
+EchoApp/EchoApp.app/
