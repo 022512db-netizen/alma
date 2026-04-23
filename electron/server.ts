@@ -453,6 +453,13 @@ const truncateToolOutput = (output: any): any => {
  * Truncate tool outputs in a UIMessage before storing to DB.
  * Prevents OOM when loading threads with massive tool results (e.g. rg scanning entire workspace → 32MB output).
  */
+// Tool-id prefixes that should never have their outputs truncated for storage.
+// computer-use MCP tools return post-action screenshots (base64 JPEGs, often
+// 100-500KB each) that are already downsampled on the MCP server side —
+// truncating them collapses the discriminated-union content[] into a string,
+// breaking both the renderer and the next turn's model view of the screen.
+const STORAGE_TRUNCATE_EXEMPT_TOOL_PREFIXES = ['tool-computer-use__'];
+
 const truncateMessageForStorage = (message: UIMessage): UIMessage => {
     if (message.role !== 'assistant' || !message.parts) return message;
 
@@ -460,6 +467,7 @@ const truncateMessageForStorage = (message: UIMessage): UIMessage => {
     const parts = message.parts.map((part: any) => {
         const ptype = part.type || '';
         if (!ptype.startsWith('tool-')) return part;
+        if (STORAGE_TRUNCATE_EXEMPT_TOOL_PREFIXES.some(p => ptype.startsWith(p))) return part;
 
         // Check 'output' field
         if (part.output !== undefined) {
@@ -484,6 +492,14 @@ const truncateFieldForStorage = (value: any): any => {
         // Stringify-truncating would destroy is_image/image_base64 and prevent
         // the renderer (tool.tsx imagePayload detection) from showing the image.
         if (value.is_image === true && typeof value.image_base64 === 'string') {
+            return value;
+        }
+        // MCP image content: { content: [{type:'image', data, mimeType}, ...] }.
+        // Same reason — stringify-truncation collapses the discriminated union
+        // so the renderer can't find the image block, and the model on the
+        // next turn sees a mid-base64-truncated string instead of an image.
+        // MCP servers (e.g. computer-use) already downsample before encoding.
+        if (Array.isArray(value.content) && value.content.some((c: any) => c?.type === 'image' && typeof c?.data === 'string')) {
             return value;
         }
         // Handle Bash tool output: { stdout, stderr, ... }

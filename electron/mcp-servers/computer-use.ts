@@ -360,6 +360,19 @@ const daemon = new DaemonClient();
 type TargetRef = { bundle?: string; pid?: number; window_id?: number };
 
 /**
+ * Coerce the target-ref fields a caller supplied into something the daemon
+ * will accept. Trims `pid: 0` and `window_id: 0` (common LLM
+ * "I have no value" sentinels) back to `undefined`, and drops empty strings.
+ */
+function normalizeTarget(args: { bundle?: string; pid?: number; window_id?: number }): TargetRef {
+    return {
+        bundle: typeof args.bundle === 'string' && args.bundle.length > 0 ? args.bundle : undefined,
+        pid: typeof args.pid === 'number' && args.pid > 0 ? Math.floor(args.pid) : undefined,
+        window_id: typeof args.window_id === 'number' && args.window_id > 0 ? Math.floor(args.window_id) : undefined,
+    };
+}
+
+/**
  * After a mutating action, take a fresh screenshot of the target app's
  * window and return it as an MCP image block. Failure-tolerant: if the
  * screenshot fails, we return just the text status with a note.
@@ -449,23 +462,32 @@ server.registerTool(
     }
 );
 
+// Coerce a caller-supplied optional number into a positive integer, or
+// fall back to `defaultVal`. Needed because some LLMs pass `0` / `null`
+// for optional numeric fields instead of omitting them, which trips
+// `.positive()` / `.min(1)` Zod constraints and turns a successful call
+// into a `too_small` validation error the model then has to recover from.
+const posIntOr = <T extends number | undefined>(v: unknown, defaultVal: T): number | T => {
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : defaultVal;
+};
+
 server.registerTool(
     'list_apps',
     {
         description: 'List running apps plus any used in the last N days (default 14), with usage frequency. ' + 'Use this when picking which app to drive.',
         inputSchema: {
-            days: z.number().int().positive().max(90).optional().describe('Lookback window for recency (days). Default 14.'),
+            days: z.number().int().max(90).optional().describe('Lookback window for recency (days). Default 14.'),
         },
     },
     async (args, _extra) => {
-        const res = (await daemon.call('list_apps', { days: args.days ?? 14 })) as { apps: unknown[] };
+        const res = (await daemon.call('list_apps', { days: posIntOr(args.days, 14) })) as { apps: unknown[] };
         return { content: [textBlock(JSON.stringify(res, null, 2))] };
     }
 );
 
 const targetShape = {
     bundle: z.string().optional().describe('Bundle id (com.apple.Music). Either bundle or pid is required.'),
-    pid: z.number().int().positive().optional().describe('Process id. Either bundle or pid is required.'),
+    pid: z.number().int().optional().describe('Process id. Either bundle or pid is required.'),
     window_id: z.number().int().optional().describe('Specific CGWindowID (optional).'),
 };
 
@@ -482,9 +504,9 @@ server.registerTool(
             'Pass `auto_launch: false` to disable.',
         inputSchema: {
             ...targetShape,
-            depth: z.number().int().min(0).max(20).optional().describe('AX tree depth. Default 6.'),
+            depth: z.number().int().max(20).optional().describe('AX tree depth. Default 6.'),
             interactive_only: z.boolean().optional().describe('Limit to interactive elements. Default true.'),
-            screenshot_max_width: z.number().int().positive().optional().describe('Downsample width for the screenshot (default 1280).'),
+            screenshot_max_width: z.number().int().optional().describe('Downsample width for the screenshot (default 1280).'),
             auto_launch: z.boolean().optional().describe('Auto-launch the app in the background if not running. Default true.'),
         },
     },
@@ -493,12 +515,12 @@ server.registerTool(
             'get_app_state',
             {
                 bundle: args.bundle,
-                pid: args.pid,
-                window_id: args.window_id,
-                depth: args.depth ?? 6,
+                pid: posIntOr(args.pid, undefined),
+                window_id: typeof args.window_id === 'number' && args.window_id > 0 ? args.window_id : undefined,
+                depth: typeof args.depth === 'number' && args.depth >= 0 ? Math.floor(args.depth) : 6,
                 interactive_only: args.interactive_only ?? true,
                 include_screenshot: true,
-                screenshot_max_width: args.screenshot_max_width ?? 1280,
+                screenshot_max_width: posIntOr(args.screenshot_max_width, 1280),
                 auto_launch: args.auto_launch ?? true,
             },
             30_000
@@ -545,7 +567,7 @@ const clickInput = {
         .optional()
         .describe('"screenshot" (default) — coords are pixels in the last get_app_state screenshot. "screen" — raw screen points.'),
     button: z.enum(['left', 'right', 'middle']).optional().describe('Mouse button. Default left.'),
-    click_count: z.number().int().min(1).max(3).optional().describe('1=single, 2=double, 3=triple. Default 1.'),
+    click_count: z.number().int().max(3).optional().describe('1=single, 2=double, 3=triple. Default 1.'),
     strategy: z.enum(['auto', 'physical', 'ax']).optional().describe('auto (default) prefers CGEvent if bounds known.'),
     ...targetShape, // used to pick the app for the post-action screenshot
 };
@@ -560,9 +582,10 @@ server.registerTool(
     },
     async (args, _extra) =>
         gated('click', args, async () => {
+            const target = normalizeTarget(args);
             const payload: Record<string, unknown> = {
                 button: args.button ?? 'left',
-                click_count: args.click_count ?? 1,
+                click_count: posIntOr(args.click_count, 1),
                 strategy: args.strategy ?? 'auto',
                 show_cursor: true,
             };
@@ -571,12 +594,12 @@ server.registerTool(
                 payload.x = args.x;
                 payload.y = args.y;
                 payload.coord_space = args.coord_space ?? 'screenshot';
-                if (args.pid !== undefined) payload.pid = args.pid;
+                if (target.pid !== undefined) payload.pid = target.pid;
             } else {
                 throw new Error('click requires either `ref` or both `x` and `y`');
             }
             await daemon.call('click', payload);
-            return respond(`click ok (${args.ref ?? `${args.x},${args.y}`})`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+            return respond(`click ok (${args.ref ?? `${args.x},${args.y}`})`, target);
         })
 );
 
@@ -594,18 +617,19 @@ server.registerTool(
     },
     async (args, _extra) =>
         gated('perform_secondary_action', args, async () => {
+            const target = normalizeTarget(args);
             const payload: Record<string, unknown> = { show_cursor: true };
             if (args.ref) payload.ref = args.ref;
             else if (args.x !== undefined && args.y !== undefined) {
                 payload.x = args.x;
                 payload.y = args.y;
                 payload.coord_space = args.coord_space ?? 'screenshot';
-                if (args.pid !== undefined) payload.pid = args.pid;
+                if (target.pid !== undefined) payload.pid = target.pid;
             } else {
                 throw new Error('perform_secondary_action requires either `ref` or both `x` and `y`');
             }
             await daemon.call('perform_secondary_action', payload);
-            return respond(`secondary click ok`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+            return respond(`secondary click ok`, target);
         })
 );
 
@@ -626,6 +650,7 @@ server.registerTool(
     },
     async (args, _extra) =>
         gated('drag', args, async () => {
+            const target = normalizeTarget(args);
             await daemon.call('drag', {
                 start_x: args.start_x,
                 start_y: args.start_y,
@@ -633,14 +658,10 @@ server.registerTool(
                 end_y: args.end_y,
                 coord_space: args.coord_space ?? 'screenshot',
                 button: args.button ?? 'left',
-                pid: args.pid,
+                pid: target.pid,
                 show_cursor: true,
             });
-            return respond(`drag ok (${args.start_x},${args.start_y} → ${args.end_x},${args.end_y})`, {
-                bundle: args.bundle,
-                pid: args.pid,
-                window_id: args.window_id,
-            });
+            return respond(`drag ok (${args.start_x},${args.start_y} → ${args.end_x},${args.end_y})`, target);
         })
 );
 
@@ -657,8 +678,9 @@ server.registerTool(
     },
     async (args, _extra) =>
         gated('type_text', args, async () => {
-            await daemon.call('type_text', { text: args.text, pid: args.pid });
-            return respond(`typed ${args.text.length} chars`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+            const target = normalizeTarget(args);
+            await daemon.call('type_text', { text: args.text, pid: target.pid });
+            return respond(`typed ${args.text.length} chars`, target);
         })
 );
 
@@ -675,8 +697,9 @@ server.registerTool(
     },
     async (args, _extra) =>
         gated('press_key', args, async () => {
-            await daemon.call('press_key', { key: args.key, pid: args.pid });
-            return respond(`pressed ${args.key}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+            const target = normalizeTarget(args);
+            await daemon.call('press_key', { key: args.key, pid: target.pid });
+            return respond(`pressed ${args.key}`, target);
         })
 );
 
@@ -687,19 +710,20 @@ server.registerTool(
         inputSchema: {
             ref: z.string(),
             direction: z.enum(['up', 'down', 'left', 'right']),
-            pages: z.number().int().positive().max(20).optional(),
+            pages: z.number().int().max(20).optional(),
             ...targetShape,
         },
     },
     async (args, _extra) =>
         gated('scroll', args, async () => {
+            const target = normalizeTarget(args);
             await daemon.call('scroll', {
                 ref: args.ref,
                 direction: args.direction,
-                pages: args.pages ?? 1,
+                pages: posIntOr(args.pages, 1),
                 show_cursor: true,
             });
-            return respond(`scrolled ${args.direction} ×${args.pages ?? 1}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+            return respond(`scrolled ${args.direction} ×${posIntOr(args.pages, 1)}`, target);
         })
 );
 
@@ -716,8 +740,9 @@ server.registerTool(
     },
     async (args, _extra) =>
         gated('set_value', args, async () => {
+            const target = normalizeTarget(args);
             await daemon.call('set_value', { ref: args.ref, value: args.value });
-            return respond(`set ${args.ref} = ${JSON.stringify(args.value)}`, { bundle: args.bundle, pid: args.pid, window_id: args.window_id });
+            return respond(`set ${args.ref} = ${JSON.stringify(args.value)}`, target);
         })
 );
 

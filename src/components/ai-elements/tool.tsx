@@ -825,20 +825,41 @@ export const ToolOutput = ({ className, output, errorText, defaultCollapsed = fa
     const diffContents = useMemo(() => extractDiffContents(output), [output]);
     const hasDiffContent = diffContents.length > 0;
 
-    // Detect image output from Alma's Read / Screenshot tools so we can
-    // render a thumbnail instead of dumping the base64 string as JSON.
-    // Matches the shape returned by electron/tools/read.ts (image files)
-    // and electron/tools/screenshot.ts.
+    // Detect image output so we can render thumbnails instead of dumping the
+    // base64 string as JSON. Two shapes:
+    //   (1) Alma's built-in Read / Screenshot: flat { image_base64, mime_type }
+    //   (2) MCP spec: { content: [{type:'text',text}, {type:'image',data,mimeType}, ...] }
+    //       — computer-use MCP server, Playwright MCP, etc.
     const imagePayload = useMemo(() => {
         if (!isPlainObject(output)) return null;
-        const b64 = (output.image_base64 ?? output.thumbBase64) as unknown;
-        const mime = (output.mime_type as unknown) ?? (output.mediaType as unknown) ?? (output.mimeType as unknown) ?? 'image/jpeg';
-        if (typeof b64 !== 'string' || b64.length < 16) return null;
-        if (typeof mime !== 'string') return null;
-        const width = typeof output.width === 'number' ? output.width : undefined;
-        const height = typeof output.height === 'number' ? output.height : undefined;
-        const caption = typeof output.content === 'string' ? output.content : undefined;
-        return { base64: b64, mime, width, height, caption };
+
+        // Flat shape (built-in tools).
+        const flatB64 = (output.image_base64 ?? output.thumbBase64) as unknown;
+        const flatMime = (output.mime_type as unknown) ?? (output.mediaType as unknown) ?? (output.mimeType as unknown) ?? 'image/jpeg';
+        if (typeof flatB64 === 'string' && flatB64.length >= 16 && typeof flatMime === 'string') {
+            const caption = typeof output.content === 'string' ? output.content : undefined;
+            return { images: [{ base64: flatB64, mime: flatMime }], caption };
+        }
+
+        // MCP content-array shape.
+        if (Array.isArray(output.content)) {
+            const images: Array<{ base64: string; mime: string }> = [];
+            const texts: string[] = [];
+            for (const part of output.content as unknown[]) {
+                if (!isPlainObject(part)) continue;
+                if (part.type === 'image' && typeof part.data === 'string' && part.data.length >= 16) {
+                    const mime = typeof part.mimeType === 'string' ? part.mimeType : 'image/jpeg';
+                    images.push({ base64: part.data, mime });
+                } else if (part.type === 'text' && typeof part.text === 'string') {
+                    texts.push(part.text);
+                }
+            }
+            if (images.length > 0) {
+                return { images, caption: texts.join('\n\n') || undefined };
+            }
+        }
+
+        return null;
     }, [output]);
 
     // Only compute formatted output when tool has been opened (lazy)
@@ -908,20 +929,23 @@ export const ToolOutput = ({ className, output, errorText, defaultCollapsed = fa
         );
     }
 
-    // Image output (Read on an image file, Screenshot, etc.) — render the
-    // image inline instead of showing the raw JSON + base64 string.
+    // Image output (Read on an image file, Screenshot, MCP image content, etc.)
+    // — render the image(s) inline instead of showing the raw JSON + base64.
     if (imagePayload && hasBeenOpened && !errorText) {
         return (
             <div className={cn('space-y-2 p-4', className)} {...props}>
                 <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
                 <div className="space-y-2 rounded-md border border-muted bg-muted/40 p-3">
-                    <img
-                        src={`data:${imagePayload.mime};base64,${imagePayload.base64}`}
-                        alt={imagePayload.caption || 'Image result'}
-                        className="max-h-[60vh] w-full rounded border border-border/60 object-contain"
-                        loading="lazy"
-                    />
-                    {imagePayload.caption && <p className="text-xs text-muted-foreground">{imagePayload.caption}</p>}
+                    {imagePayload.images.map((img, idx) => (
+                        <img
+                            key={idx}
+                            src={`data:${img.mime};base64,${img.base64}`}
+                            alt={imagePayload.caption || 'Image result'}
+                            className="max-h-[60vh] w-full rounded border border-border/60 object-contain"
+                            loading="lazy"
+                        />
+                    ))}
+                    {imagePayload.caption && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{imagePayload.caption}</p>}
                 </div>
             </div>
         );
