@@ -66,6 +66,45 @@ enum WindowList {
         return false
     }
 
+    /// Z-stratum (kCGWindowLayer) of the window. The lens overlay uses
+    /// this so it can set its own NSWindow.level to the target's layer,
+    /// which means other windows at the same layer with higher order
+    /// can naturally occlude the virtual cursor (per Lakr233's bgclick
+    /// demo) instead of it hovering at a fixed floating level.
+    static func windowLayer(id: CGWindowID) -> Int? {
+        return entry(id: id)?.layer
+    }
+
+    /// True iff the window is currently composited on-screen. False when
+    /// the window is minimised, its app is hidden, or the window has been
+    /// closed. Used by LensOverlay to gate the virtual cursor so it's
+    /// only visible when the target is visible.
+    static func isWindowOnScreen(id: CGWindowID) -> Bool {
+        return entry(id: id) != nil
+    }
+
+    private static func entry(id: CGWindowID) -> Entry? {
+        let opts: CGWindowListOption = [.excludeDesktopElements, .optionOnScreenOnly]
+        guard let arr = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        for info in arr {
+            guard (info[kCGWindowNumber as String] as? CGWindowID) == id else { continue }
+            let pid = (info[kCGWindowOwnerPID as String] as? pid_t) ?? 0
+            let boundsDict = (info[kCGWindowBounds as String] as? [String: Any]) ?? [:]
+            let rect = CGRect(
+                x: (boundsDict["X"] as? CGFloat) ?? 0,
+                y: (boundsDict["Y"] as? CGFloat) ?? 0,
+                width: (boundsDict["Width"] as? CGFloat) ?? 0,
+                height: (boundsDict["Height"] as? CGFloat) ?? 0
+            )
+            let title = info[kCGWindowName as String] as? String
+            let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
+            return Entry(id: id, title: title, bounds: rect, pid: pid, layer: layer)
+        }
+        return nil
+    }
+
     static func windows(for pid: pid_t) -> [Entry] {
         let opts: CGWindowListOption = [.excludeDesktopElements, .optionOnScreenOnly]
         guard let arr = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else {
