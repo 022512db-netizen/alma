@@ -91,6 +91,12 @@ export const screenshotTool = tool<z.infer<typeof screenshotInputSchema>, z.infe
     // seeing screenshots). Emit an `image-data` content part so the base64
     // reaches the provider as a vision input.
     toModelOutput: ({ output }) => {
+        // Older DB records may have stored this output as a truncated JSON
+        // string instead of an object. Never return value:undefined — AI SDK's
+        // ModelMessage schema requires value to be a string.
+        if (typeof output !== 'object' || output === null) {
+            return { type: 'text' as const, value: typeof output === 'string' ? output : String(output ?? '') };
+        }
         if (output.success && output.image_base64) {
             return {
                 type: 'content' as const,

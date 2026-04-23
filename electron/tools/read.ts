@@ -121,16 +121,23 @@ export const readTool = tool<z.infer<typeof readInputSchema>, z.infer<typeof rea
     // a text summary plus an `image-data` part so the base64 reaches the
     // provider as a real visual input, not as JSON text.
     toModelOutput: ({ output }) => {
+        // Older DB records may have stored this output as a truncated JSON
+        // string instead of an object. Never return value:undefined — AI SDK's
+        // ModelMessage schema requires value to be a string and will throw
+        // AI_InvalidPromptError on subsequent turns.
+        if (typeof output !== 'object' || output === null) {
+            return { type: 'text' as const, value: typeof output === 'string' ? output : String(output ?? '') };
+        }
         if (output.is_image && output.image_base64 && output.mime_type) {
             return {
                 type: 'content' as const,
                 value: [
-                    { type: 'text' as const, text: output.content },
+                    { type: 'text' as const, text: output.content ?? '' },
                     { type: 'image-data' as const, data: output.image_base64, mediaType: output.mime_type },
                 ],
             };
         }
-        return { type: 'text' as const, value: output.content };
+        return { type: 'text' as const, value: output.content ?? '' };
     },
 });
 
