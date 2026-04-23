@@ -388,17 +388,21 @@ enum EventDispatch {
     // FocusStealth.swift for the tap + assertion classes.
 
     /// Dispatch styles for `withFocusPreserved`:
-    ///   • `.axAction` — the AX-PerformAction path. Installs
-    ///     AXEnablementAssertion (forces Electron/Chromium AX trees live)
-    ///     and promotes target window via CPS's
-    ///     `SetFrontProcessWithOptions(kSetFrontProcessFrontWindowOnly)`
-    ///     so cooperative AX dispatch works on backgrounded Electron apps.
+    ///   • `.axAction` — keyboard / scroll / AX dispatch path. Installs
+    ///     `AXEnablementAssertion` (forces Electron/Chromium AX trees
+    ///     live by setting AXEnhancedUserInterface + AXManualAccessibility).
+    ///     Does NOT promote the target window to key — per bgclick-rev
+    ///     skill invariant #8, any activation-adjacent API (including
+    ///     CPS `SetFrontProcessWithOptions`) lights up target's traffic
+    ///     lights and flips target's internal isActive state. Codex's
+    ///     CUA confirmed: "AX never requires the target to be key/front
+    ///     window. That's the whole trick."
     ///   • `.bgclick` — the bgclick-rev CGEvent path. Skips the AX
-    ///     assertion AND the CPS window-key promotion. Invariant #8 of
-    ///     bgclick-rev is explicit: the click path touches zero activation
-    ///     API. The maskCommand filter bypass in the CGEvent flags, plus
-    ///     fields 91/92 carrying the target CGWindowID, are what let the
-    ///     event reach the target window on their own.
+    ///     assertion entirely. Invariant #8 is explicit: the click path
+    ///     touches zero activation API. The maskCommand filter bypass
+    ///     in the CGEvent flags plus fields 91/92 carrying the target
+    ///     CGWindowID are what let the event reach the target window on
+    ///     their own.
     enum DispatchStyle { case axAction, bgclick }
 
     /// Run `body` with focus-steal guards in place. In `.axAction` style
@@ -465,15 +469,25 @@ enum EventDispatch {
             : nil
         watcher?.begin()
 
-        // Target's front window gains key status at the CPS layer so
-        // CEF/Cocoa apps that gate dispatch on window-key actually
-        // handle the event. Skipped for .bgclick: the skill's invariant
-        // #8 is explicit that the click path touches no activation-
-        // adjacent API, and fields 91/92 + maskCommand are enough to
-        // route the click to the right window on their own.
-        if style == .axAction {
-            _ = makeWindowKeyWithoutActivating(pid: targetPid)
-        }
+        // INTENTIONALLY NO `makeWindowKeyWithoutActivating` call here.
+        // `SetFrontProcessWithOptions(psn, kSetFrontProcessFrontWindowOnly)`
+        // makes target's frontmost window key, which lights up target's
+        // traffic lights and causes AppKit inside target to fire
+        // activation-adjacent side effects (NSApp.isActive flips true
+        // in target's process, even though OS frontmost is unchanged).
+        // Codex's CUA doesn't do this step, and the user's direct
+        // comparison shows target's active-state flipping as the
+        // user-visible difference.
+        //
+        // bgclick-rev skill invariant #8 is explicit: the click path
+        // touches zero activation API. For AX-dispatch (scroll / type /
+        // press), Codex's approach per our memory is "AX never requires
+        // the target to be key/front window" — raw
+        // `AXUIElementPerformAction` or `CGEventPostToPid` with
+        // fields 91/92 + maskCommand suffices for well-behaved apps.
+        // If a specific app stops receiving events after this removal,
+        // fall through to `.physical` (bgclick-rev) strategy rather
+        // than re-introducing the CPS call.
 
         defer {
             // Keep the pid disallowed + watcher armed for ~5s after body
@@ -499,7 +513,36 @@ enum EventDispatch {
         // Let the CFMachPort settle on its run-loop source before posting.
         RunLoop.main.run(until: Date().addingTimeInterval(0.001))
 
-        return try body()
+        let result = try body()
+
+        // Restore the user's window as system key window.
+        //
+        // Per bgclick-rev invariant #9, after postToPid delivery AppKit
+        // runs `sendEvent: → becomeKey` on target's window. Side effect
+        // the skill doesn't discuss (its demo has only Clicker + EchoApp,
+        // no real "user app"): the WindowServer's GLOBAL key-window
+        // pointer shifts from the user's frontmost window to the target's
+        // window. macOS routes keyboard focus / first-responder / text-
+        // field cursor / some click-gestures to the key window system-
+        // wide — so the user's still-frontmost window loses keyboard
+        // focus, text fields stop accepting input, buttons require a
+        // "first click to activate".
+        //
+        // The fix is symmetrical: immediately re-key the user's frontmost
+        // window by calling `SetFrontProcessWithOptions(userPid, kFront
+        // WindowOnly)` on the user's app. This does NOT change OS front-
+        // most (user's app was already front) — it only makes the app's
+        // frontmost window key again, overwriting target's cross-app
+        // key status. Target's traffic lights dim back down to match.
+        //
+        // Why this doesn't violate invariant #8: #8 is about the click
+        // path. This is a defensive *cleanup* step on the user's app,
+        // AFTER the click has been delivered. Completely separate path.
+        if lockFrontmost {
+            _ = makeWindowKeyWithoutActivating(pid: originalFrontPid)
+        }
+
+        return result
     }
 
     // MARK: - Posting
