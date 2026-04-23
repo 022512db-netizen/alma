@@ -574,6 +574,7 @@ final class Daemon {
             let clickCount = req.args.int("click_count") ?? 1
             let show = req.args.bool("show_cursor") ?? true
             let strategy = AXBridge.ClickStrategy(rawValue: req.args.str("strategy") ?? "auto") ?? .auto
+            let settleMs = req.args.int("settle_ms") ?? 600
             if req.args.double("x") != nil {
                 guard let pid = resolveActionPid(req) else {
                     throw CUError.invalidArg("click by pixel requires either `pid` or `bundle` of a running app — without a target we'd have to post globally and move the real cursor.")
@@ -581,10 +582,12 @@ final class Daemon {
                 guard let p = resolvePoint(req, pid: pid) else {
                     throw CUError.invalidArg("click --pixel requires both x and y")
                 }
+                let settleTok = settlePrelude(pid: pid)
                 try AXBridge.clickAtPoint(
                     at: p, pid: pid,
                     button: button, clickCount: clickCount, showCursor: show
                 )
+                settlePostlude(settleTok, budgetMs: settleMs)
                 return [
                     "clicked_at": ["x": p.x, "y": p.y],
                     "button": button.rawValue,
@@ -609,10 +612,12 @@ final class Daemon {
                 guard let translated = translateScreenshotCoord(pid: p, x: Double(b.midX), y: Double(b.midY)) else {
                     throw CUError.internalError("no screenshot mapping for pid \(p); run get_app_state first")
                 }
+                let settleTok = settlePrelude(pid: p)
                 try AXBridge.clickAtPoint(
                     at: CGPoint(x: translated.0, y: translated.1), pid: p,
                     button: button, clickCount: clickCount, showCursor: show
                 )
+                settlePostlude(settleTok, budgetMs: settleMs)
                 return [
                     "clicked": ref,
                     "clicked_at": ["x": translated.0, "y": translated.1],
@@ -620,10 +625,12 @@ final class Daemon {
                     "clicks": clickCount,
                 ]
             }
+            let settleTok = settlePrelude(pid: resolveSettlePid(req, ref: ref))
             try AXBridge.click(
                 ref: ref, store: store, strategy: strategy,
                 button: button, clickCount: clickCount, showCursor: show
             )
+            settlePostlude(settleTok, budgetMs: settleMs)
             return ["clicked": ref, "strategy": strategy.rawValue,
                     "button": button.rawValue, "clicks": clickCount]
 
@@ -633,7 +640,10 @@ final class Daemon {
             let text = try requireStr(req, "text")
             let replace = req.args.bool("replace") ?? true
             let show = req.args.bool("show_cursor") ?? true
+            let settleMs = req.args.int("settle_ms") ?? 600
+            let settleTok = settlePrelude(pid: resolveSettlePid(req, ref: ref))
             try AXBridge.type(ref: ref, text: text, replace: replace, store: store, showCursor: show)
+            settlePostlude(settleTok, budgetMs: settleMs)
             return ["typed": ref, "length": text.count]
 
         case "type_text":
@@ -644,7 +654,10 @@ final class Daemon {
             guard let pid = resolveActionPid(req) else {
                 throw CUError.invalidArg("type_text requires `pid` or `bundle` of a running app.")
             }
+            let settleMs = req.args.int("settle_ms") ?? 600
+            let settleTok = settlePrelude(pid: pid)
             try EventDispatch.typeText(text, pid: pid)
+            settlePostlude(settleTok, budgetMs: settleMs)
             return ["typed": true, "length": text.count]
 
         case "press":
@@ -652,7 +665,10 @@ final class Daemon {
             let ref = try requireStr(req, "ref")
             let key = try requireStr(req, "key")
             let show = req.args.bool("show_cursor") ?? true
+            let settleMs = req.args.int("settle_ms") ?? 600
+            let settleTok = settlePrelude(pid: resolveSettlePid(req, ref: ref))
             try AXBridge.press(ref: ref, key: key, store: store, showCursor: show)
+            settlePostlude(settleTok, budgetMs: settleMs)
             return ["pressed": key]
 
         case "press_key":
@@ -663,12 +679,16 @@ final class Daemon {
             guard let pid = resolveActionPid(req) else {
                 throw CUError.invalidArg("press_key requires `pid` or `bundle` of a running app.")
             }
+            let settleMs = req.args.int("settle_ms") ?? 600
+            let settleTok = settlePrelude(pid: pid)
             try EventDispatch.pressKey(combo, pid: pid)
+            settlePostlude(settleTok, budgetMs: settleMs)
             return ["pressed": combo]
 
         case "perform_secondary_action":
             // Codex: right-click / AXShowMenu. Accepts either a ref or a point.
             let show = req.args.bool("show_cursor") ?? true
+            let settleMs = req.args.int("settle_ms") ?? 600
             if req.args.double("x") != nil {
                 guard let pid = resolveActionPid(req) else {
                     throw CUError.invalidArg("perform_secondary_action by pixel requires `pid` or `bundle`.")
@@ -676,14 +696,18 @@ final class Daemon {
                 guard let p = resolvePoint(req, pid: pid) else {
                     throw CUError.invalidArg("perform_secondary_action --pixel requires both x and y")
                 }
+                let settleTok = settlePrelude(pid: pid)
                 try AXBridge.clickAtPoint(
                     at: p, pid: pid,
                     button: .right, clickCount: 1, showCursor: show
                 )
+                settlePostlude(settleTok, budgetMs: settleMs)
                 return ["opened_menu_at": ["x": p.x, "y": p.y]]
             }
             let ref = try requireStr(req, "ref")
+            let settleTok = settlePrelude(pid: resolveSettlePid(req, ref: ref))
             try AXBridge.performSecondaryAction(ref: ref, store: store, showCursor: show)
+            settlePostlude(settleTok, budgetMs: settleMs)
             return ["opened_menu": ref]
 
         case "drag":
@@ -712,10 +736,13 @@ final class Daemon {
                 }
                 return CGPoint(x: tx, y: ty)
             }()
+            let settleMs = req.args.int("settle_ms") ?? 600
+            let settleTok = settlePrelude(pid: pid)
             try AXBridge.drag(
                 from: fromP, to: toP,
                 pid: pid, button: button, showCursor: show
             )
+            settlePostlude(settleTok, budgetMs: settleMs)
             return ["dragged": [
                 "from": ["x": fromP.x, "y": fromP.y],
                 "to": ["x": toP.x, "y": toP.y],
@@ -728,7 +755,10 @@ final class Daemon {
             guard let value = req.args.any("value") else {
                 throw CUError.invalidArg("missing \"value\"")
             }
+            let settleMs = req.args.int("settle_ms") ?? 600
+            let settleTok = settlePrelude(pid: resolveSettlePid(req, ref: ref))
             try AXBridge.setValue(ref: ref, value: value, store: store)
+            settlePostlude(settleTok, budgetMs: settleMs)
             return ["set": ref]
 
         case "scroll":
@@ -736,7 +766,10 @@ final class Daemon {
             let dir = try requireStr(req, "direction")
             let pages = req.args.int("pages") ?? 1
             let show = req.args.bool("show_cursor") ?? true
+            let settleMs = req.args.int("settle_ms") ?? 600
+            let settleTok = settlePrelude(pid: resolveSettlePid(req, ref: ref))
             try AXBridge.scroll(ref: ref, direction: dir, pages: pages, store: store, showCursor: show)
+            settlePostlude(settleTok, budgetMs: settleMs)
             return ["scrolled": dir, "pages": pages]
 
         case "lens":
@@ -1071,6 +1104,65 @@ final class Daemon {
             }
         }
         return h
+    }
+
+    // MARK: - Post-action settle
+    //
+    // The MCP wrapper's `respond(summary, target)` takes a post-action
+    // screenshot by calling get_app_state again. That call races the
+    // target's own redraw — AXPerformAction / CGEventPostToPid return
+    // as soon as the target's runloop has *accepted* the event, but
+    // the visible effect (button depressed, menu opened, text echoed)
+    // lands one vsync or more later. Without any settle, ~60% of post-
+    // action screenshots capture the pre-click frame.
+    //
+    // Pattern: snap a cheap pixel hash of the target window BEFORE the
+    // action; after the action returns, poll the same hash every 40ms
+    // until it differs (content visibly changed), or a budget expires.
+    // Best-effort — if we can't resolve a window id for the target pid,
+    // or the hash fails, we skip the wait entirely.
+
+    /// Opaque handle paired between `settlePrelude` and `settlePostlude`.
+    /// Empty (`windowId == nil`) when the pid couldn't be resolved to a
+    /// CGWindow, in which case the postlude is a no-op.
+    fileprivate struct SettleToken {
+        let windowId: CGWindowID?
+        let baselineHash: UInt32
+    }
+
+    /// Capture a pre-action baseline of the target window's content
+    /// hash. Call BEFORE running the mutating action; pair with
+    /// `settlePostlude` after.
+    fileprivate func settlePrelude(pid: pid_t?) -> SettleToken {
+        guard let p = pid else { return SettleToken(windowId: nil, baselineHash: 0) }
+        let wid: CGWindowID? = {
+            mappingLock.lock(); defer { mappingLock.unlock() }
+            return lastMapping[p]?.windowId ?? WindowList.topWindow(for: p)?.id
+        }()
+        guard let w = wid else { return SettleToken(windowId: nil, baselineHash: 0) }
+        return SettleToken(windowId: w, baselineHash: cheapWindowPixelHash(windowId: w))
+    }
+
+    /// Block until the target window's content has visibly changed
+    /// versus the prelude baseline, or `budgetMs` elapses. No-op when
+    /// the token is empty (prelude couldn't resolve a window).
+    fileprivate func settlePostlude(_ token: SettleToken, budgetMs: Int = 600) {
+        guard let w = token.windowId, token.baselineHash != 0, budgetMs > 0 else { return }
+        let deadline = Date().addingTimeInterval(Double(budgetMs) / 1000.0)
+        while Date() < deadline {
+            let cur = cheapWindowPixelHash(windowId: w)
+            if cur != 0 && cur != token.baselineHash { return }
+            Thread.sleep(forTimeInterval: 0.04)
+        }
+    }
+
+    /// Like `resolveActionPid` but falls back to looking up the pid
+    /// recorded for a ref in the ElementStore. Used only for the settle
+    /// path so ref-only calls (no explicit pid/bundle) still settle.
+    fileprivate func resolveSettlePid(_ req: Request, ref: String? = nil) -> pid_t? {
+        if let p = resolveActionPid(req) { return p }
+        guard let r = ref else { return nil }
+        return store.resolve(r)?.pid
     }
 
     /// Resolve the target pid from either `pid` or `bundle` in the
