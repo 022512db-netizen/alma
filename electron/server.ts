@@ -480,6 +480,12 @@ const truncateFieldForStorage = (value: any): any => {
         return value.slice(0, MAX_STORED_TOOL_OUTPUT_SIZE) + `\n\n[TRUNCATED for storage: ${value.length} → ${MAX_STORED_TOOL_OUTPUT_SIZE} chars]`;
     }
     if (typeof value === 'object' && value !== null) {
+        // Image outputs are already size-bounded by readImage()'s resize step.
+        // Stringify-truncating would destroy is_image/image_base64 and prevent
+        // the renderer (tool.tsx imagePayload detection) from showing the image.
+        if (value.is_image === true && typeof value.image_base64 === 'string') {
+            return value;
+        }
         // Handle Bash tool output: { stdout, stderr, ... }
         let objModified = false;
         const result = { ...value };
