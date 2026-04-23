@@ -92,6 +92,7 @@ Add later: a smoke for a魔改 Chromium target (WeChat) once we have a click-onl
 ## 6. Unresolved low-priority questions
 
 - Q1 (`research/findings/Q1-first-responder-promotion.md`): how to promote first-responder on a bg target after a click, without triggering activation, so subsequent typing lands. Likely future fix: route `typeText` through `AXUIElementSetAttributeValue(kAXValueAttribute)` when the target has an AX focused text field — matches Codex's broader approach (not part of bgclick-rev).
+- Q2 (`research/findings/Q2-no-becomekey-observed.md`): `NSWindowDidBecomeKey` fires **0 times** on EchoApp/macOS 26.2, contradicting skill invariant #9 which predicts 1+. Asymmetric — we see a subset of Codex's behaviour, not a superset, so not a regression. Hypotheses: SwiftUI gesture short-circuit, macOS 26 AppKit rewiring, or fields 91/92 + maskCommand together bypassing the becomeKey promotion. No next-session action required until a real app demands BecomeKey to route events.
 - Field 7 = 3 has no known semantic meaning in the public SDK's `CGEventMouseSubtype` enum. Not a blocker; we emit it because the skill says to.
 - Scroll/keyboard bg behaviour. Scroll events don't carry fields 91/92 the same way — may need a different routing trick. Keyboard events need first-responder. Both deferred.
 
