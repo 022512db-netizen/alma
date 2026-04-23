@@ -595,6 +595,7 @@ server.registerTool(
                 payload.y = args.y;
                 payload.coord_space = args.coord_space ?? 'screenshot';
                 if (target.pid !== undefined) payload.pid = target.pid;
+                if (target.bundle !== undefined) payload.bundle = target.bundle;
             } else {
                 throw new Error('click requires either `ref` or both `x` and `y`');
             }
@@ -625,6 +626,7 @@ server.registerTool(
                 payload.y = args.y;
                 payload.coord_space = args.coord_space ?? 'screenshot';
                 if (target.pid !== undefined) payload.pid = target.pid;
+                if (target.bundle !== undefined) payload.bundle = target.bundle;
             } else {
                 throw new Error('perform_secondary_action requires either `ref` or both `x` and `y`');
             }
@@ -659,6 +661,7 @@ server.registerTool(
                 coord_space: args.coord_space ?? 'screenshot',
                 button: args.button ?? 'left',
                 pid: target.pid,
+                bundle: target.bundle,
                 show_cursor: true,
             });
             return respond(`drag ok (${args.start_x},${args.start_y} → ${args.end_x},${args.end_y})`, target);
@@ -679,7 +682,7 @@ server.registerTool(
     async (args, _extra) =>
         gated('type_text', args, async () => {
             const target = normalizeTarget(args);
-            await daemon.call('type_text', { text: args.text, pid: target.pid });
+            await daemon.call('type_text', { text: args.text, pid: target.pid, bundle: target.bundle });
             return respond(`typed ${args.text.length} chars`, target);
         })
 );
@@ -698,7 +701,7 @@ server.registerTool(
     async (args, _extra) =>
         gated('press_key', args, async () => {
             const target = normalizeTarget(args);
-            await daemon.call('press_key', { key: args.key, pid: target.pid });
+            await daemon.call('press_key', { key: args.key, pid: target.pid, bundle: target.bundle });
             return respond(`pressed ${args.key}`, target);
         })
 );
