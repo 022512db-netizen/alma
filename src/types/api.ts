@@ -72,6 +72,8 @@ export interface ProviderAccountInfo {
     email?: string;
     /** Display label for the account */
     label?: string;
+    /** Avatar image URL (http(s) or data URI) */
+    avatarUrl?: string;
     /** Whether this account is currently rate limited */
     isRateLimited?: boolean;
     /** Timestamp when rate limit expires (ms since epoch) */

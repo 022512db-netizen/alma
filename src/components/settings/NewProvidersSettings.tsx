@@ -302,6 +302,8 @@ function summarizeQuotaByFamily(models: Array<{ name: string; percentage: number
             family = 'Gemini';
         } else if (modelName.includes('imagen')) {
             family = 'Imagen';
+        } else if (modelName.includes('codex') || modelName.includes('gpt') || modelName.includes('chatgpt')) {
+            family = 'ChatGPT';
         } else {
             family = 'Other';
         }
@@ -3722,7 +3724,24 @@ export function NewProvidersSettings() {
                                                                     className="flex items-center justify-between p-3 rounded-lg border bg-muted/30"
                                                                 >
                                                                     <div className="flex items-center gap-3">
-                                                                        <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+                                                                        {account.avatarUrl ? (
+                                                                            <img
+                                                                                src={account.avatarUrl}
+                                                                                alt={account.email || account.label || account.id}
+                                                                                referrerPolicy="no-referrer"
+                                                                                className="h-8 w-8 rounded-full object-cover bg-primary/10"
+                                                                                onError={e => {
+                                                                                    const img = e.currentTarget;
+                                                                                    img.style.display = 'none';
+                                                                                    const fallback = img.nextElementSibling as HTMLElement | null;
+                                                                                    if (fallback) fallback.style.display = 'flex';
+                                                                                }}
+                                                                            />
+                                                                        ) : null}
+                                                                        <div
+                                                                            className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center"
+                                                                            style={account.avatarUrl ? { display: 'none' } : undefined}
+                                                                        >
                                                                             <User className="h-4 w-4" />
                                                                         </div>
                                                                         <div className="min-w-0 flex-1">

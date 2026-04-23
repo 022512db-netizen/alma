@@ -453,6 +453,16 @@ export interface ProviderAuthResult {
     error?: string;
 }
 
+/** Per-model quota information */
+export interface ProviderAccountModelQuota {
+    /** Model name (or limit name, e.g. "primary", "secondary") */
+    name: string;
+    /** Remaining percentage (0-100) */
+    percentage: number;
+    /** Reset time in ISO 8601 format */
+    resetTime: string;
+}
+
 /** Account information for multi-account providers */
 export interface ProviderAccountInfo {
     /** Unique identifier for this account */
@@ -461,10 +471,17 @@ export interface ProviderAccountInfo {
     email?: string;
     /** Display label for the account */
     label?: string;
+    /** Avatar image URL (http(s) or data URI) */
+    avatarUrl?: string;
     /** Whether this account is currently rate limited */
     isRateLimited?: boolean;
     /** Timestamp when rate limit expires (ms since epoch) */
     rateLimitResetAt?: number;
+    /** Model/limit quota information */
+    quota?: {
+        models: ProviderAccountModelQuota[];
+        lastUpdated?: number;
+    };
 }
 
 export interface ProviderDefinition {
