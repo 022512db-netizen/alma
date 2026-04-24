@@ -1,0 +1,88 @@
+diff --git a/node_modules/@ai-sdk/deepseek/dist/index.js b/node_modules/@ai-sdk/deepseek/dist/index.js
+--- a/node_modules/@ai-sdk/deepseek/dist/index.js
++++ b/node_modules/@ai-sdk/deepseek/dist/index.js
+@@ -37,9 +37,11 @@
+ // src/chat/convert-to-deepseek-chat-messages.ts
+ function convertToDeepSeekChatMessages({
+   prompt,
+-  responseFormat
++  responseFormat,
++  modelId
+ }) {
+   var _a;
++  const isDeepSeekV4 = (modelId != null ? modelId : "").includes("deepseek-v4");
+   const messages = [];
+   const warnings = [];
+   if ((responseFormat == null ? void 0 : responseFormat.type) === "json") {
+@@ -104,7 +106,7 @@
+               break;
+             }
+             case "reasoning": {
+-              if (index <= lastUserMessageIndex) {
++              if (index <= lastUserMessageIndex && !isDeepSeekV4) {
+                 break;
+               }
+               if (reasoning == null) {
+@@ -130,7 +132,7 @@
+         messages.push({
+           role: "assistant",
+           content: text,
+-          reasoning_content: reasoning,
++          reasoning_content: reasoning != null ? reasoning : isDeepSeekV4 ? "" : void 0,
+           tool_calls: toolCalls.length > 0 ? toolCalls : void 0
+         });
+         break;
+@@ -441,7 +443,8 @@
+     })) != null ? _a : {};
+     const { messages, warnings } = convertToDeepSeekChatMessages({
+       prompt,
+-      responseFormat
++      responseFormat,
++      modelId: this.modelId
+     });
+     if (topK != null) {
+       warnings.push({ type: "unsupported", feature: "topK" });
+diff --git a/node_modules/@ai-sdk/deepseek/dist/index.mjs b/node_modules/@ai-sdk/deepseek/dist/index.mjs
+--- a/node_modules/@ai-sdk/deepseek/dist/index.mjs
++++ b/node_modules/@ai-sdk/deepseek/dist/index.mjs
+@@ -26,9 +26,11 @@
+ // src/chat/convert-to-deepseek-chat-messages.ts
+ function convertToDeepSeekChatMessages({
+   prompt,
+-  responseFormat
++  responseFormat,
++  modelId
+ }) {
+   var _a;
++  const isDeepSeekV4 = (modelId != null ? modelId : "").includes("deepseek-v4");
+   const messages = [];
+   const warnings = [];
+   if ((responseFormat == null ? void 0 : responseFormat.type) === "json") {
+@@ -93,7 +95,7 @@
+               break;
+             }
+             case "reasoning": {
+-              if (index <= lastUserMessageIndex) {
++              if (index <= lastUserMessageIndex && !isDeepSeekV4) {
+                 break;
+               }
+               if (reasoning == null) {
+@@ -119,7 +121,7 @@
+         messages.push({
+           role: "assistant",
+           content: text,
+-          reasoning_content: reasoning,
++          reasoning_content: reasoning != null ? reasoning : isDeepSeekV4 ? "" : void 0,
+           tool_calls: toolCalls.length > 0 ? toolCalls : void 0
+         });
+         break;
+@@ -430,7 +432,8 @@
+     })) != null ? _a : {};
+     const { messages, warnings } = convertToDeepSeekChatMessages({
+       prompt,
+-      responseFormat
++      responseFormat,
++      modelId: this.modelId
+     });
+     if (topK != null) {
+       warnings.push({ type: "unsupported", feature: "topK" });
