@@ -7,6 +7,7 @@ import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { logScrollEvent, updateScrollMetrics } from '@/lib/scrollDebugLog';
+import { useStreamDebugInfo } from '@/lib/streamDebugStore';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
@@ -76,6 +77,7 @@ const AT_BOTTOM_LEAVE_THRESHOLD = 200; // Distance to leave "at bottom" state
 const AutoScroll = memo(
     ({
         atBottom,
+        isAtBottomRef,
         isScrolling,
         isGenerating,
         scrollToBottom,
@@ -83,26 +85,41 @@ const AutoScroll = memo(
         lastMessageContentLength,
     }: {
         atBottom: boolean;
+        /** Ref mirror of atBottom. Read at effect execution time to dodge the race between
+         *  useSyncExternalStore-triggered renders and batched setIsAtBottom commits. */
+        isAtBottomRef: React.MutableRefObject<boolean>;
         isScrolling: boolean;
         isGenerating: boolean;
         scrollToBottom: () => void;
         messagesLength: number;
         lastMessageContentLength: number;
     }) => {
-        // Use ref to avoid shouldAutoScroll oscillation causing infinite scroll loops.
-        // The ref is always up-to-date (synced on every render) but doesn't trigger the effect.
-        const shouldAutoScrollRef = useRef(false);
-        shouldAutoScrollRef.current = atBottom && isGenerating && !isScrolling;
+        // Smooth renderer keeps revealing chars for up to ~2s after upstream streaming ends
+        // (phase === 'flushing'). During this tail, isGenerating is already false and
+        // lastMessageContentLength (source text) has stopped growing — so the normal
+        // content-change trigger fires no more, and the gate blocks scroll anyway.
+        // Subscribe to the smooth renderer's displayedPoint + phase to keep follow-bottom
+        // alive through the flush tail.
+        const streamDebug = useStreamDebugInfo();
+        const isFlushing = streamDebug.phase === 'flushing';
+        const smoothDisplayedPoint = streamDebug.displayedPoint;
 
-        // Fire on content changes; check latest scroll state via ref
+        // Fire on content changes. We re-check isAtBottomRef.current at effect-time rather
+        // than a shouldAutoScrollRef computed during render: the streamDebug store can
+        // publish a synchronous re-render between a wheel-up handler running and the
+        // atBottom state committing, which would leave the prop stale while the ref is
+        // already false. Reading the ref here always sees the current truth.
         useEffect(() => {
-            if (shouldAutoScrollRef.current) {
-                logScrollEvent(`Content changed (msgs=${messagesLength}, contentLen=${lastMessageContentLength})`, 'auto-content');
+            if (isAtBottomRef.current && (isGenerating || isFlushing) && !isScrolling) {
+                logScrollEvent(
+                    `Content changed (msgs=${messagesLength}, contentLen=${lastMessageContentLength}, smooth=${smoothDisplayedPoint})`,
+                    'auto-content'
+                );
                 scrollToBottom();
             }
-        }, [scrollToBottom, messagesLength, lastMessageContentLength]);
+        }, [scrollToBottom, messagesLength, lastMessageContentLength, smoothDisplayedPoint, isGenerating, isFlushing, isScrolling, isAtBottomRef]);
 
-        // When user scrolls back to bottom during generation, resume immediately
+        // When user scrolls back to bottom during generation or flush, resume immediately
         // without waiting for the next content change. Only react to atBottom
         // becoming true — do NOT include isScrolling (that causes the oscillation).
         const prevAtBottomRef = useRef(atBottom);
@@ -110,11 +127,11 @@ const AutoScroll = memo(
             const wasAtBottom = prevAtBottomRef.current;
             prevAtBottomRef.current = atBottom;
 
-            if (atBottom && !wasAtBottom && isGenerating) {
+            if (atBottom && !wasAtBottom && (isGenerating || isFlushing)) {
                 logScrollEvent('User scrolled back to bottom during generation — resuming auto-scroll', 'auto-resume');
                 scrollToBottom();
             }
-        }, [atBottom, isGenerating, scrollToBottom]);
+        }, [atBottom, isGenerating, isFlushing, scrollToBottom]);
 
         // No visual output — this component only handles auto-scroll logic
         return null;
@@ -166,6 +183,10 @@ export const VirtualizedMessageList = memo(
             const isPointerDownRef = useRef(false);
             const isWheelScrollingRef = useRef(false);
             const wheelScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+            // Track prev offset + scrollSize to detect user up-scroll reliably:
+            // a decrease in offset while scrollSize didn't shrink = user intent to scroll up.
+            const prevOffsetRef = useRef(0);
+            const prevScrollSizeRef = useRef(0);
 
             // Keep ref in sync with state
             useEffect(() => {
@@ -429,13 +450,54 @@ export const VirtualizedMessageList = memo(
                     const scrollSize = virtualList.scrollSize;
                     const viewportSize = virtualList.viewportSize;
 
-                    // Check if at bottom using hysteresis to prevent oscillation
-                    // from virtual rendering height fluctuations
+                    // Detect user-initiated up-scroll: offset decreased while scrollSize
+                    // didn't shrink. Programmatic scrollToBottom only ever increases offset,
+                    // so a real decrease is always the user (wheel, trackpad, scrollbar drag,
+                    // keyboard). If scrollSize shrinks (virtua re-measures item height smaller
+                    // than estimate), virtua may clamp offset down — that's NOT user intent,
+                    // so require scrollSize to have grown or stayed the same.
+                    const prevOffset = prevOffsetRef.current;
+                    const prevScrollSize = prevScrollSizeRef.current;
+                    const USER_UP_SCROLL_TOLERANCE_PX = 10; // ignore sub-pixel jitter
+                    const userScrolledUp =
+                        (offset < prevOffset - USER_UP_SCROLL_TOLERANCE_PX && scrollSize >= prevScrollSize) ||
+                        // Scrollbar drag: pointer is down and offset is moving up — regardless of
+                        // tolerance, this is unambiguous user intent.
+                        (isPointerDownRef.current && offset < prevOffset);
+                    prevOffsetRef.current = offset;
+                    prevScrollSizeRef.current = scrollSize;
+
+                    // Determine atBottom. Strict rule: once the user scrolls up at all, stay
+                    // disengaged until they LITERALLY return to the bottom. A small flick that
+                    // leaves them 20px off should not re-engage just because ENTER=100 says so.
+                    //
+                    // Cases:
+                    // 1. At bottom + user deliberately up-scrolled → disengage immediately
+                    //    (bypass LEAVE hysteresis so even small flicks release follow).
+                    // 2. Already disengaged + user still actively scrolling (wheel momentum or
+                    //    scrollbar drag) → stay disengaged regardless of direction. Any
+                    //    mid-flick re-engage violates the user's intent.
+                    // 3. Already disengaged + scrolling settled → only re-engage if user has
+                    //    actually reached the absolute bottom (within 5px tolerance). The
+                    //    usual ENTER threshold (100px) is too forgiving after an explicit
+                    //    up-scroll — landing 20px short means they wanted to stop there.
+                    // 4. Already at bottom + scrollSize fluctuation within LEAVE hysteresis
+                    //    → keep atBottom true. Normal virtua-height-fluctuation absorption.
+                    const userActivelyScrolling = isWheelScrollingRef.current || isPointerDownRef.current;
                     const distanceFromBottom = scrollSize - offset - viewportSize;
-                    const threshold = isAtBottomRef.current
-                        ? AT_BOTTOM_LEAVE_THRESHOLD // Harder to leave — absorbs scrollSize fluctuations
-                        : AT_BOTTOM_ENTER_THRESHOLD; // Normal threshold to enter
-                    const nearBottom = distanceFromBottom <= threshold;
+                    const AT_BOTTOM_STRICT_TOLERANCE_PX = 5;
+                    let nearBottom: boolean;
+                    if (userScrolledUp && isAtBottomRef.current) {
+                        nearBottom = false;
+                    } else if (!isAtBottomRef.current && userActivelyScrolling) {
+                        nearBottom = false;
+                    } else if (!isAtBottomRef.current) {
+                        // Disengaged and settled — only re-engage at the true bottom
+                        nearBottom = distanceFromBottom <= AT_BOTTOM_STRICT_TOLERANCE_PX;
+                    } else {
+                        // Already at bottom — use LEAVE hysteresis to tolerate scrollSize jitter
+                        nearBottom = distanceFromBottom <= AT_BOTTOM_LEAVE_THRESHOLD;
+                    }
 
                     // Log atBottom state changes
                     const prevAtBottom = isAtBottomRef.current;
@@ -497,7 +559,23 @@ export const VirtualizedMessageList = memo(
                 }
             }, []);
 
-            // Suspend auto-scroll while user is pointer-dragging (fixes #208)
+            // Force-disengage auto-scroll — used by input-intent handlers (wheel up, pointer
+            // drag on scrollbar, keyboard up). We can't rely on handleScroll's offset-decrease
+            // check alone, because the RAF auto-follow tick runs every frame and can scroll
+            // back down between the user's scroll and virtua's onScroll callback, hiding the
+            // decrease. Input events fire synchronously before the scroll lands, so we flip
+            // atBottom here pre-emptively — that closes both the AutoScroll gate and the RAF
+            // tick gate (both read isAtBottomRef.current) before the next frame.
+            const disengageAutoScroll = useCallback(() => {
+                if (isAtBottomRef.current) {
+                    logScrollEvent('User input — disengaging auto-scroll', 'user-disengage');
+                    isAtBottomRef.current = false;
+                    setIsAtBottom(false);
+                }
+            }, []);
+
+            // Suspend auto-scroll while user is pointer-dragging (fixes #208).
+            // Also disengage on pointer-down so scrollbar drag immediately releases follow-bottom.
             const handlePointerDown = useCallback(() => {
                 isPointerDownRef.current = true;
             }, []);
@@ -506,21 +584,62 @@ export const VirtualizedMessageList = memo(
             }, []);
 
             // Suspend auto-scroll while user is wheel-scrolling upward.
-            // Wheel events don't trigger pointer down/up, so without this
-            // the RAF loop forces the view back to bottom during streaming.
-            const handleWheel = useCallback((e: React.WheelEvent) => {
-                if (e.deltaY < 0) {
-                    // Scrolling up — pause auto-scroll
-                    isWheelScrollingRef.current = true;
-                    if (wheelScrollTimerRef.current) {
-                        clearTimeout(wheelScrollTimerRef.current);
+            // Wheel fires before the scroll lands, so flipping atBottom here wins the race
+            // against the RAF follow-tick that would otherwise pull the user back down.
+            // Rule: ANY up-scroll disengages until the user deliberately scrolls back down
+            // to near-bottom. Do NOT auto-re-engage on timer expiry just because distance
+            // happens to be small — that violates the user's explicit up-scroll intent.
+            const handleWheel = useCallback(
+                (e: React.WheelEvent) => {
+                    if (e.deltaY < 0) {
+                        // Scrolling up — disengage follow-bottom + pause RAF tick for 300ms
+                        disengageAutoScroll();
+                        isWheelScrollingRef.current = true;
+                        if (wheelScrollTimerRef.current) {
+                            clearTimeout(wheelScrollTimerRef.current);
+                        }
+                        wheelScrollTimerRef.current = setTimeout(() => {
+                            isWheelScrollingRef.current = false;
+                            wheelScrollTimerRef.current = null;
+                            // If the user flicked up and immediately returned to the absolute
+                            // bottom (within a few px), re-engage. Without this, the final
+                            // scroll event during their down-flick fired while isWheelScrolling
+                            // was still true and got blocked — leaving them stuck at the bottom
+                            // with follow-bottom off and no further scroll events to re-evaluate.
+                            // Strict 5px tolerance: a flick that lands 20px short means they
+                            // wanted to stop there, so don't re-engage.
+                            const vlist = virtuaRef.current;
+                            if (vlist && !isAtBottomRef.current) {
+                                const dist = vlist.scrollSize - vlist.scrollOffset - vlist.viewportSize;
+                                if (dist <= 5) {
+                                    isAtBottomRef.current = true;
+                                    setIsAtBottom(true);
+                                    logScrollEvent(`Wheel settled exactly at bottom (dist=${Math.round(dist)}px) — re-engaging`, 'wheel-reengage');
+                                }
+                            }
+                        }, 300);
                     }
-                    wheelScrollTimerRef.current = setTimeout(() => {
-                        isWheelScrollingRef.current = false;
-                        wheelScrollTimerRef.current = null;
-                    }, 300);
-                }
-            }, []);
+                },
+                [disengageAutoScroll]
+            );
+
+            // Keyboard scroll-up intents. ArrowUp / PageUp / Home all mean "I want to read
+            // higher up"; like wheel, the event fires before the scroll.
+            const handleKeyDown = useCallback(
+                (e: React.KeyboardEvent) => {
+                    if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
+                        disengageAutoScroll();
+                    }
+                },
+                [disengageAutoScroll]
+            );
+
+            // Touch drag (finger pulls content down = scroll up). touchstart fires before
+            // the scroll; we can't tell direction yet, but any touch on the scroll region
+            // is a strong "user taking control" signal during generation.
+            const handleTouchStart = useCallback(() => {
+                disengageAutoScroll();
+            }, [disengageAutoScroll]);
 
             // Render a single message item
             const renderMessage = useCallback(
@@ -618,11 +737,14 @@ export const VirtualizedMessageList = memo(
             return (
                 <div
                     style={{ height: '100%' }}
+                    tabIndex={-1}
                     onPointerDown={handlePointerDown}
                     onPointerUp={handlePointerUp}
                     onPointerLeave={handlePointerUp}
                     onPointerCancel={handlePointerUp}
                     onWheel={handleWheel}
+                    onKeyDown={handleKeyDown}
+                    onTouchStart={handleTouchStart}
                 >
                     <VList
                         ref={virtuaRef}
@@ -642,6 +764,7 @@ export const VirtualizedMessageList = memo(
                             <AutoScroll
                                 key="__autoscroll__"
                                 atBottom={isAtBottom}
+                                isAtBottomRef={isAtBottomRef}
                                 isScrolling={isScrolling}
                                 isGenerating={isLoading}
                                 scrollToBottom={autoScrollToBottom}
