@@ -775,6 +775,21 @@
     animation: shimmerTextSweep 2s steps(48, end) infinite;
 }
 
+/* Subtle loading indicator for ThreadTitle when shimmer is disabled.
+ * Preserves original text color (no gray flash) and only pulses opacity. */
+@keyframes threadTitleThinking {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.55;
+    }
+}
+
+.thread-title-thinking {
+    animation: threadTitleThinking 1.6s ease-in-out infinite;
+}
+
 /* Optimized smoke animation */
 :root {
     --message-smoke-duration: 0.6s;

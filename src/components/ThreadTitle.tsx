@@ -6,6 +6,7 @@ interface ThreadTitleProps {
     isGenerating: boolean;
     newTitle?: string;
     onAnimationComplete?: () => void;
+    disableShimmer?: boolean;
 }
 
 type AnimationPhase = 'idle' | 'thinking' | 'deleting' | 'typing';
@@ -18,7 +19,7 @@ const THINKING_MIN_DURATION = 500; // minimum thinking animation duration
 const easeOutQuart = (t: number): number => 1 - Math.pow(1 - t, 4);
 const easeInQuart = (t: number): number => t * t * t * t;
 
-export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete }: ThreadTitleProps) {
+export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete, disableShimmer = false }: ThreadTitleProps) {
     const [displayText, setDisplayText] = useState(title);
     const [phase, setPhase] = useState<AnimationPhase>('idle');
     const [thinkingStartTime, setThinkingStartTime] = useState<number | null>(null);
@@ -37,11 +38,13 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
         }
     }, [isGenerating, phase]);
 
-    // Update caret position based on text width
+    // Update caret position based on text's right edge within the container.
+    // Using offsetLeft + offsetWidth (instead of just offsetWidth) keeps the caret
+    // correctly anchored when the parent applies text-align:center (e.g. macOS TitleBar).
     useLayoutEffect(() => {
         if (textRef.current && caretVisible) {
-            const textWidth = textRef.current.offsetWidth;
-            setCaretPosition(textWidth);
+            const textRight = textRef.current.offsetLeft + textRef.current.offsetWidth;
+            setCaretPosition(textRight);
         }
     }, [displayText, caretVisible]);
 
@@ -158,7 +161,8 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
             ref={containerRef}
             className={cn(
                 'block truncate text-sm font-medium transition-all duration-200 relative',
-                phase === 'thinking' && 'shimmer-text shimmer-text-active'
+                phase === 'thinking' && !disableShimmer && 'shimmer-text shimmer-text-active',
+                phase === 'thinking' && disableShimmer && 'thread-title-thinking'
             )}
         >
             <span ref={textRef} className="thread-title-text">

@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { ThreadTitle } from '@/components/ThreadTitle';
 
 interface ChatThreadInfo {
     title: string;
@@ -17,11 +18,21 @@ interface ChatThreadInfo {
 
 interface TitleBarProps {
     chatThreadInfo?: ChatThreadInfo;
+    isGeneratingTitle?: boolean;
+    newTitle?: string;
+    onTitleAnimationComplete?: () => void;
     showBottomShadow?: boolean;
     sidebarCollapsed?: boolean;
 }
 
-export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarCollapsed = false }: TitleBarProps) {
+export function TitleBar({
+    chatThreadInfo,
+    isGeneratingTitle = false,
+    newTitle,
+    onTitleAnimationComplete,
+    showBottomShadow = false,
+    sidebarCollapsed = false,
+}: TitleBarProps) {
     const { t } = useI18n();
     const { isMac } = usePlatformContext();
     const [isMaximized, setIsMaximized] = useState(false);
@@ -93,14 +104,20 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                 <div className="flex-1 flex items-center justify-center gap-4">
                     {chatThreadInfo ? (
                         <div className="text-center">
-                            <h1
+                            <div
                                 className={cn(
-                                    'text-sm font-medium text-foreground truncate max-w-[200px] transition-all duration-500 ease-out',
+                                    'max-w-[200px] transition-all duration-500 ease-out',
                                     sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
                                 )}
                             >
-                                {chatThreadInfo.title}
-                            </h1>
+                                <ThreadTitle
+                                    title={chatThreadInfo.title === 'New Chat' ? t('chat.newChat') : chatThreadInfo.title}
+                                    isGenerating={isGeneratingTitle}
+                                    newTitle={newTitle}
+                                    onAnimationComplete={onTitleAnimationComplete}
+                                    disableShimmer
+                                />
+                            </div>
                             <div className="text-xs text-muted-foreground flex items-center justify-center gap-1.5">
                                 {chatThreadInfo.isIncognito && (
                                     <TooltipProvider>
@@ -154,14 +171,20 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                     <div className="flex items-center justify-center gap-4 flex-1 min-w-0">
                         {chatThreadInfo ? (
                             <div className="min-w-0">
-                                <h1
+                                <div
                                     className={cn(
-                                        'text-sm font-medium text-foreground truncate transition-all duration-500 ease-out',
+                                        'min-w-0 transition-all duration-500 ease-out',
                                         sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
                                     )}
                                 >
-                                    {chatThreadInfo.title}
-                                </h1>
+                                    <ThreadTitle
+                                        title={chatThreadInfo.title === 'New Chat' ? t('chat.newChat') : chatThreadInfo.title}
+                                        isGenerating={isGeneratingTitle}
+                                        newTitle={newTitle}
+                                        onAnimationComplete={onTitleAnimationComplete}
+                                        disableShimmer
+                                    />
+                                </div>
                                 <div className="text-xs text-muted-foreground flex items-center gap-1.5">
                                     {chatThreadInfo.isIncognito && (
                                         <TooltipProvider>

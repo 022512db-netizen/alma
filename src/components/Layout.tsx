@@ -46,7 +46,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     const location = useLocation();
     const { mutate } = useSWRConfig();
     const { settings, updateSettings } = useSettings();
-    const { threads } = useThreads();
+    const { threads, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated } = useThreads();
     const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebar, width: sidebarWidth, isResizing } = useSidebarContext();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
@@ -254,7 +254,21 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                     style={{ transitionDuration: immediate ? '0ms' : `${fadeDuration}ms` }}
                 >
                     <div className="absolute inset-0 -bottom-2">
-                        <TitleBar chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} sidebarCollapsed={sidebarCollapsed} />
+                        <TitleBar
+                            chatThreadInfo={
+                                chatThreadInfo && currentThreadId
+                                    ? {
+                                          ...chatThreadInfo,
+                                          title: threads.find(t => t.id === currentThreadId)?.title ?? chatThreadInfo.title,
+                                      }
+                                    : chatThreadInfo
+                            }
+                            isGeneratingTitle={currentThreadId ? generatingTitleThreadIds.has(currentThreadId) : false}
+                            newTitle={currentThreadId ? titleGeneratedMap.get(currentThreadId) : undefined}
+                            onTitleAnimationComplete={currentThreadId ? () => clearTitleGenerated(currentThreadId) : undefined}
+                            showBottomShadow={showBottomShadow}
+                            sidebarCollapsed={sidebarCollapsed}
+                        />
                     </div>
                 </div>
                 <div
