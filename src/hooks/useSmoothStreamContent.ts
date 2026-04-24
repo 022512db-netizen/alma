@@ -42,9 +42,6 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const MIN_CPS = 15;
 /** Maximum render speed during streaming */
 const MAX_CPS = 300;
-/** Upper bound for flush speed. Pure safety clamp — the flush target is the
- *  natural streaming pace, not this value. */
-const MAX_FLUSH_CPS = 300;
 /** EMA smoothing for arrival rate */
 const EMA_ALPHA = 0.15;
 /** Default CPS before we know the arrival rate */
@@ -87,9 +84,6 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
     const wasRenderingRef = useRef(false);
     const bufferEmptySinceRef = useRef(0); // timestamp when buffer first went empty
     const charAccumRef = useRef(0); // fractional character accumulator for sub-1-char-per-frame CPS
-    // CPS locked in at the moment streaming ends, so the tail flush continues at
-    // the same pace the user was already watching. 0 means "not yet computed".
-    const flushCpsRef = useRef(0);
 
     const currentCpsRef = useRef(0);
     const phaseRef = useRef<StreamDebugInfo['phase']>('idle');
@@ -153,7 +147,6 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             wasRenderingRef.current = false;
             bufferEmptySinceRef.current = 0;
             charAccumRef.current = 0;
-            flushCpsRef.current = 0;
             // Publish an 'idle' snapshot so external subscribers (AutoScroll reads
             // phase via streamDebugStore) don't stay stuck on the last tick's
             // 'flushing' value — the loop just stopped, no more ticks will emit.
@@ -231,15 +224,19 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
                 });
             }
 
+            // Streaming ended — the flush useEffect will syncImmediate synchronously
+            // after React commits the prop change (runs before the next RAF). If we
+            // still get here, just stop — don't trickle out a stale backlog.
+            if (!isStreaming) {
+                phaseRef.current = 'idle';
+                currentCpsRef.current = 0;
+                wasRenderingRef.current = false;
+                bufferEmptySinceRef.current = 0;
+                stopLoop();
+                return;
+            }
+
             if (backlog <= 0) {
-                if (!isStreaming) {
-                    phaseRef.current = 'idle';
-                    currentCpsRef.current = 0;
-                    wasRenderingRef.current = false;
-                    bufferEmptySinceRef.current = 0;
-                    stopLoop();
-                    return;
-                }
                 // Buffer empty while streaming. Only count as a REAL render stall
                 // if it's been empty for >100ms (not just a momentary gap between
                 // React effect updates which arrive within 1-2 frames).
@@ -291,95 +288,62 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             //
             // Uses ACTUAL buffer depth, not a theoretical time-based estimate.
             // Big buffer → fast render. Small buffer → slow render. No assumptions.
+
+            // Arrival-rate estimate from the sliding window of recent appends.
+            // This is available from the 2nd append onward, so we get a real
+            // number within the first ~100ms of streaming instead of waiting
+            // 1 full second for the total-elapsed fallback to kick in.
             //
-            let cps: number;
-            if (!isStreaming) {
-                // Lock in a flush CPS exactly once — the first frame after streaming ends.
-                // Target = recent arrival rate (last ~3s of stream) — the pace the user
-                // was ACTUALLY watching at stream-end. The old total-elapsed calculation
-                // (chars / streamElapsedS) tanks for reasoning models: a 10s think-pause
-                // followed by a 1s burst of 100 chars yields effectiveCps ≈ 9, so flush
-                // crawls for ages. The sliding window captures the burst itself.
-                // Snapshotting the instantaneous currentCpsRef would instead spike from
-                // final-token safeCps bursts and feel like a sprint.
-                if (flushCpsRef.current === 0) {
-                    let recentArrivalCps: number;
-                    if (arrivalLogRef.current.length >= 2) {
-                        const windowMs = nowMs - arrivalLogRef.current[0].t;
-                        const windowChars = arrivalLogRef.current.reduce((s, a) => s + a.c, 0);
-                        recentArrivalCps = windowMs > 50 ? (windowChars * 1000) / windowMs : 0;
-                    } else {
-                        recentArrivalCps = 0;
-                    }
-                    // Fall back to currentCps (active render rate) or ema only if we truly
-                    // have no arrival data (e.g. turn ended before any tokens arrived).
-                    const naturalCps = recentArrivalCps > 0 ? recentArrivalCps : currentCpsRef.current > 0 ? currentCpsRef.current : emaCpsRef.current;
-                    flushCpsRef.current = clamp(naturalCps, MIN_CPS, MAX_FLUSH_CPS);
-                    console.log(`[Smoother] FLUSH_LOCK: recentArrival=${recentArrivalCps.toFixed(1)} backlog=${backlog} → ${flushCpsRef.current.toFixed(1)}`);
-                }
-                cps = flushCpsRef.current;
-                phaseRef.current = 'flushing';
+            // The old code used `charsReceived / streamElapsedS` but fell back
+            // to DEFAULT_CPS=50 for the first second — on slower APIs that made
+            // the renderer drain at 50 CPS, overshoot true arrival (e.g. 30 CPS),
+            // exhaust the buffer, and stall right after warmup released.
+            let arrivalCps: number;
+            if (arrivalLogRef.current.length >= 2) {
+                const windowMs = nowMs - arrivalLogRef.current[0].t;
+                const windowChars = arrivalLogRef.current.reduce((s, a) => s + a.c, 0);
+                arrivalCps = windowMs > 50 ? (windowChars * 1000) / windowMs : MIN_CPS;
             } else {
-                // Clear any stale flush snapshot from a previous turn
-                if (flushCpsRef.current !== 0) flushCpsRef.current = 0;
-
-                // Arrival-rate estimate from the sliding window of recent appends.
-                // This is available from the 2nd append onward, so we get a real
-                // number within the first ~100ms of streaming instead of waiting
-                // 1 full second for the total-elapsed fallback to kick in.
-                //
-                // The old code used `charsReceived / streamElapsedS` but fell back
-                // to DEFAULT_CPS=50 for the first second — on slower APIs that made
-                // the renderer drain at 50 CPS, overshoot true arrival (e.g. 30 CPS),
-                // exhaust the buffer, and stall right after warmup released.
-                let arrivalCps: number;
-                if (arrivalLogRef.current.length >= 2) {
-                    const windowMs = nowMs - arrivalLogRef.current[0].t;
-                    const windowChars = arrivalLogRef.current.reduce((s, a) => s + a.c, 0);
-                    arrivalCps = windowMs > 50 ? (windowChars * 1000) / windowMs : MIN_CPS;
-                } else {
-                    // Only one sample so far — render conservatively until we know the rate
-                    arrivalCps = MIN_CPS;
-                }
-
-                // Long-window fallback used only once we have >1s of data and the
-                // sliding window would be missing (shouldn't happen, belt-and-suspenders).
-                const streamElapsedS = streamStartTsRef.current > 0 ? (nowMs - streamStartTsRef.current) / 1000 : 0;
-                const charsReceived = total - streamStartCountRef.current;
-                const effectiveCps = streamElapsedS > 1 && charsReceived > 10 ? charsReceived / streamElapsedS : arrivalCps;
-
-                // Default to 500ms gap when no data yet — conservative assumption
-                // that prevents draining the buffer before we know the API's behavior
-                const maxGapS = Math.max(0.5, maxGapMsRef.current / 1000);
-
-                // Safety margin scales with stall frequency:
-                // 0 stalls → 1.5× (minimal margin)
-                // 10 stalls → 3.1×
-                // 30 stalls → 4.2× (Claude Opus territory)
-                // 60 stalls → 5.4×
-                // Now that the charAccum fix makes CPS actually work, we don't need
-                // extreme SAFETY. The accumulator was the real fix all along.
-                const SAFETY = 1.5 + stallCountRef.current * 0.2;
-
-                // Max CPS the buffer can sustain through the worst gap
-                const safeCps = backlog / (maxGapS * SAFETY);
-
-                // Don't exceed arrival rate (no point rendering faster than tokens arrive).
-                // Use the smaller of instantaneous arrival and long-window effective rate
-                // so we match current pace but don't overshoot during a warmup burst.
-                const arrivalCap = Math.min(arrivalCps, effectiveCps);
-                cps = clamp(Math.min(safeCps, arrivalCap), MIN_CPS, MAX_CPS);
-
-                // Debug: log every 60 frames (~1/sec)
-                if (debugFrameRef.current % 60 === 0) {
-                    console.log(
-                        `[Smoother] backlog=${backlog} maxGap=${Math.round(maxGapS * 1000)}ms SAFETY=${SAFETY.toFixed(1)} safeCps=${safeCps.toFixed(1)} arrCps=${arrivalCps.toFixed(1)} effCps=${effectiveCps.toFixed(1)} → cps=${cps.toFixed(1)} stalls=${stallCountRef.current}`
-                    );
-                }
-
-                phaseRef.current = 'rendering';
+                // Only one sample so far — render conservatively until we know the rate
+                arrivalCps = MIN_CPS;
             }
 
+            // Long-window fallback used only once we have >1s of data and the
+            // sliding window would be missing (shouldn't happen, belt-and-suspenders).
+            const streamElapsedS = streamStartTsRef.current > 0 ? (nowMs - streamStartTsRef.current) / 1000 : 0;
+            const charsReceived = total - streamStartCountRef.current;
+            const effectiveCps = streamElapsedS > 1 && charsReceived > 10 ? charsReceived / streamElapsedS : arrivalCps;
+
+            // Default to 500ms gap when no data yet — conservative assumption
+            // that prevents draining the buffer before we know the API's behavior
+            const maxGapS = Math.max(0.5, maxGapMsRef.current / 1000);
+
+            // Safety margin scales with stall frequency:
+            // 0 stalls → 1.5× (minimal margin)
+            // 10 stalls → 3.1×
+            // 30 stalls → 4.2× (Claude Opus territory)
+            // 60 stalls → 5.4×
+            // Now that the charAccum fix makes CPS actually work, we don't need
+            // extreme SAFETY. The accumulator was the real fix all along.
+            const SAFETY = 1.5 + stallCountRef.current * 0.2;
+
+            // Max CPS the buffer can sustain through the worst gap
+            const safeCps = backlog / (maxGapS * SAFETY);
+
+            // Don't exceed arrival rate (no point rendering faster than tokens arrive).
+            // Use the smaller of instantaneous arrival and long-window effective rate
+            // so we match current pace but don't overshoot during a warmup burst.
+            const arrivalCap = Math.min(arrivalCps, effectiveCps);
+            const cps = clamp(Math.min(safeCps, arrivalCap), MIN_CPS, MAX_CPS);
+
+            // Debug: log every 60 frames (~1/sec)
+            if (debugFrameRef.current % 60 === 0) {
+                console.log(
+                    `[Smoother] backlog=${backlog} maxGap=${Math.round(maxGapS * 1000)}ms SAFETY=${SAFETY.toFixed(1)} safeCps=${safeCps.toFixed(1)} arrCps=${arrivalCps.toFixed(1)} effCps=${effectiveCps.toFixed(1)} → cps=${cps.toFixed(1)} stalls=${stallCountRef.current}`
+                );
+            }
+
+            phaseRef.current = 'rendering';
             currentCpsRef.current = cps;
             wasRenderingRef.current = true;
 

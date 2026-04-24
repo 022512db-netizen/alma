@@ -7,7 +7,6 @@ import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { logScrollEvent, updateScrollMetrics } from '@/lib/scrollDebugLog';
-import { useStreamDebugInfo } from '@/lib/streamDebugStore';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
@@ -94,32 +93,18 @@ const AutoScroll = memo(
         messagesLength: number;
         lastMessageContentLength: number;
     }) => {
-        // Smooth renderer keeps revealing chars for up to ~2s after upstream streaming ends
-        // (phase === 'flushing'). During this tail, isGenerating is already false and
-        // lastMessageContentLength (source text) has stopped growing — so the normal
-        // content-change trigger fires no more, and the gate blocks scroll anyway.
-        // Subscribe to the smooth renderer's displayedPoint + phase to keep follow-bottom
-        // alive through the flush tail.
-        const streamDebug = useStreamDebugInfo();
-        const isFlushing = streamDebug.phase === 'flushing';
-        const smoothDisplayedPoint = streamDebug.displayedPoint;
-
         // Fire on content changes. We re-check isAtBottomRef.current at effect-time rather
-        // than a shouldAutoScrollRef computed during render: the streamDebug store can
-        // publish a synchronous re-render between a wheel-up handler running and the
-        // atBottom state committing, which would leave the prop stale while the ref is
-        // already false. Reading the ref here always sees the current truth.
+        // than a shouldAutoScrollRef computed during render: input-intent handlers (wheel,
+        // touch, key) flip the ref synchronously, so render-time snapshots can lag one
+        // frame behind truth. Reading the ref here always sees the current value.
         useEffect(() => {
-            if (isAtBottomRef.current && (isGenerating || isFlushing) && !isScrolling) {
-                logScrollEvent(
-                    `Content changed (msgs=${messagesLength}, contentLen=${lastMessageContentLength}, smooth=${smoothDisplayedPoint})`,
-                    'auto-content'
-                );
+            if (isAtBottomRef.current && isGenerating && !isScrolling) {
+                logScrollEvent(`Content changed (msgs=${messagesLength}, contentLen=${lastMessageContentLength})`, 'auto-content');
                 scrollToBottom();
             }
-        }, [scrollToBottom, messagesLength, lastMessageContentLength, smoothDisplayedPoint, isGenerating, isFlushing, isScrolling, isAtBottomRef]);
+        }, [scrollToBottom, messagesLength, lastMessageContentLength, isGenerating, isScrolling, isAtBottomRef]);
 
-        // When user scrolls back to bottom during generation or flush, resume immediately
+        // When user scrolls back to bottom during generation, resume immediately
         // without waiting for the next content change. Only react to atBottom
         // becoming true — do NOT include isScrolling (that causes the oscillation).
         const prevAtBottomRef = useRef(atBottom);
@@ -127,11 +112,11 @@ const AutoScroll = memo(
             const wasAtBottom = prevAtBottomRef.current;
             prevAtBottomRef.current = atBottom;
 
-            if (atBottom && !wasAtBottom && (isGenerating || isFlushing)) {
+            if (atBottom && !wasAtBottom && isGenerating) {
                 logScrollEvent('User scrolled back to bottom during generation — resuming auto-scroll', 'auto-resume');
                 scrollToBottom();
             }
-        }, [atBottom, isGenerating, isFlushing, scrollToBottom]);
+        }, [atBottom, isGenerating, scrollToBottom]);
 
         // No visual output — this component only handles auto-scroll logic
         return null;
@@ -183,6 +168,10 @@ export const VirtualizedMessageList = memo(
             const isPointerDownRef = useRef(false);
             const isWheelScrollingRef = useRef(false);
             const wheelScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+            // Touch-drag tracking: initial clientY on touchstart; disengage on touchmove
+            // only when finger has moved down (= content scrolls up) past a threshold,
+            // so plain taps on buttons/links don't kill follow-bottom.
+            const touchStartYRef = useRef<number | null>(null);
             // Track prev offset + scrollSize to detect user up-scroll reliably:
             // a decrease in offset while scrollSize didn't shrink = user intent to scroll up.
             const prevOffsetRef = useRef(0);
@@ -625,8 +614,13 @@ export const VirtualizedMessageList = memo(
 
             // Keyboard scroll-up intents. ArrowUp / PageUp / Home all mean "I want to read
             // higher up"; like wheel, the event fires before the scroll.
+            //
+            // Only react when the scroll wrapper itself has focus. Events bubbling up from
+            // focused children (a Copy button inside a message, a textarea, etc.) are not
+            // scroll intents — arrow keys there mean navigate/move cursor, not scroll.
             const handleKeyDown = useCallback(
                 (e: React.KeyboardEvent) => {
+                    if (e.target !== e.currentTarget) return;
                     if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
                         disengageAutoScroll();
                     }
@@ -634,12 +628,32 @@ export const VirtualizedMessageList = memo(
                 [disengageAutoScroll]
             );
 
-            // Touch drag (finger pulls content down = scroll up). touchstart fires before
-            // the scroll; we can't tell direction yet, but any touch on the scroll region
-            // is a strong "user taking control" signal during generation.
-            const handleTouchStart = useCallback(() => {
-                disengageAutoScroll();
-            }, [disengageAutoScroll]);
+            // Touch drag: finger moves DOWN on screen = content scrolls UP = user wants
+            // to read higher. Record the starting clientY on touchstart (don't disengage
+            // yet — a plain tap should not kill follow-bottom), and disengage on touchmove
+            // only after finger has moved down past TOUCH_DRAG_THRESHOLD_PX.
+            const TOUCH_DRAG_THRESHOLD_PX = 8;
+            const handleTouchStart = useCallback((e: React.TouchEvent) => {
+                touchStartYRef.current = e.touches[0]?.clientY ?? null;
+            }, []);
+            const handleTouchMove = useCallback(
+                (e: React.TouchEvent) => {
+                    const startY = touchStartYRef.current;
+                    if (startY == null) return;
+                    const currentY = e.touches[0]?.clientY;
+                    if (currentY == null) return;
+                    if (currentY - startY > TOUCH_DRAG_THRESHOLD_PX) {
+                        disengageAutoScroll();
+                        // Disengage once per gesture — reset so later moves don't re-fire
+                        // logs (and don't re-disengage after user scrolls back to bottom).
+                        touchStartYRef.current = null;
+                    }
+                },
+                [disengageAutoScroll]
+            );
+            const handleTouchEnd = useCallback(() => {
+                touchStartYRef.current = null;
+            }, []);
 
             // Render a single message item
             const renderMessage = useCallback(
@@ -745,6 +759,9 @@ export const VirtualizedMessageList = memo(
                     onWheel={handleWheel}
                     onKeyDown={handleKeyDown}
                     onTouchStart={handleTouchStart}
+                    onTouchMove={handleTouchMove}
+                    onTouchEnd={handleTouchEnd}
+                    onTouchCancel={handleTouchEnd}
                 >
                     <VList
                         ref={virtuaRef}
