@@ -154,6 +154,19 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             bufferEmptySinceRef.current = 0;
             charAccumRef.current = 0;
             flushCpsRef.current = 0;
+            // Publish an 'idle' snapshot so external subscribers (AutoScroll reads
+            // phase via streamDebugStore) don't stay stuck on the last tick's
+            // 'flushing' value — the loop just stopped, no more ticks will emit.
+            setDebugInfo(prev => ({
+                ...prev,
+                targetText: text,
+                displayedText: text,
+                displayedPoint: chars.length,
+                totalChars: chars.length,
+                bufferChars: 0,
+                currentCps: 0,
+                phase: 'idle',
+            }));
         },
         [stopLoop]
     );
@@ -459,12 +472,22 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         startLoop();
     }, [content, startLoop, syncImmediate]);
 
-    // When streaming ends, flush
+    // When streaming ends, reveal everything immediately.
+    //
+    // The smoother's job is to prevent render-stalls DURING streaming — once the
+    // upstream turn ends, any buffered chars should appear instantly. A flush-tail
+    // animation hides whatever renders AFTER this text (tool cards especially,
+    // which the user expects to see as soon as the model invokes them) because:
+    //   1. The text part is no longer the last group, so AutoScroll's follow-
+    //      bottom reads smoother.displayedPoint — viewport stays glued to the
+    //      slowly-typing tail while the tool card sits below-fold in the DOM.
+    //   2. Even if the user could see the tool, animating 500+ buffered chars at
+    //      20-50 CPS (recent-arrival pace for reasoning models) takes 10+ seconds.
     useEffect(() => {
         if (!streaming && targetCountRef.current > displayedCountRef.current) {
-            startLoop();
+            syncImmediate(targetRef.current);
         }
-    }, [streaming, startLoop]);
+    }, [streaming, syncImmediate]);
 
     useEffect(() => () => stopLoop(), [stopLoop]);
 
