@@ -643,6 +643,11 @@
                 "title": "权限请求",
                 "autoApprove": "自动批准所有工具请求",
                 "autoApproveDesc": "开启后，所有工具权限请求将被自动批准，无需手动确认。请谨慎使用。"
+            },
+            "analytics": {
+                "title": "隐私",
+                "enable": "启用匿名分析",
+                "enableDesc": "发送匿名使用数据以帮助改进 Alma。不会收集任何个人数据或对话内容。关闭后将停止所有遥测上报。"
             }
         },
         "toolModel": {

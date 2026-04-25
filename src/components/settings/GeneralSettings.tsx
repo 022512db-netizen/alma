@@ -322,6 +322,23 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                     </div>
                 </div>
             </Card>
+
+            {/* Privacy / Analytics */}
+            <Card id="settings-general-analytics" className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.general.analytics.title')}</h3>
+                <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                        <div className="flex-1 mr-4">
+                            <span className="text-sm font-medium">{t('settings.general.analytics.enable')}</span>
+                            <p className="text-xs text-muted-foreground mt-1">{t('settings.general.analytics.enableDesc')}</p>
+                        </div>
+                        <Switch
+                            checked={settings.general.analyticsEnabled !== false}
+                            onCheckedChange={checked => handleGeneralUpdate('analyticsEnabled', checked)}
+                        />
+                    </div>
+                </div>
+            </Card>
         </div>
     );
 }

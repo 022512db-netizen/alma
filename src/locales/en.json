@@ -643,6 +643,11 @@
                 "title": "Permission Request",
                 "autoApprove": "Auto-approve all tool requests",
                 "autoApproveDesc": "When enabled, all tool permission requests will be automatically approved without prompting. Use with caution."
+            },
+            "analytics": {
+                "title": "Privacy",
+                "enable": "Enable anonymous analytics",
+                "enableDesc": "Send anonymous usage data to help improve Alma. No personal data or conversation content is collected. Disable to stop all telemetry."
             }
         },
         "toolModel": {

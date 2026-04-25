@@ -66,6 +66,20 @@ export function isPostHogConfigured(): boolean {
     return !!import.meta.env.VITE_PUBLIC_POSTHOG_KEY;
 }
 
+// Opt out of PostHog capturing (stops all telemetry requests)
+export function disableAnalytics() {
+    if (isPostHogConfigured()) {
+        posthog.opt_out_capturing();
+    }
+}
+
+// Opt back in to PostHog capturing
+export function enableAnalytics() {
+    if (isPostHogConfigured()) {
+        posthog.opt_in_capturing();
+    }
+}
+
 // Get PostHog config for provider
 export function getPostHogConfig() {
     return {

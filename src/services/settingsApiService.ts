@@ -25,6 +25,7 @@ const defaultSettings: AppSettings = {
         quickChatInjectScreenContext: true,
         quickChatClickThroughDefault: false,
         appIcon: 'default',
+        analyticsEnabled: true,
     },
     chat: {
         defaultModel: '',

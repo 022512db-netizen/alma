@@ -23,6 +23,8 @@ export interface AppSettings {
         defaultWorkspaceId?: string;
         // App icon selection
         appIcon?: 'default' | 'alt1';
+        // Enable anonymous analytics (PostHog). When false, no telemetry is sent.
+        analyticsEnabled?: boolean;
     };
 
     // Chat settings
