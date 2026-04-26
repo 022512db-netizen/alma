@@ -376,7 +376,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'zai-coding-plan',
         name: 'Z.AI Coding Plan',
         type: 'zai-coding-plan' as const,
-        description: 'Z.AI (Zhipu) GLM / Kimi Coding subscription plan — also supports api.kimi.com/coding/v1',
+        description: 'Z.AI (Zhipu) GLM models subscription plan - powered by GLM-4.7',
         baseURL: 'https://api.z.ai/api/coding/paas/v4',
         models: ['glm-4.7', 'glm-4.6', 'glm-4.5'],
     },

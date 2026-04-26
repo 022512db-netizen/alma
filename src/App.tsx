@@ -30,8 +30,8 @@ import { PluginNotificationListener } from '@/components/PluginNotificationListe
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
+import { PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { settingsApiService } from '@/services/settingsApiService';
-import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
 
 // Component that conditionally renders the persistent sidebar based on route
 function MainLayoutWithSidebar() {
@@ -233,14 +233,12 @@ function AppWithProviders() {
                                     <ArtifactPanelProvider>
                                         <ArtifactWorkspaceProvider>
                                             <ChristmasProvider>
-                                                <ConditionalPostHogProvider>
-                                                    <AppContent />
-                                                    <Toaster position="top-center" theme="system" />
-                                                    <PluginInputBoxModal />
-                                                    <PluginQuickPickModal />
-                                                    <PluginConfirmModal />
-                                                    <PluginNotificationListener />
-                                                </ConditionalPostHogProvider>
+                                                <AppContent />
+                                                <Toaster position="top-center" theme="system" />
+                                                <PluginInputBoxModal />
+                                                <PluginQuickPickModal />
+                                                <PluginConfirmModal />
+                                                <PluginNotificationListener />
                                             </ChristmasProvider>
                                         </ArtifactWorkspaceProvider>
                                     </ArtifactPanelProvider>
@@ -255,5 +253,15 @@ function AppWithProviders() {
 }
 
 export function App() {
+    // Wrap with PostHogProvider only if configured
+    if (isPostHogConfigured()) {
+        const { apiKey, options } = getPostHogConfig();
+        return (
+            <PostHogProvider apiKey={apiKey} options={options}>
+                <AppWithProviders />
+            </PostHogProvider>
+        );
+    }
+
     return <AppWithProviders />;
 }

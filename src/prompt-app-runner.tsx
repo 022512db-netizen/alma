@@ -5,8 +5,7 @@ import { usePostHog } from 'posthog-js/react';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/lib/clipboard-polyfill'; // Must be imported early to override navigator.clipboard
-import { initObservability } from '@/lib/observability';
-import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
+import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { PromptAppRunnerWindow } from '@/pages/PromptAppRunnerWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { swrConfig } from '@/lib/swr-config';
@@ -34,18 +33,25 @@ function PromptAppRunnerPageView() {
 function PromptAppRunnerApp() {
     return (
         <SWRConfig value={swrConfig}>
-            <ConditionalPostHogProvider>
-                <ThemeProvider>
-                    <PromptAppRunnerPageView />
-                    <PromptAppRunnerWindow />
-                </ThemeProvider>
-            </ConditionalPostHogProvider>
+            <ThemeProvider>
+                <PromptAppRunnerPageView />
+                <PromptAppRunnerWindow />
+            </ThemeProvider>
         </SWRConfig>
     );
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
 function Root() {
+    if (isPostHogConfigured()) {
+        const { apiKey, options } = getPostHogConfig();
+        return (
+            <PostHogProvider apiKey={apiKey} options={options}>
+                <PromptAppRunnerApp />
+            </PostHogProvider>
+        );
+    }
+
     return <PromptAppRunnerApp />;
 }
 
