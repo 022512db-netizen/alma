@@ -6,7 +6,8 @@ import { Toaster } from 'sonner';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/lib/clipboard-polyfill'; // Must be imported early to override navigator.clipboard
-import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
+import { initObservability } from '@/lib/observability';
+import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
 import { SettingsWindow } from '@/pages/SettingsWindow';
 import { PluginInputBoxModal } from '@/components/PluginInputBoxModal';
 import { PluginQuickPickModal } from '@/components/PluginQuickPickModal';
@@ -47,15 +48,17 @@ function SettingsApp() {
     return (
         <PlatformProvider>
             <SWRConfig value={swrConfig}>
-                <ThemeProvider>
-                    <SettingsPageView />
-                    <SettingsWindow />
-                    <ThemedToaster />
-                    <PluginInputBoxModal />
-                    <PluginQuickPickModal />
-                    <PluginConfirmModal />
-                    <PluginNotificationListener />
-                </ThemeProvider>
+                <ConditionalPostHogProvider>
+                    <ThemeProvider>
+                        <SettingsPageView />
+                        <SettingsWindow />
+                        <ThemedToaster />
+                        <PluginInputBoxModal />
+                        <PluginQuickPickModal />
+                        <PluginConfirmModal />
+                        <PluginNotificationListener />
+                    </ThemeProvider>
+                </ConditionalPostHogProvider>
             </SWRConfig>
         </PlatformProvider>
     );
@@ -63,15 +66,6 @@ function SettingsApp() {
 
 // eslint-disable-next-line react-refresh/only-export-components
 function Root() {
-    if (isPostHogConfigured()) {
-        const { apiKey, options } = getPostHogConfig();
-        return (
-            <PostHogProvider apiKey={apiKey} options={options}>
-                <SettingsApp />
-            </PostHogProvider>
-        );
-    }
-
     return <SettingsApp />;
 }
 

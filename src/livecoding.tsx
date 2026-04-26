@@ -6,7 +6,8 @@ import { Toaster } from 'sonner';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/lib/clipboard-polyfill'; // Must be imported early to override navigator.clipboard
-import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
+import { initObservability } from '@/lib/observability';
+import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
 import { LiveCodingWindow } from '@/pages/LiveCodingWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { PlatformProvider } from '@/contexts/PlatformContext';
@@ -43,11 +44,13 @@ function LiveCodingApp() {
     return (
         <PlatformProvider>
             <SWRConfig value={swrConfig}>
-                <ThemeProvider>
-                    <LiveCodingPageView />
-                    <LiveCodingWindow />
-                    <ThemedToaster />
-                </ThemeProvider>
+                <ConditionalPostHogProvider>
+                    <ThemeProvider>
+                        <LiveCodingPageView />
+                        <LiveCodingWindow />
+                        <ThemedToaster />
+                    </ThemeProvider>
+                </ConditionalPostHogProvider>
             </SWRConfig>
         </PlatformProvider>
     );
@@ -55,15 +58,6 @@ function LiveCodingApp() {
 
 // eslint-disable-next-line react-refresh/only-export-components
 function Root() {
-    if (isPostHogConfigured()) {
-        const { apiKey, options } = getPostHogConfig();
-        return (
-            <PostHogProvider apiKey={apiKey} options={options}>
-                <LiveCodingApp />
-            </PostHogProvider>
-        );
-    }
-
     return <LiveCodingApp />;
 }
 

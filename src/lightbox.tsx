@@ -4,7 +4,8 @@ import { SWRConfig } from 'swr';
 import '@/index.css';
 import '@/lib/i18n';
 import '@/lib/clipboard-polyfill'; // Must be imported early to override navigator.clipboard
-import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
+import { initObservability } from '@/lib/observability';
+import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
 import { LightboxWindow } from '@/pages/LightboxWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { PlatformProvider } from '@/contexts/PlatformContext';
@@ -18,9 +19,11 @@ function LightboxApp() {
     return (
         <PlatformProvider>
             <SWRConfig value={swrConfig}>
-                <ThemeProvider>
-                    <LightboxWindow />
-                </ThemeProvider>
+                <ConditionalPostHogProvider>
+                    <ThemeProvider>
+                        <LightboxWindow />
+                    </ThemeProvider>
+                </ConditionalPostHogProvider>
             </SWRConfig>
         </PlatformProvider>
     );
@@ -28,15 +31,6 @@ function LightboxApp() {
 
 // eslint-disable-next-line react-refresh/only-export-components
 function Root() {
-    if (isPostHogConfigured()) {
-        const { apiKey, options } = getPostHogConfig();
-        return (
-            <PostHogProvider apiKey={apiKey} options={options}>
-                <LightboxApp />
-            </PostHogProvider>
-        );
-    }
-
     return <LightboxApp />;
 }
 

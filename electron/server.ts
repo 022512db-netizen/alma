@@ -5890,8 +5890,11 @@ export class APIServer {
                 }
                 case 'zai-coding-plan': {
                     try {
-                        // Coding Plan uses dedicated coding endpoint: https://api.z.ai/api/coding/paas/v4
-                        const baseURL = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
+                        // Supports both Z.AI Coding Plan and Kimi Coding endpoints
+                        const rawBaseURL = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
+                        const baseURL = rawBaseURL.replace(/\/+$/, ''); // strip trailing slashes
+                        const isKimi = baseURL.includes('api.kimi.com');
+                        const capabilityHint = isKimi ? 'moonshot' : 'zhipuai';
                         const response = await networkFetch(`${baseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
@@ -5906,21 +5909,26 @@ export class APIServer {
                                 modelIds.map(async (id: string) => ({
                                     id,
                                     name: id,
-                                    capabilities: await getModelCapabilitiesForApi(id, 'zhipuai'),
+                                    capabilities: await getModelCapabilitiesForApi(id, capabilityHint),
                                 }))
                             );
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
-                        console.error('Error fetching Z.AI Coding Plan models:', error);
-                        // Fallback to known GLM models if API call fails
-                        const fallbackModels = ['glm-4.7', 'glm-4.6', 'glm-4.5'];
+                        console.error('Error fetching Coding Plan models:', error);
+                        const rawBaseURL = provider.baseURL || '';
+                        const isKimi = rawBaseURL.includes('api.kimi.com');
+                        // Use provider-appropriate fallback models
+                        const fallbackModels = isKimi
+                            ? ['kimi-2.6', 'k2p5']
+                            : ['glm-4.7', 'glm-4.6', 'glm-4.5'];
+                        const capabilityHint = isKimi ? 'moonshot' : 'zhipuai';
                         modelsWithCapabilities = await Promise.all(
                             fallbackModels.map(async id => ({
                                 id,
-                                name: id.toUpperCase().replace('-', ' '),
-                                capabilities: await getModelCapabilitiesForApi(id, 'zhipuai'),
+                                name: id,
+                                capabilities: await getModelCapabilitiesForApi(id, capabilityHint),
                             }))
                         );
                     }
@@ -7009,10 +7017,9 @@ export class APIServer {
                 break;
             }
             case 'zai-coding-plan': {
-                // Z.AI Coding Plan uses OpenAI-compatible API
-                // Coding Plan uses dedicated coding endpoint: https://api.z.ai/api/coding/paas/v4
-                const zaiBaseURL = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
-                console.log(`[Z.AI Coding Plan] Using baseURL: ${zaiBaseURL}, model: ${modelId}`);
+                // Supports both Z.AI Coding Plan and Kimi Coding endpoints
+                const zaiBaseURL = (provider.baseURL || 'https://api.z.ai/api/coding/paas/v4').replace(/\/+$/, '');
+                console.log(`[Coding Plan] Using baseURL: ${zaiBaseURL}, model: ${modelId}`);
                 const zai = createOpenAICompatible({
                     name: 'zai-coding-plan',
                     apiKey: provider.apiKey,
