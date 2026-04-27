@@ -900,7 +900,14 @@ function TestConnectionButton({ provider, testingProvider, testResult, onTest, d
             <TooltipProvider>
                 <Tooltip>
                     <TooltipTrigger asChild>
-                        <Button variant="outline" size="sm" onClick={() => onTest(provider.id)} disabled={disabled}>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onTest(provider.id)}
+                            disabled={disabled}
+                            className="justify-center"
+                            style={{ width: '3.5rem', height: '2.25rem', minHeight: '2.25rem', padding: 0 }}
+                        >
                             {getButtonIcon()}
                         </Button>
                     </TooltipTrigger>
@@ -919,7 +926,13 @@ function TestConnectionButton({ provider, testingProvider, testResult, onTest, d
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <PopoverTrigger asChild>
-                            <Button variant="outline" size="sm" disabled={disabled} className="gap-1">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={disabled}
+                                className="justify-center gap-1"
+                                style={{ width: '3.5rem', height: '2.25rem', minHeight: '2.25rem', padding: 0 }}
+                            >
                                 {getButtonIcon()}
                                 <ChevronDown className="h-3 w-3 opacity-50" />
                             </Button>
@@ -2904,7 +2917,8 @@ export function NewProvidersSettings() {
                                                     variant="outline"
                                                     size="sm"
                                                     onClick={() => deleteProvider(provider.id)}
-                                                    className="text-red-600 hover:text-red-700"
+                                                    className="justify-center"
+                                                    style={{ width: '3.5rem', height: '2.25rem', minHeight: '2.25rem', padding: 0 }}
                                                 >
                                                     <Trash2 className="h-4 w-4" />
                                                 </Button>
@@ -3178,7 +3192,8 @@ export function NewProvidersSettings() {
                                                     variant="outline"
                                                     size="sm"
                                                     onClick={() => deleteProvider(provider.id)}
-                                                    className="text-red-600 hover:text-red-700"
+                                                    className="justify-center"
+                                                    style={{ width: '3.5rem', height: '2.25rem', minHeight: '2.25rem', padding: 0 }}
                                                 >
                                                     <Trash2 className="h-4 w-4" />
                                                 </Button>
