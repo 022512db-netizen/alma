@@ -121,7 +121,7 @@ export const Tool = ({ className, defaultOpen = false, onOpenChange, ...props }:
 
     return (
         <ToolOpenContext.Provider value={isOpen}>
-            <Collapsible className={cn('not-prose my-2 w-full rounded-lg', className)} defaultOpen={defaultOpen} onOpenChange={handleOpenChange} {...props} />
+            <Collapsible className={cn('not-prose w-full rounded-lg', className)} defaultOpen={defaultOpen} onOpenChange={handleOpenChange} {...props} />
         </ToolOpenContext.Provider>
     );
 };

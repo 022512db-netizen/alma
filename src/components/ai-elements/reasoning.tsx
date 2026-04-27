@@ -123,7 +123,7 @@ export const Reasoning = memo(
 
         return (
             <ReasoningContext.Provider value={{ isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, autoSelectedSkills, memories }}>
-                <Collapsible className={cn('not-prose mt-4 first:mt-0 mb-4', className)} onOpenChange={handleOpenChange} open={isOpen} {...props}>
+                <Collapsible className={cn('not-prose', className)} onOpenChange={handleOpenChange} open={isOpen} {...props}>
                     {children}
                 </Collapsible>
             </ReasoningContext.Provider>
@@ -153,7 +153,13 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
         }) || [];
 
     return (
-        <CollapsibleTrigger className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-sm', className)} {...props}>
+        <CollapsibleTrigger
+            className={cn(
+                'group flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg -ml-2.5 px-2.5 py-2 text-muted-foreground text-sm transition-colors duration-150 hover:bg-muted/50',
+                className
+            )}
+            {...props}
+        >
             {children ?? (
                 <>
                     <BrainIcon className="size-4" />

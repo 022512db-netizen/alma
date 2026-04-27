@@ -11,7 +11,7 @@ export type MessageProps = HTMLAttributes<HTMLDivElement> & {
 export const Message = ({ className, from, ...props }: MessageProps) => (
     <div
         className={cn(
-            'group flex w-full items-end justify-end gap-2 py-4 min-w-0',
+            'group flex w-full items-end justify-end gap-2 min-w-0',
             from === 'user' ? 'is-user [&>div]:max-w-[80%]' : 'is-assistant flex-row-reverse justify-end [&>div]:w-full',
             '[&>div]:min-w-0',
             className
@@ -88,7 +88,7 @@ export const MessageContent = ({ children, className, isStreaming = false, ...pr
             className={cn(
                 'flex flex-col gap-2 overflow-hidden rounded-lg px-4 py-3 text-foreground text-ui-base min-w-0',
                 'group-[.is-user]:rounded-[24px_4px_24px_24px] group-[.is-user]:bg-[var(--chat-user-bg)] group-[.is-user]:text-[var(--chat-user-foreground)]',
-                'group-[.is-assistant]:bg-secondary group-[.is-assistant]:text-foreground',
+                'group-[.is-assistant]:bg-secondary group-[.is-assistant]:text-foreground group-[.is-assistant]:py-0',
                 className
             )}
             {...props}

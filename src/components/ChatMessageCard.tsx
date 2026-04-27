@@ -719,10 +719,10 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
 
     if (isCollapsed && showHeader) {
         return (
-            <div className={cn('mb-2', showCollapsedCursor && 'with-streaming-cursor')}>
+            <div className={cn(showCollapsedCursor && 'with-streaming-cursor')}>
                 <button
                     type="button"
-                    className="group mt-3 flex w-full min-w-[300px] max-w-xl items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
+                    className="group flex w-full min-w-[300px] max-w-xl items-center gap-2 rounded-lg -ml-2.5 px-2.5 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/50"
                     onClick={handleToggle}
                 >
                     <Wrench className="size-4 shrink-0 text-muted-foreground" />
@@ -743,7 +743,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     }
 
     return (
-        <div className="mt-3 mb-2 min-w-[300px] max-w-xl space-y-0">
+        <div className="min-w-[300px] max-w-xl space-y-4">
             {showHeader && (
                 <button
                     type="button"
@@ -896,7 +896,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
     );
 
     return (
-        <div className="mb-2 space-y-2 min-w-[300px] max-w-xl">
+        <div className="space-y-4 min-w-[300px] max-w-xl">
             <ToolCollapsible defaultOpen={shouldAutoExpand}>
                 <ToolHeader
                     type={toolName}
@@ -1041,7 +1041,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                 </div>
             )}
             {effectiveApprovalDecision && (
-                <div className="mb-1 flex items-center gap-1.5 px-2 py-1">
+                <div className="flex items-center gap-1.5 -ml-2.5 px-2.5 py-2">
                     {effectiveApprovalDecision.action === 'deny' || effectiveApprovalDecision.action === 'deny_with_reason' ? (
                         <ShieldAlert className="size-3 shrink-0 text-destructive" />
                     ) : (
@@ -1236,7 +1236,11 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
         );
     };
 
-    return <StreamingErrorBoundary>{renderContent()}</StreamingErrorBoundary>;
+    return (
+        <StreamingErrorBoundary>
+            <div className="py-2">{renderContent()}</div>
+        </StreamingErrorBoundary>
+    );
 });
 
 // Memoized image file part renderer
@@ -1759,264 +1763,271 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             )}
                         </div>
                     )}
-                    {groupedParts &&
-                        groupedParts.map((group, groupIndex) => {
-                            // Check if this is the last group in the rendered parts
-                            const isLastGroup = groupIndex === groupedParts.length - 1;
+                    {groupedParts && (
+                        <div className="space-y-4">
+                            {groupedParts.map((group, groupIndex) => {
+                                // Check if this is the last group in the rendered parts
+                                const isLastGroup = groupIndex === groupedParts.length - 1;
 
-                            if (group.type === 'reasoning-with-images') {
-                                const { reasoningPart, imageParts, startIndex } = group;
-                                const hasImages = imageParts.length > 0;
-                                // Only show tools/memories indicator on the first reasoning block
-                                // that is the first meaningful part of the ORIGINAL message
-                                // (skip step-start parts when checking)
-                                const originalFirstMeaningfulPart = message.message.parts?.find(p => isRecord(p) && p.type !== 'step-start');
-                                const isOriginalFirstPartReasoning = isReasoningPart(originalFirstMeaningfulPart);
-                                const firstReasoningGroupIndex = groupedParts!.findIndex(g => g.type === 'reasoning-with-images');
-                                const isFirstReasoningGroup = groupIndex === firstReasoningGroupIndex;
-                                const showToolsMemories = isFirstReasoningGroup && isOriginalFirstPartReasoning;
-                                const reasoningIsStreaming = reasoningPart.state === 'streaming' && isStreaming;
-                                // Show streaming cursor after completed reasoning when it's the last group
-                                const showCursorAfterReasoning = isStreaming && isLastGroup && !reasoningIsStreaming && message.message.role === 'assistant';
-
-                                return (
-                                    <div key={`${message.id}-${startIndex}`} className={showCursorAfterReasoning ? 'with-streaming-cursor' : undefined}>
-                                        <Reasoning
-                                            isStreaming={reasoningIsStreaming}
-                                            duration={message.metadata.reasoningDuration}
-                                            autoSelectedTools={showToolsMemories ? autoSelectedTools : undefined}
-                                            autoSelectedSkills={showToolsMemories ? autoSelectedSkills : undefined}
-                                            memories={showToolsMemories ? displayMemories : undefined}
-                                        >
-                                            <ReasoningTrigger />
-                                            <ReasoningContent className="border-l-2 border-gray-300 pl-4" rawContent={hasImages}>
-                                                {hasImages ? (
-                                                    <>
-                                                        <Response className="grid gap-2">{reasoningPart.text}</Response>
-                                                        {imageParts.map((imgPart, imgIdx) => (
-                                                            <OptimizedImage
-                                                                key={`${message.id}-${startIndex}-img-${imgIdx}`}
-                                                                src={imgPart.url}
-                                                                alt="Thinking image"
-                                                                className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
-                                                                onClick={() => openImageInLightbox(imgPart.url, imgPart.filename)}
-                                                                onContextMenu={event => handleImageContextMenu(event, imgPart.url, imgPart.filename)}
-                                                            />
-                                                        ))}
-                                                    </>
-                                                ) : (
-                                                    reasoningPart.text
-                                                )}
-                                            </ReasoningContent>
-                                        </Reasoning>
-                                    </div>
-                                );
-                            }
-
-                            // Handle tool-group (collapsed batch of consecutive tool calls)
-                            if (group.type === 'tool-group') {
-                                return (
-                                    <CollapsedToolGroup
-                                        key={`${message.id}-toolgroup-${group.startIndex}`}
-                                        messageId={message.id}
-                                        toolParts={group.toolParts}
-                                        startIndex={group.startIndex}
-                                        isStreaming={isStreaming}
-                                        pendingApprovalByToolCallId={pendingApprovalByToolCallId}
-                                        optimisticApprovalDecisionByToolCallId={optimisticApprovalDecisionByToolCallId}
-                                        isLastGroup={isLastGroup}
-                                        messageRole={message.message.role}
-                                        subagentMessages={subagentMessages}
-                                        onResumeInterruptedTask={onResumeInterruptedTask}
-                                    />
-                                );
-                            }
-
-                            // At this point, group must be 'single' type (reasoning-with-images and tool-group returned above)
-                            if (group.type !== 'single') return null;
-                            const { part, index: i } = group;
-
-                            if (isToolUIPart(part) || isDynamicToolPart(part)) {
-                                // Show streaming cursor after the last tool call if it's the last group
-                                const showCursor = isStreaming && isLastGroup && message.message.role === 'assistant';
-
-                                // Check if this is a Task tool
-                                const rawToolName = extractRawToolName(part);
-                                if (rawToolName === 'Task') {
-                                    const toolOutput = 'output' in part ? part.output : undefined;
-                                    const taskId = getTaskToolTaskId(toolOutput);
-                                    const taskSubagentMessages = collectTaskSubagentMessages(subagentMessages, {
-                                        taskId,
-                                        parentToolCallId: part.toolCallId,
-                                    });
+                                if (group.type === 'reasoning-with-images') {
+                                    const { reasoningPart, imageParts, startIndex } = group;
+                                    const hasImages = imageParts.length > 0;
+                                    // Only show tools/memories indicator on the first reasoning block
+                                    // that is the first meaningful part of the ORIGINAL message
+                                    // (skip step-start parts when checking)
+                                    const originalFirstMeaningfulPart = message.message.parts?.find(p => isRecord(p) && p.type !== 'step-start');
+                                    const isOriginalFirstPartReasoning = isReasoningPart(originalFirstMeaningfulPart);
+                                    const firstReasoningGroupIndex = groupedParts!.findIndex(g => g.type === 'reasoning-with-images');
+                                    const isFirstReasoningGroup = groupIndex === firstReasoningGroupIndex;
+                                    const showToolsMemories = isFirstReasoningGroup && isOriginalFirstPartReasoning;
+                                    const reasoningIsStreaming = reasoningPart.state === 'streaming' && isStreaming;
+                                    // Show streaming cursor after completed reasoning when it's the last group
+                                    const showCursorAfterReasoning =
+                                        isStreaming && isLastGroup && !reasoningIsStreaming && message.message.role === 'assistant';
 
                                     return (
-                                        <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                            <TaskToolBlock
-                                                part={part as ToolUIPart}
-                                                subagentMessages={taskSubagentMessages}
-                                                onResumeTask={onResumeInterruptedTask}
-                                            />
-                                        </div>
-                                    );
-                                }
-
-                                if (rawToolName === 'TaskOutput') {
-                                    const taskInput = 'input' in part ? part.input : undefined;
-                                    const taskId =
-                                        taskInput && typeof taskInput === 'object' && 'task_id' in taskInput
-                                            ? (taskInput as { task_id?: string }).task_id
-                                            : undefined;
-                                    const latestSubagentMessage = getLatestTaskSubagentMessage(subagentMessages, { taskId });
-
-                                    return (
-                                        <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                            <TaskOutputToolBlock
-                                                part={part as ToolUIPart}
-                                                subagentMessages={latestSubagentMessage ? [latestSubagentMessage] : undefined}
-                                            />
-                                        </div>
-                                    );
-                                }
-
-                                // Check if this is an AttemptCompletion tool
-                                if (rawToolName === 'AttemptCompletion') {
-                                    return (
-                                        <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                            <AttemptCompletionBlock part={part} />
-                                        </div>
-                                    );
-                                }
-
-                                // Check if this is a registered Generative UI component
-                                if (isGenerativeUITool(rawToolName)) {
-                                    return (
-                                        <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                            <GenerativeUIBlock part={part} toolName={rawToolName} />
-                                        </div>
-                                    );
-                                }
-
-                                return (
-                                    <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                        <ToolCallBlock
-                                            part={part}
-                                            approval={
-                                                pendingApprovalByToolCallId.get(part.toolCallId) ??
-                                                pendingApprovalByToolCallId.get(canonicalizeToolCallId(part.toolCallId))
-                                            }
-                                            optimisticApprovalDecision={
-                                                optimisticApprovalDecisionByToolCallId.get(part.toolCallId) ??
-                                                optimisticApprovalDecisionByToolCallId.get(canonicalizeToolCallId(part.toolCallId))
-                                            }
-                                        />
-                                    </div>
-                                );
-                            }
-
-                            switch (part.type) {
-                                case 'text': {
-                                    // Show streaming cursor only if this text part is the LAST group
-                                    const showCursor = isStreaming && isLastGroup;
-                                    return (
-                                        <MemoizedTextPart
-                                            key={`${message.id}-${i}`}
-                                            messageId={message.id}
-                                            partIndex={i}
-                                            text={part.text}
-                                            isUser={message.message.role === 'user'}
-                                            isStreaming={showCursor}
-                                            artifacts={artifacts}
-                                            searchResults={allSearchResults}
-                                            slashSelectedSkills={message.message.role === 'user' ? message.metadata?.slashSelectedSkills : undefined}
-                                        />
-                                    );
-                                }
-                                case 'file':
-                                    if (part.mediaType.includes('image')) {
-                                        const filePart = part as FileUIPart;
-                                        return (
-                                            <MemoizedImageFilePart
-                                                key={`${message.id}-${i}`}
-                                                messageId={message.id}
-                                                partIndex={i}
-                                                url={part.url}
-                                                filename={filePart.filename}
-                                                onImageClick={openImageInLightbox}
-                                                onContextMenu={handleImageContextMenu}
-                                            />
-                                        );
-                                    } else if (part.mediaType.startsWith('text/') || (part.mediaType === 'application/json' && part.url.startsWith('data:'))) {
-                                        // For text files, show content preview
-                                        let content = '';
-                                        try {
-                                            const dataUrlParts = part.url.split(',');
-                                            if (dataUrlParts.length === 2) {
-                                                const mimeInfo = dataUrlParts[0];
-                                                const data = dataUrlParts[1];
-
-                                                if (mimeInfo.includes('base64')) {
-                                                    // Decode base64 content
-                                                    content = atob(data);
-                                                } else {
-                                                    // Plain text content (URL encoded)
-                                                    content = decodeURIComponent(data);
-                                                }
-                                            }
-                                        } catch (error) {
-                                            console.error('Failed to decode text file content:', error);
-                                            content = 'Error reading file content';
-                                        }
-
-                                        const fileName = (part as FileUIPart).filename || 'text file';
-                                        return (
-                                            <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30">
-                                                <div className="flex items-center gap-2 mb-2">
-                                                    <FileTextIcon className="w-4 h-4" />
-                                                    <span className="text-sm font-medium">{fileName}</span>
-                                                </div>
-                                                <pre className="text-xs bg-background/50 p-2 rounded max-h-32 overflow-y-auto whitespace-pre-wrap">
-                                                    {content.length > 500 ? `${content.slice(0, 500)}...` : content}
-                                                </pre>
-                                            </div>
-                                        );
-                                    } else {
-                                        // For other files, show file card with download option
-                                        const fileName = (part as FileUIPart).filename || 'Unknown file';
-
-                                        return (
-                                            <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30 max-w-sm">
-                                                <div className="flex items-center gap-3">
-                                                    <div className="p-2 bg-background/50 rounded">
-                                                        <FileIcon className="w-5 h-5" />
-                                                    </div>
-                                                    <div className="flex-1 min-w-0">
-                                                        <div className="text-sm font-medium truncate">{fileName}</div>
-                                                    </div>
-                                                    {part.url.startsWith('data:') && (
-                                                        <Button
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            className="p-1 h-auto"
-                                                            onClick={() => {
-                                                                const link = document.createElement('a');
-                                                                link.href = part.url;
-                                                                link.download = fileName;
-                                                                link.click();
-                                                            }}
-                                                            title="Download file"
-                                                        >
-                                                            <DownloadIcon className="w-4 h-4" />
-                                                        </Button>
+                                        <div key={`${message.id}-${startIndex}`} className={showCursorAfterReasoning ? 'with-streaming-cursor' : undefined}>
+                                            <Reasoning
+                                                isStreaming={reasoningIsStreaming}
+                                                duration={message.metadata.reasoningDuration}
+                                                autoSelectedTools={showToolsMemories ? autoSelectedTools : undefined}
+                                                autoSelectedSkills={showToolsMemories ? autoSelectedSkills : undefined}
+                                                memories={showToolsMemories ? displayMemories : undefined}
+                                            >
+                                                <ReasoningTrigger />
+                                                <ReasoningContent className="border-l-2 border-gray-300 pl-4" rawContent={hasImages}>
+                                                    {hasImages ? (
+                                                        <>
+                                                            <Response className="grid gap-2">{reasoningPart.text}</Response>
+                                                            {imageParts.map((imgPart, imgIdx) => (
+                                                                <OptimizedImage
+                                                                    key={`${message.id}-${startIndex}-img-${imgIdx}`}
+                                                                    src={imgPart.url}
+                                                                    alt="Thinking image"
+                                                                    className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
+                                                                    onClick={() => openImageInLightbox(imgPart.url, imgPart.filename)}
+                                                                    onContextMenu={event => handleImageContextMenu(event, imgPart.url, imgPart.filename)}
+                                                                />
+                                                            ))}
+                                                        </>
+                                                    ) : (
+                                                        reasoningPart.text
                                                     )}
-                                                </div>
+                                                </ReasoningContent>
+                                            </Reasoning>
+                                        </div>
+                                    );
+                                }
+
+                                // Handle tool-group (collapsed batch of consecutive tool calls)
+                                if (group.type === 'tool-group') {
+                                    return (
+                                        <CollapsedToolGroup
+                                            key={`${message.id}-toolgroup-${group.startIndex}`}
+                                            messageId={message.id}
+                                            toolParts={group.toolParts}
+                                            startIndex={group.startIndex}
+                                            isStreaming={isStreaming}
+                                            pendingApprovalByToolCallId={pendingApprovalByToolCallId}
+                                            optimisticApprovalDecisionByToolCallId={optimisticApprovalDecisionByToolCallId}
+                                            isLastGroup={isLastGroup}
+                                            messageRole={message.message.role}
+                                            subagentMessages={subagentMessages}
+                                            onResumeInterruptedTask={onResumeInterruptedTask}
+                                        />
+                                    );
+                                }
+
+                                // At this point, group must be 'single' type (reasoning-with-images and tool-group returned above)
+                                if (group.type !== 'single') return null;
+                                const { part, index: i } = group;
+
+                                if (isToolUIPart(part) || isDynamicToolPart(part)) {
+                                    // Show streaming cursor after the last tool call if it's the last group
+                                    const showCursor = isStreaming && isLastGroup && message.message.role === 'assistant';
+
+                                    // Check if this is a Task tool
+                                    const rawToolName = extractRawToolName(part);
+                                    if (rawToolName === 'Task') {
+                                        const toolOutput = 'output' in part ? part.output : undefined;
+                                        const taskId = getTaskToolTaskId(toolOutput);
+                                        const taskSubagentMessages = collectTaskSubagentMessages(subagentMessages, {
+                                            taskId,
+                                            parentToolCallId: part.toolCallId,
+                                        });
+
+                                        return (
+                                            <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                                                <TaskToolBlock
+                                                    part={part as ToolUIPart}
+                                                    subagentMessages={taskSubagentMessages}
+                                                    onResumeTask={onResumeInterruptedTask}
+                                                />
                                             </div>
                                         );
                                     }
-                                default:
-                                    return null;
-                            }
-                        })}
+
+                                    if (rawToolName === 'TaskOutput') {
+                                        const taskInput = 'input' in part ? part.input : undefined;
+                                        const taskId =
+                                            taskInput && typeof taskInput === 'object' && 'task_id' in taskInput
+                                                ? (taskInput as { task_id?: string }).task_id
+                                                : undefined;
+                                        const latestSubagentMessage = getLatestTaskSubagentMessage(subagentMessages, { taskId });
+
+                                        return (
+                                            <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                                                <TaskOutputToolBlock
+                                                    part={part as ToolUIPart}
+                                                    subagentMessages={latestSubagentMessage ? [latestSubagentMessage] : undefined}
+                                                />
+                                            </div>
+                                        );
+                                    }
+
+                                    // Check if this is an AttemptCompletion tool
+                                    if (rawToolName === 'AttemptCompletion') {
+                                        return (
+                                            <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                                                <AttemptCompletionBlock part={part} />
+                                            </div>
+                                        );
+                                    }
+
+                                    // Check if this is a registered Generative UI component
+                                    if (isGenerativeUITool(rawToolName)) {
+                                        return (
+                                            <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                                                <GenerativeUIBlock part={part} toolName={rawToolName} />
+                                            </div>
+                                        );
+                                    }
+
+                                    return (
+                                        <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                                            <ToolCallBlock
+                                                part={part}
+                                                approval={
+                                                    pendingApprovalByToolCallId.get(part.toolCallId) ??
+                                                    pendingApprovalByToolCallId.get(canonicalizeToolCallId(part.toolCallId))
+                                                }
+                                                optimisticApprovalDecision={
+                                                    optimisticApprovalDecisionByToolCallId.get(part.toolCallId) ??
+                                                    optimisticApprovalDecisionByToolCallId.get(canonicalizeToolCallId(part.toolCallId))
+                                                }
+                                            />
+                                        </div>
+                                    );
+                                }
+
+                                switch (part.type) {
+                                    case 'text': {
+                                        // Show streaming cursor only if this text part is the LAST group
+                                        const showCursor = isStreaming && isLastGroup;
+                                        return (
+                                            <MemoizedTextPart
+                                                key={`${message.id}-${i}`}
+                                                messageId={message.id}
+                                                partIndex={i}
+                                                text={part.text}
+                                                isUser={message.message.role === 'user'}
+                                                isStreaming={showCursor}
+                                                artifacts={artifacts}
+                                                searchResults={allSearchResults}
+                                                slashSelectedSkills={message.message.role === 'user' ? message.metadata?.slashSelectedSkills : undefined}
+                                            />
+                                        );
+                                    }
+                                    case 'file':
+                                        if (part.mediaType.includes('image')) {
+                                            const filePart = part as FileUIPart;
+                                            return (
+                                                <MemoizedImageFilePart
+                                                    key={`${message.id}-${i}`}
+                                                    messageId={message.id}
+                                                    partIndex={i}
+                                                    url={part.url}
+                                                    filename={filePart.filename}
+                                                    onImageClick={openImageInLightbox}
+                                                    onContextMenu={handleImageContextMenu}
+                                                />
+                                            );
+                                        } else if (
+                                            part.mediaType.startsWith('text/') ||
+                                            (part.mediaType === 'application/json' && part.url.startsWith('data:'))
+                                        ) {
+                                            // For text files, show content preview
+                                            let content = '';
+                                            try {
+                                                const dataUrlParts = part.url.split(',');
+                                                if (dataUrlParts.length === 2) {
+                                                    const mimeInfo = dataUrlParts[0];
+                                                    const data = dataUrlParts[1];
+
+                                                    if (mimeInfo.includes('base64')) {
+                                                        // Decode base64 content
+                                                        content = atob(data);
+                                                    } else {
+                                                        // Plain text content (URL encoded)
+                                                        content = decodeURIComponent(data);
+                                                    }
+                                                }
+                                            } catch (error) {
+                                                console.error('Failed to decode text file content:', error);
+                                                content = 'Error reading file content';
+                                            }
+
+                                            const fileName = (part as FileUIPart).filename || 'text file';
+                                            return (
+                                                <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30">
+                                                    <div className="flex items-center gap-2 mb-2">
+                                                        <FileTextIcon className="w-4 h-4" />
+                                                        <span className="text-sm font-medium">{fileName}</span>
+                                                    </div>
+                                                    <pre className="text-xs bg-background/50 p-2 rounded max-h-32 overflow-y-auto whitespace-pre-wrap">
+                                                        {content.length > 500 ? `${content.slice(0, 500)}...` : content}
+                                                    </pre>
+                                                </div>
+                                            );
+                                        } else {
+                                            // For other files, show file card with download option
+                                            const fileName = (part as FileUIPart).filename || 'Unknown file';
+
+                                            return (
+                                                <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30 max-w-sm">
+                                                    <div className="flex items-center gap-3">
+                                                        <div className="p-2 bg-background/50 rounded">
+                                                            <FileIcon className="w-5 h-5" />
+                                                        </div>
+                                                        <div className="flex-1 min-w-0">
+                                                            <div className="text-sm font-medium truncate">{fileName}</div>
+                                                        </div>
+                                                        {part.url.startsWith('data:') && (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                className="p-1 h-auto"
+                                                                onClick={() => {
+                                                                    const link = document.createElement('a');
+                                                                    link.href = part.url;
+                                                                    link.download = fileName;
+                                                                    link.click();
+                                                                }}
+                                                                title="Download file"
+                                                            >
+                                                                <DownloadIcon className="w-4 h-4" />
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            );
+                                        }
+                                    default:
+                                        return null;
+                                }
+                            })}
+                        </div>
+                    )}
                     {/* Fallback streaming cursor when assistant message has no rendered content yet */}
                     {isStreaming && (!groupedParts || groupedParts.length === 0) && <div className="with-streaming-cursor" />}
                     {/* Summary of all WebSearch sources at the bottom of assistant messages */}
