@@ -687,7 +687,7 @@ export const VirtualizedMessageList = memo(
                             : message.metadata?.slotId || message.id;
 
                     return (
-                        <div key={stableKey} data-message-id={message.id} className="pb-4">
+                        <div key={stableKey} data-message-id={message.id} className="pb-2">
                             <ChatMessageCard
                                 threadId={threadId}
                                 threadModel={threadModel}
@@ -791,7 +791,7 @@ export const VirtualizedMessageList = memo(
                         )}
                         {/* Footer content rendered as part of the virtualized list */}
                         {footerContent && (
-                            <div key="__footer__" className="pb-4">
+                            <div key="__footer__" className="pb-2">
                                 {footerContent}
                             </div>
                         )}

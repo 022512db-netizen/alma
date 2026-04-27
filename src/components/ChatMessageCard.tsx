@@ -743,7 +743,7 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
     }
 
     return (
-        <div className="min-w-[300px] max-w-xl space-y-4">
+        <div className="min-w-[300px] max-w-xl space-y-2">
             {showHeader && (
                 <button
                     type="button"
@@ -896,7 +896,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
     );
 
     return (
-        <div className="space-y-4 min-w-[300px] max-w-xl">
+        <div className="space-y-2 min-w-[300px] max-w-xl">
             <ToolCollapsible defaultOpen={shouldAutoExpand}>
                 <ToolHeader
                     type={toolName}
@@ -1764,7 +1764,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                         </div>
                     )}
                     {groupedParts && (
-                        <div className="space-y-4">
+                        <div className="space-y-2">
                             {groupedParts.map((group, groupIndex) => {
                                 // Check if this is the last group in the rendered parts
                                 const isLastGroup = groupIndex === groupedParts.length - 1;
