@@ -220,5 +220,5 @@ const getIcon = (filename: string): IconComponent => {
 
 export const FileTypeIcon = memo(function FileTypeIcon({ filename, className }: FileTypeIconProps) {
     const Icon = getIcon(filename);
-    return <Icon className={cn('size-4 text-muted-foreground', className)} />;
+    return <Icon className={cn('size-4 shrink-0 text-muted-foreground', className)} />;
 });

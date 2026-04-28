@@ -102,10 +102,10 @@ const FileTreeItem = memo(function FileTreeItem({
     // Get file icon based on extension
     const getFileIcon = () => {
         if (isDirectory) {
-            return isExpanded ? <FolderOpen className="size-4 text-muted-foreground" /> : <Folder className="size-4 text-muted-foreground" />;
+            return isExpanded ? <FolderOpen className="size-4 shrink-0 text-muted-foreground" /> : <Folder className="size-4 shrink-0 text-muted-foreground" />;
         }
         if (isStreaming) {
-            return <Loader2 className="size-4 text-primary animate-spin" />;
+            return <Loader2 className="size-4 shrink-0 text-primary animate-spin" />;
         }
         return <FileTypeIcon filename={node.name} />;
     };
@@ -271,20 +271,20 @@ const FileTreeItem = memo(function FileTreeItem({
                         onClick={handleClick}
                     >
                         {isDirectory && (
-                            <span className="w-4 h-4 flex items-center justify-center">
+                            <span className="w-4 h-4 shrink-0 flex items-center justify-center">
                                 {isExpanded ? (
-                                    <ChevronDown className="size-3 text-muted-foreground" />
+                                    <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
                                 ) : (
-                                    <ChevronRight className="size-3 text-muted-foreground" />
+                                    <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
                                 )}
                             </span>
                         )}
-                        {!isDirectory && <span className="w-4" />}
+                        {!isDirectory && <span className="w-4 shrink-0" />}
                         {getFileIcon()}
-                        <span className="text-sm truncate" title={node.name}>
+                        <span className="text-sm truncate min-w-0 flex-1" title={node.name}>
                             {node.name}
                         </span>
-                        {isStreaming && <span className="text-[10px] text-primary/70 ml-1">writing...</span>}
+                        {isStreaming && <span className="text-[10px] shrink-0 text-primary/70 ml-1">writing...</span>}
                     </div>
                 </ContextMenuTrigger>
                 <ContextMenuContent>

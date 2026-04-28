@@ -4,6 +4,7 @@ import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, File
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { chatApiClient } from '@/services/chatApiClient';
@@ -38,7 +39,9 @@ const EXPLORER_DEFAULT_WIDTH = 200;
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, selectedFilePath, previewServer, threadId } =
         useArtifactWorkspaceContext();
+    const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
+    const artifactPanelOccupiedWidth = artifactPanelOpen && artifacts.length > 0 ? artifactPanelWidth : 0;
 
     // Fetch git status to show badge on Commit tab
     const { data: gitStatus } = useSWR<GitStatus>(workspaceId ? ['git-status-badge', workspaceId] : null, () => workspaceApiClient.getGitStatus(workspaceId!), {
@@ -76,6 +79,16 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // Track mounted state for animation
     const [isContentVisible, setIsContentVisible] = useState(isOpen);
 
+    // Track window width reactively so we can clamp the sidebar's rendered width
+    // (a saved/persisted width may exceed the current window, which would push the
+    // header's close button past the right edge of the visible area).
+    const [windowWidth, setWindowWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 0));
+    useEffect(() => {
+        const handleResize = () => setWindowWidth(window.innerWidth);
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
+
     // Handle content visibility with delay for smooth animation
     useEffect(() => {
         if (isOpen) {
@@ -109,7 +122,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         // Calculate available width considering left sidebar
         // +10 accounts for the marginLeft spacing in Layout.tsx
         const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth + 10;
-        const availableWidth = window.innerWidth - leftSidebarSpace;
+        const availableWidth = Math.max(0, window.innerWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
 
         // Track if we started at full width (to allow shrinking past threshold)
         const startedAtMax = width >= availableWidth - 10; // 10px tolerance
@@ -117,8 +130,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         let isSnapping = false;
 
         const handleMouseMove = (e: MouseEvent) => {
-            // Allow resizing to any width, only enforce minimum, but cap at available width
-            let newWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(availableWidth, window.innerWidth - e.clientX));
+            // Allow resizing to any width, cap at the space left by the left sidebar
+            // and the legacy artifact panel. If the viewport is too narrow, allow the
+            // rendered width below the usual min so controls remain reachable.
+            const minimumWidth = Math.min(ARTIFACT_PANEL_DEFAULTS.minWidth, availableWidth);
+            let newWidth = Math.max(minimumWidth, Math.min(availableWidth, window.innerWidth - e.clientX));
 
             // Auto-maximize when sidebar takes 4/5 of available width, snap to full available width
             // Only snap when expanding, not when shrinking from max width
@@ -172,7 +188,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 cancelAnimationFrame(rafRef.current);
             }
         };
-    }, [isResizing, setIsResizing, setWidth, width, sidebarCollapsed, mainSidebarWidth]);
+    }, [isResizing, setIsResizing, setWidth, width, sidebarCollapsed, mainSidebarWidth, artifactPanelOccupiedWidth]);
 
     // Handle explorer panel resize
     const handleExplorerResizeStart = useCallback(
@@ -218,6 +234,15 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     if (!workspaceId) {
         return null;
     }
+
+    // Clamp the rendered width to the available area so the close button at the
+    // header's right edge can never be pushed off-screen by a stale/persisted width.
+    // The legacy artifact panel is a sibling in the same right-panel flex row, so
+    // subtract it too; otherwise the two panels can still overflow together.
+    const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth + 10;
+    const availableWidth = Math.max(0, windowWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
+    const effectiveWidth = Math.min(width, availableWidth);
+    const effectiveMinWidth = Math.min(ARTIFACT_PANEL_DEFAULTS.minWidth, effectiveWidth);
 
     return (
         <>
@@ -283,8 +308,8 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     isResizing && 'select-none'
                 )}
                 style={{
-                    width: isOpen ? width : 0,
-                    minWidth: isOpen ? ARTIFACT_PANEL_DEFAULTS.minWidth : 0,
+                    width: isOpen ? effectiveWidth : 0,
+                    minWidth: isOpen ? effectiveMinWidth : 0,
                     opacity: isOpen ? 1 : 0,
                     transitionDuration: isResizing ? '0ms' : `${ANIMATION_DURATION}ms`,
                 }}
@@ -318,7 +343,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     // Add left padding when sidebar extends into toolbar area (only when left sidebar is collapsed)
                                     // When left sidebar is expanded, toolbar buttons move right with it
                                     // Toolbar area: traffic lights (~74px) + 3 buttons (~90px) = ~164px, add some margin = 175px
-                                    paddingLeft: sidebarCollapsed ? Math.max(12, 175 - (window.innerWidth - width)) : 12,
+                                    paddingLeft: sidebarCollapsed ? Math.max(12, 175 - (windowWidth - effectiveWidth)) : 12,
                                     WebkitAppRegion: 'drag',
                                 } as React.CSSProperties
                             }

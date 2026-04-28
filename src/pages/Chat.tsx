@@ -373,6 +373,12 @@ export function Chat({
     // Initialize as false so content is hidden until scroll completes
     const [threadContentReady, setThreadContentReady] = useState(false);
 
+    // Stable callback for VirtualizedMessageList — its useLayoutEffect treats this as a
+    // dependency, so an inline arrow re-fires the effect on every Chat render.
+    const handleInitialScrollComplete = useCallback(() => {
+        setThreadContentReady(true);
+    }, []);
+
     // Track whether initial scroll has been done for the current thread
     const hasScrolledRef = useRef(false);
 
@@ -2347,7 +2353,7 @@ export function Chat({
                     onScroll={handleVirtualizedScroll}
                     onVisibleMessageChange={handleVisibleMessageChange}
                     scrollKey={threadId}
-                    onInitialScrollComplete={() => setThreadContentReady(true)}
+                    onInitialScrollComplete={handleInitialScrollComplete}
                     footerContent={
                         <>
                             {/* Standalone approval cards for pending approvals without matching tool parts */}

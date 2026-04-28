@@ -176,115 +176,110 @@ export const VirtualizedMessageList = memo(
             // a decrease in offset while scrollSize didn't shrink = user intent to scroll up.
             const prevOffsetRef = useRef(0);
             const prevScrollSizeRef = useRef(0);
+            const initialScrollRafRef = useRef<number | null>(null);
+            const initialScrollRunRef = useRef(0);
 
             // Keep ref in sync with state
             useEffect(() => {
                 isAtBottomRef.current = isAtBottom;
             }, [isAtBottom]);
 
+            const clearInitialScrollWork = useCallback(() => {
+                if (initialScrollRafRef.current !== null) {
+                    cancelAnimationFrame(initialScrollRafRef.current);
+                    initialScrollRafRef.current = null;
+                }
+            }, []);
+
             // Handle initial scroll to bottom when thread loads
             // Note: We check scrollKey change inside the effect to ensure proper timing
             useLayoutEffect(() => {
+                clearInitialScrollWork();
+                const runId = ++initialScrollRunRef.current;
+
                 // Reset hasInitialScrolledRef when scrollKey changes
                 if (scrollKey !== lastScrollKeyRef.current) {
                     lastScrollKeyRef.current = scrollKey;
                     hasInitialScrolledRef.current = false;
+                    isAtBottomRef.current = true;
+                    setIsAtBottom(true);
+                    prevOffsetRef.current = 0;
+                    prevScrollSizeRef.current = 0;
                 }
 
                 if (hasInitialScrolledRef.current || messages.length === 0) {
                     return;
                 }
 
-                // Use multiple attempts to ensure VList is ready
                 let attempts = 0;
-                const maxAttempts = 30;
-                let lastScrollSize = 0;
-                let stableCount = 0;
+                const maxAttempts = 8;
+
+                const schedule = (fn: () => void) => {
+                    initialScrollRafRef.current = requestAnimationFrame(fn);
+                };
+
+                const isCurrentRun = () => initialScrollRunRef.current === runId;
+
+                const revealOnce = () => {
+                    if (hasInitialScrolledRef.current) return;
+                    hasInitialScrolledRef.current = true;
+                    onInitialScrollComplete?.();
+                };
+
+                const pinToBottom = () => {
+                    const vlist = virtuaRef.current;
+                    if (!vlist) return false;
+                    const scrollSize = vlist.scrollSize;
+                    vlist.scrollTo(scrollSize);
+                    prevOffsetRef.current = scrollSize;
+                    prevScrollSizeRef.current = scrollSize;
+                    return true;
+                };
+
+                const followBottomForSettlingContent = (framesLeft: number, lastSize: number) => {
+                    if (!isCurrentRun() || framesLeft <= 0) return;
+                    schedule(() => {
+                        const vlist = virtuaRef.current;
+                        if (!vlist || !isAtBottomRef.current || isPointerDownRef.current || isWheelScrollingRef.current) return;
+                        const nextSize = vlist.scrollSize;
+                        if (nextSize !== lastSize) {
+                            vlist.scrollTo(nextSize);
+                            prevOffsetRef.current = nextSize;
+                            prevScrollSizeRef.current = nextSize;
+                        }
+                        followBottomForSettlingContent(framesLeft - 1, nextSize);
+                    });
+                };
 
                 const attemptScroll = () => {
+                    if (!isCurrentRun()) return;
                     attempts++;
                     const vlist = virtuaRef.current;
                     const scrollSize = vlist?.scrollSize ?? 0;
                     const viewportSize = vlist?.viewportSize ?? 0;
 
-                    // Check if scrollSize has stabilized (same value for 3 consecutive frames)
-                    if (scrollSize === lastScrollSize && scrollSize > 0) {
-                        stableCount++;
-                    } else {
-                        stableCount = 0;
-                        lastScrollSize = scrollSize;
-                    }
-
-                    // Scroll when either: 1) scrollSize is stable for 3 frames, or 2) we've waited long enough and have some content
-                    const shouldScroll = stableCount >= 3 || (attempts >= 15 && scrollSize > viewportSize);
-
-                    if (vlist && scrollSize > 0 && shouldScroll) {
-                        logScrollEvent(`Initial scroll to bottom (attempts=${attempts}, stableCount=${stableCount}, scrollSize=${scrollSize})`, 'initial', {
+                    if (vlist && (scrollSize > 0 || viewportSize > 0)) {
+                        logScrollEvent(`Initial scroll to bottom (attempts=${attempts}, scrollSize=${scrollSize})`, 'initial', {
                             offset: scrollSize,
                             size: scrollSize,
                             viewport: viewportSize,
                             bottom: 0,
                             atBottom: true,
                         });
-                        vlist.scrollTo(scrollSize);
-                        hasInitialScrolledRef.current = true;
-                        setIsAtBottom(true);
-
-                        // Wait for scroll position to stabilize before showing content
-                        // This prevents users from seeing the scroll animation
-                        let checkAttempts = 0;
-                        const maxCheckAttempts = 20; // Max 1000ms wait for complex content
-                        let lastCheckedScrollSize = scrollSize;
-                        let stableChecks = 0;
-
-                        const waitAndShow = () => {
-                            checkAttempts++;
-                            const currentScrollSize = vlist.scrollSize;
-                            const currentOffset = vlist.scrollOffset;
-                            const expectedOffset = currentScrollSize - vlist.viewportSize;
-                            const isAtBottom = Math.abs(currentOffset - expectedOffset) < 50;
-
-                            // Check if scrollSize has stabilized
-                            if (currentScrollSize === lastCheckedScrollSize) {
-                                stableChecks++;
-                            } else {
-                                // scrollSize changed - scroll to new bottom
-                                vlist.scrollTo(currentScrollSize);
-                                stableChecks = 0;
-                                lastCheckedScrollSize = currentScrollSize;
-                            }
-
-                            // Show content when: stable for 3 checks AND at bottom, OR max attempts reached
-                            if ((stableChecks >= 3 && isAtBottom) || checkAttempts >= maxCheckAttempts) {
-                                // Final correction if needed
-                                if (!isAtBottom) {
-                                    vlist.scrollTo(vlist.scrollSize);
-                                    // Wait for final scroll to take effect
-                                    setTimeout(() => onInitialScrollComplete?.(), 50);
-                                } else {
-                                    onInitialScrollComplete?.();
-                                }
-                            } else {
-                                setTimeout(waitAndShow, 50);
-                            }
-                        };
-
-                        // Start checking after a brief delay for scroll to take effect
-                        setTimeout(waitAndShow, 50);
+                        pinToBottom();
+                        revealOnce();
+                        followBottomForSettlingContent(18, scrollSize);
                     } else if (attempts < maxAttempts) {
-                        requestAnimationFrame(attemptScroll);
+                        schedule(attemptScroll);
                     } else {
-                        // Fallback: try to scroll anyway and mark as complete
-                        if (vlist && scrollSize > 0) {
-                            vlist.scrollTo(scrollSize);
-                        }
-                        hasInitialScrolledRef.current = true;
-                        onInitialScrollComplete?.();
+                        pinToBottom();
+                        revealOnce();
                     }
                 };
 
-                requestAnimationFrame(attemptScroll);
-            }, [scrollKey, messages.length, onInitialScrollComplete]);
+                schedule(attemptScroll);
+                return clearInitialScrollWork;
+            }, [scrollKey, messages.length, onInitialScrollComplete, clearInitialScrollWork]);
 
             // Build message index map for quick lookup
             useEffect(() => {
@@ -299,7 +294,7 @@ export const VirtualizedMessageList = memo(
             // In LobeHub: typeof lastMessage?.content === 'string' ? lastMessage.content.length : 0
             // In Alma: UIMessage uses parts instead of a top-level content string, so we sum text part lengths.
             const lastMessageContentLength = (() => {
-                const lastMsg = messages.at(-1);
+                const lastMsg = messages.length > 0 ? messages[messages.length - 1] : undefined;
                 if (!lastMsg?.message?.parts) return 0;
                 let len = 0;
                 for (const part of lastMsg.message.parts) {
@@ -376,8 +371,9 @@ export const VirtualizedMessageList = memo(
                     if (wheelScrollTimerRef.current) {
                         clearTimeout(wheelScrollTimerRef.current);
                     }
+                    clearInitialScrollWork();
                 };
-            }, []);
+            }, [clearInitialScrollWork]);
 
             // Expose imperative methods
             useImperativeHandle(
@@ -463,21 +459,30 @@ export const VirtualizedMessageList = memo(
                     // Cases:
                     // 1. At bottom + user deliberately up-scrolled → disengage immediately
                     //    (bypass LEAVE hysteresis so even small flicks release follow).
-                    // 2. Already disengaged + user still actively scrolling (wheel momentum or
-                    //    scrollbar drag) → stay disengaged regardless of direction. Any
-                    //    mid-flick re-engage violates the user's intent.
-                    // 3. Already disengaged + scrolling settled → only re-engage if user has
+                    // 2. Already disengaged + user is scrolling DOWN toward bottom → use the
+                    //    looser ENTER threshold so they can re-engage even if streaming
+                    //    content keeps the absolute bottom moving away from them.
+                    // 3. Already disengaged + user still actively scrolling up / sideways →
+                    //    stay disengaged regardless. Any mid-flick re-engage violates intent.
+                    // 4. Already disengaged + scrolling settled → only re-engage if user has
                     //    actually reached the absolute bottom (within 5px tolerance). The
                     //    usual ENTER threshold (100px) is too forgiving after an explicit
                     //    up-scroll — landing 20px short means they wanted to stop there.
-                    // 4. Already at bottom + scrollSize fluctuation within LEAVE hysteresis
+                    // 5. Already at bottom + scrollSize fluctuation within LEAVE hysteresis
                     //    → keep atBottom true. Normal virtua-height-fluctuation absorption.
+                    const USER_DOWN_SCROLL_TOLERANCE_PX = 10;
+                    const userScrolledDown = offset > prevOffset + USER_DOWN_SCROLL_TOLERANCE_PX || (isPointerDownRef.current && offset > prevOffset);
                     const userActivelyScrolling = isWheelScrollingRef.current || isPointerDownRef.current;
                     const distanceFromBottom = scrollSize - offset - viewportSize;
                     const AT_BOTTOM_STRICT_TOLERANCE_PX = 5;
                     let nearBottom: boolean;
                     if (userScrolledUp && isAtBottomRef.current) {
                         nearBottom = false;
+                    } else if (!isAtBottomRef.current && userScrolledDown) {
+                        // User is intentionally chasing the bottom during streaming.
+                        // Use the standard ENTER threshold so they can catch up even when
+                        // content growth nudges the true bottom further down each frame.
+                        nearBottom = distanceFromBottom <= AT_BOTTOM_ENTER_THRESHOLD;
                     } else if (!isAtBottomRef.current && userActivelyScrolling) {
                         nearBottom = false;
                     } else if (!isAtBottomRef.current) {
@@ -686,6 +691,13 @@ export const VirtualizedMessageList = memo(
                             ? `user-d${message.metadata.depth}`
                             : message.metadata?.slotId || message.id;
 
+                    // Only the last assistant card actually cares about isLoading
+                    // (it gates the streaming cursor + smooth-stream behavior). Forwarding
+                    // the global value to every card means every card re-renders when
+                    // generation completes — that's the beach-ball at end-of-turn. Pass
+                    // false to the rest so memo() short-circuits them.
+                    const messageIsLoading = isLastAssistant ? isLoading : false;
+
                     return (
                         <div key={stableKey} data-message-id={message.id} className="pb-2">
                             <ChatMessageCard
@@ -695,7 +707,7 @@ export const VirtualizedMessageList = memo(
                                 isLastMessage={isLastMessage}
                                 nextAssistantMessage={nextAssistantMessage}
                                 message={message}
-                                isLoading={isLoading}
+                                isLoading={messageIsLoading}
                                 selectedModel={selectedModel}
                                 selectedTools={selectedTools}
                                 selectedMCPServers={selectedMCPServers}

@@ -24,16 +24,15 @@ const fetchThread = async (id: string): Promise<ChatThreadWithMessages | null> =
     return thread ?? null;
 };
 
+const findLastMessageIndex = (messages: ChatMessage[], predicate: (message: ChatMessage) => boolean): number => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+        if (predicate(messages[i])) return i;
+    }
+    return -1;
+};
+
 interface ChatLayoutProps {
     children: React.ReactNode;
-}
-
-function getStreamingTextSignature(message: ChatMessage | null | undefined): string {
-    if (!message?.message?.parts) return '';
-    return message.message.parts
-        .filter(part => part.type === 'text' || part.type === 'reasoning')
-        .map(part => `${part.type}:${(part as { state?: string }).state || ''}:${(part as { text?: string }).text || ''}`)
-        .join('\n');
 }
 
 export function ChatLayout({ children }: ChatLayoutProps) {
@@ -59,10 +58,33 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
     // Track previous threadId to only cleanup on actual thread changes
     const prevThreadIdRef = useRef<string | undefined>(threadId);
+    const threadIdRef = useRef<string | undefined>(threadId);
+    threadIdRef.current = threadId;
 
-    // Track the current active path to filter streaming events during version switches
-    // This is updated synchronously when thread_updated arrives to avoid race conditions
-    const activePathRef = useRef<string[]>([]);
+    // Track the current active path to filter streaming events during version switches.
+    // Uses a Set for O(1) membership checks; high-frequency delta/streaming events
+    // hit this on every event, so includes() on a long array shows up under load.
+    // The list is kept alongside the set so we can preserve order for fallback lookups.
+    const activePathRef = useRef<{ list: string[]; set: Set<string> }>({ list: [], set: new Set() });
+    const setActivePath = useCallback((ids: string[]) => {
+        activePathRef.current = { list: ids, set: new Set(ids) };
+    }, []);
+
+    const messageIndexByIdRef = useRef<Map<string, number>>(new Map());
+    const rebuildMessageIndex = useCallback((messages: ChatMessage[]) => {
+        const next = new Map<string, number>();
+        messages.forEach((message, index) => {
+            next.set(message.id, index);
+        });
+        messageIndexByIdRef.current = next;
+    }, []);
+    const findMessageIndex = useCallback((messages: ChatMessage[], messageId: string) => {
+        const cached = messageIndexByIdRef.current.get(messageId);
+        if (cached !== undefined && messages[cached]?.id === messageId) {
+            return cached;
+        }
+        return messages.findIndex(message => message.id === messageId);
+    }, []);
 
     // Batch delta updates using requestAnimationFrame to avoid render queue buildup
     // This is especially important for large Write tool content
@@ -204,6 +226,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (prevThreadIdRef.current !== threadId) {
             console.log('[ChatLayout] Thread changed from', prevThreadIdRef.current, 'to', threadId, '- cleaning up workspace');
             cleanupWorkspace();
+            setCurrentThread(prev => (prev?.id === threadId ? prev : null));
+            setActivePath([]);
+            rebuildMessageIndex([]);
 
             // Restore streaming subagents when switching to a new thread
             if (threadId) {
@@ -400,17 +425,36 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // Sync SWR thread data to local state (for real-time updates from WebSocket)
     useEffect(() => {
         if (swrThread) {
-            deltaAccumulator.hydrateMessages(swrThread.messages);
-            activePathRef.current = swrThread.messages.map(m => m.id);
-            setCurrentThread(applyPendingDeletions(swrThread));
+            // useSWR keepPreviousData can briefly expose the previous thread under
+            // the new route key. Applying it here makes Chat render an empty/mismatched
+            // thread and delays the real switch.
+            if (swrThread.id !== threadId) {
+                return;
+            }
+
+            if (swrThread.isGenerating) {
+                const streamingIndex = findLastMessageIndex(swrThread.messages, message => message.message.role === 'assistant');
+                if (streamingIndex !== -1) {
+                    deltaAccumulator.hydrateMessage(swrThread.messages[streamingIndex]);
+                }
+            }
+            setActivePath(swrThread.messages.map(m => m.id));
+            const nextThread = applyPendingDeletions(swrThread);
+            rebuildMessageIndex(nextThread?.messages ?? []);
+            setCurrentThread(nextThread);
             if (swrThread.model) {
                 setSelectedModel(swrThread.model);
             }
         } else if (swrThread === null) {
-            activePathRef.current = [];
+            setActivePath([]);
+            rebuildMessageIndex([]);
             setCurrentThread(null);
         }
-    }, [swrThread, applyPendingDeletions]);
+    }, [swrThread, threadId, applyPendingDeletions, setActivePath, rebuildMessageIndex]);
+
+    useEffect(() => {
+        rebuildMessageIndex(currentThread?.messages ?? []);
+    }, [currentThread?.messages, rebuildMessageIndex]);
 
     // Load persisted subagent messages when thread is loaded
     useEffect(() => {
@@ -487,7 +531,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 if (data.mode === 'files-and-messages' && data.deletedMessageIds?.length > 0) {
                     const deletedSet = new Set(data.deletedMessageIds);
                     // Update activePathRef
-                    activePathRef.current = activePathRef.current.filter(id => !deletedSet.has(id));
+                    setActivePath(activePathRef.current.list.filter(id => !deletedSet.has(id)));
                     // Remove messages from UI immediately
                     setCurrentThread(prev => {
                         if (!prev || prev.id !== data.threadId) return prev;
@@ -513,8 +557,8 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 }
 
                 // Immediately add the new message ID to activePathRef so streaming events for it are accepted
-                if (!activePathRef.current.includes(newMessage.id)) {
-                    activePathRef.current = [...activePathRef.current, newMessage.id];
+                if (!activePathRef.current.set.has(newMessage.id)) {
+                    setActivePath([...activePathRef.current.list, newMessage.id]);
                 }
 
                 // Use startTransition so replacing the optimistic message doesn't block the main thread
@@ -536,8 +580,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         // Fallback: if depth doesn't match (can happen due to activePath vs messages.length mismatch),
                         // find the last optimistic message with the same role
                         if (optimisticIndex === -1) {
-                            optimisticIndex = prevThread.messages.findLastIndex(
-                                m => m.id.startsWith('optimistic-') && m.message.role === newMessage.message.role
+                            optimisticIndex = findLastMessageIndex(
+                                prevThread.messages,
+                                message => message.id.startsWith('optimistic-') && message.message.role === newMessage.message.role
                             );
                         }
 
@@ -600,13 +645,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // This happens synchronously before the async getThread call
                 const eventActivePath = threadData.metadata?.activePath;
                 if (Array.isArray(eventActivePath)) {
-                    activePathRef.current = eventActivePath;
+                    setActivePath(eventActivePath);
                 }
 
                 chatThreadManager.getThread(threadId).then(thread => {
-                    if (!thread) return;
+                    if (!thread || threadIdRef.current !== thread.id) return;
                     // Update activePathRef with the fetched thread's message IDs
-                    activePathRef.current = thread.messages.map(m => m.id);
+                    setActivePath(thread.messages.map(m => m.id));
                     setCurrentThread(prevThread => {
                         if (!prevThread) return applyPendingDeletions(thread);
                         // Build id -> slotId map for existing messages
@@ -652,7 +697,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 }
 
                 // Check if the message is in the current active path
-                if (activePathRef.current.length > 0 && !activePathRef.current.includes(deltaPayload.messageId)) {
+                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(deltaPayload.messageId)) {
                     return;
                 }
 
@@ -673,27 +718,30 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         // Clear pending updates before applying
                         pendingDeltaUpdatesRef.current = new Map();
 
-                        setCurrentThread(prevThread => {
-                            if (!prevThread) return prevThread;
+                        startTransition(() => {
+                            setCurrentThread(prevThread => {
+                                if (!prevThread) return prevThread;
 
-                            const updatedMessages = [...prevThread.messages];
-                            let hasChanges = false;
+                                const updatedMessages = [...prevThread.messages];
+                                let hasChanges = false;
 
-                            for (const [msgId, updatedMsg] of updates) {
-                                const idx = updatedMessages.findIndex(m => m.id === msgId);
-                                if (idx !== -1) {
-                                    updatedMessages[idx] = updatedMsg;
-                                    hasChanges = true;
-                                } else {
-                                    // Message not in array yet (race condition with message_added)
-                                    // Add it now to avoid losing delta updates
-                                    updatedMessages.push(updatedMsg);
-                                    hasChanges = true;
+                                for (const [msgId, updatedMsg] of updates) {
+                                    const idx = findMessageIndex(updatedMessages, msgId);
+                                    if (idx !== -1) {
+                                        if (updatedMessages[idx] === updatedMsg) continue;
+                                        updatedMessages[idx] = updatedMsg;
+                                        hasChanges = true;
+                                    } else {
+                                        // Message not in array yet (race condition with message_added)
+                                        // Add it now to avoid losing delta updates
+                                        updatedMessages.push(updatedMsg);
+                                        hasChanges = true;
+                                    }
                                 }
-                            }
 
-                            if (!hasChanges) return prevThread;
-                            return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
+                                if (!hasChanges) return prevThread;
+                                return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
+                            });
                         });
                     });
                 }
@@ -711,7 +759,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 if (messageData.threadId !== threadId) return;
 
                 // Check if the message is in the current active path
-                if (activePathRef.current.length > 0 && !activePathRef.current.includes(messageData.id)) {
+                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(messageData.id)) {
                     return;
                 }
 
@@ -719,7 +767,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 startTransition(() => {
                     setCurrentThread(prevThread => {
                         if (!prevThread) return prevThread;
-                        const idx = prevThread.messages.findIndex(m => m.id === messageData.id);
+                        const idx = findMessageIndex(prevThread.messages, messageData.id);
                         if (idx === -1) return prevThread;
                         const updatedMessages = [...prevThread.messages];
                         updatedMessages[idx] = messageData;
@@ -739,12 +787,19 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // and only reappear when generation completes.
                 // Only merge metadata + structural changes (new parts, tool states).
                 const isAccumulating = message.type === 'message_updated' && deltaAccumulator.hasMessage(messageData.id);
+                const accMsgBefore = isAccumulating ? deltaAccumulator.getMessage(messageData.id) : null;
+                const previousParts = accMsgBefore?.message.parts ?? [];
+                const previousSnapshotId = accMsgBefore?.metadata?.snapshotId;
+                const previousToolStates = new Map<string, string>();
+                for (const part of previousParts) {
+                    const toolCallId = (part as { toolCallId?: string }).toolCallId;
+                    if (toolCallId) {
+                        previousToolStates.set(toolCallId, (part as { state?: string }).state ?? '');
+                    }
+                }
 
                 if (isAccumulating) {
-                    // Merge metadata into accumulated message without touching text content
-                    deltaAccumulator.syncMessage(messageData);
-                } else {
-                    // Not actively accumulating — safe to do full sync
+                    // Merge metadata into accumulated message without touching text content.
                     deltaAccumulator.syncMessage(messageData);
                 }
 
@@ -755,7 +810,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // This prevents streaming updates from affecting the UI after version switch
                 // The streaming continues in the background and updates the database,
                 // but we only update the UI if the message is in the currently displayed path
-                if (activePathRef.current.length > 0 && !activePathRef.current.includes(messageData.id)) {
+                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(messageData.id)) {
                     return;
                 }
 
@@ -763,38 +818,31 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // (which has preserved text + merged metadata) instead of the stale DB version.
                 // This is the key fix: React state must reflect the accumulated truth,
                 // not the throttled DB snapshot.
-                const messageForState = isAccumulating
-                    ? (deltaAccumulator.getMessage(messageData.id) ?? messageData)
-                    : messageData;
+                const messageForState = isAccumulating ? (deltaAccumulator.getSnapshot(messageData.id) ?? messageData) : messageData;
 
                 // For message_updated after delta streaming, check if there are important updates
                 // that need immediate UI refresh (metadata changes or new parts like tool parts)
                 if (isAccumulating) {
-                    const accMsg = deltaAccumulator.getMessage(messageData.id);
+                    const metadata = messageData.metadata as (typeof messageData.metadata & { _stuckStateFixed?: unknown }) | undefined;
                     // Check for meaningful metadata changes
-                    const hasImportantMetadata =
-                        messageData.metadata?.usage ||
-                        messageData.metadata?.turnEndReason ||
-                        messageData.metadata?._stuckStateFixed ||
-                        messageData.metadata?.snapshotId !== accMsg?.metadata?.snapshotId ||
-                        messageData.metadata?.usedMemories?.length ||
-                        messageData.metadata?.autoSelectedTools?.length ||
-                        messageData.metadata?.autoSelectedSkills?.length ||
-                        messageData.metadata?.createdMemories?.length ||
-                        messageData.metadata?.deletedMemories?.length;
-                    const currentPartsCount = accMsg?.message.parts?.length || 0;
-                    const updatedPartsCount = messageData.message.parts?.length || 0;
-                    const hasPartCountChange = updatedPartsCount !== currentPartsCount;
-                    const accToolStates = new Map<string, string>();
-                    for (const p of accMsg?.message.parts ?? []) {
-                        const tcId = (p as { toolCallId?: string }).toolCallId;
-                        if (tcId) accToolStates.set(tcId, (p as { state?: string }).state ?? '');
-                    }
-                    const hasToolStateChange = messageData.message.parts?.some(part => {
-                        const tcId = (part as { toolCallId?: string }).toolCallId;
-                        if (!tcId) return false;
-                        const prev = accToolStates.get(tcId);
-                        return prev !== undefined && prev !== (part as { state?: string }).state;
+                    const hasImportantMetadata = Boolean(
+                        metadata?.usage ||
+                            metadata?.turnEndReason ||
+                            metadata?._stuckStateFixed ||
+                            (metadata?.snapshotId !== undefined && metadata.snapshotId !== previousSnapshotId) ||
+                            metadata?.usedMemories?.length ||
+                            metadata?.autoSelectedTools?.length ||
+                            metadata?.autoSelectedSkills?.length ||
+                            metadata?.createdMemories?.length ||
+                            metadata?.deletedMemories?.length
+                    );
+                    const updatedParts = messageData.message.parts ?? [];
+                    const hasPartCountChange = updatedParts.length !== previousParts.length;
+                    const hasToolStateChange = updatedParts.some(part => {
+                        const toolCallId = (part as { toolCallId?: string }).toolCallId;
+                        if (!toolCallId) return false;
+                        const previousState = previousToolStates.get(toolCallId);
+                        return previousState !== undefined && previousState !== ((part as { state?: string }).state ?? '');
                     });
                     // Skip update only if there are truly no meaningful changes.
                     if (!hasImportantMetadata && !hasPartCountChange && !hasToolStateChange) {
@@ -808,13 +856,29 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 startTransition(() => {
                     setCurrentThread(prevThread => {
                         if (!prevThread) return prevThread;
-                        const idx = prevThread.messages.findIndex(m => m.id === messageForState.id);
+                        const idx = findMessageIndex(prevThread.messages, messageForState.id);
                         if (idx === -1) return prevThread;
                         const updatedMessages = [...prevThread.messages];
                         updatedMessages[idx] = messageForState;
                         return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
                     });
                 });
+                return;
+            }
+
+            if (message.type === 'generation_completed') {
+                const completedData = message.data as { threadId?: string };
+                if (completedData.threadId === threadId) {
+                    pendingDeltaUpdatesRef.current.clear();
+                    if (rafIdRef.current !== null) {
+                        cancelAnimationFrame(rafIdRef.current);
+                        rafIdRef.current = null;
+                    }
+                }
+                if (completedData.threadId) {
+                    deltaAccumulator.cleanupThread(completedData.threadId);
+                }
+                return;
             }
 
             // Handle subagent streaming events
@@ -832,7 +896,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Additional defense: verify parentMessageId exists in current thread
                 // This prevents showing subagents that don't belong to this thread even if
                 // the backend sent incorrect threadId
-                if (activePathRef.current.length > 0 && !activePathRef.current.includes(payload.context.parentMessageId)) {
+                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(payload.context.parentMessageId)) {
                     console.warn(
                         '[ChatLayout] Ignoring subagent_message_added with invalid parentMessageId:',
                         payload.context.taskId,
@@ -866,7 +930,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 if (payload.context.threadId !== threadId) return;
 
                 // Additional defense: verify parentMessageId exists in current thread
-                if (activePathRef.current.length > 0 && !activePathRef.current.includes(payload.context.parentMessageId)) {
+                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(payload.context.parentMessageId)) {
                     return;
                 }
 
@@ -892,7 +956,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 if (payload.context.threadId !== threadId) return;
 
                 // Additional defense: verify parentMessageId exists in current thread
-                if (activePathRef.current.length > 0 && !activePathRef.current.includes(payload.context.parentMessageId)) {
+                if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(payload.context.parentMessageId)) {
                     return;
                 }
 
@@ -912,7 +976,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId, applyPendingDeletions, markMessageDeleting]);
+    }, [threadId, applyPendingDeletions, markMessageDeleting, setActivePath, findMessageIndex]);
 
     const handleModelChange = useCallback(
         (modelId: string) => {

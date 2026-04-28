@@ -217,7 +217,10 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
         dedupingInterval: 1000,
-        refreshInterval: 2000,
+        // No refreshInterval — the listener below already triggers mutate() on every
+        // event that can change crew state (subagent add/complete, generation
+        // completed/error). Polling every 2s while idle was a steady source of
+        // background renders + DB queries, contributing to "Alma not responding".
     });
 
     useEffect(() => {

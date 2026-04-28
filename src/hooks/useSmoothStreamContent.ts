@@ -48,15 +48,26 @@ const EMA_ALPHA = 0.15;
 const DEFAULT_CPS = 50;
 /** Skip animation for huge appends */
 const LARGE_APPEND = 500;
+const SMOOTHER_DEBUG = false;
+
+const alignSliceEnd = (text: string, end: number): number => {
+    if (end <= 0 || end >= text.length) return end;
+    const prev = text.charCodeAt(end - 1);
+    const next = text.charCodeAt(end);
+    // Avoid briefly rendering half of a surrogate pair.
+    if (prev >= 0xd800 && prev <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+        return end + 1;
+    }
+    return end;
+};
 
 export function useSmoothStreamContent(content: string, streaming: boolean): SmoothStreamResult {
     const [displayed, setDisplayed] = useState(content);
     const displayedRef = useRef(content);
-    const displayedCountRef = useRef([...content].length);
+    const displayedCountRef = useRef(content.length);
 
     const targetRef = useRef(content);
-    const targetCharsRef = useRef([...content]);
-    const targetCountRef = useRef(targetCharsRef.current.length);
+    const targetCountRef = useRef(content.length);
 
     const emaCpsRef = useRef(DEFAULT_CPS);
     const lastInputTsRef = useRef(0);
@@ -125,20 +136,18 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
     const syncImmediate = useCallback(
         (text: string) => {
             stopLoop();
-            const chars = [...text];
             targetRef.current = text;
-            targetCharsRef.current = chars;
-            targetCountRef.current = chars.length;
+            targetCountRef.current = text.length;
             displayedRef.current = text;
-            displayedCountRef.current = chars.length;
+            displayedCountRef.current = text.length;
             setDisplayed(text);
             emaCpsRef.current = DEFAULT_CPS;
             currentCpsRef.current = 0;
             phaseRef.current = 'idle';
             lastInputTsRef.current = performance.now();
-            lastInputCountRef.current = chars.length;
+            lastInputCountRef.current = text.length;
             streamStartTsRef.current = 0;
-            streamStartCountRef.current = chars.length;
+            streamStartCountRef.current = text.length;
             renderStartTsRef.current = 0;
             arrivalLogRef.current = [];
             stallCountRef.current = 0;
@@ -154,8 +163,8 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
                 ...prev,
                 targetText: text,
                 displayedText: text,
-                displayedPoint: chars.length,
-                totalChars: chars.length,
+                displayedPoint: text.length,
+                totalChars: text.length,
                 bufferChars: 0,
                 currentCps: 0,
                 phase: 'idle',
@@ -247,9 +256,11 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
                 } else if (bufferEmptySinceRef.current > 0 && nowStall - bufferEmptySinceRef.current > 100) {
                     // Been empty for >100ms — count once, then stop counting until buffer refills
                     renderStallCountRef.current++;
-                    console.log(
-                        `[Smoother] RENDER_STALL #${renderStallCountRef.current}: empty for ${Math.round(nowStall - bufferEmptySinceRef.current)}ms, total=${total} displayed=${cur}`
-                    );
+                    if (SMOOTHER_DEBUG) {
+                        console.log(
+                            `[Smoother] RENDER_STALL #${renderStallCountRef.current}: empty for ${Math.round(nowStall - bufferEmptySinceRef.current)}ms, total=${total} displayed=${cur}`
+                        );
+                    }
                     bufferEmptySinceRef.current = -1; // sentinel: already counted for this empty period
                 }
                 wasRenderingRef.current = false;
@@ -337,7 +348,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             const cps = clamp(Math.min(safeCps, arrivalCap), MIN_CPS, MAX_CPS);
 
             // Debug: log every 60 frames (~1/sec)
-            if (debugFrameRef.current % 60 === 0) {
+            if (SMOOTHER_DEBUG && debugFrameRef.current % 60 === 0) {
                 console.log(
                     `[Smoother] backlog=${backlog} maxGap=${Math.round(maxGapS * 1000)}ms SAFETY=${SAFETY.toFixed(1)} safeCps=${safeCps.toFixed(1)} arrCps=${arrivalCps.toFixed(1)} effCps=${effectiveCps.toFixed(1)} → cps=${cps.toFixed(1)} stalls=${stallCountRef.current}`
                 );
@@ -358,8 +369,8 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             }
             charAccumRef.current -= chars;
 
-            const nextCount = cur + chars;
-            const segment = targetCharsRef.current.slice(cur, nextCount).join('');
+            const nextCount = alignSliceEnd(targetRef.current, Math.min(cur + chars, total));
+            const segment = targetRef.current.slice(cur, nextCount);
 
             if (segment) {
                 const next = displayedRef.current + segment;
@@ -380,24 +391,29 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         if (content === prev) return;
 
         if (!content.startsWith(prev)) {
-            console.log(`[Smoother] SYNC_IMMEDIATE(not-append): prevLen=${prev.length} newLen=${content.length}`);
+            if (SMOOTHER_DEBUG) {
+                console.log(`[Smoother] SYNC_IMMEDIATE(not-append): prevLen=${prev.length} newLen=${content.length}`);
+            }
             syncImmediate(content);
             return;
         }
 
-        const appended = [...content.slice(prev.length)];
-        if (appended.length > LARGE_APPEND) {
-            console.log(`[Smoother] SYNC_IMMEDIATE(large-append): ${appended.length} chars`);
+        const appendedLength = content.length - prev.length;
+        if (appendedLength > LARGE_APPEND) {
+            if (SMOOTHER_DEBUG) {
+                console.log(`[Smoother] SYNC_IMMEDIATE(large-append): ${appendedLength} chars`);
+            }
             syncImmediate(content);
             return;
         }
 
-        console.log(
-            `[Smoother] APPEND: +${appended.length} chars, newTotal=${targetCountRef.current + appended.length}, displayed=${displayedCountRef.current}, backlog=${targetCountRef.current + appended.length - displayedCountRef.current}`
-        );
+        if (SMOOTHER_DEBUG) {
+            console.log(
+                `[Smoother] APPEND: +${appendedLength} chars, newTotal=${targetCountRef.current + appendedLength}, displayed=${displayedCountRef.current}, backlog=${targetCountRef.current + appendedLength - displayedCountRef.current}`
+            );
+        }
         targetRef.current = content;
-        targetCharsRef.current = [...targetCharsRef.current, ...appended];
-        targetCountRef.current += appended.length;
+        targetCountRef.current = content.length;
 
         const now = performance.now();
 
@@ -409,7 +425,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         }
 
         // Log arrival for sliding-window instantaneous TPS
-        arrivalLogRef.current.push({ t: now, c: appended.length });
+        arrivalLogRef.current.push({ t: now, c: appendedLength });
         // Keep only last 3 seconds
         const cutoff = now - 3000;
         while (arrivalLogRef.current.length > 0 && arrivalLogRef.current[0].t < cutoff) {
@@ -419,7 +435,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         // Record stream start on first append
         if (streamStartTsRef.current === 0) {
             streamStartTsRef.current = now;
-            streamStartCountRef.current = targetCountRef.current - appended.length;
+            streamStartCountRef.current = targetCountRef.current - appendedLength;
         }
 
         // Update EMA (still used as fallback for first few seconds)

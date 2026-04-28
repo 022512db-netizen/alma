@@ -29,7 +29,7 @@ class DeltaAccumulatorClass {
         const earlyDeltas = this.earlyStreamingDeltas.get(message.id);
 
         this.accumulators.set(message.id, {
-            message: structuredClone(message),
+            message: this.cloneMessageForAccumulator(message),
             lastSeq: 0,
             pendingDeltas: [],
             pendingStreamingDeltas: earlyDeltas || new Map(),
@@ -47,11 +47,15 @@ class DeltaAccumulatorClass {
      */
     hydrateMessages(messages: ChatMessage[]): void {
         for (const message of messages) {
-            if (this.accumulators.has(message.id)) {
-                this.syncMessage(message);
-            } else {
-                this.initMessage(message);
-            }
+            this.hydrateMessage(message);
+        }
+    }
+
+    hydrateMessage(message: ChatMessage): void {
+        if (this.accumulators.has(message.id)) {
+            this.syncMessage(message);
+        } else {
+            this.initMessage(message);
         }
     }
 
@@ -119,49 +123,22 @@ class DeltaAccumulatorClass {
             this.processPendingDeltas(acc);
         }
 
-        // Clone parts BEFORE returning to ensure React state doesn't share references with accumulator
-        // This is critical: we modify acc.message in place, so we need to clone parts
-        // and update acc.message.message.parts to point to the new array
+        // Return a single cloned snapshot to React. Subsequent deltas mutate the
+        // accumulator's parts in place (applyDelta), so the returned message MUST NOT
+        // share part object references with the accumulator. Keep nested output values
+        // by reference: tool outputs can be huge and are treated as immutable snapshots.
         if (hasChanges) {
-            // Deep clone parts to ensure nested objects (like tool input) are also cloned
-            const deepClonePart = (part: UIPart): UIPart => {
-                const cloned = { ...part } as Record<string, unknown>;
-                // Deep clone input object for tool parts
-                if ('input' in part && part.input && typeof part.input === 'object') {
-                    cloned.input = { ...part.input };
-                }
-                // Deep clone output object for tool parts
-                if ('output' in part && part.output && typeof part.output === 'object') {
-                    cloned.output = Array.isArray(part.output) ? [...part.output] : { ...part.output };
-                }
-                // Deep clone streamingOutput object for tool parts
-                const partWithStreaming = part as { streamingOutput?: { stdout: string; stderr: string } };
-                if ('streamingOutput' in part && partWithStreaming.streamingOutput && typeof partWithStreaming.streamingOutput === 'object') {
-                    cloned.streamingOutput = { ...partWithStreaming.streamingOutput };
-                }
-                return cloned as UIPart;
-            };
-
-            const clonedParts = (acc.message.message.parts || []).map(deepClonePart);
-            // Update accumulator's parts to the cloned array so next delta doesn't affect returned message
-            acc.message = {
-                ...acc.message,
-                message: {
-                    ...acc.message.message,
-                    parts: clonedParts,
-                },
-            };
-            // Return another clone for React (so React state and accumulator don't share)
+            const reactParts = (acc.message.message.parts || []).map(part => this.clonePartForAccumulator(part));
             return {
                 ...acc.message,
                 message: {
                     ...acc.message.message,
-                    parts: clonedParts.map(deepClonePart),
+                    parts: reactParts,
                 },
             };
         }
 
-        return acc.message;
+        return null;
     }
 
     /**
@@ -181,10 +158,16 @@ class DeltaAccumulatorClass {
             const accPartsCount = (acc.message.message.parts || []).length;
             const syncPartsCount = (message.message.parts || []).length;
 
-            // During active streaming (lastSeq > 0), the accumulated state may be ahead of
-            // the throttled DB snapshot. Preserve accumulated state if it has more text content
-            // or more parts (e.g., tool parts added via deltas but not yet written to DB).
-            if (acc.lastSeq > 0 && (accTextLen > syncTextLen || accPartsCount > syncPartsCount)) {
+            // If we've been accumulating deltas and the accumulated state is at least as
+            // up-to-date as the sync (>= on both text length and parts count), use the
+            // merge path instead of structuredClone. The previous condition required the
+            // accumulator to be STRICTLY ahead, which meant the common end-of-turn case —
+            // accumulated state matches the final DB snapshot exactly — fell through to
+            // structuredClone. For an assistant message containing a big tool output
+            // (Bash log, Write contents, base64 image), that single deep clone takes
+            // long enough to spin the macOS beach-ball cursor.
+            const accIsCurrent = accTextLen >= syncTextLen && accPartsCount >= syncPartsCount;
+            if (acc.lastSeq > 0 && accIsCurrent) {
                 // Accumulated state is ahead — don't overwrite text content.
                 // Merge metadata and structural changes only.
                 acc.message = {
@@ -198,16 +181,16 @@ class DeltaAccumulatorClass {
                 if (syncParts.length > accParts.length) {
                     // The sync message has more parts — append the new ones
                     const newParts = syncParts.slice(accParts.length);
-                    acc.message.message.parts = [...accParts, ...newParts.map(p => structuredClone(p))];
+                    acc.message.message.parts = [...accParts, ...newParts.map(p => this.clonePartForAccumulator(p))];
                 }
 
                 // Update tool part states from sync message (output-available, output-error, etc.)
                 for (const syncPart of syncParts) {
                     const sp = syncPart as { toolCallId?: string; state?: string; output?: unknown; errorText?: string };
                     if (!sp.toolCallId) continue;
-                    const accPart = accParts.find(
-                        (p: UIPart) => (p as { toolCallId?: string }).toolCallId === sp.toolCallId
-                    ) as { state?: string; output?: unknown; errorText?: string } | undefined;
+                    const accPart = accParts.find((p: UIPart) => (p as { toolCallId?: string }).toolCallId === sp.toolCallId) as
+                        | { state?: string; output?: unknown; errorText?: string }
+                        | undefined;
                     if (accPart && sp.state && sp.state !== accPart.state) {
                         accPart.state = sp.state;
                         if (sp.output !== undefined) accPart.output = sp.output;
@@ -215,7 +198,7 @@ class DeltaAccumulatorClass {
                     }
                 }
             } else {
-                acc.message = structuredClone(message);
+                acc.message = this.cloneMessageForAccumulator(message);
             }
             acc.pendingDeltas = [];
             // Note: Don't reset lastSeq to prevent re-applying old deltas
@@ -243,11 +226,24 @@ class DeltaAccumulatorClass {
         return this.accumulators.get(messageId)?.message ?? null;
     }
 
+    getSnapshot(messageId: string): ChatMessage | null {
+        const message = this.getMessage(messageId);
+        return message ? this.cloneMessageForAccumulator(message) : null;
+    }
+
     /**
      * Clean up accumulator for a completed message
      */
     cleanup(messageId: string): void {
         this.accumulators.delete(messageId);
+    }
+
+    cleanupThread(threadId: string): void {
+        for (const [messageId, acc] of this.accumulators) {
+            if (acc.message.threadId === threadId) {
+                this.accumulators.delete(messageId);
+            }
+        }
     }
 
     /**
@@ -274,7 +270,7 @@ class DeltaAccumulatorClass {
             }
 
             case 'part_add': {
-                const newPart = structuredClone(delta.part);
+                const newPart = this.clonePartForAccumulator(delta.part);
                 parts.push(newPart);
                 // Check if there are buffered streaming deltas for this tool part
                 if ('toolCallId' in newPart && typeof newPart.toolCallId === 'string') {
@@ -379,6 +375,36 @@ class DeltaAccumulatorClass {
         }
 
         message.message.parts = parts;
+    }
+
+    private cloneMessageForAccumulator(message: ChatMessage): ChatMessage {
+        return {
+            ...message,
+            metadata: message.metadata ? { ...message.metadata } : message.metadata,
+            message: {
+                ...message.message,
+                parts: (message.message.parts || []).map(part => this.clonePartForAccumulator(part as UIPart)),
+            },
+        };
+    }
+
+    private clonePartForAccumulator(part: UIPart): UIPart {
+        const cloned = { ...part } as Record<string, unknown>;
+        const partWithInput = part as { input?: unknown };
+        if (partWithInput.input && typeof partWithInput.input === 'object') {
+            cloned.input = Array.isArray(partWithInput.input) ? [...partWithInput.input] : { ...partWithInput.input };
+        }
+        const partWithStreaming = part as { streamingOutput?: { stdout: string; stderr: string } };
+        if (partWithStreaming.streamingOutput && typeof partWithStreaming.streamingOutput === 'object') {
+            cloned.streamingOutput = { ...partWithStreaming.streamingOutput };
+        }
+        const partWithApproval = part as { approvalDecision?: unknown };
+        if (partWithApproval.approvalDecision && typeof partWithApproval.approvalDecision === 'object') {
+            cloned.approvalDecision = Array.isArray(partWithApproval.approvalDecision)
+                ? [...partWithApproval.approvalDecision]
+                : { ...partWithApproval.approvalDecision };
+        }
+        return cloned as UIPart;
     }
 
     /**
