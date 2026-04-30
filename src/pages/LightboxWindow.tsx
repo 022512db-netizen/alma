@@ -18,6 +18,13 @@ interface GalleryImage {
     url?: string; // Direct URL - if provided, skip API fetch
 }
 
+interface LightboxParams {
+    images: GalleryImage[];
+    currentIndex: number;
+    totalCount?: number;
+    hasMore?: boolean;
+}
+
 const PAGE_SIZE = 30;
 
 // Fetch image URL by id
@@ -40,6 +47,7 @@ export function LightboxWindow() {
     const [hasMore, setHasMore] = useState(false);
     const [imageUrl, setImageUrl] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [isLoadingMore, setIsLoadingMore] = useState(false);
     const [copySuccess, setCopySuccess] = useState(false);
     const [baseURL, setBaseURL] = useState<string>('');
@@ -81,30 +89,60 @@ export function LightboxWindow() {
         init();
     }, []);
 
-    // Listen for updates from main process
+    const applyLightboxParams = useCallback((params: LightboxParams) => {
+        setImages(params.images);
+        setCurrentIndex(Math.min(Math.max(params.currentIndex, 0), Math.max(params.images.length - 1, 0)));
+        setImageUrl(null);
+        setLoadError(null);
+        setIsLoading(params.images.length > 0);
+        setTotalCount(params.totalCount ?? params.images.length);
+        setHasMore(params.hasMore ?? false);
+    }, []);
+
+    // Listen for updates from main process. Fetch initial params after subscribing,
+    // because the first one-shot IPC update can otherwise be sent before this effect runs.
     useEffect(() => {
         if (!window.lightboxWindow?.onUpdate) return;
 
-        const unsubscribe = window.lightboxWindow.onUpdate(params => {
-            setImages(params.images);
-            setCurrentIndex(params.currentIndex);
-            if (typeof params.totalCount === 'number') {
-                setTotalCount(params.totalCount);
-            }
-            if (typeof params.hasMore === 'boolean') {
-                setHasMore(params.hasMore);
-            }
-        });
+        let cancelled = false;
+        const unsubscribe = window.lightboxWindow.onUpdate(applyLightboxParams);
 
-        return unsubscribe;
-    }, []);
+        window.lightboxWindow
+            .getInitialParams()
+            .then(params => {
+                if (!cancelled && params) {
+                    applyLightboxParams(params);
+                }
+            })
+            .catch(error => {
+                console.error('Failed to load initial lightbox params:', error);
+            });
+
+        return () => {
+            cancelled = true;
+            unsubscribe();
+        };
+    }, [applyLightboxParams]);
 
     // Update current image when index changes
     useEffect(() => {
-        if (images.length === 0) return;
+        if (images.length === 0) {
+            setImageUrl(null);
+            setLoadError(null);
+            setIsLoading(false);
+            return;
+        }
 
         const currentImage = images[currentIndex];
-        if (!currentImage) return;
+        if (!currentImage) {
+            setImageUrl(null);
+            setLoadError('Image not found');
+            setIsLoading(false);
+            return;
+        }
+
+        setImageUrl(null);
+        setLoadError(null);
 
         // If image has direct URL, use it immediately
         if (currentImage.url) {
@@ -114,17 +152,31 @@ export function LightboxWindow() {
         }
 
         // Need baseURL for API fetch
-        if (!baseURL) return;
+        if (!baseURL) {
+            setIsLoading(true);
+            return;
+        }
 
         const currentImageId = currentImage.id;
+        let cancelled = false;
         setIsLoading(true);
 
         fetchImageUrl(baseURL, currentImageId).then(url => {
-            if (url && images[currentIndex]?.id === currentImageId) {
+            if (cancelled) return;
+
+            if (url) {
                 setImageUrl(url);
-                setIsLoading(false);
+                setLoadError(null);
+            } else {
+                setImageUrl(null);
+                setLoadError('Failed to load image');
             }
+            setIsLoading(false);
         });
+
+        return () => {
+            cancelled = true;
+        };
     }, [baseURL, images, currentIndex]);
 
     // Load more images from API
@@ -476,7 +528,9 @@ export function LightboxWindow() {
                 )}
 
                 {/* Image */}
-                {isLoading || !imageUrl ? (
+                {loadError ? (
+                    <div className="text-center text-white/60 text-sm">{loadError}</div>
+                ) : isLoading || !imageUrl ? (
                     <div className="flex items-center justify-center">
                         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white"></div>
                     </div>
@@ -492,6 +546,10 @@ export function LightboxWindow() {
                             willChange: 'transform',
                         }}
                         draggable={false}
+                        onError={() => {
+                            setImageUrl(null);
+                            setLoadError('Failed to load image');
+                        }}
                     />
                 )}
 

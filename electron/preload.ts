@@ -1,4 +1,4 @@
-import { ipcRenderer, contextBridge, webUtils } from 'electron';
+import { ipcRenderer, contextBridge, webUtils, type IpcRendererEvent } from 'electron';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult, UpdateInfoPayload } from '../src/types/auto-update';
 
 // Telegram voice audio decoding via Web Audio API (IPC bridge for main process)
@@ -213,11 +213,13 @@ interface LightboxParams {
 // Expose lightbox window API
 contextBridge.exposeInMainWorld('lightboxWindow', {
     open: (params: LightboxParams) => ipcRenderer.invoke('lightbox-window-open', params),
+    getInitialParams: () => ipcRenderer.invoke('lightbox-window-get-initial-params') as Promise<LightboxParams | null>,
     close: () => ipcRenderer.invoke('lightbox-window-close'),
     navigateToThread: (threadId: string) => ipcRenderer.invoke('lightbox-navigate-to-thread', threadId),
     onUpdate: (callback: (params: LightboxParams) => void) => {
-        ipcRenderer.on('lightbox-update', (_, params) => callback(params));
-        return () => ipcRenderer.removeAllListeners('lightbox-update');
+        const handler = (_: IpcRendererEvent, params: LightboxParams) => callback(params);
+        ipcRenderer.on('lightbox-update', handler);
+        return () => ipcRenderer.off('lightbox-update', handler);
     },
 });
 

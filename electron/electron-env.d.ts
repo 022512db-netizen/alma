@@ -97,6 +97,22 @@ interface Window {
             totalCount?: number;
             hasMore?: boolean;
         }) => Promise<string>;
+        getInitialParams: () => Promise<{
+            images: Array<{
+                id: string;
+                mediaType: string;
+                filename?: string;
+                threadId?: string;
+                threadTitle?: string;
+                messageId?: string;
+                partIndex?: number;
+                createdAt?: string;
+                url?: string;
+            }>;
+            currentIndex: number;
+            totalCount?: number;
+            hasMore?: boolean;
+        } | null>;
         close: () => Promise<void>;
         navigateToThread: (threadId: string) => Promise<string>;
         onUpdate: (

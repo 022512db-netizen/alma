@@ -2058,24 +2058,24 @@ interface GalleryImageMeta {
     url?: string; // Direct URL - if provided, skip API fetch
 }
 
-// Store pending lightbox data to send after window loads
-let pendingLightboxData: { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean } | null = null;
+type LightboxParams = { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean };
 
-ipcMain.handle('lightbox-window-open', async (_, params: { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean }) => {
+// Keep the latest lightbox data available for renderer remounts/reloads.
+let latestLightboxData: LightboxParams | null = null;
+
+ipcMain.handle('lightbox-window-open', async (_, params: LightboxParams) => {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();
 
     const { images, currentIndex, totalCount, hasMore } = params;
+    latestLightboxData = { images, currentIndex, totalCount, hasMore };
 
     if (lightboxWin && !lightboxWin.isDestroyed()) {
         // Update existing window with new params
-        lightboxWin.webContents.send('lightbox-update', { images, currentIndex, totalCount, hasMore });
+        lightboxWin.webContents.send('lightbox-update', latestLightboxData);
         lightboxWin.focus();
         return 'focused';
     }
-
-    // Store data to send after window loads
-    pendingLightboxData = { images, currentIndex, totalCount, hasMore };
 
     const isMacLightbox = process.platform === 'darwin';
 
@@ -2107,28 +2107,32 @@ ipcMain.handle('lightbox-window-open', async (_, params: { images: GalleryImageM
         lightboxWin.loadFile(path.join(RENDERER_DIST, 'lightbox.html'));
     }
 
-    // Apply liquid glass effect and send data after page loads
+    // Apply liquid glass effect after page loads. Initial data is pulled by the renderer
+    // after its IPC listener is registered, so the first update cannot be missed.
     lightboxWin.webContents.once('did-finish-load', () => {
         if (lightboxWin && !lightboxWin.isDestroyed()) {
             applyLiquidGlassEffect(lightboxWin);
-            // Send pending data via IPC instead of URL params
-            if (pendingLightboxData) {
-                lightboxWin.webContents.send('lightbox-update', pendingLightboxData);
-                pendingLightboxData = null;
-            }
         }
     });
 
     // Clean up reference when window is closed
     lightboxWin.on('closed', () => {
         lightboxWin = null;
-        pendingLightboxData = null;
+        latestLightboxData = null;
     });
 
     // Setup context menu for text selection
     setupContextMenu(lightboxWin);
 
     return 'opened';
+});
+
+ipcMain.handle('lightbox-window-get-initial-params', event => {
+    if (!lightboxWin || lightboxWin.isDestroyed() || event.sender.id !== lightboxWin.webContents.id) {
+        return null;
+    }
+
+    return latestLightboxData;
 });
 
 ipcMain.handle('lightbox-window-close', () => {
