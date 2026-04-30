@@ -21,6 +21,7 @@ import { ToolModelReminder } from '@/components/ToolModelReminder';
 import { Snowfall } from '@/components/ChristmasEffects';
 
 interface ChatThreadInfo {
+    threadId?: string;
     title: string;
     messageCount: number;
     selectedModel?: string;
@@ -263,6 +264,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                                       }
                                     : chatThreadInfo
                             }
+                            activeThreadId={currentThreadId}
                             isGeneratingTitle={currentThreadId ? generatingTitleThreadIds.has(currentThreadId) : false}
                             newTitle={currentThreadId ? titleGeneratedMap.get(currentThreadId) : undefined}
                             onTitleAnimationComplete={currentThreadId ? () => clearTitleGenerated(currentThreadId) : undefined}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Minus, X, Maximize2, Square, EyeOff, FolderOpen } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -7,6 +8,7 @@ import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ThreadTitle } from '@/components/ThreadTitle';
 
 interface ChatThreadInfo {
+    threadId?: string;
     title: string;
     messageCount: number;
     selectedModel?: string;
@@ -18,6 +20,7 @@ interface ChatThreadInfo {
 
 interface TitleBarProps {
     chatThreadInfo?: ChatThreadInfo;
+    activeThreadId?: string | null;
     isGeneratingTitle?: boolean;
     newTitle?: string;
     onTitleAnimationComplete?: () => void;
@@ -27,6 +30,7 @@ interface TitleBarProps {
 
 export function TitleBar({
     chatThreadInfo,
+    activeThreadId,
     isGeneratingTitle = false,
     newTitle,
     onTitleAnimationComplete,
@@ -36,6 +40,7 @@ export function TitleBar({
     const { t } = useI18n();
     const { isMac } = usePlatformContext();
     const [isMaximized, setIsMaximized] = useState(false);
+    const [visibleThreadInfo, setVisibleThreadInfo] = useState(chatThreadInfo);
 
     useEffect(() => {
         const initializeWindow = async () => {
@@ -56,6 +61,21 @@ export function TitleBar({
         return () => clearInterval(interval);
     }, []);
 
+    useEffect(() => {
+        if (chatThreadInfo) {
+            setVisibleThreadInfo(chatThreadInfo);
+            return;
+        }
+
+        if (activeThreadId) return;
+
+        const clearTimer = window.setTimeout(() => {
+            setVisibleThreadInfo(undefined);
+        }, 180);
+
+        return () => window.clearTimeout(clearTimer);
+    }, [chatThreadInfo, activeThreadId]);
+
     const handleMinimize = async () => {
         if (window.windowControls) {
             await window.windowControls.minimize();
@@ -75,20 +95,27 @@ export function TitleBar({
         }
     };
 
+    const displayThreadInfo = chatThreadInfo ?? visibleThreadInfo;
+
     const handleOpenWorkspaceFolder = () => {
-        if (!chatThreadInfo?.workspacePath) return;
+        const workspacePath = displayThreadInfo?.workspacePath;
+        if (!workspacePath) return;
 
         // Prefer revealing in Finder/Explorer to avoid issues where opening a directory URL
         // may not switch focus or may open the wrong handler on some platforms.
         if (window.systemFile?.showItemInFolder) {
-            window.systemFile.showItemInFolder(chatThreadInfo.workspacePath);
+            window.systemFile.showItemInFolder(workspacePath);
             return;
         }
 
         if (window.systemFile?.openExternal) {
-            window.systemFile.openExternal(`file://${chatThreadInfo.workspacePath}`);
+            window.systemFile.openExternal(`file://${workspacePath}`);
         }
     };
+
+    const threadMeta = displayThreadInfo ? (
+        <ThreadMetaSummary chatThreadInfo={displayThreadInfo} align={isMac ? 'center' : 'left'} onOpenWorkspaceFolder={handleOpenWorkspaceFolder} />
+    ) : null;
 
     return (
         <div
@@ -102,7 +129,7 @@ export function TitleBar({
             {/* macOS style - title centered */}
             {isMac && (
                 <div className="flex-1 flex items-center justify-center gap-4">
-                    {chatThreadInfo ? (
+                    {displayThreadInfo ? (
                         <div className="text-center">
                             <div
                                 className={cn(
@@ -111,46 +138,14 @@ export function TitleBar({
                                 )}
                             >
                                 <ThreadTitle
-                                    title={chatThreadInfo.title === 'New Chat' ? t('chat.newChat') : chatThreadInfo.title}
+                                    title={displayThreadInfo.title === 'New Chat' ? t('chat.newChat') : displayThreadInfo.title}
                                     isGenerating={isGeneratingTitle}
                                     newTitle={newTitle}
                                     onAnimationComplete={onTitleAnimationComplete}
                                     disableShimmer
                                 />
                             </div>
-                            <div className="text-xs text-muted-foreground flex items-center justify-center gap-1.5">
-                                {chatThreadInfo.isIncognito && (
-                                    <TooltipProvider>
-                                        <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <div className="flex items-center justify-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                                                    <EyeOff size={12} className="text-primary" />
-                                                </div>
-                                            </TooltipTrigger>
-                                            <TooltipContent>
-                                                <p>{t('chat.incognito.enabled')}</p>
-                                            </TooltipContent>
-                                        </Tooltip>
-                                    </TooltipProvider>
-                                )}
-                                <span>
-                                    {chatThreadInfo.messageCount} {t('chat.messages')}
-                                </span>
-                                {chatThreadInfo.workspaceName && (
-                                    <>
-                                        <span className="text-muted-foreground/50">·</span>
-                                        <button
-                                            className="flex items-center gap-1 text-muted-foreground/80 hover:text-foreground transition-colors"
-                                            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-                                            onClick={handleOpenWorkspaceFolder}
-                                            title={chatThreadInfo.workspacePath || undefined}
-                                        >
-                                            <FolderOpen size={10} />
-                                            <span className="max-w-[80px] truncate">{chatThreadInfo.workspaceName}</span>
-                                        </button>
-                                    </>
-                                )}
-                            </div>
+                            {threadMeta}
                         </div>
                     ) : (
                         <div
@@ -169,7 +164,7 @@ export function TitleBar({
             {!isMac && (
                 <>
                     <div className="flex items-center justify-center gap-4 flex-1 min-w-0">
-                        {chatThreadInfo ? (
+                        {displayThreadInfo ? (
                             <div className="min-w-0">
                                 <div
                                     className={cn(
@@ -178,49 +173,14 @@ export function TitleBar({
                                     )}
                                 >
                                     <ThreadTitle
-                                        title={chatThreadInfo.title === 'New Chat' ? t('chat.newChat') : chatThreadInfo.title}
+                                        title={displayThreadInfo.title === 'New Chat' ? t('chat.newChat') : displayThreadInfo.title}
                                         isGenerating={isGeneratingTitle}
                                         newTitle={newTitle}
                                         onAnimationComplete={onTitleAnimationComplete}
                                         disableShimmer
                                     />
                                 </div>
-                                <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-                                    {chatThreadInfo.isIncognito && (
-                                        <TooltipProvider>
-                                            <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <div
-                                                        className="flex items-center justify-center"
-                                                        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-                                                    >
-                                                        <EyeOff size={12} className="text-primary" />
-                                                    </div>
-                                                </TooltipTrigger>
-                                                <TooltipContent>
-                                                    <p>{t('chat.incognito.enabled')}</p>
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        </TooltipProvider>
-                                    )}
-                                    <span>
-                                        {chatThreadInfo.messageCount} {t('chat.messages')}
-                                    </span>
-                                    {chatThreadInfo.workspaceName && (
-                                        <>
-                                            <span className="text-muted-foreground/50">·</span>
-                                            <button
-                                                className="flex items-center gap-1 text-muted-foreground/80 hover:text-foreground transition-colors"
-                                                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-                                                onClick={handleOpenWorkspaceFolder}
-                                                title={chatThreadInfo.workspacePath || undefined}
-                                            >
-                                                <FolderOpen size={10} />
-                                                <span className="max-w-[80px] truncate">{chatThreadInfo.workspaceName}</span>
-                                            </button>
-                                        </>
-                                    )}
-                                </div>
+                                {threadMeta}
                             </div>
                         ) : (
                             <div
@@ -262,6 +222,90 @@ export function TitleBar({
                     </div>
                 </>
             )}
+        </div>
+    );
+}
+
+interface ThreadMetaSummaryProps {
+    chatThreadInfo: ChatThreadInfo;
+    align: 'center' | 'left';
+    onOpenWorkspaceFolder: () => void;
+}
+
+function ThreadMetaSummary({ chatThreadInfo, align, onOpenWorkspaceFolder }: ThreadMetaSummaryProps) {
+    const { t } = useI18n();
+    const prefersReducedMotion = useReducedMotion();
+    const [displayInfo, setDisplayInfo] = useState(chatThreadInfo);
+    const [isSettling, setIsSettling] = useState(false);
+    const identityRef = React.useRef(chatThreadInfo.threadId ?? chatThreadInfo.title);
+
+    useEffect(() => {
+        const nextIdentity = chatThreadInfo.threadId ?? chatThreadInfo.title;
+
+        if (prefersReducedMotion || identityRef.current === nextIdentity) {
+            identityRef.current = nextIdentity;
+            setDisplayInfo(chatThreadInfo);
+            setIsSettling(false);
+            return;
+        }
+
+        identityRef.current = nextIdentity;
+        setIsSettling(true);
+
+        const swapTimer = window.setTimeout(() => {
+            setDisplayInfo(chatThreadInfo);
+            setIsSettling(false);
+        }, 70);
+
+        return () => window.clearTimeout(swapTimer);
+    }, [chatThreadInfo, prefersReducedMotion]);
+
+    return (
+        <div className={cn('h-[18px] overflow-hidden', align === 'center' ? 'mx-auto w-[240px] max-w-full' : 'w-full min-w-0')}>
+            <motion.div
+                layout
+                animate={prefersReducedMotion ? { opacity: 1 } : { opacity: isSettling ? 0.68 : 1, filter: isSettling ? 'blur(0.8px)' : 'blur(0px)' }}
+                transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className={cn(
+                    'flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground will-change-[opacity,filter]',
+                    align === 'center' ? 'justify-center' : 'justify-start'
+                )}
+            >
+                {displayInfo.isIncognito && (
+                    <TooltipProvider>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <motion.div layout className="flex items-center justify-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                                    <EyeOff size={12} className="text-primary" />
+                                </motion.div>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                                <p>{t('chat.incognito.enabled')}</p>
+                            </TooltipContent>
+                        </Tooltip>
+                    </TooltipProvider>
+                )}
+                <motion.span layout className="shrink-0 tabular-nums">
+                    {displayInfo.messageCount} {t('chat.messages')}
+                </motion.span>
+                {displayInfo.workspaceName && (
+                    <>
+                        <motion.span layout className="shrink-0 text-muted-foreground/50">
+                            ·
+                        </motion.span>
+                        <motion.button
+                            layout
+                            className="flex min-w-0 items-center gap-1 text-muted-foreground/80 transition-colors hover:text-foreground"
+                            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                            onClick={onOpenWorkspaceFolder}
+                            title={displayInfo.workspacePath || undefined}
+                        >
+                            <FolderOpen size={10} className="shrink-0" />
+                            <span className="max-w-[80px] truncate">{displayInfo.workspaceName}</span>
+                        </motion.button>
+                    </>
+                )}
+            </motion.div>
         </div>
     );
 }

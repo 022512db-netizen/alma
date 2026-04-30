@@ -1001,6 +1001,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         () =>
             currentThread
                 ? {
+                      threadId: currentThread.id,
                       title: currentThread.title,
                       messageCount: currentThread.messages.length,
                       selectedModel,
