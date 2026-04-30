@@ -7,6 +7,7 @@ import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { logScrollEvent, updateScrollMetrics } from '@/lib/scrollDebugLog';
+import { useStreamDebugInfo } from '@/lib/streamDebugStore';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
@@ -178,6 +179,8 @@ export const VirtualizedMessageList = memo(
             const prevScrollSizeRef = useRef(0);
             const initialScrollRafRef = useRef<number | null>(null);
             const initialScrollRunRef = useRef(0);
+            const streamDebug = useStreamDebugInfo();
+            const isFollowingGeneratedContent = isLoading || streamDebug.phase === 'flushing';
 
             // Keep ref in sync with state
             useEffect(() => {
@@ -323,7 +326,7 @@ export const VirtualizedMessageList = memo(
             // This is safe now because the old anchor/freeze mechanisms that used to
             // fight with the RAF loop have been removed.
             useEffect(() => {
-                if (!isLoading) return;
+                if (!isFollowingGeneratedContent) return;
 
                 let lastScrollSize = virtuaRef.current?.scrollSize ?? 0;
                 let rafId: number | null = null;
@@ -360,7 +363,7 @@ export const VirtualizedMessageList = memo(
                 return () => {
                     if (rafId !== null) cancelAnimationFrame(rafId);
                 };
-            }, [isLoading]);
+            }, [isFollowingGeneratedContent]);
 
             // Cleanup timers on unmount
             useEffect(() => {
@@ -795,7 +798,7 @@ export const VirtualizedMessageList = memo(
                                 atBottom={isAtBottom}
                                 isAtBottomRef={isAtBottomRef}
                                 isScrolling={isScrolling}
-                                isGenerating={isLoading}
+                                isGenerating={isFollowingGeneratedContent}
                                 scrollToBottom={autoScrollToBottom}
                                 messagesLength={messages.length}
                                 lastMessageContentLength={lastMessageContentLength}

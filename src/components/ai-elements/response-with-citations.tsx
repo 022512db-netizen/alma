@@ -13,6 +13,8 @@ import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
 import { createPortal } from 'react-dom';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
+import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
+import { updateStreamDebug } from '@/lib/streamDebugStore';
 
 type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -172,9 +174,12 @@ export const ResponseWithCitations = memo(
         const containerRef = useRef<HTMLDivElement>(null);
         const previousContentRef = useRef(children);
         const charCounterRef = useRef(0);
-        const lastCursorPosRef = useRef<{ left: number; top: number } | null>(null);
         const { settings } = useSettings();
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
+        const rawContent = typeof children === 'string' ? children : '';
+        const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
+        const showStreamingEffects = isStreaming || isAnimating;
+        const renderedChildren = typeof children === 'string' ? displayContent : children;
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);
@@ -198,7 +203,7 @@ export const ResponseWithCitations = memo(
             }
 
             // Track content changes
-            contentRef.current = children;
+            contentRef.current = renderedChildren;
 
             // Use setTimeout to delay processing slightly to avoid conflicts with Streamdown
             // This allows Streamdown to complete its DOM updates first
@@ -211,7 +216,7 @@ export const ResponseWithCitations = memo(
 
                 // Check if container has content
                 const hasContent = container.textContent && container.textContent.trim().length > 0;
-                if (!hasContent && typeof children === 'string' && children.length > 0) {
+                if (!hasContent && typeof renderedChildren === 'string' && renderedChildren.length > 0) {
                     return;
                 }
 
@@ -226,95 +231,7 @@ export const ResponseWithCitations = memo(
                 cancelled = true;
                 clearTimeout(timeoutId);
             };
-        }, [citationMap, children, searchResults.length]);
-
-        // Create trail element for comet effect
-        const createTrailElement = useCallback((fromLeft: number, toLeft: number, top: number) => {
-            const container = containerRef.current;
-            if (!container) return;
-
-            const trail = document.createElement('div');
-            const movingRight = toLeft > fromLeft;
-            const adjustedToLeft = movingRight ? toLeft + 8 : toLeft - 8;
-            const width = Math.abs(adjustedToLeft - fromLeft);
-
-            trail.className = `streaming-cursor-trail ${movingRight ? 'moving-right' : 'moving-left'}`;
-            trail.style.left = `${Math.min(fromLeft, adjustedToLeft)}px`;
-            trail.style.top = `${top}px`;
-            trail.style.width = `${width}px`;
-            container.appendChild(trail);
-
-            trail.addEventListener('animationend', () => {
-                trail.remove();
-            });
-        }, []);
-
-        // Get cursor position
-        const getCursorPosition = useCallback(() => {
-            const container = containerRef.current;
-            if (!container) return null;
-
-            const streamingEl = container.querySelector('.streaming-response');
-            if (!streamingEl) return null;
-
-            const walker = document.createTreeWalker(streamingEl, NodeFilter.SHOW_TEXT, null);
-
-            let lastTextNode: Text | null = null;
-            let currentNode: Node | null;
-            while ((currentNode = walker.nextNode())) {
-                if ((currentNode as Text).textContent && (currentNode as Text).textContent!.length > 0) {
-                    lastTextNode = currentNode as Text;
-                }
-            }
-
-            const containerRect = container.getBoundingClientRect();
-
-            if (!lastTextNode || lastTextNode.length === 0) {
-                const lastChild = streamingEl.lastElementChild;
-                if (!lastChild) return null;
-                const rect = lastChild.getBoundingClientRect();
-                return {
-                    left: rect.right - containerRect.left,
-                    top: rect.top - containerRect.top + rect.height / 2,
-                };
-            }
-
-            const range = document.createRange();
-            try {
-                range.setStart(lastTextNode, lastTextNode.length);
-                range.setEnd(lastTextNode, lastTextNode.length);
-
-                const rects = range.getClientRects();
-                if (rects.length > 0) {
-                    const rect = rects[rects.length - 1];
-                    return {
-                        left: rect.right - containerRect.left,
-                        top: rect.top - containerRect.top + rect.height / 2,
-                    };
-                }
-
-                const boundingRect = range.getBoundingClientRect();
-                if (boundingRect.width > 0 || boundingRect.height > 0) {
-                    return {
-                        left: boundingRect.right - containerRect.left,
-                        top: boundingRect.top - containerRect.top + boundingRect.height / 2,
-                    };
-                }
-            } catch {
-                // Range operations can fail
-            }
-
-            const parentEl = lastTextNode.parentElement;
-            if (parentEl) {
-                const rect = parentEl.getBoundingClientRect();
-                return {
-                    left: rect.right - containerRect.left,
-                    top: rect.top - containerRect.top + rect.height / 2,
-                };
-            }
-
-            return null;
-        }, []);
+        }, [citationMap, renderedChildren, searchResults.length]);
 
         // Initialize synth with settings
         useEffect(() => {
@@ -344,30 +261,14 @@ export const ResponseWithCitations = memo(
                         }
                     }
                 }
-
-                const lastPos = lastCursorPosRef.current;
-                requestAnimationFrame(() => {
-                    requestAnimationFrame(() => {
-                        const newPos = getCursorPosition();
-                        if (newPos) {
-                            if (lastPos) {
-                                if (Math.abs(lastPos.top - newPos.top) < 5 && Math.abs(lastPos.left - newPos.left) > 2) {
-                                    createTrailElement(lastPos.left, newPos.left, newPos.top);
-                                }
-                            }
-                            lastCursorPosRef.current = newPos;
-                        }
-                    });
-                });
             }
 
             if (!isStreaming && previousContentRef.current !== children) {
                 charCounterRef.current = 0;
-                lastCursorPosRef.current = null;
             }
 
             previousContentRef.current = children;
-        }, [isStreaming, children, settings?.chat.soundEffects, getCursorPosition, createTrailElement]);
+        }, [isStreaming, children, settings?.chat.soundEffects]);
 
         useEffect(() => {
             return () => {
@@ -391,16 +292,16 @@ export const ResponseWithCitations = memo(
             setSingleDollarTextMath(settings?.chat.singleDollarTextMath ?? false);
         }, [settings?.chat.singleDollarTextMath]);
 
-        // Manually remove streaming-response class when streaming ends
+        // Manually remove streaming-response class when display animation ends
         // This avoids the flicker caused by key change while ensuring cursor is removed
         useEffect(() => {
-            if (!isStreaming && containerRef.current) {
+            if (!showStreamingEffects && containerRef.current) {
                 const streamingEl = containerRef.current.querySelector('.streaming-response');
                 if (streamingEl) {
                     streamingEl.classList.remove('streaming-response');
                 }
             }
-        }, [isStreaming]);
+        }, [showStreamingEffects]);
 
         const remarkPlugins = useMemo(() => {
             return Object.entries(defaultRemarkPlugins).map(([key, plugin]) => {
@@ -411,18 +312,22 @@ export const ResponseWithCitations = memo(
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 
+        useEffect(() => {
+            updateStreamDebug(streamDebug);
+        }, [streamDebug]);
+
         return (
-            <StreamingContext.Provider value={isStreaming}>
+            <StreamingContext.Provider value={showStreamingEffects}>
                 <div ref={containerRef} className="relative">
                     <StreamingErrorBoundary>
                         <Streamdown
                             key={`streamdown-${singleDollarTextMath}`}
-                            className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
+                            className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', showStreamingEffects && 'streaming-response', className)}
                             components={mergedComponents}
                             remarkPlugins={remarkPlugins}
                             {...props}
                         >
-                            {children}
+                            {renderedChildren}
                         </Streamdown>
                     </StreamingErrorBoundary>
                     {citationElements.map(({ index, source, container }, i) => (

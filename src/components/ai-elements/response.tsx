@@ -211,108 +211,13 @@ export const Response = memo(
     ({ className, isStreaming = false, components, ...props }: ResponseProps) => {
         const containerRef = useRef<HTMLDivElement>(null);
         const charCounterRef = useRef(0);
-        const lastCursorPosRef = useRef<{ left: number; top: number } | null>(null);
         const { settings } = useSettings();
 
         // Smooth streaming: render at 75% of arrival rate so buffer always stays healthy.
         // When turn ends, flush remaining at high speed.
         const rawContent = typeof props.children === 'string' ? props.children : '';
-        const { content: displayContent, debug: streamDebug } = useSmoothStreamContent(rawContent, isStreaming);
-
-        // Create trail element for comet effect (same as prompt-input)
-        const createTrailElement = useCallback((fromLeft: number, toLeft: number, top: number) => {
-            const container = containerRef.current;
-            if (!container) return;
-
-            const trail = document.createElement('div');
-            const movingRight = toLeft > fromLeft;
-            // Add a small offset to make the trail end closer to the cursor
-            const adjustedToLeft = movingRight ? toLeft + 8 : toLeft - 8;
-            const width = Math.abs(adjustedToLeft - fromLeft);
-
-            trail.className = `streaming-cursor-trail ${movingRight ? 'moving-right' : 'moving-left'}`;
-            trail.style.left = `${Math.min(fromLeft, adjustedToLeft)}px`;
-            trail.style.top = `${top}px`;
-            trail.style.width = `${width}px`;
-            container.appendChild(trail);
-
-            // Remove trail element after animation completes
-            trail.addEventListener('animationend', () => {
-                trail.remove();
-            });
-        }, []);
-
-        // Get cursor position by finding the last text node and measuring it
-        const getCursorPosition = useCallback(() => {
-            const container = containerRef.current;
-            if (!container) return null;
-
-            const streamingEl = container.querySelector('.streaming-response');
-            if (!streamingEl) return null;
-
-            // Walk through all text nodes in the streaming element to find the last one
-            const walker = document.createTreeWalker(streamingEl, NodeFilter.SHOW_TEXT, null);
-
-            let lastTextNode: Text | null = null;
-            let node: Node | null;
-            while ((node = walker.nextNode())) {
-                if ((node as Text).textContent && (node as Text).textContent!.length > 0) {
-                    lastTextNode = node as Text;
-                }
-            }
-
-            const containerRect = container.getBoundingClientRect();
-
-            if (!lastTextNode || lastTextNode.length === 0) {
-                // No text node, use last element's bounding rect
-                const lastChild = streamingEl.lastElementChild;
-                if (!lastChild) return null;
-                const rect = lastChild.getBoundingClientRect();
-                return {
-                    left: rect.right - containerRect.left,
-                    top: rect.top - containerRect.top + rect.height / 2,
-                };
-            }
-
-            // Create a range at the end of the last text node
-            const range = document.createRange();
-            try {
-                range.setStart(lastTextNode, lastTextNode.length);
-                range.setEnd(lastTextNode, lastTextNode.length);
-
-                const rects = range.getClientRects();
-                if (rects.length > 0) {
-                    const rect = rects[rects.length - 1];
-                    return {
-                        left: rect.right - containerRect.left,
-                        top: rect.top - containerRect.top + rect.height / 2,
-                    };
-                }
-
-                // Fallback: use getBoundingClientRect on range
-                const boundingRect = range.getBoundingClientRect();
-                if (boundingRect.width > 0 || boundingRect.height > 0) {
-                    return {
-                        left: boundingRect.right - containerRect.left,
-                        top: boundingRect.top - containerRect.top + boundingRect.height / 2,
-                    };
-                }
-            } catch {
-                // Range operations can fail in some edge cases
-            }
-
-            // Last fallback: use parent element's position
-            const parentEl = lastTextNode.parentElement;
-            if (parentEl) {
-                const rect = parentEl.getBoundingClientRect();
-                return {
-                    left: rect.right - containerRect.left,
-                    top: rect.top - containerRect.top + rect.height / 2,
-                };
-            }
-
-            return null;
-        }, []);
+        const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
+        const showStreamingEffects = isStreaming || isAnimating;
 
         // Initialize synth with settings
         useEffect(() => {
@@ -324,11 +229,9 @@ export const Response = memo(
             }
         }, [settings?.chat.soundEffects]);
 
-        // Track content changes and create comet trail.
+        // Track content changes for sound effects.
         // IMPORTANT: This effect must NOT depend on displayContent (which changes every frame
         // from the smoother). Instead it depends on props.children (raw delta arrivals, ~10-20/sec).
-        // getCursorPosition() calls getBoundingClientRect/TreeWalker which force synchronous
-        // layout reflow — doing this 60x/sec would be the #1 source of rendering jank.
         const previousRawContentRef = useRef(rawContent);
         useEffect(() => {
             const currentContent = rawContent;
@@ -350,36 +253,15 @@ export const Response = memo(
                         }
                     }
                 }
-
-                // Get position before DOM updates for trail start point
-                const lastPos = lastCursorPosRef.current;
-
-                // Wait for DOM to update, then get new position and create trail
-                // Use double requestAnimationFrame to ensure DOM is fully updated
-                requestAnimationFrame(() => {
-                    requestAnimationFrame(() => {
-                        const newPos = getCursorPosition();
-                        if (newPos) {
-                            if (lastPos) {
-                                // Only create trail if on same line (similar top position) and moved horizontally
-                                if (Math.abs(lastPos.top - newPos.top) < 5 && Math.abs(lastPos.left - newPos.left) > 2) {
-                                    createTrailElement(lastPos.left, newPos.left, newPos.top);
-                                }
-                            }
-                            lastCursorPosRef.current = newPos;
-                        }
-                    });
-                });
             }
 
             // Reset counter when streaming stops
             if (!isStreaming && previousRawContentRef.current !== rawContent) {
                 charCounterRef.current = 0;
-                lastCursorPosRef.current = null;
             }
 
             previousRawContentRef.current = rawContent;
-        }, [isStreaming, rawContent, settings?.chat.soundEffects, getCursorPosition, createTrailElement]);
+        }, [isStreaming, rawContent, settings?.chat.soundEffects]);
 
         // Reset counter on unmount
         useEffect(() => {
@@ -426,16 +308,16 @@ export const Response = memo(
             return [rehypeLocalFileImages, ...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'];
         }, []);
 
-        // Manually remove streaming-response class when streaming ends
+        // Manually remove streaming-response class when display animation ends
         // This avoids the flicker caused by key change while ensuring cursor is removed
         useEffect(() => {
-            if (!isStreaming && containerRef.current) {
+            if (!showStreamingEffects && containerRef.current) {
                 const streamingEl = containerRef.current.querySelector('.streaming-response');
                 if (streamingEl) {
                     streamingEl.classList.remove('streaming-response');
                 }
             }
-        }, [isStreaming]);
+        }, [showStreamingEffects]);
 
         // Publish stream debug info to global store for the unified debug panel
         useEffect(() => {
@@ -443,13 +325,17 @@ export const Response = memo(
         }, [streamDebug]);
 
         return (
-            <StreamingContext.Provider value={isStreaming}>
+            <StreamingContext.Provider value={showStreamingEffects}>
                 <ImageContextMenuProvider>
                     <div ref={containerRef} className="relative">
                         <StreamingErrorBoundary>
                             <Streamdown
                                 key={`streamdown-${singleDollarTextMath}`}
-                                className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
+                                className={cn(
+                                    'size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
+                                    showStreamingEffects && 'streaming-response',
+                                    className
+                                )}
                                 components={mergedComponents}
                                 remarkPlugins={remarkPlugins}
                                 rehypePlugins={rehypePlugins}

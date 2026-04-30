@@ -33,6 +33,7 @@ export interface StreamDebugInfo {
 export interface SmoothStreamResult {
     content: string;
     debug: StreamDebugInfo;
+    isAnimating: boolean;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -48,6 +49,13 @@ const EMA_ALPHA = 0.15;
 const DEFAULT_CPS = 50;
 /** Skip animation for huge appends */
 const LARGE_APPEND = 500;
+/** Keep initial replay bounded when a streaming text part first mounts. */
+const INITIAL_STREAM_FROM_EMPTY_LIMIT = 500;
+/** Let the post-generation tail finish naturally instead of popping in. */
+const FLUSH_MAX_SECONDS = 4;
+const FLUSH_SPEEDUP = 1.25;
+const MIN_FLUSH_CPS = 18;
+const MAX_FLUSH_CPS = 90;
 const SMOOTHER_DEBUG = false;
 
 const alignSliceEnd = (text: string, end: number): number => {
@@ -62,12 +70,15 @@ const alignSliceEnd = (text: string, end: number): number => {
 };
 
 export function useSmoothStreamContent(content: string, streaming: boolean): SmoothStreamResult {
-    const [displayed, setDisplayed] = useState(content);
-    const displayedRef = useRef(content);
-    const displayedCountRef = useRef(content.length);
+    const initialDisplayed = streaming && content.length > 0 && content.length <= INITIAL_STREAM_FROM_EMPTY_LIMIT ? '' : content;
+    const [displayed, setDisplayed] = useState(initialDisplayed);
+    const displayedRef = useRef(initialDisplayed);
+    const displayedCountRef = useRef(initialDisplayed.length);
 
-    const targetRef = useRef(content);
-    const targetCountRef = useRef(content.length);
+    const targetRef = useRef(initialDisplayed);
+    const targetCountRef = useRef(initialDisplayed.length);
+    const [isAnimating, setIsAnimatingState] = useState(streaming && initialDisplayed.length < content.length);
+    const isAnimatingRef = useRef(isAnimating);
 
     const emaCpsRef = useRef(DEFAULT_CPS);
     const lastInputTsRef = useRef(0);
@@ -125,6 +136,12 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
     const rafRef = useRef<number | null>(null);
     const lastFrameTsRef = useRef<number | null>(null);
 
+    const setIsAnimating = useCallback((next: boolean) => {
+        if (isAnimatingRef.current === next) return;
+        isAnimatingRef.current = next;
+        setIsAnimatingState(next);
+    }, []);
+
     const stopLoop = useCallback(() => {
         if (rafRef.current !== null) {
             cancelAnimationFrame(rafRef.current);
@@ -156,6 +173,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             wasRenderingRef.current = false;
             bufferEmptySinceRef.current = 0;
             charAccumRef.current = 0;
+            setIsAnimating(false);
             // Publish an 'idle' snapshot so external subscribers (AutoScroll reads
             // phase via streamDebugStore) don't stay stuck on the last tick's
             // 'flushing' value — the loop just stopped, no more ticks will emit.
@@ -170,11 +188,28 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
                 phase: 'idle',
             }));
         },
-        [stopLoop]
+        [setIsAnimating, stopLoop]
     );
+
+    const publishIdleSnapshot = useCallback(() => {
+        setDebugInfo(prev => ({
+            ...prev,
+            targetText: targetRef.current,
+            displayedText: displayedRef.current,
+            displayedPoint: displayedCountRef.current,
+            totalChars: targetCountRef.current,
+            bufferChars: Math.max(0, targetCountRef.current - displayedCountRef.current),
+            currentCps: 0,
+            streaming: false,
+            phase: 'idle',
+        }));
+    }, []);
 
     const startLoop = useCallback(() => {
         if (rafRef.current !== null) return;
+        if (targetCountRef.current > displayedCountRef.current) {
+            setIsAnimating(true);
+        }
 
         const tick = (ts: number) => {
             if (lastFrameTsRef.current === null) {
@@ -233,14 +268,13 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
                 });
             }
 
-            // Streaming ended — the flush useEffect will syncImmediate synchronously
-            // after React commits the prop change (runs before the next RAF). If we
-            // still get here, just stop — don't trickle out a stale backlog.
-            if (!isStreaming) {
+            if (!isStreaming && backlog <= 0) {
                 phaseRef.current = 'idle';
                 currentCpsRef.current = 0;
                 wasRenderingRef.current = false;
                 bufferEmptySinceRef.current = 0;
+                setIsAnimating(false);
+                publishIdleSnapshot();
                 stopLoop();
                 return;
             }
@@ -271,6 +305,51 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
             }
             // Buffer has content — reset empty tracker
             bufferEmptySinceRef.current = 0;
+
+            if (!isStreaming) {
+                phaseRef.current = 'flushing';
+                const nowMs = performance.now();
+                let recentArrivalCps = DEFAULT_CPS;
+                if (arrivalLogRef.current.length >= 2) {
+                    const windowMs = nowMs - arrivalLogRef.current[0].t;
+                    const windowChars = arrivalLogRef.current.reduce((sum, a) => sum + a.c, 0);
+                    if (windowMs > 50) {
+                        recentArrivalCps = (windowChars * 1000) / windowMs;
+                    }
+                }
+                const naturalCps = Math.max(MIN_FLUSH_CPS, recentArrivalCps * FLUSH_SPEEDUP);
+                const catchUpCps = backlog / FLUSH_MAX_SECONDS;
+                const cps = clamp(Math.max(naturalCps, catchUpCps), MIN_FLUSH_CPS, MAX_FLUSH_CPS);
+                currentCpsRef.current = cps;
+                charAccumRef.current += cps * dt;
+                const chars = Math.min(Math.floor(charAccumRef.current), backlog);
+                if (chars < 1) {
+                    rafRef.current = requestAnimationFrame(tick);
+                    return;
+                }
+                charAccumRef.current -= chars;
+
+                const nextCount = alignSliceEnd(targetRef.current, Math.min(cur + chars, total));
+                const segment = targetRef.current.slice(cur, nextCount);
+                if (segment) {
+                    const next = displayedRef.current + segment;
+                    displayedRef.current = next;
+                    displayedCountRef.current = nextCount;
+                    setDisplayed(next);
+                }
+
+                if (nextCount >= total) {
+                    phaseRef.current = 'idle';
+                    currentCpsRef.current = 0;
+                    setIsAnimating(false);
+                    publishIdleSnapshot();
+                    stopLoop();
+                    return;
+                }
+
+                rafRef.current = requestAnimationFrame(tick);
+                return;
+            }
 
             // Initial accumulation: wait until buffer can survive the worst gap seen.
             // minBuffer = renderCps × maxGap × safety. At start, renderCps ≈ MIN_CPS.
@@ -383,12 +462,17 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         };
 
         rafRef.current = requestAnimationFrame(tick);
-    }, [stopLoop]);
+    }, [publishIdleSnapshot, setIsAnimating, stopLoop]);
 
     // React to content changes
     useEffect(() => {
         const prev = targetRef.current;
         if (content === prev) return;
+
+        if (!streaming && targetCountRef.current <= displayedCountRef.current) {
+            syncImmediate(content);
+            return;
+        }
 
         if (!content.startsWith(prev)) {
             if (SMOOTHER_DEBUG) {
@@ -450,26 +534,21 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         lastInputCountRef.current = targetCountRef.current;
 
         startLoop();
-    }, [content, startLoop, syncImmediate]);
+    }, [content, startLoop, streaming, syncImmediate]);
 
-    // When streaming ends, reveal everything immediately.
+    // When streaming ends, finish any buffered tail with a short visible flush.
     //
-    // The smoother's job is to prevent render-stalls DURING streaming — once the
-    // upstream turn ends, any buffered chars should appear instantly. A flush-tail
-    // animation hides whatever renders AFTER this text (tool cards especially,
-    // which the user expects to see as soon as the model invokes them) because:
-    //   1. The text part is no longer the last group, so AutoScroll's follow-
-    //      bottom reads smoother.displayedPoint — viewport stays glued to the
-    //      slowly-typing tail while the tool card sits below-fold in the DOM.
-    //   2. Even if the user could see the tool, animating 500+ buffered chars at
-    //      20-50 CPS (recent-arrival pace for reasoning models) takes 10+ seconds.
+    // The previous synchronous reveal made the last paragraph pop in at
+    // generation completion. This flush is capped to stay brief while preserving
+    // the streaming affordance.
     useEffect(() => {
         if (!streaming && targetCountRef.current > displayedCountRef.current) {
-            syncImmediate(targetRef.current);
+            charAccumRef.current = 0;
+            startLoop();
         }
-    }, [streaming, syncImmediate]);
+    }, [streaming, startLoop]);
 
     useEffect(() => () => stopLoop(), [stopLoop]);
 
-    return { content: displayed, debug: debugInfo };
+    return { content: displayed, debug: debugInfo, isAnimating };
 }
