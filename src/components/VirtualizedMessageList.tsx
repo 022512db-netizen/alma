@@ -56,6 +56,9 @@ export interface VirtualizedMessageListHandle {
 // thresholds creates a dead zone that absorbs these fluctuations.
 const AT_BOTTOM_ENTER_THRESHOLD = 100; // Distance to enter "at bottom" state
 const AT_BOTTOM_LEAVE_THRESHOLD = 200; // Distance to leave "at bottom" state
+const AUTO_FOLLOW_SCROLL_GUARD_MS = 250;
+const USER_SCROLL_INPUT_GUARD_MS = 500;
+const USER_SCROLL_PAUSE_MS = 1200;
 
 /**
  * AutoScroll component — handles auto-scrolling logic during AI generation.
@@ -179,6 +182,9 @@ export const VirtualizedMessageList = memo(
             const prevScrollSizeRef = useRef(0);
             const initialScrollRafRef = useRef<number | null>(null);
             const initialScrollRunRef = useRef(0);
+            const autoFollowScrollUntilRef = useRef(0);
+            const recentUserScrollInputUntilRef = useRef(0);
+            const userAutoFollowPauseUntilRef = useRef(0);
             const streamDebug = useStreamDebugInfo();
             const isFollowingGeneratedContent = isLoading || streamDebug.phase === 'flushing';
 
@@ -233,6 +239,7 @@ export const VirtualizedMessageList = memo(
                     const vlist = virtuaRef.current;
                     if (!vlist) return false;
                     const scrollSize = vlist.scrollSize;
+                    autoFollowScrollUntilRef.current = performance.now() + AUTO_FOLLOW_SCROLL_GUARD_MS;
                     vlist.scrollTo(scrollSize);
                     prevOffsetRef.current = scrollSize;
                     prevScrollSizeRef.current = scrollSize;
@@ -246,6 +253,7 @@ export const VirtualizedMessageList = memo(
                         if (!vlist || !isAtBottomRef.current || isPointerDownRef.current || isWheelScrollingRef.current) return;
                         const nextSize = vlist.scrollSize;
                         if (nextSize !== lastSize) {
+                            autoFollowScrollUntilRef.current = performance.now() + AUTO_FOLLOW_SCROLL_GUARD_MS;
                             vlist.scrollTo(nextSize);
                             prevOffsetRef.current = nextSize;
                             prevScrollSizeRef.current = nextSize;
@@ -316,6 +324,9 @@ export const VirtualizedMessageList = memo(
             const autoScrollToBottom = useCallback(() => {
                 const vlist = virtuaRef.current;
                 if (!vlist) return;
+                const now = performance.now();
+                if (now < userAutoFollowPauseUntilRef.current) return;
+                autoFollowScrollUntilRef.current = now + AUTO_FOLLOW_SCROLL_GUARD_MS;
                 vlist.scrollTo(vlist.scrollSize);
             }, []);
 
@@ -333,7 +344,9 @@ export const VirtualizedMessageList = memo(
 
                 const tick = () => {
                     const vlist = virtuaRef.current;
-                    if (vlist && isAtBottomRef.current && !isPointerDownRef.current && !isWheelScrollingRef.current) {
+                    const now = performance.now();
+                    const autoFollowPaused = now < userAutoFollowPauseUntilRef.current;
+                    if (vlist && isAtBottomRef.current && !autoFollowPaused && !isPointerDownRef.current && !isWheelScrollingRef.current) {
                         const currentScrollSize = vlist.scrollSize;
                         if (currentScrollSize > lastScrollSize) {
                             logScrollEvent(
@@ -348,6 +361,7 @@ export const VirtualizedMessageList = memo(
                                     generating: true,
                                 }
                             );
+                            autoFollowScrollUntilRef.current = now + AUTO_FOLLOW_SCROLL_GUARD_MS;
                             vlist.scrollTo(currentScrollSize);
                         }
                         lastScrollSize = currentScrollSize;
@@ -437,6 +451,7 @@ export const VirtualizedMessageList = memo(
 
                     const scrollSize = virtualList.scrollSize;
                     const viewportSize = virtualList.viewportSize;
+                    const now = performance.now();
 
                     // Detect user-initiated up-scroll: offset decreased while scrollSize
                     // didn't shrink. Programmatic scrollToBottom only ever increases offset,
@@ -447,8 +462,13 @@ export const VirtualizedMessageList = memo(
                     const prevOffset = prevOffsetRef.current;
                     const prevScrollSize = prevScrollSizeRef.current;
                     const USER_UP_SCROLL_TOLERANCE_PX = 10; // ignore sub-pixel jitter
+                    const isAutoFollowScroll =
+                        now < autoFollowScrollUntilRef.current &&
+                        now >= recentUserScrollInputUntilRef.current &&
+                        !isWheelScrollingRef.current &&
+                        !isPointerDownRef.current;
                     const userScrolledUp =
-                        (offset < prevOffset - USER_UP_SCROLL_TOLERANCE_PX && scrollSize >= prevScrollSize) ||
+                        (!isAutoFollowScroll && offset < prevOffset - USER_UP_SCROLL_TOLERANCE_PX && scrollSize >= prevScrollSize) ||
                         // Scrollbar drag: pointer is down and offset is moving up — regardless of
                         // tolerance, this is unambiguous user intent.
                         (isPointerDownRef.current && offset < prevOffset);
@@ -475,11 +495,26 @@ export const VirtualizedMessageList = memo(
                     //    → keep atBottom true. Normal virtua-height-fluctuation absorption.
                     const USER_DOWN_SCROLL_TOLERANCE_PX = 10;
                     const userScrolledDown = offset > prevOffset + USER_DOWN_SCROLL_TOLERANCE_PX || (isPointerDownRef.current && offset > prevOffset);
-                    const userActivelyScrolling = isWheelScrollingRef.current || isPointerDownRef.current;
+                    const userActivelyScrolling = isWheelScrollingRef.current || isPointerDownRef.current || now < recentUserScrollInputUntilRef.current;
                     const distanceFromBottom = scrollSize - offset - viewportSize;
                     const AT_BOTTOM_STRICT_TOLERANCE_PX = 5;
+                    if (userScrolledUp) {
+                        userAutoFollowPauseUntilRef.current = Math.max(userAutoFollowPauseUntilRef.current, now + USER_SCROLL_PAUSE_MS);
+                        autoFollowScrollUntilRef.current = 0;
+                    }
+                    if (userScrolledDown && distanceFromBottom <= AT_BOTTOM_STRICT_TOLERANCE_PX) {
+                        userAutoFollowPauseUntilRef.current = 0;
+                    }
+                    const autoFollowPaused = now < userAutoFollowPauseUntilRef.current;
                     let nearBottom: boolean;
-                    if (userScrolledUp && isAtBottomRef.current) {
+                    if (isAutoFollowScroll && isAtBottomRef.current) {
+                        // Programmatic follow-bottom can produce transient offset
+                        // decreases when virtua remeasures tall streaming content.
+                        // Treat those as layout correction, not user intent.
+                        nearBottom = true;
+                    } else if (userScrolledUp && isAtBottomRef.current) {
+                        nearBottom = false;
+                    } else if (autoFollowPaused && !isAtBottomRef.current && distanceFromBottom > AT_BOTTOM_STRICT_TOLERANCE_PX) {
                         nearBottom = false;
                     } else if (!isAtBottomRef.current && userScrolledDown) {
                         // User is intentionally chasing the bottom during streaming.
@@ -564,6 +599,9 @@ export const VirtualizedMessageList = memo(
             // atBottom here pre-emptively — that closes both the AutoScroll gate and the RAF
             // tick gate (both read isAtBottomRef.current) before the next frame.
             const disengageAutoScroll = useCallback(() => {
+                const now = performance.now();
+                userAutoFollowPauseUntilRef.current = Math.max(userAutoFollowPauseUntilRef.current, now + USER_SCROLL_PAUSE_MS);
+                autoFollowScrollUntilRef.current = 0;
                 if (isAtBottomRef.current) {
                     logScrollEvent('User input — disengaging auto-scroll', 'user-disengage');
                     isAtBottomRef.current = false;
@@ -588,33 +626,21 @@ export const VirtualizedMessageList = memo(
             // happens to be small — that violates the user's explicit up-scroll intent.
             const handleWheel = useCallback(
                 (e: React.WheelEvent) => {
+                    if (Math.abs(e.deltaY) < 0.5) return;
+                    recentUserScrollInputUntilRef.current = performance.now() + USER_SCROLL_INPUT_GUARD_MS;
+                    isWheelScrollingRef.current = true;
+                    if (wheelScrollTimerRef.current) {
+                        clearTimeout(wheelScrollTimerRef.current);
+                    }
+                    wheelScrollTimerRef.current = setTimeout(() => {
+                        isWheelScrollingRef.current = false;
+                        wheelScrollTimerRef.current = null;
+                    }, 300);
+
                     if (e.deltaY < 0) {
-                        // Scrolling up — disengage follow-bottom + pause RAF tick for 300ms
+                        // Scrolling up — disengage follow-bottom and let the
+                        // user's momentum finish without being pulled back down.
                         disengageAutoScroll();
-                        isWheelScrollingRef.current = true;
-                        if (wheelScrollTimerRef.current) {
-                            clearTimeout(wheelScrollTimerRef.current);
-                        }
-                        wheelScrollTimerRef.current = setTimeout(() => {
-                            isWheelScrollingRef.current = false;
-                            wheelScrollTimerRef.current = null;
-                            // If the user flicked up and immediately returned to the absolute
-                            // bottom (within a few px), re-engage. Without this, the final
-                            // scroll event during their down-flick fired while isWheelScrolling
-                            // was still true and got blocked — leaving them stuck at the bottom
-                            // with follow-bottom off and no further scroll events to re-evaluate.
-                            // Strict 5px tolerance: a flick that lands 20px short means they
-                            // wanted to stop there, so don't re-engage.
-                            const vlist = virtuaRef.current;
-                            if (vlist && !isAtBottomRef.current) {
-                                const dist = vlist.scrollSize - vlist.scrollOffset - vlist.viewportSize;
-                                if (dist <= 5) {
-                                    isAtBottomRef.current = true;
-                                    setIsAtBottom(true);
-                                    logScrollEvent(`Wheel settled exactly at bottom (dist=${Math.round(dist)}px) — re-engaging`, 'wheel-reengage');
-                                }
-                            }
-                        }, 300);
                     }
                 },
                 [disengageAutoScroll]
@@ -630,6 +656,7 @@ export const VirtualizedMessageList = memo(
                 (e: React.KeyboardEvent) => {
                     if (e.target !== e.currentTarget) return;
                     if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
+                        recentUserScrollInputUntilRef.current = performance.now() + USER_SCROLL_INPUT_GUARD_MS;
                         disengageAutoScroll();
                     }
                 },
@@ -651,6 +678,7 @@ export const VirtualizedMessageList = memo(
                     const currentY = e.touches[0]?.clientY;
                     if (currentY == null) return;
                     if (currentY - startY > TOUCH_DRAG_THRESHOLD_PX) {
+                        recentUserScrollInputUntilRef.current = performance.now() + USER_SCROLL_INPUT_GUARD_MS;
                         disengageAutoScroll();
                         // Disengage once per gesture — reset so later moves don't re-fire
                         // logs (and don't re-disengage after user scrolls back to bottom).
