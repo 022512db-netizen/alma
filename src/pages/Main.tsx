@@ -1,12 +1,15 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
+import { motion, useMotionValue, animate } from 'framer-motion';
+import type { TextUIPart, FileUIPart } from 'ai';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ChatComposer } from '@/components/ChatComposer';
 import type { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
-import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
+import { newChatThreadManager as chatThreadManager, ChatThread, ChatMessage, ChatThreadWithMessages } from '@/lib/newChatThreads';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools } from '@/hooks';
 import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
@@ -27,6 +30,16 @@ declare global {
             selectedMCPServers?: string[];
             selectedTools?: ExtendedToolSelectionMode;
         };
+        // Set of slotIds whose user-message ChatMessageCard should skip its
+        // entry animation (floatIn + sheen). Populated by Main.tsx's new-chat
+        // handshake with the optimistic user-message's slotId. We track by
+        // slotId rather than threadId+single-consume because the optimistic
+        // message can remount after the WebSocket message_added swap (key
+        // changes during the optimistic→real reconciliation), and a one-time
+        // consume would wrongly let the remount re-trigger the animation.
+        // slotId is preserved by ChatLayout.tsx's message_added handler, so
+        // the same slotId identifies the same logical message across the swap.
+        __skipUserMessageEntryForSlots?: Set<string>;
     }
 }
 
@@ -123,15 +136,134 @@ export function Main() {
         setAttachedFiles(prev => prev.filter((_, i) => i !== index));
     }, []);
 
+    // Spring-glide the composer from the centered hero down to the chat-page
+    // composer slot. We animate translateY (slide down) AND width (narrow →
+    // wide) simultaneously. The Main hero composer is constrained to
+    // max-w-2xl (608px effective), the Chat composer fills the page minus
+    // pl-3 + pr-2.5 (~938px). Since both centers align (Main hero is
+    // mx-auto inside pageContainer; Chat container also spans pageContainer
+    // with negligible pl-3/pr-2.5 asymmetry), animating width on a parent
+    // with `items-center` makes the composer expand symmetrically from both
+    // edges. We deliberately do not translate X — the parent's items-center
+    // handles horizontal centering automatically as width grows past the
+    // max-w-2xl bound (overflow:visible by default lets it extend).
+    const pageContainerRef = useRef<HTMLDivElement>(null);
+    const composerWrapperRef = useRef<HTMLDivElement>(null);
+    const composerY = useMotionValue(0);
+    const composerWidth = useMotionValue<number | string>('100%');
+    const [willLeave, setWillLeave] = useState(false);
+    // Captured at submit-time so the preview bubble shows the user's text and
+    // animates from the composer's current (centered) Y up to the top of the
+    // chat content area — where Chat.tsx will render the first user message.
+    // - finalTop: viewport-relative top the preview lands at (top of messages
+    //   area in the chat layout, with a small offset for AgentCrewPanel/breath).
+    // - slideUpDistance: composer's current top minus finalTop, so the preview
+    //   visibly rises from "where the user typed" to "where the chat shows it".
+    const [submittedPreview, setSubmittedPreview] = useState<{
+        text: string;
+        finalTop: number;
+        slideUpDistance: number;
+        // Mirrors Chat.tsx's messagesContainer INITIAL right padding (pr-3 = 12px)
+        // so the preview-to-real handoff doesn't snap horizontally. Chat then
+        // animates pr-3 → pr-16 simultaneously with the floating bar's entry,
+        // producing a coordinated leftward slide of the user message as the
+        // bar appears.
+        rightOffset: number;
+    } | null>(null);
+
+    const animateComposerToBottom = useCallback(
+        (previewText: string) =>
+            new Promise<void>(resolve => {
+                const composerNode = composerWrapperRef.current;
+                const pageNode = pageContainerRef.current;
+                if (!composerNode || !pageNode) {
+                    resolve();
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    const composerRect = composerNode.getBoundingClientRect();
+                    const pageRect = pageNode.getBoundingClientRect();
+                    const leftPad = 12;
+                    const rightPad = 10;
+                    const bottomPad = 12;
+                    const targetTop = pageRect.bottom - bottomPad - composerRect.height;
+                    const targetWidth = pageRect.width - leftPad - rightPad;
+                    const currentY = composerY.get();
+                    const deltaY = targetTop - composerRect.top + currentY;
+                    // Anchor the preview at the top of the chat content area
+                    // (where Chat.tsx will render the first user message).
+                    // The slide-up distance is `composer_current_top -
+                    // preview_final_top` — so the preview starts visually at
+                    // the composer's current top edge (where the textarea is)
+                    // and rises to the top of the page. Composer simultaneously
+                    // slides down. Together they read as a single coordinated
+                    // exchange: user's typed text "lifts" out of the composer
+                    // and into the chat as the composer settles to its slot.
+                    if (previewText) {
+                        // ~20px offset matches Chat.tsx's first-user-message
+                        // top edge: the wrapper around AgentCrewPanel renders
+                        // (because messages.length > 0 with our optimistic
+                        // message), but the AgentCrewPanel itself returns null
+                        // until missions exist — so the wrapper contributes
+                        // only its pt-3 + pb-2 = 20px of vertical padding.
+                        // messagesContainer has no top padding, and the user
+                        // message bubble sits at the very top of the messages
+                        // list. Anchoring the preview here means the preview→
+                        // real handoff doesn't jump vertically.
+                        const previewFinalTop = pageRect.top + 20;
+                        const previewSlideUpDistance = composerRect.top - previewFinalTop;
+                        // Match Chat.tsx's messagesContainer INITIAL right padding (pr-3 =
+                        // 12px). Chat starts at pr-3 and animates to pr-16 once the
+                        // workspace context initializes and the floating bar mounts; the
+                        // preview lands at pr-3 so the hand-off doesn't snap horizontally,
+                        // and the user sees the real user message slide leftward as part
+                        // of the floating-bar entry animation.
+                        const previewRightOffset = 12;
+                        setSubmittedPreview({
+                            text: previewText,
+                            finalTop: previewFinalTop,
+                            slideUpDistance: previewSlideUpDistance,
+                            rightOffset: previewRightOffset,
+                        });
+                    }
+                    // Pin width to the current pixel value before animating
+                    // so the tween starts from the visible width (not from
+                    // the initial '100%' string).
+                    composerWidth.set(composerRect.width);
+                    // Tween, not spring: a spring (even critically damped)
+                    // can overshoot the target width before settling, which
+                    // reads as "first wider, then narrower" — exactly what
+                    // we don't want. A monotonic ease-out is strictly
+                    // increasing toward the target and lands precisely on it.
+                    const tween = {
+                        type: 'tween' as const,
+                        duration: 0.5,
+                        ease: [0.32, 0.72, 0, 1] as [number, number, number, number],
+                    };
+                    animate(composerWidth, targetWidth, tween);
+                    animate(composerY, deltaY, {
+                        ...tween,
+                        onComplete: () => resolve(),
+                    });
+                });
+            }),
+        [composerWidth, composerY]
+    );
+
     const submit = useCallback(
         async (text: string, options?: { attachments?: AttachmentDraft[] }) => {
             const trimmed = text.trim();
             const attachments = options?.attachments ?? attachedFiles;
             if ((!trimmed && attachments.length === 0) || isSubmitting) return;
             setIsSubmitting(true);
-            try {
-                const newThread = await chatThreadManager.createThread(undefined, selectedModel || undefined, enableArtifacts);
+            setWillLeave(true);
 
+            const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+            // Run network work in parallel with the spring so total time is
+            // max(spring, network) instead of spring + network.
+            const networkWork = (async () => {
+                const newThread = await chatThreadManager.createThread(undefined, selectedModel || undefined, enableArtifacts);
                 const updatePayload: Parameters<typeof chatThreadManager.updateThread>[1] = {
                     workspaceId: workspaceId ?? null,
                     isIncognito,
@@ -140,7 +272,14 @@ export function Main() {
                     toolsCompactView,
                 };
                 const updated = await chatThreadManager.updateThread(newThread.id, updatePayload);
-                const finalThread = updated ?? newThread;
+                return updated ?? newThread;
+            })();
+
+            try {
+                if (!prefersReducedMotion) {
+                    await Promise.all([animateComposerToBottom(trimmed), networkWork]);
+                }
+                const finalThread = await networkWork;
 
                 window.__pendingThreadState = {
                     threadId: finalThread.id,
@@ -166,29 +305,128 @@ export function Main() {
                     { revalidate: false }
                 );
 
-                const doNavigate = () => {
-                    navigate(`/chat/${finalThread.id}`);
-                    setTimeout(() => {
-                        chatThreadManager.focusThread(finalThread.id);
-                    }, 100);
-                };
-                const doc = document as Document & {
-                    startViewTransition?: (cb: () => void | Promise<void>) => { finished: Promise<void> };
-                };
-                if (typeof doc.startViewTransition === 'function') {
-                    doc.startViewTransition(doNavigate);
-                } else {
-                    doNavigate();
+                // Pre-warm the per-thread SWR cache so ChatLayout's useState
+                // initializer (which reads from cache) populates currentThread
+                // synchronously on first render — and also so the optimistic
+                // user message we add below is rendered by Chat.tsx on its
+                // very first paint.
+                let baseThread: ChatThreadWithMessages | undefined;
+                try {
+                    baseThread = await chatThreadManager.getThread(finalThread.id);
+                    if (baseThread) {
+                        await mutate(`thread-${finalThread.id}`, baseThread, { revalidate: false });
+                    }
+                } catch {
+                    // Best-effort; ChatLayout's own SWR will still load it.
                 }
+
+                // Build an optimistic user message and inject it into the
+                // per-thread cache BEFORE navigate. The point: Chat.tsx
+                // renders this message at pr-3 on first paint, then ~50–200ms
+                // later the workspace context initializes and the messages
+                // container animates pr-3 → pr-16 — the user actually sees
+                // the leftward slide because the message DOM exists during
+                // the transition. Without this, the message is added later
+                // (after auto-submit fires `generateResponse`), by which time
+                // the pr transition has already finished. The optimistic
+                // message uses the same `optimistic-` id prefix and depth=0
+                // metadata that Chat.tsx's sendMessage uses, so it's
+                // reconcilable by the existing `message_added` WebSocket
+                // handler in ChatLayout.tsx (line ~589).
+                const optimisticParts: Array<TextUIPart | FileUIPart> = [];
+                if (trimmed) {
+                    optimisticParts.push({ type: 'text', text: trimmed });
+                }
+                for (const attachment of attachments) {
+                    const mt = attachment.mediaType || 'application/octet-stream';
+                    const isImage = mt.startsWith('image/');
+                    if (isImage && attachment.dataUrl) {
+                        optimisticParts.push({
+                            type: 'file',
+                            mediaType: mt,
+                            url: attachment.dataUrl,
+                            filename: attachment.file.name,
+                        });
+                    } else if (!isImage && attachment.filePath) {
+                        optimisticParts.push({ type: 'text', text: attachment.filePath });
+                    } else if (attachment.dataUrl) {
+                        optimisticParts.push({
+                            type: 'file',
+                            mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
+                            url: attachment.dataUrl,
+                            filename: attachment.file.name,
+                        });
+                    }
+                }
+                const optimisticId = `optimistic-${Date.now()}`;
+                const optimisticTimestamp = new Date().toISOString();
+                const optimisticMessage: ChatMessage = {
+                    id: optimisticId,
+                    threadId: finalThread.id,
+                    message: { id: optimisticId, role: 'user', parts: optimisticParts },
+                    timestamp: optimisticTimestamp,
+                    createdAt: optimisticTimestamp,
+                    updatedAt: optimisticTimestamp,
+                    metadata: {
+                        depth: 0,
+                        slotId: optimisticId,
+                        versionIndex: 0,
+                        versionCount: 1,
+                    },
+                };
+                await mutate(
+                    `thread-${finalThread.id}`,
+                    (current: ChatThreadWithMessages | undefined) => {
+                        const base: ChatThreadWithMessages = current ??
+                            baseThread ?? {
+                                ...finalThread,
+                                messages: [],
+                            };
+                        return {
+                            ...base,
+                            messages: [...(base.messages ?? []), optimisticMessage],
+                        };
+                    },
+                    { revalidate: false }
+                );
+
+                // Tell ChatMessageCard that this specific user message
+                // (identified by its slotId, preserved across the optimistic→
+                // real swap) should never play its entry animation — the
+                // preview bubble in Main.tsx already played the slide+sheen.
+                // Auto-removed after 10s so the Set doesn't grow unbounded
+                // across long sessions: by then the message is well past the
+                // 4s "fresh" window in animateUserEntry's diff check, so any
+                // future mount of a card with this slotId would skip the
+                // entry animation anyway.
+                if (!window.__skipUserMessageEntryForSlots) {
+                    window.__skipUserMessageEntryForSlots = new Set();
+                }
+                window.__skipUserMessageEntryForSlots.add(optimisticId);
+                setTimeout(() => {
+                    window.__skipUserMessageEntryForSlots?.delete(optimisticId);
+                }, 10000);
+
+                navigate(`/chat/${finalThread.id}`);
+                setTimeout(() => {
+                    chatThreadManager.focusThread(finalThread.id);
+                }, 100);
             } catch (error) {
                 console.error('Failed to create thread:', error);
                 delete window.__pendingNewChatSubmit;
                 delete window.__pendingThreadState;
                 setIsSubmitting(false);
+                setWillLeave(false);
+                setSubmittedPreview(null);
+                composerY.set(0);
+                composerWidth.set('100%');
             }
         },
         [
+            animateComposerToBottom,
             attachedFiles,
+            composerWidth,
+            composerY,
             enableArtifacts,
             isIncognito,
             isSubmitting,
@@ -269,26 +507,58 @@ export function Main() {
     const showSuggestionsRow = suggestions.length > 0 || isLoadingSuggestions;
 
     return (
-        <div className="flex h-full items-center justify-center overflow-y-auto">
-            <div className="mx-auto flex w-full max-w-2xl flex-col items-center px-8 py-12">
-                <img
-                    src={almaLogo}
-                    alt="Alma"
-                    draggable={false}
-                    className="hero-fade mb-6 size-24 select-none"
-                    style={{ ['--hero-delay' as string]: heroDelays.instant }}
-                />
-                <h1
-                    className="hero-fade mb-3 text-center text-4xl font-semibold tracking-tight text-foreground"
-                    style={{ ['--hero-delay' as string]: heroDelays.instant, fontFamily: '"Slabo 27px", serif' }}
+        <div ref={pageContainerRef} className="flex h-full items-center justify-center overflow-y-auto">
+            {/* User-message preview that slides up while the composer slides
+                down. position:fixed so its bottom anchors to where the chat
+                composer lands (bottomPad + composerHeight + gap), independent
+                of the centered hero column above. Mirrors Chat's user bubble
+                styling (rounded-[24px_4px_24px_24px], chat-user vars). */}
+            {submittedPreview && (
+                <motion.div
+                    initial={{ opacity: 0, y: submittedPreview.slideUpDistance }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.5, ease: [0.32, 0.72, 0, 1] }}
+                    style={{
+                        position: 'fixed',
+                        top: submittedPreview.finalTop,
+                        right: submittedPreview.rightOffset,
+                        maxWidth: 'min(80%, 720px)',
+                        zIndex: 40,
+                    }}
+                    className="overflow-hidden rounded-[24px_4px_24px_24px] bg-[var(--chat-user-bg)] px-4 py-3 text-ui-base whitespace-pre-wrap text-[var(--chat-user-foreground)] shadow-sm"
                 >
-                    {t('main.heroTitle')}
-                </h1>
-                <p className="hero-fade mb-8 max-w-md text-center text-sm text-muted-foreground" style={{ ['--hero-delay' as string]: heroDelays.instant }}>
-                    {t('main.heroSubtitle')}
-                </p>
+                    {submittedPreview.text}
+                </motion.div>
+            )}
+            <div className="mx-auto flex w-full max-w-2xl flex-col items-center px-8 py-12">
+                <div className={cn('flex w-full flex-col items-center transition-opacity duration-200 ease-out', willLeave && 'pointer-events-none opacity-0')}>
+                    <img
+                        src={almaLogo}
+                        alt="Alma"
+                        draggable={false}
+                        className="hero-fade mb-6 size-24 select-none"
+                        style={{ ['--hero-delay' as string]: heroDelays.instant }}
+                    />
+                    <h1
+                        className="hero-fade mb-3 text-center text-4xl font-semibold tracking-tight text-foreground"
+                        style={{ ['--hero-delay' as string]: heroDelays.instant, fontFamily: '"Slabo 27px", serif' }}
+                    >
+                        {t('main.heroTitle')}
+                    </h1>
+                    <p className="hero-fade mb-8 max-w-md text-center text-sm text-muted-foreground" style={{ ['--hero-delay' as string]: heroDelays.instant }}>
+                        {t('main.heroSubtitle')}
+                    </p>
+                </div>
 
-                <div className="hero-fade w-full" style={{ ['--hero-delay' as string]: heroDelays.instant }}>
+                <motion.div
+                    ref={composerWrapperRef}
+                    style={{
+                        y: composerY,
+                        width: composerWidth,
+                        ['--hero-delay' as string]: heroDelays.instant,
+                    }}
+                    className="hero-fade max-w-none will-change-transform"
+                >
                     <ChatComposer
                         input={input}
                         onInputChange={setInput}
@@ -321,22 +591,31 @@ export function Main() {
                         textareaPlaceholder={t('main.inputPlaceholder')}
                         textareaAutoFocus
                         textareaRef={textAreaRef}
-                        className="rounded-2xl bg-muted/40"
+                        className={cn(
+                            'rounded-2xl transition-colors duration-300 ease-out',
+                            // Fade the hero-only muted wrapper to transparent
+                            // during the slide so the landing styling matches
+                            // Chat.tsx's composer (no muted backdrop). Without
+                            // this the swap on navigate flashes.
+                            !willLeave && 'bg-muted/40'
+                        )}
                     />
-                </div>
+                </motion.div>
 
                 {showSuggestionsRow && (
-                    <div className="mt-6 w-full">
+                    <div className={cn('mt-6 w-full transition-opacity duration-200 ease-out', willLeave && 'pointer-events-none opacity-0')}>
                         {isLoadingSuggestions && suggestions.length === 0 ? (
                             <div className="flex flex-wrap justify-center gap-1.5">
                                 {[0, 1, 2, 3].map(i => (
                                     <div
                                         key={i}
-                                        className="hero-pop h-7 w-28 rounded-full bg-muted/50"
+                                        className="hero-pop"
                                         style={{
                                             ['--hero-delay' as string]: `${heroDelays.pillsBase + i * heroDelays.pillsStep}ms`,
                                         }}
-                                    />
+                                    >
+                                        <div className="h-7 w-28 animate-pulse rounded-full bg-muted/50" />
+                                    </div>
                                 ))}
                             </div>
                         ) : (
@@ -360,7 +639,12 @@ export function Main() {
                 )}
 
                 {hasNoProviders && (
-                    <div className="mt-8 flex flex-col items-center gap-3">
+                    <div
+                        className={cn(
+                            'mt-8 flex flex-col items-center gap-3 transition-opacity duration-200 ease-out',
+                            willLeave && 'pointer-events-none opacity-0'
+                        )}
+                    >
                         <p className="text-xs text-muted-foreground">{t('main.configureProvider')}</p>
                         <Button
                             variant="outline"

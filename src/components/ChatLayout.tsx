@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, startTransition } from 'react';
 import { useParams } from 'react-router-dom';
-import useSWR, { mutate } from 'swr';
+import useSWR, { mutate, useSWRConfig } from 'swr';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage, workspaceApiClient, chatApiClient } from '@/services';
@@ -42,7 +42,18 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const { recordModelUsage } = useModelUsage();
     const { clearArtifacts } = useArtifactPanelContext();
     const { initWorkspace, cleanup: cleanupWorkspace } = useArtifactWorkspaceContext();
-    const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
+    const { cache } = useSWRConfig();
+    // Initialize currentThread from the SWR cache when available so the very
+    // first render after navigation (e.g. from new-chat in src/pages/Main.tsx,
+    // which pre-warms the cache before navigate) already has thread data and
+    // Chat.tsx skips its "Loading..." screen — eliminating the post-animation
+    // flash.
+    const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(() => {
+        if (!threadId) return null;
+        const entry = cache.get(`thread-${threadId}`);
+        const cached = (entry as { data?: ChatThreadWithMessages } | undefined)?.data;
+        return cached && cached.id === threadId ? cached : null;
+    });
     const { models } = useModelsWithSync();
     const [selectedModel, setSelectedModel] = useState<string>();
     const [isLoading, setIsLoading] = useState(false);
@@ -91,11 +102,24 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const pendingDeltaUpdatesRef = useRef<Map<string, ChatMessage>>(new Map());
     const rafIdRef = useRef<number | null>(null);
 
-    // Use SWR for thread data fetching (automatic deduplication, caching)
-    // keepPreviousData prevents unmount/remount during thread switches by keeping old data until new data arrives
+    // Use SWR for thread data fetching (automatic deduplication, caching).
+    // keepPreviousData prevents unmount/remount during thread switches by
+    // keeping old data until new data arrives.
+    // revalidateIfStale: false is critical for the new-chat handshake: when
+    // src/pages/Main.tsx mutates this cache key with an optimistic user
+    // message before navigate, a background refetch (the default) would
+    // return the DB's view of the thread (without the optimistic message,
+    // since auto-submit hasn't run yet) and OVERWRITE the optimistic. The
+    // overwrite then leaves Chat's auto-submit's sendMessage to add its own
+    // optimistic with a slotId NOT in window.__skipUserMessageEntryForSlots,
+    // which re-triggers the floatIn + sheen animations on top of Main.tsx's
+    // already-played preview animations. WebSocket events (message_added,
+    // thread_updated, message_delta) keep this cache fresh in lieu of
+    // periodic revalidation.
     const { data: swrThread } = useSWR(threadId ? `thread-${threadId}` : null, () => fetchThread(threadId!), {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
+        revalidateIfStale: false,
         dedupingInterval: 2000, // Dedupe requests within 2 seconds
         keepPreviousData: true,
     });

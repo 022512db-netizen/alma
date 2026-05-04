@@ -868,6 +868,51 @@
     animation: userMessageSheen 0.9s ease-out 0.1s forwards;
 }
 
+/* Sheen-only variant for the new-chat user-message preview (src/pages/Main.tsx).
+   Reuses the userMessageSheen sweep but skips the floatIn movement, since the
+   preview is already animating its own slide-up via framer-motion. Delayed so
+   the sheen plays right after the slide-up settles. */
+.message-user-sheen-only {
+    position: relative;
+    isolation: isolate;
+}
+
+.message-user-sheen-only::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(120deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0));
+    opacity: 0;
+    transform: translateX(-120%) skewX(-12deg);
+    animation: userMessageSheen 0.9s ease-out 0.45s forwards;
+}
+
+/* Sheen variant for the chat-side user message that arrives via new-chat
+   handshake. The Main.tsx preview's sheen gets cut off when the route swaps
+   (preview unmounts on navigate), so this picks up the sweep immediately on
+   the chat-side message — no delay — so the sheen is visible during the
+   subsequent leftward slide rather than stopping when the route swap happens.
+   Same gradient + duration as message-user-entry's sheen for visual
+   consistency. */
+.message-user-sheen-continue {
+    position: relative;
+    isolation: isolate;
+}
+
+.message-user-sheen-continue::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(120deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0));
+    opacity: 0;
+    transform: translateX(-120%) skewX(-12deg);
+    animation: userMessageSheen 0.9s ease-out 0s forwards;
+}
+
 @keyframes messageMenuReveal {
     0% {
         opacity: 0;

@@ -688,10 +688,18 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                     await chatThreadManager.updateThread(thread.id, { workspaceId });
                     thread.workspaceId = workspaceId;
                 }
-                // Optimistically update SWR cache so the new thread appears instantly
+                // Optimistically update SWR cache so the new thread appears
+                // instantly. Dedupe by id: the WebSocket `thread_updated`
+                // event from updateThread() above may have already inserted
+                // this thread into the cache via useThreads.ts's listener,
+                // so an unconditional prepend would briefly show a duplicate
+                // until the 300ms debouncedMutate refetch reconciles.
                 await mutate(
                     (currentThreads: ChatThread[] | undefined) => {
                         if (!currentThreads) return [thread];
+                        if (currentThreads.some(t => t.id === thread.id)) {
+                            return [thread, ...currentThreads.filter(t => t.id !== thread.id)];
+                        }
                         return [thread, ...currentThreads];
                     },
                     { revalidate: false }

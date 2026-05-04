@@ -1,5 +1,6 @@
 import { memo, useCallback, useRef, useEffect, useState } from 'react';
 import useSWR from 'swr';
+import { motion } from 'framer-motion';
 import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
@@ -246,17 +247,42 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
 
     return (
         <>
-            {/* Floating icon bar - shows when sidebar is closed */}
-            <div
+            {/* Floating icon bar - shows when sidebar is closed.
+                motion.div drives a graceful entry animation on mount (so when
+                a fresh chat with workspaceId loads, the bar fades + slides in
+                from the right instead of popping in instantly), and continues
+                to animate opacity/scale when isOpen toggles. */}
+            <motion.div
+                // Entry: emerge from past the right edge sliding leftward into
+                // place, while fading + scaling in. Final state is the natural
+                // resting position (right-3) so on toggles the bar animates
+                // back to normal x:0 without any drift.
+                initial={{ opacity: 0, scale: 0.92, x: 24 }}
+                animate={{
+                    opacity: isOpen ? 0 : 1,
+                    scale: isOpen ? 0.9 : 1,
+                    x: 0,
+                }}
+                // Delay the bar's entry by 180ms — past the point where the
+                // messages container's pr-3 → pr-16 transition (350ms total
+                // duration with cubic-bezier(0.32, 0.72, 0, 1)) has moved
+                // padding-right past 50px, which is the bar's left edge at
+                // right-3. By the time the bar starts becoming visible, the
+                // user message has already cleared the bar's footprint, so
+                // the bar can never overlap it. Same ease curve as Chat.tsx's
+                // padding-right transition for a coherent feel.
+                transition={{
+                    duration: 0.35,
+                    ease: [0.32, 0.72, 0, 1],
+                    delay: 0.18,
+                }}
                 className={cn(
                     'fixed right-3 top-14 z-40',
                     'flex flex-col items-center px-1 py-1.5 gap-0.5',
                     'bg-background/95 backdrop-blur-sm',
-                    'border border-border/60 rounded-xl shadow-lg',
-                    'transition-all ease-out',
-                    isOpen ? 'opacity-0 scale-90 pointer-events-none' : 'opacity-100 scale-100'
+                    'border border-border/60 rounded-xl shadow-lg'
                 )}
-                style={{ transitionDuration: `${ANIMATION_DURATION}ms` }}
+                style={{ pointerEvents: isOpen ? 'none' : 'auto' }}
             >
                 {tabs.map(tab => {
                     const Icon = tab.icon;
@@ -297,7 +323,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         </Tooltip>
                     );
                 })}
-            </div>
+            </motion.div>
 
             {/* Main sidebar */}
             <div

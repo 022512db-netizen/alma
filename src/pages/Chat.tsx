@@ -208,9 +208,30 @@ export function Chat({
         setIsGenerating,
     } = useArtifactWorkspaceContext();
 
-    // Show floating artifact bar offset when workspace exists and sidebar is closed
-    // This matches the condition in ArtifactSidebar.tsx that shows the floating icons
-    const showFloatingArtifactBar = workspaceId && !isArtifactSidebarOpen;
+    // Show floating-bar offset only when the bar is actually visible. We
+    // defer the false→true transition by 100ms so:
+    // (a) pr-3 is applied on Chat's first paint (the user message renders
+    //     at the wider position), then (b) ~100ms later we flip to pr-16
+    //     and the CSS padding-right transition (350ms cubic-bezier) actually
+    //     plays — visibly sliding the user message leftward.
+    // Without the delay, when workspaceId is already truthy in the
+    // ArtifactWorkspaceContext at mount (App-level provider that persists
+    // across thread switches — e.g. user came from a previous workspace
+    // chat), pr-16 would apply on the first paint and there'd be no
+    // transition to observe; the user perceives a "snap" rather than a slide.
+    const targetShowFloatingArtifactBar = !!workspaceId && !isArtifactSidebarOpen;
+    const [showFloatingArtifactBar, setShowFloatingArtifactBar] = useState<boolean>(false);
+    useEffect(() => {
+        if (targetShowFloatingArtifactBar) {
+            // Don't re-schedule if we're already showing — preserves the
+            // already-rendered pr-16 state when sidebar toggles back closed
+            // after being briefly open.
+            if (showFloatingArtifactBar) return;
+            const timer = setTimeout(() => setShowFloatingArtifactBar(true), 100);
+            return () => clearTimeout(timer);
+        }
+        setShowFloatingArtifactBar(false);
+    }, [targetShowFloatingArtifactBar, showFloatingArtifactBar]);
 
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
@@ -338,9 +359,30 @@ export function Chat({
     const [showTimeline, setShowTimeline] = useState(false);
     const [currentVisibleMessageId, setCurrentVisibleMessageId] = useState<string | null>(null);
 
-    // Thread content visibility state - used to hide content during thread switch to prevent flicker
-    // Initialize as false so content is hidden until scroll completes
-    const [threadContentReady, setThreadContentReady] = useState(false);
+    // True when this Chat mount is the destination of Main.tsx's new-chat
+    // handshake. We detect by checking the SWR-cached thread for a user
+    // message whose slotId is in window.__skipUserMessageEntryForSlots —
+    // Main.tsx pre-warms both before navigate. Captured once via lazy init so
+    // the value is stable for the lifetime of Chat (the threadId-change
+    // useEffect below also reuses this captured value rather than
+    // re-deriving, which would be racy because cache contents and the slot-
+    // set both evolve).
+    const { cache: swrCacheForInit } = useSWRConfig();
+    const [isNewChatArrival] = useState<boolean>(() => {
+        if (typeof window === 'undefined' || !window.__skipUserMessageEntryForSlots) return false;
+        const entry = swrCacheForInit.get(`thread-${threadId}`);
+        const cached = (entry as { data?: ChatThreadWithMessages } | undefined)?.data;
+        const firstUserMessage = cached?.messages?.find(m => m.message.role === 'user');
+        const slotId = firstUserMessage?.metadata?.slotId;
+        return Boolean(slotId && window.__skipUserMessageEntryForSlots.has(slotId));
+    });
+
+    // Thread content visibility state - used to hide content during thread switch to prevent flicker.
+    // Initialize as false (default) EXCEPT when arriving via the new-chat handshake from
+    // src/pages/Main.tsx — in that case the preview already animated into view and the user
+    // expects to immediately see the user message slide leftward as the floating artifact bar
+    // appears. A fade-in opacity transition would mask that slide.
+    const [threadContentReady, setThreadContentReady] = useState<boolean>(isNewChatArrival);
 
     // Stable callback for VirtualizedMessageList — its useLayoutEffect treats this as a
     // dependency, so an inline arrow re-fires the effect on every Chat render.
@@ -360,14 +402,24 @@ export function Chat({
         }
     }, [threadId]);
 
-    // Reset thread content visibility state when switching threads
-    // This ensures content is hidden during thread switch to prevent flicker
-    // Also clear thread-specific state to prevent cross-thread leakage
-    // and is filtered by threadId when rendering
+    // Reset thread content visibility state when switching threads.
+    // Gated by `lastResetThreadIdRef` so it runs ONCE per threadId, not on
+    // every render: clearRealtimeTodos is a dep but its reference can change
+    // when uiMessages updates (e.g., when the user message is added), and a
+    // re-fire would flip threadContentReady back to false — making the just-
+    // added user message disappear under the opacity-0 state.
+    const lastResetThreadIdRef = useRef<string | undefined>(undefined);
     useEffect(() => {
+        if (lastResetThreadIdRef.current === threadId) return;
+        lastResetThreadIdRef.current = threadId;
+
         console.log('[Chat] Thread switch effect triggered, new threadId:', threadId);
-        setThreadContentReady(false);
-        hasScrolledRef.current = false;
+        // Don't hide content when arriving via the new-chat handshake — the
+        // preview already showed the user message and we want the leftward
+        // slide animation triggered by the floating artifact bar to be
+        // visible (not masked by a fade-in).
+        setThreadContentReady(isNewChatArrival);
+        hasScrolledRef.current = isNewChatArrival;
         lastVirtualizedScrollTopRef.current = 0;
         // Clear tool/skill analysis and memory retrieval state
         setToolAnalysisStage(null);
@@ -384,6 +436,10 @@ export function Chat({
         setCompactionInfo(null);
         // Clear realtime todos to prevent cross-thread leakage
         clearRealtimeTodos();
+        // isNewChatArrival is intentionally captured at component mount via
+        // useState lazy init and stable for the lifetime of this Chat — it
+        // doesn't need to be a dep here.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [threadId, clearRealtimeTodos]);
 
     // Listen for plugin settings changes and reload the plugin
@@ -2076,10 +2132,18 @@ export function Chat({
             }
         }, 0);
 
-        // Optimistically reflect the outgoing message in the UI
+        // Optimistically reflect the outgoing message in the UI.
+        // For the new-chat handshake from src/pages/Main.tsx, an optimistic
+        // user message has already been injected into the per-thread cache —
+        // detect it and reuse its id rather than adding a duplicate. That id
+        // is then used for the rollback path too, so a failed send removes
+        // the right optimistic.
         const wasEditing = Boolean(editingTargetId);
         const editingTargetIdSnapshot = editingTargetId;
-        const optimisticMessageId = editingTargetIdSnapshot ?? `optimistic-${Date.now()}`;
+        const preexistingOptimistic = !wasEditing
+            ? currentThread.messages.find(m => m.id.startsWith('optimistic-') && m.message.role === 'user' && m.metadata?.depth === 0)
+            : undefined;
+        const optimisticMessageId = editingTargetIdSnapshot ?? preexistingOptimistic?.id ?? `optimistic-${Date.now()}`;
         const optimisticTimestamp = new Date().toISOString();
         const activeThreadId = currentThread.id;
         let rollbackMessage: ChatMessage | undefined;
@@ -2107,6 +2171,11 @@ export function Chat({
                 }
 
                 if (!wasEditing) {
+                    // Skip duplicate add when Main.tsx (new-chat handshake) has
+                    // already injected an optimistic user message at depth 0.
+                    if (preexistingOptimistic && thread.messages.some(m => m.id === preexistingOptimistic.id)) {
+                        return thread;
+                    }
                     const lastMetadata = thread.messages.length > 0 ? (thread.messages[thread.messages.length - 1].metadata ?? {}) : {};
                     const optimisticUiMessage: ChatMessage['message'] = {
                         id: optimisticMessageId,
@@ -2290,7 +2359,12 @@ export function Chat({
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
             {(currentThread.messages.length > 0 || currentThread.isGenerating) && (
-                <div className={cn('relative z-20 flex shrink-0 justify-end pb-2 pt-3', showFloatingArtifactBar ? 'pr-14' : 'pr-3')}>
+                <div
+                    className={cn('relative z-20 flex shrink-0 justify-end pb-2 pt-3', showFloatingArtifactBar ? 'pr-16' : 'pr-3')}
+                    style={{
+                        transition: 'padding-right 350ms cubic-bezier(0.32, 0.72, 0, 1)',
+                    }}
+                >
                     <AgentCrewPanel threadId={currentThread.id} />
                 </div>
             )}
@@ -2298,10 +2372,18 @@ export function Chat({
             {/* Virtualized message list */}
             <div
                 ref={messagesContainerRef}
-                className={cn('flex-1 min-w-0 min-h-0 transition-[margin,padding] duration-300', showFloatingArtifactBar ? 'pr-14' : 'pr-3')}
+                className={cn('flex-1 min-w-0 min-h-0', showFloatingArtifactBar ? 'pr-16' : 'pr-3')}
                 style={{
                     opacity: messagesVisible && threadContentReady ? 1 : 0,
-                    transition: threadContentReady ? 'opacity 500ms cubic-bezier(0.25, 0.1, 0.25, 1)' : 'none',
+                    // Stable multi-property transition: opacity for thread-switch reveal,
+                    // padding-right for the leftward slide of the user message when the
+                    // floating artifact bar appears. We pin to `padding-right` (longhand)
+                    // rather than `padding` (shorthand) because Tailwind's `pr-*` classes
+                    // set padding-right specifically; the longhand match is what makes the
+                    // animation reliably engage. The string is identical across renders so
+                    // an in-flight padding transition never gets interrupted by the
+                    // opacity-transition portion appearing/disappearing.
+                    transition: 'opacity 500ms cubic-bezier(0.25, 0.1, 0.25, 1), padding-right 350ms cubic-bezier(0.32, 0.72, 0, 1)',
                 }}
             >
                 <VirtualizedMessageList

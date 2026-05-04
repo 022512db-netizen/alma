@@ -1270,7 +1270,7 @@ interface ChatMessageContentProps {
     threadId: string;
     message: ChatMessage;
     isLoading: boolean;
-    animateUserEntry?: boolean;
+    animateUserEntry?: 'full' | 'sheen-only' | 'none';
     enableArtifacts?: boolean;
     autoSelectedTools?: string[];
     autoSelectedSkills?: string[];
@@ -1283,7 +1283,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
     threadId,
     message,
     isLoading,
-    animateUserEntry = false,
+    animateUserEntry = 'none',
     enableArtifacts = false,
     autoSelectedTools: streamingAutoSelectedTools,
     autoSelectedSkills: streamingAutoSelectedSkills,
@@ -1669,7 +1669,9 @@ const ChatMessageContent = memo(function ChatMessageContent({
         <>
             <Message from={message.message.role}>
                 <MessageContent
-                    className={animateUserEntry ? 'message-user-entry' : undefined}
+                    className={
+                        animateUserEntry === 'full' ? 'message-user-entry' : animateUserEntry === 'sheen-only' ? 'message-user-sheen-continue' : undefined
+                    }
                     isStreaming={isStreaming}
                     style={{
                         backgroundColor: message.message.role === 'assistant' ? 'transparent' : undefined,
@@ -2101,15 +2103,37 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const { track } = useAnalytics();
     const modelForGeneration = selectedModel || threadModel;
 
-    const animateUserEntry = useMemo(() => {
-        if (!isUser) return false;
+    // Lazy-init so the value is computed once per message instance and locked
+    // for its lifetime: subsequent re-renders won't accidentally toggle the
+    // entry animation on/off as time passes.
+    //   'full'        → floatIn + sheen (default for fresh user messages)
+    //   'sheen-only'  → sheen only (no floatIn movement); used when the
+    //                   message arrived via Main.tsx's new-chat handshake —
+    //                   the preview already played the slide-up, but we still
+    //                   want the sheen sweep to be visible during the
+    //                   subsequent leftward slide (when the floating artifact
+    //                   bar appears). Without this, the preview's sheen gets
+    //                   cut off when the route swaps and there's no sheen
+    //                   on the chat-side message → user perceives the sheen
+    //                   as "stopped".
+    //   'none'        → no animation (old messages, non-user messages, etc.).
+    const [animateUserEntry] = useState<'full' | 'sheen-only' | 'none'>(() => {
+        if (!isUser) return 'none';
         const timestampSource = message.createdAt || message.timestamp;
-        if (!timestampSource) return false;
+        if (!timestampSource) return 'none';
         const createdAtMs = new Date(timestampSource).getTime();
-        if (Number.isNaN(createdAtMs)) return false;
+        if (Number.isNaN(createdAtMs)) return 'none';
         const diff = Date.now() - createdAtMs;
-        return diff <= 4000 || diff < 0;
-    }, [isUser, message.createdAt, message.timestamp]);
+        if (diff > 4000 && diff >= 0) return 'none';
+        // Slot-keyed (preserved across optimistic→real swap by ChatLayout's
+        // message_added handler) so even a transient remount during the swap
+        // continues to read the same value rather than starting fresh.
+        const slotId = message.metadata?.slotId;
+        if (typeof window !== 'undefined' && slotId && window.__skipUserMessageEntryForSlots?.has(slotId)) {
+            return 'sheen-only';
+        }
+        return 'full';
+    });
 
     const plainText = (message.message.parts || [])
         .filter(isTextPart)
@@ -2715,7 +2739,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 threadId={threadId}
                 message={message}
                 isLoading={messageIsStreaming}
-                animateUserEntry={!isDeleting && animateUserEntry}
+                animateUserEntry={isDeleting ? 'none' : animateUserEntry}
                 enableArtifacts={enableArtifacts}
                 autoSelectedTools={autoSelectedTools}
                 autoSelectedSkills={autoSelectedSkills}
