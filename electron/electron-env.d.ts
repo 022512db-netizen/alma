@@ -59,6 +59,12 @@ interface Window {
         onClickThroughChanged: (callback: (enabled: boolean) => void) => () => void;
         onNeedsAccessibilityPermission: (callback: () => void) => () => void;
     };
+    permissions: {
+        getAll: () => Promise<import('./services/platformPermissions').PlatformPermissions>;
+        request: (key: import('./services/platformPermissions').PermissionKey) => Promise<import('./services/platformPermissions').PlatformPermissions>;
+        openSettings: (key: import('./services/platformPermissions').PermissionKey) => Promise<void>;
+        onStatusChanged: (callback: (perms: import('./services/platformPermissions').PlatformPermissions) => void) => () => void;
+    };
     accessibility: {
         getStatus: () => Promise<'granted' | 'denied' | 'unsupported'>;
         triggerSystemPrompt: () => Promise<'granted' | 'denied' | 'unsupported'>;

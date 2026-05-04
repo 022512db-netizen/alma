@@ -29,6 +29,7 @@ import { ChromeRelaySettings } from '@/components/settings/ChromeRelaySettings';
 import { AgentsSettings } from '@/components/settings/AgentsSettings';
 import { ActivityRecorderSettings } from '@/components/settings/ActivityRecorderSettings';
 import { ComputerUseSettings } from '@/components/settings/ComputerUseSettings';
+import { PermissionsSettings } from '@/components/settings/PermissionsSettings';
 import {
     Bot,
     Cog,
@@ -56,6 +57,7 @@ import {
     Zap,
     Activity,
     Cpu,
+    Shield,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -223,6 +225,12 @@ export function SettingsWindow() {
             name: t('settings.data.title'),
             icon: <HardDrive size={18} strokeWidth={1.6} />,
             component: DataSettings,
+        },
+        {
+            id: 'permissions',
+            name: 'Permissions',
+            icon: <Shield size={18} strokeWidth={1.6} />,
+            component: PermissionsSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'usage',

@@ -10,6 +10,7 @@ import {
     session,
     clipboard,
     nativeImage,
+    desktopCapturer,
     Tray,
     Menu,
     MenuItemConstructorOptions,
@@ -30,6 +31,14 @@ import {
     pipeStatusToWindow,
     watchAccessibilityStatus,
 } from './services/accessibilityPermission';
+import {
+    getPlatformPermissions,
+    openPermissionSettings,
+    requestScreenRecording,
+    pipePermissionsToWindow,
+    watchPlatformPermissions,
+    type PermissionKey,
+} from './services/platformPermissions';
 import { findSystemSettingsWindow } from './services/settingsWindowLocator';
 import { getFrontAppContext, traverseApp, warmProbeBinary, type FrontAppContext, type TraversalResult } from './services/focusedWindowProbe';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
@@ -782,6 +791,11 @@ async function createWindow() {
         }
     });
 
+    // Pipe live OS-permission status into the main window so the
+    // PermissionsScreen / Settings UI reacts the moment the user flips a
+    // toggle in System Settings — no manual refresh, no polling in renderer.
+    pipePermissionsToWindow(win);
+
     // Set main window reference for MCP OAuth manager
     mcpOAuthManager.setMainWindow(win);
 
@@ -1443,7 +1457,13 @@ ipcMain.handle('quick-chat-window-hide', () => {
 
 const PERMISSION_OVERLAY_SIZE = { width: 530, height: 109 };
 
-async function createPermissionOverlayWindow(sourceFrame?: Electron.Rectangle): Promise<BrowserWindow> {
+/**
+ * The overlay is a single-instance window; the `key` arg tells the renderer
+ * (via URL hash query) whether to render the AX drag-row or the SR
+ * toggle-arrow guidance. Main doesn't need to remember the key — the
+ * renderer is the only place it matters.
+ */
+async function createPermissionOverlayWindow(sourceFrame?: Electron.Rectangle, key: PermissionKey = 'accessibility'): Promise<BrowserWindow> {
     if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
         permissionOverlayWin.show();
         return permissionOverlayWin;
@@ -1506,10 +1526,11 @@ async function createPermissionOverlayWindow(sourceFrame?: Electron.Rectangle): 
         permissionOverlayWin.setAlwaysOnTop(true, 'screen-saver');
     }
 
+    const overlayHash = `#/permission-overlay?key=${encodeURIComponent(key)}`;
     if (VITE_DEV_SERVER_URL) {
-        permissionOverlayWin.loadURL(VITE_DEV_SERVER_URL + '#/permission-overlay');
+        permissionOverlayWin.loadURL(VITE_DEV_SERVER_URL + overlayHash);
     } else {
-        permissionOverlayWin.loadFile(path.join(RENDERER_DIST, 'index.html'), { hash: '#/permission-overlay' });
+        permissionOverlayWin.loadFile(path.join(RENDERER_DIST, 'index.html'), { hash: overlayHash });
     }
 
     permissionOverlayWin.once('ready-to-show', () => {
@@ -1523,10 +1544,13 @@ async function createPermissionOverlayWindow(sourceFrame?: Electron.Rectangle): 
         stopPermissionOverlayTracking();
     });
 
-    // Pipe live AX status changes into the overlay (so it can swap to a
-    // success state and auto-close).
-    const off = pipeStatusToWindow(permissionOverlayWin, 'accessibility:status-changed');
-    permissionOverlayDisposers.push(off);
+    // Pipe live status into the overlay so it can swap to a success state
+    // and auto-close. Both channels: legacy AX-only stream (the existing
+    // overlay already subscribes) + the unified one (which the SR variant
+    // and any future variants use).
+    const offAx = pipeStatusToWindow(permissionOverlayWin, 'accessibility:status-changed');
+    const offAll = pipePermissionsToWindow(permissionOverlayWin);
+    permissionOverlayDisposers.push(offAx, offAll);
 
     return permissionOverlayWin;
 }
@@ -1753,7 +1777,7 @@ ipcMain.handle('accessibility:start-flow', async (event, opts?: { sourceFrame?: 
     triggerSystemPrompt();
 
     await openAccessibilitySettings();
-    await createPermissionOverlayWindow(sourceScreenFrame);
+    await createPermissionOverlayWindow(sourceScreenFrame, 'accessibility');
 
     // Show now (off-screen or at source) so the animation has a window
     // to mutate. showInactive() preserves Settings' frontmost focus.
@@ -1813,6 +1837,113 @@ ipcMain.handle('accessibility:start-flow', async (event, opts?: { sourceFrame?: 
 
 ipcMain.handle('accessibility:close-overlay', () => {
     closePermissionOverlay();
+});
+
+// ---------------------------------------------------------------------------
+// Unified permissions API — used by the onboarding-style PermissionsScreen.
+// `accessibility:*` handlers above stay because the Permiso overlay flow is
+// AX-specific. This API is the higher-level surface the renderer talks to
+// when it just wants "tell me about every permission Alma cares about".
+// ---------------------------------------------------------------------------
+
+ipcMain.handle('permissions:get-all', () => getPlatformPermissions());
+
+ipcMain.handle('permissions:open-settings', async (_event, key: PermissionKey) => {
+    await openPermissionSettings(key);
+});
+
+ipcMain.handle('permissions:request', async (_event, key: PermissionKey) => {
+    if (key === 'accessibility') {
+        // Already granted — nothing to do.
+        if (getAccessibilityStatus() === 'granted') {
+            return getPlatformPermissions();
+        }
+
+        // Register Alma in TCC so it appears in the list, then deeplink.
+        triggerSystemPrompt();
+        await openAccessibilitySettings();
+
+        // Show the Permiso drag overlay so the user knows to find and
+        // toggle Alma in the Accessibility list.
+        const sourceScreenFrame = await findSystemSettingsWindow();
+        await createPermissionOverlayWindow(sourceScreenFrame ?? undefined, 'accessibility');
+
+        if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
+            try {
+                permissionOverlayWin.showInactive();
+            } catch {
+                /* ignore */
+            }
+        }
+
+        startPermissionOverlayTracking();
+
+        const offGrantWatch = watchAccessibilityStatus(status => {
+            if (status === 'granted') {
+                setTimeout(() => {
+                    closePermissionOverlay();
+                    offGrantWatch();
+                }, 1200);
+            }
+        });
+        permissionOverlayDisposers.push(offGrantWatch);
+
+        return getPlatformPermissions();
+    }
+
+    if (key === 'screen_recording') {
+        // Already granted — nothing to do.
+        if (systemPreferences.getMediaAccessStatus('screen') === 'granted') {
+            return getPlatformPermissions();
+        }
+
+        // Register Alma in TCC so it appears in the Screen Recording list
+        // with a flippable toggle. macOS only adds an app to that pane
+        // after it has at least once attempted to read screen content.
+        // desktopCapturer.getSources is the standard "ask politely" path:
+        // first call triggers the native prompt; subsequent calls just
+        // return [] until the user grants and (typically) relaunches.
+        try {
+            await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } });
+        } catch {
+            /* ignored — TCC may have rejected; we still want to deeplink */
+        }
+        // Best-effort programmatic prompt as a fallback.
+        requestScreenRecording();
+
+        await openPermissionSettings('screen_recording');
+        await createPermissionOverlayWindow(undefined, 'screen_recording');
+
+        if (permissionOverlayWin && !permissionOverlayWin.isDestroyed()) {
+            try {
+                permissionOverlayWin.showInactive();
+            } catch {
+                /* ignore */
+            }
+        }
+
+        // Position the overlay anchored to the bottom of System Settings,
+        // same tracker the AX flow uses — pane is irrelevant, the parent
+        // window frame is what matters.
+        startPermissionOverlayTracking();
+
+        // Auto-close on grant. Use the unified watcher so we observe the
+        // SR toggle flip even if the user lands on a different pane.
+        const offGrantWatch = watchPlatformPermissions(perms => {
+            const sr = perms.items.find(i => i.key === 'screen_recording');
+            if (sr?.granted) {
+                setTimeout(() => {
+                    closePermissionOverlay();
+                    offGrantWatch();
+                }, 1200);
+            }
+        });
+        permissionOverlayDisposers.push(offGrantWatch);
+
+        return getPlatformPermissions();
+    }
+
+    return getPlatformPermissions();
 });
 
 /**

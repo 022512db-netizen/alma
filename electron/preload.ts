@@ -142,6 +142,20 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
     traverseApp: (pid: number) => ipcRenderer.invoke('quick-chat:traverse-app', pid),
 });
 
+// Unified permissions API (full checklist, used by the onboarding-style
+// PermissionsScreen). The narrower `accessibility` API below stays for
+// QuickChat's compact Permiso flow.
+contextBridge.exposeInMainWorld('permissions', {
+    getAll: () => ipcRenderer.invoke('permissions:get-all'),
+    request: (key: 'accessibility' | 'screen_recording') => ipcRenderer.invoke('permissions:request', key),
+    openSettings: (key: 'accessibility' | 'screen_recording') => ipcRenderer.invoke('permissions:open-settings', key),
+    onStatusChanged: (callback: (perms: unknown) => void) => {
+        const handler = (_event: IpcRendererEvent, perms: unknown) => callback(perms);
+        ipcRenderer.on('permissions:status-changed', handler);
+        return () => ipcRenderer.removeListener('permissions:status-changed', handler);
+    },
+});
+
 // Expose accessibility permission API (Permiso-style flow).
 contextBridge.exposeInMainWorld('accessibility', {
     getStatus: () => ipcRenderer.invoke('accessibility:get-status') as Promise<'granted' | 'denied' | 'unsupported'>,

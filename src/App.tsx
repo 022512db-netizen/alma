@@ -30,6 +30,7 @@ import { PluginNotificationListener } from '@/components/PluginNotificationListe
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
+import { PermissionsScreen } from '@/components/permissions/PermissionsScreen';
 import { settingsApiService } from '@/services/settingsApiService';
 import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
 
@@ -86,6 +87,10 @@ function AppContent() {
     const [isLoading, setIsLoading] = useState(true);
     const [isMainVisible, setIsMainVisible] = useState(false);
     const [isOnboardingVisible, setIsOnboardingVisible] = useState(false);
+    // Separate gate from the cinematic intro so existing users (who have
+    // already dismissed `onboarding.dismissed`) still see the Permissions
+    // step the first time they launch a build that ships it.
+    const [isPermissionsVisible, setIsPermissionsVisible] = useState(false);
     const { startReveal, hideAllImmediately } = useReveal();
 
     useEffect(() => {
@@ -94,19 +99,39 @@ function AppContent() {
             try {
                 const settings = await settingsApiService.loadSettings();
                 const dismissed = settings.onboarding?.dismissed ?? false;
-                setIsMainVisible(dismissed);
-                setIsOnboardingVisible(!dismissed);
-                if (dismissed) {
-                    // If onboarding was already completed, start fast reveal animation
-                    startReveal(true);
-                } else {
+                const permissionsDismissed = settings.onboarding?.permissionsDismissed ?? false;
+                // The Permissions step only ships on macOS — the helpers
+                // wired to it (AX, Screen Recording) don't exist elsewhere
+                // and the screen would just say "no permissions required".
+                const platform = await window.platform?.get?.().catch(() => null);
+                const needsPermissionsStep = platform === 'darwin' && !permissionsDismissed;
+
+                if (!dismissed) {
+                    // First-ever launch: cinematic first, Permissions handled
+                    // when that completes (handleOnboardingComplete).
+                    setIsMainVisible(false);
+                    setIsOnboardingVisible(true);
+                    setIsPermissionsVisible(false);
                     hideAllImmediately();
+                } else if (needsPermissionsStep) {
+                    // Returning user, hasn't seen Permissions yet — show
+                    // just that step, skip the cinematic.
+                    setIsMainVisible(false);
+                    setIsOnboardingVisible(false);
+                    setIsPermissionsVisible(true);
+                    hideAllImmediately();
+                } else {
+                    setIsMainVisible(true);
+                    setIsOnboardingVisible(false);
+                    setIsPermissionsVisible(false);
+                    startReveal(true);
                 }
             } catch (error) {
                 console.error('Failed to load onboarding state:', error);
                 // On error, show main content to avoid blocking user
                 setIsMainVisible(true);
                 setIsOnboardingVisible(false);
+                setIsPermissionsVisible(false);
                 startReveal(true);
             } finally {
                 setIsLoading(false);
@@ -123,15 +148,45 @@ function AppContent() {
     const handleOnboardingComplete = useCallback(async () => {
         try {
             const settings = await settingsApiService.loadSettings();
-            settings.onboarding = { dismissed: true };
+            settings.onboarding = { ...settings.onboarding, dismissed: true };
             await settingsApiService.saveSettings(settings);
         } catch (error) {
             console.error('Failed to save onboarding state:', error);
         }
 
         setIsOnboardingVisible(false);
+
+        // After the cinematic, if we're on macOS and Permissions hasn't
+        // been dismissed yet, hand off to the PermissionsScreen instead of
+        // revealing main directly.
+        const platform = await window.platform?.get?.().catch(() => null);
+        let needsPermissionsStep = false;
+        try {
+            const settings = await settingsApiService.loadSettings();
+            needsPermissionsStep = platform === 'darwin' && !(settings.onboarding?.permissionsDismissed ?? false);
+        } catch {
+            /* fall through to direct reveal */
+        }
+
+        if (needsPermissionsStep) {
+            setIsPermissionsVisible(true);
+            return;
+        }
+
         setIsMainVisible(true);
-        // Start reveal animation after onboarding has completely faded out
+        startReveal();
+    }, [startReveal]);
+
+    const handlePermissionsComplete = useCallback(async () => {
+        try {
+            const settings = await settingsApiService.loadSettings();
+            settings.onboarding = { ...settings.onboarding, dismissed: true, permissionsDismissed: true };
+            await settingsApiService.saveSettings(settings);
+        } catch (error) {
+            console.error('Failed to save permissions onboarding state:', error);
+        }
+        setIsPermissionsVisible(false);
+        setIsMainVisible(true);
         startReveal();
     }, [startReveal]);
 
@@ -152,7 +207,7 @@ function AppContent() {
         };
 
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (isOnboardingVisible || event.repeat) {
+            if (isOnboardingVisible || isPermissionsVisible || event.repeat) {
                 resetSequence();
                 return;
             }
@@ -197,7 +252,7 @@ function AppContent() {
                 window.clearTimeout(resetTimer);
             }
         };
-    }, [isOnboardingVisible, hideAllImmediately]);
+    }, [isOnboardingVisible, isPermissionsVisible, hideAllImmediately]);
 
     if (isLoading) {
         return <div className="h-screen bg-background" />;
@@ -216,6 +271,12 @@ function AppContent() {
             </HashRouter>
 
             {isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}
+
+            {isPermissionsVisible && (
+                <div className="absolute inset-0 z-40 flex animate-in fade-in duration-300 motion-reduce:animate-none flex-col bg-background px-8 py-10">
+                    <PermissionsScreen onContinue={handlePermissionsComplete} />
+                </div>
+            )}
         </div>
     );
 }

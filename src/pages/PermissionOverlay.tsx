@@ -12,8 +12,10 @@
  * native drag gesture via IPC.
  */
 
-import { useEffect, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { ArrowUp, CheckCircle2 } from 'lucide-react';
+import type { PermissionKey, PlatformPermissions } from '@/hooks/usePermissions';
 
 type Status = 'granted' | 'denied' | 'unsupported';
 
@@ -107,6 +109,23 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 export function PermissionOverlay() {
+    const location = useLocation();
+    // The key the overlay should guide. Defaults to 'accessibility' for
+    // backward compatibility with main paths that don't pass it yet.
+    const permissionKey = useMemo<PermissionKey>(() => {
+        const search = location.search ?? '';
+        const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+        const k = params.get('key');
+        return k === 'screen_recording' ? 'screen_recording' : 'accessibility';
+    }, [location.search]);
+
+    if (permissionKey === 'screen_recording') {
+        return <ScreenRecordingOverlay />;
+    }
+    return <AccessibilityOverlay />;
+}
+
+function AccessibilityOverlay() {
     const [status, setStatus] = useState<Status>('denied');
     const [didDrag, setDidDrag] = useState(false);
 
@@ -137,8 +156,125 @@ export function PermissionOverlay() {
     };
 
     return (
+        <OverlayShell onClose={handleClose}>
+            {/* Draggable list-row — styled to look like a System Settings entry */}
+            <div
+                onMouseDown={handleMouseDown}
+                className={`group relative flex h-11 cursor-grab select-none items-center gap-2.5 rounded-lg border px-2 transition-all active:cursor-grabbing ${
+                    granted ? 'border-emerald-500/30 bg-emerald-500/8' : 'border-black/5 bg-white/80 hover:border-blue-400/40 hover:bg-white'
+                }`}
+                style={{ minWidth: 200, boxShadow: granted ? undefined : '0 1px 2px rgba(0,0,0,0.04)' }}
+                title={granted ? 'Access granted' : 'Drag onto the Accessibility list →'}
+            >
+                <div
+                    className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-sm"
+                    style={{ boxShadow: '0 1px 2px rgba(0,0,0,0.15)' }}
+                >
+                    <span className="text-base font-bold">A</span>
+                </div>
+                <span className="truncate text-[13px] font-medium text-zinc-900">Alma</span>
+                {!granted && !didDrag && (
+                    <span
+                        className="ml-1 flex h-4 items-center rounded-full bg-blue-500 px-1.5 text-[10px] font-semibold text-white"
+                        style={{ animation: 'permiso-pulse 1.6s ease-in-out infinite' }}
+                    >
+                        drag
+                    </span>
+                )}
+            </div>
+
+            <div className="flex flex-1 flex-col gap-0.5">
+                {granted ? (
+                    <div className="flex items-center gap-1.5 text-[13px] font-medium text-emerald-700">
+                        <CheckCircle2 className="h-4 w-4" />
+                        Accessibility enabled — closing in a sec…
+                    </div>
+                ) : (
+                    <>
+                        <div className="text-[13px] font-medium leading-tight text-zinc-900">Drag Alma to the list above to allow Accessibility</div>
+                        <div className="text-[11px] leading-tight text-zinc-500">
+                            Or click the <span className="font-semibold">+</span> in System Settings and pick Alma.app from /Applications.
+                        </div>
+                    </>
+                )}
+            </div>
+        </OverlayShell>
+    );
+}
+
+/**
+ * Screen Recording overlay — no drag-to-add (the SR pane uses a toggle,
+ * not a drop target). Instead we render an upward arrow that draws the
+ * eye to the Alma row right above us, and a relaunch hint that fades in
+ * after a few seconds in case macOS is waiting on a restart for the new
+ * grant to take effect.
+ */
+function ScreenRecordingOverlay() {
+    const [granted, setGranted] = useState(false);
+    const [showRelaunchHint, setShowRelaunchHint] = useState(false);
+
+    useEffect(() => {
+        const apply = (perms: PlatformPermissions) => {
+            const sr = perms.items.find(i => i.key === 'screen_recording');
+            if (sr) setGranted(sr.granted);
+        };
+        window.permissions?.getAll().then(apply);
+        const off = window.permissions?.onStatusChanged(apply);
+        // After 8s without a flip, the user is probably stuck on "I clicked
+        // it but nothing happened" — surface the relaunch escape hatch.
+        const t = window.setTimeout(() => setShowRelaunchHint(true), 8000);
+        return () => {
+            off?.();
+            window.clearTimeout(t);
+        };
+    }, []);
+
+    const handleClose = () => {
+        window.accessibility?.closeOverlay();
+    };
+
+    return (
+        <OverlayShell onClose={handleClose}>
+            {/* Upward-pointing arrow puck — same footprint as the AX drag-row
+             * so the overlay frame lays out identically. The pulse draws the
+             * eye toward the list above. */}
+            <div
+                className="relative flex h-11 select-none items-center justify-center rounded-lg border border-black/5 bg-white/80 px-3"
+                style={{ minWidth: 200, boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}
+            >
+                <div
+                    className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-sm"
+                    style={{ boxShadow: '0 1px 2px rgba(0,0,0,0.15)' }}
+                >
+                    <span className="text-base font-bold">A</span>
+                </div>
+                <ArrowUp className="ml-2 h-5 w-5 text-blue-500" style={{ animation: granted ? undefined : 'permiso-bob 1.4s ease-in-out infinite' }} />
+            </div>
+
+            <div className="flex flex-1 flex-col gap-0.5">
+                {granted ? (
+                    <div className="flex items-center gap-1.5 text-[13px] font-medium text-emerald-700">
+                        <CheckCircle2 className="h-4 w-4" />
+                        Screen Recording enabled — closing in a sec…
+                    </div>
+                ) : (
+                    <>
+                        <div className="text-[13px] font-medium leading-tight text-zinc-900">Toggle the switch next to Alma above</div>
+                        <div className="text-[11px] leading-tight text-zinc-500">
+                            {showRelaunchHint
+                                ? 'Already on but nothing happens? Quit and relaunch Alma — macOS sometimes caches the old denial.'
+                                : "If you don't see Alma in the list, scroll the list — macOS adds it after the first capture attempt."}
+                        </div>
+                    </>
+                )}
+            </div>
+        </OverlayShell>
+    );
+}
+
+function OverlayShell({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+    return (
         <div className="h-screen w-screen overflow-hidden" style={{ background: 'transparent' }}>
-            {/* Capsule chrome — wide pill anchored at the bottom of System Settings. */}
             <div
                 className="m-1.5 flex h-[calc(100%-0.75rem)] items-center gap-3 rounded-2xl border border-black/10 px-3 py-2 shadow-2xl dark:border-white/10"
                 style={{
@@ -147,54 +283,9 @@ export function PermissionOverlay() {
                     WebkitBackdropFilter: 'blur(28px) saturate(150%)',
                 }}
             >
-                {/* Draggable list-row — styled to look like a System Settings entry */}
-                <div
-                    onMouseDown={handleMouseDown}
-                    className={`group relative flex h-11 cursor-grab select-none items-center gap-2.5 rounded-lg border px-2 transition-all active:cursor-grabbing ${
-                        granted ? 'border-emerald-500/30 bg-emerald-500/8' : 'border-black/5 bg-white/80 hover:border-blue-400/40 hover:bg-white'
-                    }`}
-                    style={{ minWidth: 200, boxShadow: granted ? undefined : '0 1px 2px rgba(0,0,0,0.04)' }}
-                    title={granted ? 'Access granted' : 'Drag onto the Accessibility list →'}
-                >
-                    {/* App-icon chrome — same look as System Settings list rows */}
-                    <div
-                        className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-sm"
-                        style={{ boxShadow: '0 1px 2px rgba(0,0,0,0.15)' }}
-                    >
-                        <span className="text-base font-bold">A</span>
-                    </div>
-                    <span className="truncate text-[13px] font-medium text-zinc-900">Alma</span>
-                    {/* Tiny "drag me" affordance — pulse until the user actually starts dragging */}
-                    {!granted && !didDrag && (
-                        <span
-                            className="ml-1 flex h-4 items-center rounded-full bg-blue-500 px-1.5 text-[10px] font-semibold text-white"
-                            style={{ animation: 'permiso-pulse 1.6s ease-in-out infinite' }}
-                        >
-                            drag
-                        </span>
-                    )}
-                </div>
-
-                {/* Caption pointing at the list above */}
-                <div className="flex flex-1 flex-col gap-0.5">
-                    {granted ? (
-                        <div className="flex items-center gap-1.5 text-[13px] font-medium text-emerald-700">
-                            <CheckCircle2 className="h-4 w-4" />
-                            Accessibility enabled — closing in a sec…
-                        </div>
-                    ) : (
-                        <>
-                            <div className="text-[13px] font-medium leading-tight text-zinc-900">Drag Alma to the list above to allow Accessibility</div>
-                            <div className="text-[11px] leading-tight text-zinc-500">
-                                Or click the <span className="font-semibold">+</span> in System Settings and pick Alma.app from /Applications.
-                            </div>
-                        </>
-                    )}
-                </div>
-
-                {/* Dismiss */}
+                {children}
                 <button
-                    onClick={handleClose}
+                    onClick={onClose}
                     className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-black/5 hover:text-zinc-700"
                     title="Dismiss"
                 >
@@ -206,6 +297,10 @@ export function PermissionOverlay() {
                 @keyframes permiso-pulse {
                     0%, 100% { opacity: 1; transform: translateX(0); }
                     50% { opacity: 0.7; transform: translateX(2px); }
+                }
+                @keyframes permiso-bob {
+                    0%, 100% { transform: translateY(0); opacity: 1; }
+                    50% { transform: translateY(-3px); opacity: 0.7; }
                 }
             `}</style>
         </div>
