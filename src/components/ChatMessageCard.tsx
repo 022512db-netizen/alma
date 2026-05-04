@@ -2119,24 +2119,19 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     //   'none'        → no animation (old messages, non-user messages, etc.).
     const [animateUserEntry] = useState<'full' | 'sheen-only' | 'none'>(() => {
         if (!isUser) return 'none';
-        // Slot-keyed handshake check FIRST so it bypasses the freshness gate
-        // below. Otherwise: if the optimistic→real swap delivers a real
-        // message whose `createdAt` came from the server with a clock skew
-        // (or the swap takes >4s), the diff check would return 'none' before
-        // we ever reach the slot-set lookup, and sheen wouldn't play.
-        // slotId is preserved across the swap by ChatLayout's message_added
-        // handler, so every mount/remount in the same logical message reads
-        // the same value.
-        const slotId = message.metadata?.slotId;
-        if (typeof window !== 'undefined' && slotId && window.__skipUserMessageEntryForSlots?.has(slotId)) {
-            return 'sheen-only';
-        }
         const timestampSource = message.createdAt || message.timestamp;
         if (!timestampSource) return 'none';
         const createdAtMs = new Date(timestampSource).getTime();
         if (Number.isNaN(createdAtMs)) return 'none';
         const diff = Date.now() - createdAtMs;
         if (diff > 4000 && diff >= 0) return 'none';
+        // Slot-keyed (preserved across optimistic→real swap by ChatLayout's
+        // message_added handler) so even a transient remount during the swap
+        // continues to read the same value rather than starting fresh.
+        const slotId = message.metadata?.slotId;
+        if (typeof window !== 'undefined' && slotId && window.__skipUserMessageEntryForSlots?.has(slotId)) {
+            return 'sheen-only';
+        }
         return 'full';
     });
 

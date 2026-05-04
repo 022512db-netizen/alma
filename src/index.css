@@ -870,11 +870,8 @@
 
 /* Sheen-only variant for the new-chat user-message preview (src/pages/Main.tsx).
    Reuses the userMessageSheen sweep but skips the floatIn movement, since the
-   preview is already animating its own slide-up via framer-motion. No delay
-   so the sheen is fully visible during the preview's lifetime — the preview
-   unmounts at navigate (~500-900ms after submit), and userMessageSheen's
-   opacity peaks at 30% of duration (270ms), so any startup delay risks the
-   preview unmounting before the sheen becomes visible. */
+   preview is already animating its own slide-up via framer-motion. Delayed so
+   the sheen plays right after the slide-up settles. */
 .message-user-sheen-only {
     position: relative;
     isolation: isolate;
@@ -889,7 +886,7 @@
     background: linear-gradient(120deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0));
     opacity: 0;
     transform: translateX(-120%) skewX(-12deg);
-    animation: userMessageSheen 0.9s ease-out 0s forwards;
+    animation: userMessageSheen 0.9s ease-out 0.45s forwards;
 }
 
 /* Sheen variant for the chat-side user message that arrives via new-chat

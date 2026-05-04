@@ -436,9 +436,9 @@ export function Chat({
         setCompactionInfo(null);
         // Clear realtime todos to prevent cross-thread leakage
         clearRealtimeTodos();
-        // isNewChatArrival is intentionally captured at component mount via
-        // useState lazy init and stable for the lifetime of this Chat — it
-        // doesn't need to be a dep here.
+        // isNewChatArrival is captured via useState lazy init at first render
+        // and is stable for the lifetime of this component — intentionally not
+        // a dep, so this reset effect runs only on actual threadId changes.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [threadId, clearRealtimeTodos]);
 

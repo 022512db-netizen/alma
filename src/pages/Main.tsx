@@ -525,7 +525,7 @@ export function Main() {
                         maxWidth: 'min(80%, 720px)',
                         zIndex: 40,
                     }}
-                    className="message-user-sheen-only overflow-hidden rounded-[24px_4px_24px_24px] bg-[var(--chat-user-bg)] px-4 py-3 text-ui-base whitespace-pre-wrap text-[var(--chat-user-foreground)] shadow-sm"
+                    className="overflow-hidden rounded-[24px_4px_24px_24px] bg-[var(--chat-user-bg)] px-4 py-3 text-ui-base whitespace-pre-wrap text-[var(--chat-user-foreground)] shadow-sm"
                 >
                     {submittedPreview.text}
                 </motion.div>
