@@ -1775,6 +1775,7 @@ export class APIServer {
     private activityStore: ActivityStore | null = null;
     private activityAnalyzer: ActivityAnalyzer | null = null;
     private activityEmbedder: ActivityEmbedder | null = null;
+    private activitySuggestionsCache: { suggestions: string[]; expiresAt: number; modelKey: string } | null = null;
     private galleryCacheDir: string;
     private whisperModelsDir: string;
     private whisperDownloads = new Map<
@@ -4333,6 +4334,17 @@ export class APIServer {
             try {
                 const summary = await generateWeeklySummary(this.activityStore!, req.params.endDateKey, { withNarrative });
                 res.json(summary);
+            } catch (err: unknown) {
+                res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+            }
+        });
+
+        // Suggestions for the new-chat hero — short actionable prompts derived from recent activity
+        this.app.get('/api/activity-recorder/suggestions', async (req, res) => {
+            try {
+                const force = req.query.force === '1' || req.query.force === 'true';
+                const suggestions = await this.getActivitySuggestions({ force });
+                res.json({ suggestions });
             } catch (err: unknown) {
                 res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
             }
@@ -22884,6 +22896,108 @@ ${result.logs}
     /** Public wrapper so main.ts can prime the stack before calling start(). */
     public ensureActivityRecorderStack(): void {
         this.ensureActivityServices();
+    }
+
+    /**
+     * Generate short actionable suggestions for the new-chat hero based on
+     * recently analyzed activity sessions. Cached for 10 minutes per tool model.
+     */
+    private async getActivitySuggestions(opts: { force?: boolean } = {}): Promise<string[]> {
+        try {
+            this.ensureActivityServices();
+        } catch {
+            return [];
+        }
+        const store = this.activityStore;
+        if (!store) return [];
+
+        const toolModel = await getEffectiveToolModel();
+        if (!toolModel.model) return [];
+        const parsed = parseModelString(toolModel.model);
+        if (!parsed) return [];
+
+        const cacheKey = toolModel.model;
+        const ttlMs = 10 * 60 * 1000;
+        const now = Date.now();
+        if (
+            !opts.force &&
+            this.activitySuggestionsCache &&
+            this.activitySuggestionsCache.modelKey === cacheKey &&
+            this.activitySuggestionsCache.expiresAt > now
+        ) {
+            return this.activitySuggestionsCache.suggestions;
+        }
+
+        // Pull recent analyzed sessions (last 3 days, up to 12)
+        const since = now - 3 * 24 * 60 * 60 * 1000;
+        const sessions = store.listSessions({ since, limit: 30, analysisStatus: 'analyzed' }).slice(0, 12);
+        if (sessions.length === 0) return [];
+
+        const lines = sessions
+            .map(s => {
+                const title = (s.analysisTitle || '').trim();
+                const desc = (s.analysisDescription || '').trim();
+                const project = s.project ? `[${s.project}]` : '';
+                const topics = s.topics?.length ? ` (${s.topics.slice(0, 4).join(', ')})` : '';
+                const highlights = s.highlights?.length ? ` — ${s.highlights.slice(0, 2).join('; ')}` : '';
+                if (!title && !desc) return null;
+                return `- ${project} ${title}${topics}${highlights}${desc ? `\n  ${desc.slice(0, 240)}` : ''}`.trim();
+            })
+            .filter((x): x is string => !!x)
+            .slice(0, 10);
+
+        if (lines.length === 0) return [];
+
+        const ai = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
+        if (!ai) return [];
+
+        const systemPrompt = `You generate short, actionable chat-prompt suggestions for a desktop AI assistant's new-chat screen.
+Each suggestion is a single thing the user might want the assistant to do RIGHT NOW, inferred from their recent on-screen activity.
+
+Rules:
+- Output ONLY a JSON array of 4 to 5 strings. No prose, no markdown fence.
+- Each string is the prompt the user would send — written from the user's first-person perspective, imperative voice ("Continue …", "Help me …", "Summarize …", "Draft …"). Do NOT describe the suggestion in third person.
+- Keep each under ~60 characters. Concrete and specific — reference the actual project, file, PR, topic, or task from the activity log when possible.
+- Match the dominant language of the activity content (e.g. if the activity is in Chinese, output Chinese suggestions).
+- Suggestions must be diverse: avoid 4 variations of the same task. Mix continuation, summarization, follow-up, and writing tasks where appropriate.
+- Never invent a PR number, person, version, or URL that isn't in the activity log.
+- If the activity is too sparse or ambiguous to ground a suggestion, return [].`;
+
+        const userPrompt = `Recent activity (most recent first):
+
+${lines.join('\n')}
+
+Return a JSON array of 4-5 suggestion strings.`;
+
+        let suggestions: string[] = [];
+        try {
+            const result = await generateText({
+                model: ai,
+                system: systemPrompt,
+                prompt: userPrompt,
+                maxRetries: 1,
+            });
+            const text = (result.text || '').trim();
+            // Strip optional code fence
+            const cleaned = text
+                .replace(/^```(?:json)?\s*/i, '')
+                .replace(/```\s*$/i, '')
+                .trim();
+            const parsedJson = JSON.parse(cleaned);
+            if (Array.isArray(parsedJson)) {
+                suggestions = parsedJson
+                    .filter((s): s is string => typeof s === 'string')
+                    .map(s => s.trim())
+                    .filter(s => s.length > 0 && s.length <= 120)
+                    .slice(0, 5);
+            }
+        } catch (err) {
+            console.warn('[activity-suggestions] generation failed:', err instanceof Error ? err.message : String(err));
+            return [];
+        }
+
+        this.activitySuggestionsCache = { suggestions, expiresAt: now + ttlMs, modelKey: cacheKey };
+        return suggestions;
     }
 
     /**

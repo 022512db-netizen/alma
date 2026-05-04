@@ -1,12 +1,10 @@
 import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useSWRConfig } from 'swr';
 import { TitleBar } from '@/components/TitleBar';
 import { WindowControls } from '@/components/WindowControls';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PanelLeftDashed, SquarePen, Search as SearchIcon } from 'lucide-react';
-import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { ModelWithProvider } from '@/services';
 import { keybindingManager } from '@/lib/keybindings';
@@ -45,7 +43,6 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     const { t } = useI18n();
     const navigate = useNavigate();
     const location = useLocation();
-    const { mutate } = useSWRConfig();
     const { settings, updateSettings } = useSettings();
     const { threads, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated } = useThreads();
     const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebar, width: sidebarWidth, isResizing } = useSidebarContext();
@@ -90,35 +87,13 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
         }
     }, [navigate]);
 
-    const handleWriteClick = useCallback(async () => {
-        try {
-            const emptyThread = await chatThreadManager.focusEmptyChat();
-            if (emptyThread) {
-                // Optimistically update SWR cache before navigation
-                // This ensures the new thread appears in sidebar even when Layout remounts
-                await mutate(
-                    'threads',
-                    (currentThreads: ChatThread[] | undefined) => {
-                        if (!currentThreads) return [emptyThread];
-                        // Check if thread already exists
-                        if (currentThreads.some(t => t.id === emptyThread.id)) {
-                            // Move existing thread to top by updating its position
-                            return [emptyThread, ...currentThreads.filter(t => t.id !== emptyThread.id)];
-                        }
-                        return [emptyThread, ...currentThreads];
-                    },
-                    { revalidate: false }
-                );
-                navigate(`/chat/${emptyThread.id}`);
-                // Trigger highlight animation after navigation completes and new components mount
-                setTimeout(() => {
-                    chatThreadManager.focusThread(emptyThread.id);
-                }, 100);
-            }
-        } catch (error) {
-            console.error(t('errors.failedToCreateThread'), error);
-        }
-    }, [navigate, t, mutate]);
+    const handleWriteClick = useCallback(() => {
+        // Land on the new-chat hero ("What's on your mind?") instead of
+        // pre-creating an empty thread. The hero seeds the thread on submit.
+        navigate('/');
+        // Refocus the hero input even when already on '/' (route doesn't change).
+        window.dispatchEvent(new Event('app:focusNewChatHero'));
+    }, [navigate]);
 
     const { platform, isMac } = usePlatformContext();
 

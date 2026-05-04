@@ -120,8 +120,15 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                 </div>
             </HoverCardTrigger>
 
-            <HoverCardContent side="top" align="start" className="w-72 p-0" sideOffset={8}>
-                <div className="p-3 border-b">
+            <HoverCardContent
+                side="top"
+                align="start"
+                sideOffset={8}
+                collisionPadding={16}
+                avoidCollisions
+                className="flex w-72 max-h-[var(--radix-hover-card-content-available-height)] flex-col overflow-hidden p-0"
+            >
+                <div className="shrink-0 p-3 border-b">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                             <Wand2 size={16} className="text-muted-foreground" />
@@ -164,7 +171,7 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                     )}
                 </div>
 
-                <div className="max-h-[300px] overflow-y-auto p-2">
+                <div className="min-h-0 flex-1 overflow-y-auto p-2">
                     <AnimatePresence mode="popLayout">
                         {/* Bundled Skills */}
                         {groupedSkills.bundled.length > 0 && (

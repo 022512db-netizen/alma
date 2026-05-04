@@ -188,6 +188,12 @@ class ActivityRecorderAPIClient {
         return this.request('POST', `/api/activity-recorder/summary/daily/${encodeURIComponent(dateKey)}${suffix}`);
     }
 
+    // Suggestions for the new-chat hero
+    getSuggestions(force = false): Promise<{ suggestions: string[] }> {
+        const suffix = force ? '?force=1' : '';
+        return this.request('GET', `/api/activity-recorder/suggestions${suffix}`);
+    }
+
     // Snapshot serving (URL helper)
     async snapshotUrl(filePath: string): Promise<string> {
         const base = await this.ensureBase();

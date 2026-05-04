@@ -377,13 +377,15 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
             </PopoverTrigger>
             <PopoverContent
                 ref={contentRef}
-                className="w-80 p-0 overflow-hidden"
+                className="flex w-80 max-h-[var(--radix-popover-content-available-height)] flex-col overflow-hidden p-0"
                 sideOffset={10}
                 align="start"
+                collisionPadding={16}
+                avoidCollisions
                 onMouseEnter={handleMouseEnter}
                 onMouseLeave={handleMouseLeave}
             >
-                <div className="border-b px-4 py-3">
+                <div className="shrink-0 border-b px-4 py-3">
                     <div className="flex items-center justify-between">
                         <p className="text-sm font-medium leading-tight text-foreground">{t('chat.tools.button')}</p>
                         <Button
@@ -413,10 +415,10 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                     {isAutoMode && <p className="mt-2 text-xs text-primary leading-snug">{t('chat.tools.autoDescription')}</p>}
                 </div>
                 <LayoutGroup>
-                    <div className="relative">
+                    <div className="relative flex min-h-0 flex-1 flex-col">
                         <motion.div
                             layout
-                            className={cn('h-[260px] overflow-y-auto', isCompactView ? 'p-3' : 'pr-2 py-2')}
+                            className={cn('min-h-0 max-h-[260px] flex-1 overflow-y-auto', isCompactView ? 'p-3' : 'pr-2 py-2')}
                             transition={{ layout: { duration: 0.3, ease: [0.4, 0, 0.2, 1] } }}
                         >
                             {TOOL_GROUPS.map(group => {

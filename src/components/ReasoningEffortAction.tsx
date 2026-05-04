@@ -1,5 +1,5 @@
 import { useCallback, useMemo, memo } from 'react';
-import { BanIcon, LightbulbIcon } from 'lucide-react';
+import { BanIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Reasoning3DIcon } from '@/components/icons/PromptBarIcons';
@@ -72,12 +72,18 @@ export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value
                     </Action>
                 </div>
             </HoverCardTrigger>
-            <HoverCardContent className="w-64 p-0" sideOffset={10} align="start">
-                <div className="border-b px-4 py-3">
+            <HoverCardContent
+                sideOffset={10}
+                align="start"
+                collisionPadding={16}
+                avoidCollisions
+                className="flex w-64 max-h-[var(--radix-hover-card-content-available-height)] flex-col overflow-hidden p-0"
+            >
+                <div className="shrink-0 border-b px-4 py-3">
                     <p className="text-sm font-medium leading-tight text-foreground">{t('reasoning.button')}</p>
                     <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('reasoning.description')}</p>
                 </div>
-                <div className="px-4 py-2 space-y-2">
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2 space-y-2">
                     {EFFORT_OPTIONS.map(option => {
                         const isSelected = value === option.value;
                         const label = t(`reasoning.effort.${option.value}`);

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, memo } from 'react';
-import { FolderOpenIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks } from 'lucide-react';
+import { FolderOpenIcon, FolderXIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Workspace3DIcon } from '@/components/icons/PromptBarIcons';
@@ -130,6 +130,11 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
         [onWorkspaceChange]
     );
 
+    const handleClearWorkspace = useCallback(() => {
+        onWorkspaceChange(null);
+        setIsOpen(false);
+    }, [onWorkspaceChange]);
+
     // Check if workspace is the default one
     const isDefaultWorkspace = currentWorkspace?.name === 'Default';
 
@@ -192,8 +197,15 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     </Action>
                 </div>
             </HoverCardTrigger>
-            <HoverCardContent side="top" align="start" className="w-72 p-0 overflow-hidden" sideOffset={10}>
-                <div className="border-b px-4 py-3">
+            <HoverCardContent
+                side="top"
+                align="start"
+                sideOffset={10}
+                collisionPadding={16}
+                avoidCollisions
+                className="flex w-72 max-h-[var(--radix-hover-card-content-available-height)] flex-col overflow-hidden p-0"
+            >
+                <div className="shrink-0 border-b px-4 py-3">
                     <div className="flex items-center justify-between">
                         <p className="text-sm font-medium leading-tight text-foreground">{t('workspace.title')}</p>
                         <Button variant="ghost" size="icon" type="button" className="size-7" onClick={handleRefresh} disabled={isRefreshing}>
@@ -203,49 +215,65 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('workspace.info')}</p>
                 </div>
 
-                <div className="p-3 space-y-2">
-                    {/* Existing Workspaces */}
-                    {workspaces.length > 0 && (
-                        <div className="space-y-1 max-h-48 overflow-y-auto">
-                            {workspaces.map(workspace => {
-                                const isSelected = workspace.id === currentWorkspaceId;
-                                return (
-                                    <div
-                                        key={workspace.id}
-                                        className={cn(
-                                            'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                                            'hover:bg-primary/10',
-                                            isSelected && 'bg-primary/15'
-                                        )}
-                                        onClick={() => handleSelectWorkspace(workspace.id)}
-                                    >
-                                        <FolderOpenIcon className={cn('size-4 flex-shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
-                                        <div className="flex flex-col items-start overflow-hidden flex-1">
-                                            <span className={cn('truncate w-full text-sm', isSelected && 'font-medium text-primary')}>
-                                                {workspace.name}
-                                                {workspace.isTemporary && (
-                                                    <span className="ml-1 text-xs text-muted-foreground">({t('workspace.temporary')})</span>
-                                                )}
-                                            </span>
-                                            <span className="text-xs text-muted-foreground truncate w-full">{workspace.path}</span>
-                                        </div>
-                                        {isSelected && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
-                                    </div>
-                                );
-                            })}
+                {/* Scrollable middle: workspace list. min-h-0 lets flex-1
+                    actually shrink below the children's intrinsic size so the
+                    popover never overflows the viewport — header / footer stay
+                    pinned, the list takes whatever's left. */}
+                <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pt-3 pb-1">
+                    <div
+                        className={cn(
+                            'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                            'hover:bg-primary/10',
+                            !currentWorkspaceId && 'bg-primary/15'
+                        )}
+                        onClick={handleClearWorkspace}
+                    >
+                        <FolderXIcon className={cn('size-4 flex-shrink-0', !currentWorkspaceId ? 'text-primary' : 'text-muted-foreground')} />
+                        <div className="flex flex-col items-start overflow-hidden flex-1">
+                            <span className={cn('truncate w-full text-sm', !currentWorkspaceId && 'font-medium text-primary')}>
+                                {t('workspace.noWorkspace')}
+                            </span>
+                            <span className="text-xs text-muted-foreground truncate w-full">{t('workspace.noWorkspaceDescription')}</span>
                         </div>
-                    )}
+                        {!currentWorkspaceId && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
+                    </div>
 
-                    {/* Select Directory Button */}
+                    {workspaces.map(workspace => {
+                        const isSelected = workspace.id === currentWorkspaceId;
+                        return (
+                            <div
+                                key={workspace.id}
+                                className={cn(
+                                    'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                                    'hover:bg-primary/10',
+                                    isSelected && 'bg-primary/15'
+                                )}
+                                onClick={() => handleSelectWorkspace(workspace.id)}
+                            >
+                                <FolderOpenIcon className={cn('size-4 flex-shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
+                                <div className="flex flex-col items-start overflow-hidden flex-1">
+                                    <span className={cn('truncate w-full text-sm', isSelected && 'font-medium text-primary')}>
+                                        {workspace.name}
+                                        {workspace.isTemporary && <span className="ml-1 text-xs text-muted-foreground">({t('workspace.temporary')})</span>}
+                                    </span>
+                                    <span className="text-xs text-muted-foreground truncate w-full">{workspace.path}</span>
+                                </div>
+                                {isSelected && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
+                            </div>
+                        );
+                    })}
+                </div>
+
+                {/* Fixed footer: Select Directory + Artifacts toggle */}
+                <div className="shrink-0 border-t px-3 py-3">
                     <Button variant="outline" size="sm" className="w-full justify-start" onClick={handleSelectDirectory} disabled={isLoading}>
                         <PlusIcon size={14} className="mr-2" />
                         {t('workspace.selectDirectory')}
                     </Button>
                 </div>
 
-                {/* Artifacts Mode Toggle */}
                 {onArtifactsChange && (
-                    <div className="border-t px-4 py-3">
+                    <div className="shrink-0 border-t px-4 py-3">
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
                                 <Blocks className={cn('size-4', enableArtifacts ? 'text-primary' : 'text-muted-foreground')} />

@@ -29,38 +29,11 @@ import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpI
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
-import {
-    PromptInput,
-    PromptInputAttachments,
-    PromptInputFileUpload,
-    SafePromptInputModelCombobox,
-    PromptInputSubmit,
-    PromptInputTextarea,
-    PromptInputTextareaRef,
-    PromptInputToolbar,
-    PromptInputTools,
-} from '@/components/ai-elements/prompt-input';
+import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
+import { ChatComposer } from '@/components/ChatComposer';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
-
-/**
- * Safely extract model display name as a string.
- * Some providers return model.name as an object with {id, name} instead of a string.
- * This prevents "Objects are not valid as a React child" errors.
- */
-function safeModelName(name: unknown, fallback: string): string {
-    if (typeof name === 'string') {
-        return name;
-    }
-    // Handle case where name is an object with id/name
-    if (name && typeof name === 'object') {
-        const obj = name as Record<string, unknown>;
-        if (typeof obj.name === 'string') return obj.name;
-        if (typeof obj.id === 'string') return obj.id;
-    }
-    return fallback;
-}
 
 function escapeRegExp(value: string): string {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -68,14 +41,10 @@ function escapeRegExp(value: string): string {
 import { Suggestions, Suggestion } from '@/components/ai-elements/suggestion';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
-import { ToolSelectorAction } from '@/components/ToolSelectorAction';
-import { SkillSelectorAction, AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
-import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
-import { IncognitoAction } from '@/components/IncognitoAction';
+import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
+import { type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { DebugPanelToggle } from '@/components/DebugPanelToggle';
 import { DebugPanel } from '@/components/DebugPanel';
-import { SpeechInputAction } from '@/components/SpeechInputAction';
-import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION, ALL_TOOL_KEYS } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
@@ -461,6 +430,8 @@ export function Chat({
     }, [enabledSkills]);
     // Ref to store pending prompt content for immediate submission (bypasses async state update)
     const pendingPromptContentRef = useRef<string | null>(null);
+    // Same idea for attachments — used by the new-chat hero auto-submit handshake
+    const pendingAttachmentsRef = useRef<AttachmentDraft[] | null>(null);
     // Ref to store sendMessage function for stable callback reference
     const sendMessageRef = useRef<() => void>(() => {});
 
@@ -508,25 +479,6 @@ export function Chat({
 
     // Built-in commands
     const builtInCommands = useMemo<BuiltInCommand[]>(() => [{ id: 'compact', description: t('chat.compact.commandDescription') }], [t]);
-
-    // Memoize model options for the combobox to prevent re-renders during streaming
-    const modelOptions = useMemo(
-        () =>
-            models?.map(model => {
-                const safeName = safeModelName(model.name, model.id);
-                const safeId = safeModelName(model.id, '');
-                const safeProviderName = safeModelName(model.providerName, model.providerId);
-                return {
-                    value: `${model.providerId}:${safeId}`,
-                    label: safeName && safeName !== safeId ? safeName : safeId,
-                    modelId: safeId,
-                    providerName: safeProviderName,
-                    providerType: model.providerType,
-                    capabilities: model.capabilities,
-                };
-            }) ?? [],
-        [models]
-    );
 
     // Memoize model change handler
     const handleModelChange = useCallback(
@@ -920,14 +872,6 @@ export function Chat({
             fileTree.length,
             syncSlashSelectedSkillsFromInput,
         ]
-    );
-
-    // Stable callback for textarea onChange to avoid unnecessary re-renders
-    const handleTextareaChange = useCallback(
-        (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-            handleInputChange(e.target.value);
-        },
-        [handleInputChange]
     );
 
     const handleSkillsChange = useCallback(
@@ -1970,6 +1914,10 @@ export function Chat({
         // Use pending prompt content if available (from prompt picker), otherwise use input state
         const rawMessageContent = pendingPromptContentRef.current ?? input;
         pendingPromptContentRef.current = null; // Clear the ref after use
+        // Same handshake for attachments — set by the new-chat hero before
+        // calling sendMessageRef so we don't race React state.
+        const effectiveAttachments = pendingAttachmentsRef.current ?? attachedFiles;
+        pendingAttachmentsRef.current = null;
 
         // Format message content with quote if present
         const messageContent = fileQuote ? formatQuoteForSubmission(fileQuote, rawMessageContent.trim()) : rawMessageContent;
@@ -2010,14 +1958,14 @@ export function Chat({
             return;
         }
 
-        if ((!messageContent.trim() && attachedFiles.length === 0 && !fileQuote) || !selectedModel) return;
+        if ((!messageContent.trim() && effectiveAttachments.length === 0 && !fileQuote) || !selectedModel) return;
 
         // If currently generating, queue the message instead of sending
         if (localIsLoading && !editingTargetId) {
             const queuedMessage: QueuedMessage = {
                 id: `queued-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
                 content: messageContent.trim(),
-                attachedFiles: attachedFiles.map(f => ({
+                attachedFiles: effectiveAttachments.map(f => ({
                     file: f.file,
                     dataUrl: f.dataUrl,
                     mediaType: f.mediaType,
@@ -2050,7 +1998,7 @@ export function Chat({
         }
 
         // Add file parts: images as FileUIPart, non-images with filePath as text
-        for (const attachment of attachedFiles) {
+        for (const attachment of effectiveAttachments) {
             const mt = attachment.mediaType || 'application/octet-stream';
             const isImage = mt.startsWith('image/');
 
@@ -2289,6 +2237,34 @@ export function Chat({
             sendMessageRef.current();
         }, 0);
     }, []);
+
+    // Auto-submit handshake from the new-chat hero (src/pages/Main.tsx).
+    // Main.tsx creates a thread, stores `{ threadId, content, attachments,
+    // reasoningEffort }` on `window.__pendingNewChatSubmit`, then navigates
+    // here. We fire sendMessage once the model + thread are ready, then clear
+    // the flag.
+    const autoSubmittedForThreadRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!threadId || !selectedModel || !currentThread || currentThread.id !== threadId) return;
+        if (autoSubmittedForThreadRef.current === threadId) return;
+        const pending = window.__pendingNewChatSubmit;
+        if (!pending || pending.threadId !== threadId || (!pending.content && !pending.attachments?.length)) return;
+        autoSubmittedForThreadRef.current = threadId;
+        delete window.__pendingNewChatSubmit;
+        pendingPromptContentRef.current = pending.content ?? '';
+        pendingAttachmentsRef.current = pending.attachments ?? [];
+        if (pending.reasoningEffort) {
+            setReasoningEffort(pending.reasoningEffort);
+        }
+        // Defer two RAFs so React commits the reasoningEffort state and
+        // useCallback re-creates sendMessage with the fresh closure before we
+        // fire it via sendMessageRef.
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                sendMessageRef.current();
+            });
+        });
+    }, [threadId, selectedModel, currentThread]);
 
     if (!threadId) {
         return (
@@ -2601,160 +2577,98 @@ export function Chat({
                 {/* Quote display above input */}
                 <QuoteDisplay />
 
-                <div className="relative">
-                    {/* Christmas snow accumulation on input area - wraps around top and sides */}
-                    <div className="absolute z-50 pointer-events-none" style={{ top: '-14px', left: '-4px', right: '-4px', height: '42px' }}>
-                        <SnowAccumulation variant="piling-rounded" borderRadius={12} />
-                    </div>
-                    <PromptInput
-                        onSubmit={e => {
-                            e.preventDefault();
-                            sendMessage();
-                        }}
-                        onFileDrop={handleFileSelect}
-                        accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
-                        maxSizeInMB={10}
-                        className="relative bg-transparent"
-                    >
-                        <PromptInputAttachments attachments={attachedFiles} onRemove={handleRemoveFile} />
-                        <PromptInputTextarea
-                            ref={textAreaRef}
-                            value={input}
-                            onChange={handleTextareaChange}
-                            onImagePaste={handleImagePaste}
-                            placeholder={t('chat.typing')}
-                            disabled={!selectedModel}
-                            resizable
-                            onHeightChange={handleTextareaHeightChange}
-                            submitKey={settings?.keybindings?.sendMessage}
-                            useSystemCaret={settings?.ui?.useSystemCaret}
-                            skillTokens={slashSelectedSkills}
-                        />
-                        <PromptInputToolbar>
-                            <PromptInputTools>
-                                <PromptInputFileUpload
-                                    onFileSelect={handleFileSelect}
-                                    disabled={!selectedModel || localIsLoading}
-                                    accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
-                                    maxSizeInMB={10}
-                                />
-                                {selectedModelSupportsTools && (
-                                    <WorkspaceSelectorAction
-                                        currentWorkspaceId={currentThread?.workspaceId}
-                                        threadHasMessages={(currentThread?.messages?.length ?? 0) > 0}
-                                        onWorkspaceChange={handleWorkspaceChange}
-                                        disabled={localIsLoading}
-                                        enableArtifacts={currentThread?.enableArtifacts ?? false}
-                                        onArtifactsChange={handleArtifactsChange}
-                                    />
-                                )}
-                                {selectedModelSupportsTools && (
-                                    <ToolSelectorAction
-                                        selectedTools={selectedTools}
-                                        onChange={handleSelectedToolsChange}
-                                        selectedMCPServers={selectedMCPServers}
-                                        onMCPServersChange={handleSelectedMCPServersChange}
-                                        isCompactView={toolsCompactView}
-                                        onCompactViewChange={handleToolsCompactViewChange}
-                                    />
-                                )}
-                                {selectedModelSupportsTools && (
-                                    <SkillSelectorAction
-                                        selectedSkillIds={currentThread?.skillIds ?? getDefaultSkillSelection()}
-                                        onChange={handleSkillsChange}
-                                        disabled={localIsLoading}
-                                    />
-                                )}
-                                {selectedModelSupportsReasoning && (
-                                    <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
-                                )}
-                                <SafePromptInputModelCombobox value={selectedModel} onValueChange={handleModelChange} models={modelOptions} />
-                                {contextUsage && (
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <div
-                                                className={cn(
-                                                    'flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium cursor-help transition-colors',
-                                                    contextUsage.usagePercent < 50 && 'text-muted-foreground/60',
-                                                    contextUsage.usagePercent >= 50 && contextUsage.usagePercent < 75 && 'text-yellow-600 dark:text-yellow-500',
-                                                    contextUsage.usagePercent >= 75 && 'text-orange-600 dark:text-orange-500'
-                                                )}
-                                            >
-                                                <Gauge className="size-3" />
-                                                <span>{Math.round(contextUsage.usagePercent)}%</span>
-                                            </div>
-                                        </TooltipTrigger>
-                                        <TooltipContent side="top">
-                                            <div className="text-xs">
-                                                <p className="font-medium">{t('chat.contextUsage.title')}</p>
-                                                <p className="text-muted-foreground">
-                                                    {t('chat.contextUsage.tokens', {
-                                                        used: contextUsage.totalTokens.toLocaleString(),
-                                                        total: contextUsage.contextWindow.toLocaleString(),
-                                                    })}
-                                                </p>
-                                            </div>
-                                        </TooltipContent>
-                                    </Tooltip>
-                                )}
-                                {/* Plugin status bar items */}
-                                <PluginStatusBarInline />
-                            </PromptInputTools>
-                            <div className="flex items-center gap-1 shrink-0 ml-auto pr-0.5">
-                                <DebugPanelToggle />
-                                <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
-                                <SpeechInputAction
-                                    onTranscript={text => {
-                                        // Append transcribed text to input
-                                        setInput(prev => (prev ? `${prev} ${text}` : text));
-                                    }}
-                                    disabled={localIsLoading}
-                                />
-                                {/* Stop button when generating, otherwise show submit button */}
-                                {localIsLoading ? (
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <PromptInputSubmit
-                                                className="prompt-submit-button"
-                                                status="streaming"
-                                                type="button"
-                                                onClick={stopCurrentGeneration}
-                                            />
-                                        </TooltipTrigger>
-                                        <TooltipContent side="top">
-                                            <span>{t('chat.stopGeneration')}</span>
-                                        </TooltipContent>
-                                    </Tooltip>
-                                ) : (
-                                    <PromptInputSubmit
-                                        className="prompt-submit-button"
-                                        status={generationError ? 'error' : 'ready'}
-                                        disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
-                                    />
-                                )}
-                            </div>
-                        </PromptInputToolbar>
-                        {/* Prompts Picker */}
-                        <PromptsPicker
-                            open={promptsPickerOpen}
-                            onOpenChange={setPromptsPickerOpen}
-                            onSelect={handlePromptSelect}
-                            searchValue={promptsSearchValue}
-                            acpCommands={acpCommands}
-                            pluginCommands={pluginCommands}
-                            builtInCommands={builtInCommands}
-                            skills={enabledSkills}
-                        />
-                        {/* Workspace Files Picker */}
-                        <WorkspaceFilesPicker
-                            open={filesPickerOpen}
-                            onOpenChange={setFilesPickerOpen}
-                            onSelect={handleWorkspaceFileSelect}
-                            searchValue={filesSearchValue}
-                            files={fileTree}
-                        />
-                    </PromptInput>
-                </div>
+                <ChatComposer
+                    input={input}
+                    onInputChange={handleInputChange}
+                    attachments={attachedFiles}
+                    onFileSelect={handleFileSelect}
+                    onImagePaste={handleImagePaste}
+                    onRemoveAttachment={handleRemoveFile}
+                    selectedModel={selectedModel}
+                    onModelChange={handleModelChange}
+                    selectedTools={selectedTools}
+                    onToolsChange={handleSelectedToolsChange}
+                    selectedMCPServers={selectedMCPServers}
+                    onMCPServersChange={handleSelectedMCPServersChange}
+                    toolsCompactView={toolsCompactView}
+                    onToolsCompactViewChange={handleToolsCompactViewChange}
+                    selectedSkillIds={currentThread?.skillIds ?? getDefaultSkillSelection()}
+                    onSkillsChange={handleSkillsChange}
+                    reasoningEffort={reasoningEffort}
+                    onReasoningEffortChange={handleReasoningEffortChange}
+                    workspaceId={currentThread?.workspaceId}
+                    onWorkspaceChange={handleWorkspaceChange}
+                    enableArtifacts={currentThread?.enableArtifacts ?? false}
+                    onArtifactsChange={handleArtifactsChange}
+                    isIncognito={currentThread?.isIncognito ?? false}
+                    onIncognitoChange={handleIncognitoChange}
+                    models={models}
+                    threadHasMessages={(currentThread?.messages?.length ?? 0) > 0}
+                    onSubmit={sendMessage}
+                    isStreaming={localIsLoading}
+                    onStop={stopCurrentGeneration}
+                    errorMode={!!generationError}
+                    textareaRef={textAreaRef}
+                    textareaSkillTokens={slashSelectedSkills}
+                    onTextareaHeightChange={handleTextareaHeightChange}
+                    overlay={
+                        <div className="absolute z-50 pointer-events-none" style={{ top: '-14px', left: '-4px', right: '-4px', height: '42px' }}>
+                            <SnowAccumulation variant="piling-rounded" borderRadius={12} />
+                        </div>
+                    }
+                    toolsExtras={
+                        <>
+                            {contextUsage && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <div
+                                            className={cn(
+                                                'flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium cursor-help transition-colors',
+                                                contextUsage.usagePercent < 50 && 'text-muted-foreground/60',
+                                                contextUsage.usagePercent >= 50 && contextUsage.usagePercent < 75 && 'text-yellow-600 dark:text-yellow-500',
+                                                contextUsage.usagePercent >= 75 && 'text-orange-600 dark:text-orange-500'
+                                            )}
+                                        >
+                                            <Gauge className="size-3" />
+                                            <span>{Math.round(contextUsage.usagePercent)}%</span>
+                                        </div>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                        <div className="text-xs">
+                                            <p className="font-medium">{t('chat.contextUsage.title')}</p>
+                                            <p className="text-muted-foreground">
+                                                {t('chat.contextUsage.tokens', {
+                                                    used: contextUsage.totalTokens.toLocaleString(),
+                                                    total: contextUsage.contextWindow.toLocaleString(),
+                                                })}
+                                            </p>
+                                        </div>
+                                    </TooltipContent>
+                                </Tooltip>
+                            )}
+                            <PluginStatusBarInline />
+                        </>
+                    }
+                    rightExtras={<DebugPanelToggle />}
+                >
+                    <PromptsPicker
+                        open={promptsPickerOpen}
+                        onOpenChange={setPromptsPickerOpen}
+                        onSelect={handlePromptSelect}
+                        searchValue={promptsSearchValue}
+                        acpCommands={acpCommands}
+                        pluginCommands={pluginCommands}
+                        builtInCommands={builtInCommands}
+                        skills={enabledSkills}
+                    />
+                    <WorkspaceFilesPicker
+                        open={filesPickerOpen}
+                        onOpenChange={setFilesPickerOpen}
+                        onSelect={handleWorkspaceFileSelect}
+                        searchValue={filesSearchValue}
+                        files={fileTree}
+                    />
+                </ChatComposer>
             </div>
 
             {/* Conversation Timeline - absolutely positioned on the right, vertically centered in messages area */}

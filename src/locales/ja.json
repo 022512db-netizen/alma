@@ -1376,7 +1376,12 @@
         }
     },
     "main": {
-        "configureProvider": "チャットを開始するには、少なくとも1つのAIプロバイダーを設定してください"
+        "configureProvider": "チャットを開始するには、少なくとも1つのAIプロバイダーを設定してください",
+        "heroTitle": "今日は何から始めますか？",
+        "heroSubtitle": "思いつき、書きかけ、貼り付け — あとはAlmaにお任せください。",
+        "inputPlaceholder": "何か入力してみてください…",
+        "send": "送信",
+        "suggestionsLoading": "最近のアクティビティを読み込み中…"
     },
     "languageSwitcher": {
         "placeholder": "言語"
@@ -1808,6 +1813,8 @@
         "deleteHasThreads": "このプロジェクトには {{count}} 件の関連スレッドがあるため削除できません。先にスレッドを削除または移動してください。",
         "deleteDefaultForbidden": "デフォルトのプロジェクトは削除できません。",
         "noWorkspaces": "プロジェクトがありません",
+        "noWorkspace": "プロジェクトなし",
+        "noWorkspaceDescription": "ツールは一時ディレクトリを使用します",
         "auto": "自動",
         "autoDescription": "一時ディレクトリを自動作成",
         "cannotChange": "メッセージ送信後はプロジェクトを変更できません",

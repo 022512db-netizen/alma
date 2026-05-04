@@ -1343,7 +1343,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                     <ChevronDownIcon className={cn('h-3 w-3 shrink-0 opacity-50', showLabel ? 'inline' : 'hidden @xl/toolbar:inline')} />
                 </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-[300px] p-0" align="start" onKeyDown={handleKeyDown}>
+            <PopoverContent className="w-[300px] p-0" align="start" collisionPadding={16} avoidCollisions onKeyDown={handleKeyDown}>
                 <div className="flex items-center border-b px-3">
                     <SearchIcon className="mr-2 h-4 w-4 shrink-0 opacity-50" />
                     <input

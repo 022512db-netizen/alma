@@ -9,6 +9,7 @@ export { useHealth } from './useHealth';
 export { useModels } from './useModels';
 export { useProviderModels } from './useProviderModels';
 export { useProviders } from './useProviders';
+export { useActivitySuggestions } from './useActivitySuggestions';
 export { useModelsWithSync } from './useModelsWithSync';
 export { useToolModel, useMemoryToolModel } from './useToolModel';
 export { useAnalytics, AnalyticsEvents } from './useAnalytics';
@@ -20,6 +21,8 @@ export { usePrompts } from './usePrompts';
 export { useSkills, useSkill, useSkillsPath } from './useSkills';
 export { useHooks } from './useHooks';
 export { useACPCommands } from './useACPCommands';
+export { usePermissions } from './usePermissions';
+export type { PermissionItem, PermissionKey, PlatformPermissions } from './usePermissions';
 export { usePluginCommands } from './usePluginCommands';
 export type { PluginCommand } from './usePluginCommands';
 export {

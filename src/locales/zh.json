@@ -1478,7 +1478,12 @@
         }
     },
     "main": {
-        "configureProvider": "请至少配置一个 AI 提供商以开始聊天"
+        "configureProvider": "请至少配置一个 AI 提供商以开始聊天",
+        "heroTitle": "今天聊点什么？",
+        "heroSubtitle": "一个想法、半句话、一段粘贴——剩下交给 Alma。",
+        "inputPlaceholder": "随便说点什么…",
+        "send": "发送",
+        "suggestionsLoading": "正在读取你的近期活动…"
     },
     "languageSwitcher": {
         "placeholder": "语言"
@@ -1914,6 +1919,8 @@
         "deleteHasThreads": "无法删除该项目，因为它有 {{count}} 个关联的对话。请先删除或移动这些对话。",
         "deleteDefaultForbidden": "默认项目无法删除。",
         "noWorkspaces": "暂无项目",
+        "noWorkspace": "不选择项目",
+        "noWorkspaceDescription": "工具将使用临时目录",
         "auto": "自动",
         "autoDescription": "自动创建临时目录",
         "cannotChange": "发送消息后无法更改项目",
