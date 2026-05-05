@@ -1,4 +1,5 @@
 import { memo, useCallback, useRef, useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { motion } from 'framer-motion';
 import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench } from 'lucide-react';
@@ -38,6 +39,7 @@ const EXPLORER_MAX_WIDTH = 400;
 const EXPLORER_DEFAULT_WIDTH = 200;
 
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
+    const { threadId: urlThreadId } = useParams<{ threadId: string }>();
     const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, selectedFilePath, previewServer, threadId } =
         useArtifactWorkspaceContext();
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
@@ -231,8 +233,15 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         };
     }, [isExplorerResizing]);
 
-    // Show sidebar when workspace is available
-    if (!workspaceId) {
+    // Show sidebar when workspace is available AND it's bound to the thread
+    // we're currently viewing. The ArtifactWorkspaceContext is App-level and
+    // persists across ChatLayout mounts, so a fresh /chat/<workspaceless-id>
+    // would otherwise inherit the previous chat's workspaceId and render a
+    // bar (with file tree, git status, etc.) bound to a thread the user is no
+    // longer on. Comparing the context's threadId (set by initWorkspace) to
+    // the URL threadId catches that staleness without depending on the
+    // App-level provider running its full cleanup path.
+    if (!workspaceId || (urlThreadId && threadId && threadId !== urlThreadId)) {
         return null;
     }
 
