@@ -68,5 +68,10 @@ anywhere neutral first), the media keys also work:
   Stick with pixel clicks for the native window.
 - After a resize, re-take `get_app_state` — all cached pixel positions are
   invalid.
-- Retina users: screenshot pixels already match display points; click with
-  the same coordinates.
+- Coords passed to `click --pixel` are interpreted as **screenshot
+  pixels** (not raw screen points), and the daemon translates them via
+  the mapping from the latest `get_app_state` for the same pid. Always
+  snap right before clicking. The screenshot is downsampled to 1280px
+  wide by default, so on Retina + wide displays "screenshot pixel" and
+  "display point" are not interchangeable — read coords from the
+  returned image and trust the daemon to translate.

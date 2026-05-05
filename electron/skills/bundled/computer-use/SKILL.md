@@ -25,14 +25,16 @@ There are **two equivalent interfaces** — pick based on context:
 
 ### Preferred: `computer-use__*` MCP tools (direct)
 
-Alma auto-registers an MCP server (`computer-use`) that exposes nine
-Codex-compatible verbs. Every action tool call automatically returns a
+Alma auto-registers an MCP server (`computer-use`) that exposes the nine
+Codex-compatible action verbs plus `launch_app` (Alma extension) and
+two onboarding helpers. Every action tool call automatically returns a
 fresh post-action screenshot as an image content block — you don't need
 to re-call `get_app_state` to see the result.
 
-Tools: `computer-use__list_apps`, `computer-use__get_app_state`,
-`computer-use__click`, `computer-use__perform_secondary_action`,
-`computer-use__scroll`, `computer-use__drag`, `computer-use__type_text`,
+Tools: `computer-use__launch_app`, `computer-use__list_apps`,
+`computer-use__get_app_state`, `computer-use__click`,
+`computer-use__perform_secondary_action`, `computer-use__scroll`,
+`computer-use__drag`, `computer-use__type_text`,
 `computer-use__press_key`, `computer-use__set_value`, plus
 `computer-use__permissions` and `computer-use__grant` for onboarding.
 
@@ -89,8 +91,11 @@ alma cu get_app_state com.apple.Music      # re-fetch to see the change
 
 ## Permission gate (required once)
 
-First use triggers the system dialog for **Alma Computer Use** (a
-separate signed helper, not "Alma").
+The macOS Accessibility dialog **only appears when you actively call
+`grant`** — `alma cu grant` or `computer-use__grant`. Other AX calls
+fail fast with `ax_not_granted` if permission is missing; they don't
+prompt. The dialog asks for **Alma Computer Use** (a separate signed
+helper, not "Alma").
 
 ```bash
 alma cu doctor          # Check Accessibility + Screen Recording
@@ -115,7 +120,7 @@ permission. Errors surface as structured codes
 | Press key combo               | `computer-use__press_key`               | `alma cu press_key <combo> [--pid=N]`                           | xdotool syntax: cmd+s, ctrl+shift+t, Return, F1…               |
 | Set AX value directly         | `computer-use__set_value`               | `alma cu set_value <ref> <value>`                               | For sliders, steppers, typed fields                            |
 | Scroll (AX)                   | `computer-use__scroll`                  | `alma cu scroll <ref> <up\|down\|left\|right>`                   | Falls back to no-op if not scrollable                          |
-| Check permissions             | `computer-use__permissions`             | `alma cu doctor`                                               | Reports AX + screen recording status                           |
+| Check permissions             | `computer-use__permissions`             | `alma cu doctor`                                               | MCP returns AX + screen recording status; CLI also pings the daemon (version/uptime) and prints the helper path |
 | Trigger AX dialog             | `computer-use__grant`                   | `alma cu grant`                                                | Caller should poll permissions after                           |
 
 Additional Bash-only:
@@ -176,6 +181,15 @@ and extended for Chinese apps:
 - **Two dispatch paths.** AX for refs, CGEvent for pixels. Both routed
   through `CGEventPostToPid` when a pid is available — events go straight
   into the target app's queue, bypassing global focus steal.
+- **Pixel coords are screenshot pixels, not raw screen points.** When
+  you pass `{ x, y }` to `click` / `perform_secondary_action` / `drag`,
+  the daemon translates them back to screen points using the mapping
+  recorded by the most recent `get_app_state` for that pid. Always snap
+  before clicking by pixel — without a fresh snapshot the daemon falls
+  back to treating coords as raw screen points, which won't line up on
+  Retina or whenever `screenshot_max_width` (default 1280) downsampled
+  the image. MCP defaults `coord_space` to `"screenshot"`; the CLI
+  omits it and lets the daemon decide.
 - **Focus-steal suppression.** If the frontmost app changes as a side
   effect of a CGEvent, the helper re-activates the original app within
   ~10ms.
@@ -204,7 +218,7 @@ and extended for Chinese apps:
 | `helper_missing`                           | Run `pnpm build:computer-use` (dev) or reinstall Alma.                 |
 | `ax_not_granted`                           | `alma cu grant`, then enable "Alma Computer Use" in Accessibility.     |
 | `sc_not_granted` (on `shot`/`get_app_state`) | Enable "Alma Computer Use" in Screen & System Audio Recording.       |
-| `app_not_found`                            | App isn't running. Launch first (`open -b com.apple.Notes`).           |
+| `app_not_found`                            | App isn't running. `get_app_state` auto-launches in the background; for explicit control use `alma cu launch_app <bundle>` / `computer-use__launch_app`. **Never** use `open -b` — it activates the app and steals focus. |
 | `ref_stale` / `element_not_found`          | Re-run `get_app_state`.                                                |
 | `action_unsupported`                       | Element has no AXPress. `strategy: "physical"` routes via CGEvent.     |
 | Element snap looks empty on Slack / VS Code / Electron | Re-run `get_app_state` once; `AXEnhancedUserInterface` takes a snap to take effect. |
