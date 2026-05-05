@@ -1764,6 +1764,9 @@ let pendingMoreMenuExternalThreads = false;
 let moreMenuFirstShown = false;
 let moreMenuLoadPromise: Promise<void> | null = null;
 let moreMenuCloseTimer: NodeJS.Timeout | null = null;
+// Cache the last size reported by the popover renderer so that prewarm-time
+// reports (which arrive before any trigger rect is known) aren't lost.
+let moreMenuLastReportedSize: { width: number; height: number } | null = null;
 
 function cancelMoreMenuCloseTimer() {
     if (moreMenuCloseTimer) {
@@ -1811,8 +1814,6 @@ async function ensureMoreMenuWindow(): Promise<BrowserWindow> {
         movable: false,
         minimizable: false,
         maximizable: false,
-        closable: false,
-        alwaysOnTop: true,
         skipTaskbar: true,
         frame: false,
         transparent: true,
@@ -1831,9 +1832,11 @@ async function ensureMoreMenuWindow(): Promise<BrowserWindow> {
         },
     });
 
-    if (isMac) {
-        moreMenuWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    }
+    // Elevate the window level to pop-up-menu so it floats above the main
+    // window, without using `alwaysOnTop: true` in the constructor (which on
+    // macOS panels can interact badly with NSApp activation policy and was
+    // observed to make the dock icon + main window disappear).
+    moreMenuWin.setAlwaysOnTop(true, 'pop-up-menu');
 
     moreMenuLoadPromise = new Promise(resolve => {
         moreMenuWin!.webContents.once('did-finish-load', () => resolve());
@@ -1857,6 +1860,7 @@ async function ensureMoreMenuWindow(): Promise<BrowserWindow> {
         moreMenuTriggerScreenRect = null;
         moreMenuFirstShown = false;
         moreMenuLoadPromise = null;
+        moreMenuLastReportedSize = null;
     });
 
     await moreMenuLoadPromise;
@@ -1898,16 +1902,29 @@ ipcMain.handle('more-menu:open', async (event, payload: { clientRect: Electron.R
     pendingMoreMenuExternalThreads = !!payload.showExternalThreads;
 
     const popoverWin = await ensureMoreMenuWindow();
-    if (moreMenuFirstShown) {
-        placeMoreMenu(moreMenuTriggerScreenRect, popoverWin.getBounds());
-        popoverWin.showInactive();
-        broadcastMoreMenuState('open');
+    // Use the size cached from the most recent reportSize (which may have
+    // arrived during prewarm before any trigger rect existed). Fall back to
+    // the live window bounds if we somehow don't have a cached size yet.
+    const size = moreMenuLastReportedSize ?? popoverWin.getBounds();
+    placeMoreMenu(moreMenuTriggerScreenRect, { width: size.width, height: size.height });
+    popoverWin.showInactive();
+    if (!moreMenuFirstShown) {
+        moreMenuFirstShown = true;
     }
+    broadcastMoreMenuState('open');
     return 'opened';
 });
 
 ipcMain.handle('more-menu:close', () => {
     hideMoreMenu();
+});
+
+ipcMain.handle('more-menu:prewarm', async () => {
+    try {
+        await ensureMoreMenuWindow();
+    } catch (err) {
+        console.warn('[MoreMenu] prewarm failed:', err);
+    }
 });
 
 ipcMain.handle('more-menu:cancel-close', () => {
@@ -1919,11 +1936,16 @@ ipcMain.handle('more-menu:schedule-close', () => {
 });
 
 ipcMain.handle('more-menu:report-size', (_event, width: number, height: number) => {
-    if (!moreMenuWin || moreMenuWin.isDestroyed() || !moreMenuTriggerScreenRect) return;
-    placeMoreMenu(moreMenuTriggerScreenRect, {
+    if (!moreMenuWin || moreMenuWin.isDestroyed()) return;
+    const size = {
         width: Math.max(80, Math.round(width)),
         height: Math.max(40, Math.round(height)),
-    });
+    };
+    moreMenuLastReportedSize = size;
+    // Only place + show if we already have a trigger rect (i.e. open() has
+    // been called). During prewarm we just cache the size for later.
+    if (!moreMenuTriggerScreenRect) return;
+    placeMoreMenu(moreMenuTriggerScreenRect, size);
     if (!moreMenuFirstShown) {
         moreMenuFirstShown = true;
         moreMenuWin.showInactive();

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { GTDSidebar } from '@/components/GTDSidebar';
 import { ProjectSidebar } from '@/components/ProjectSidebar';
@@ -8,10 +8,37 @@ import { useSettings } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { SnowAccumulation } from '@/components/ChristmasEffects';
 
+// Prewarm the More-menu popover BrowserWindow during true renderer idle, so the
+// first hover doesn't pay the BrowserWindow + React boot cost. Fires once per
+// main-window session.
+let moreMenuPrewarmed = false;
+function prewarmMoreMenuOnIdle() {
+    if (moreMenuPrewarmed) return;
+    moreMenuPrewarmed = true;
+    const fire = () => {
+        window.moreMenu?.prewarm?.().catch(() => {
+            /* best-effort */
+        });
+    };
+    type IdleWindow = Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+    };
+    const w = window as IdleWindow;
+    if (typeof w.requestIdleCallback === 'function') {
+        w.requestIdleCallback(fire, { timeout: 5000 });
+    } else {
+        setTimeout(fire, 2000);
+    }
+}
+
 export const PersistentSidebar = memo(function PersistentSidebar() {
     const { collapsed, toggleCollapsed, width, setWidth, isResizing, setIsResizing } = useSidebarContext();
     const { sidebarVisible, fadeDuration, immediate } = useReveal();
     const { settings } = useSettings();
+
+    useEffect(() => {
+        prewarmMoreMenuOnIdle();
+    }, []);
 
     // Determine which sidebar to render based on settings
     const sidebarMode = settings?.ui?.sidebarMode ?? 'simple';

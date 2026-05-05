@@ -150,6 +150,7 @@ contextBridge.exposeInMainWorld('moreMenu', {
     scheduleClose: () => ipcRenderer.invoke('more-menu:schedule-close'),
     reportSize: (width: number, height: number) => ipcRenderer.invoke('more-menu:report-size', width, height),
     emit: (action: string, payload?: unknown) => ipcRenderer.invoke('more-menu:emit', action, payload),
+    prewarm: () => ipcRenderer.invoke('more-menu:prewarm'),
     onSetAnchor: (callback: (data: { arrowOffsetX: number; showExternalThreads: boolean }) => void) => {
         const handler = (_event: IpcRendererEvent, data: { arrowOffsetX: number; showExternalThreads: boolean }) => callback(data);
         ipcRenderer.on('more-menu:set-anchor', handler);

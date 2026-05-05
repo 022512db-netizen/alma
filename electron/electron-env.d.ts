@@ -53,6 +53,7 @@ interface Window {
         scheduleClose: () => Promise<void>;
         reportSize: (width: number, height: number) => Promise<void>;
         emit: (action: string, payload?: unknown) => Promise<void>;
+        prewarm: () => Promise<void>;
         onSetAnchor: (callback: (data: { arrowOffsetX: number; showExternalThreads: boolean }) => void) => () => void;
         onHide: (callback: () => void) => () => void;
         onAction: (callback: (data: { action: string; payload?: unknown }) => void) => () => void;
