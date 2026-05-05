@@ -7,6 +7,7 @@ import { Chat } from '@/pages/Chat';
 import { SettingsWindow } from '@/pages/SettingsWindow';
 import { QuickChat } from '@/pages/QuickChat';
 import { PermissionOverlay } from '@/pages/PermissionOverlay';
+import { MoreMenuWindow } from '@/pages/MoreMenuWindow';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
 import { PersistentSidebar } from '@/components/PersistentSidebar';
@@ -38,7 +39,10 @@ import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvi
 function MainLayoutWithSidebar() {
     const location = useLocation();
     const showSidebar =
-        !location.pathname.startsWith('/settings') && !location.pathname.startsWith('/quick-chat') && !location.pathname.startsWith('/permission-overlay');
+        !location.pathname.startsWith('/settings') &&
+        !location.pathname.startsWith('/quick-chat') &&
+        !location.pathname.startsWith('/permission-overlay') &&
+        !location.pathname.startsWith('/more-menu');
 
     return (
         <>
@@ -47,6 +51,7 @@ function MainLayoutWithSidebar() {
                 <Route path="/settings" element={<SettingsWindow />} />
                 <Route path="/quick-chat" element={<QuickChat />} />
                 <Route path="/permission-overlay" element={<PermissionOverlay />} />
+                <Route path="/more-menu" element={<MoreMenuWindow />} />
                 <Route
                     path="*"
                     element={

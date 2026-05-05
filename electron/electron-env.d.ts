@@ -46,6 +46,18 @@ interface Window {
         getInitialTab: () => Promise<string | null>;
         onTabChange: (callback: (tab: string) => void) => () => void;
     };
+    moreMenu: {
+        open: (payload: { clientRect: { x: number; y: number; width: number; height: number }; showExternalThreads?: boolean }) => Promise<string>;
+        close: () => Promise<void>;
+        cancelClose: () => Promise<void>;
+        scheduleClose: () => Promise<void>;
+        reportSize: (width: number, height: number) => Promise<void>;
+        emit: (action: string, payload?: unknown) => Promise<void>;
+        onSetAnchor: (callback: (data: { arrowOffsetX: number; showExternalThreads: boolean }) => void) => () => void;
+        onHide: (callback: () => void) => () => void;
+        onAction: (callback: (data: { action: string; payload?: unknown }) => void) => () => void;
+        onState: (callback: (state: 'open' | 'closed') => void) => () => void;
+    };
     quickChatWindow: {
         toggle: () => Promise<string>;
         close: () => Promise<void>;

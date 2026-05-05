@@ -142,6 +142,36 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
     traverseApp: (pid: number) => ipcRenderer.invoke('quick-chat:traverse-app', pid),
 });
 
+contextBridge.exposeInMainWorld('moreMenu', {
+    open: (payload: { clientRect: { x: number; y: number; width: number; height: number }; showExternalThreads?: boolean }) =>
+        ipcRenderer.invoke('more-menu:open', payload),
+    close: () => ipcRenderer.invoke('more-menu:close'),
+    cancelClose: () => ipcRenderer.invoke('more-menu:cancel-close'),
+    scheduleClose: () => ipcRenderer.invoke('more-menu:schedule-close'),
+    reportSize: (width: number, height: number) => ipcRenderer.invoke('more-menu:report-size', width, height),
+    emit: (action: string, payload?: unknown) => ipcRenderer.invoke('more-menu:emit', action, payload),
+    onSetAnchor: (callback: (data: { arrowOffsetX: number; showExternalThreads: boolean }) => void) => {
+        const handler = (_event: IpcRendererEvent, data: { arrowOffsetX: number; showExternalThreads: boolean }) => callback(data);
+        ipcRenderer.on('more-menu:set-anchor', handler);
+        return () => ipcRenderer.removeListener('more-menu:set-anchor', handler);
+    },
+    onHide: (callback: () => void) => {
+        const handler = () => callback();
+        ipcRenderer.on('more-menu:hide', handler);
+        return () => ipcRenderer.removeListener('more-menu:hide', handler);
+    },
+    onAction: (callback: (data: { action: string; payload?: unknown }) => void) => {
+        const handler = (_event: IpcRendererEvent, data: { action: string; payload?: unknown }) => callback(data);
+        ipcRenderer.on('more-menu:action', handler);
+        return () => ipcRenderer.removeListener('more-menu:action', handler);
+    },
+    onState: (callback: (state: 'open' | 'closed') => void) => {
+        const handler = (_event: IpcRendererEvent, state: 'open' | 'closed') => callback(state);
+        ipcRenderer.on('more-menu:state', handler);
+        return () => ipcRenderer.removeListener('more-menu:state', handler);
+    },
+});
+
 // Unified permissions API (full checklist, used by the onboarding-style
 // PermissionsScreen). The narrower `accessibility` API below stays for
 // QuickChat's compact Permiso flow.

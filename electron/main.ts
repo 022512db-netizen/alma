@@ -59,7 +59,26 @@ const __dirname = path.dirname(__filename);
 
 // Enable remote debugging for Electron MCP (development only)
 if (process.env.ELECTRON_RENDERER_URL) {
-    app.commandLine.appendSwitch('remote-debugging-port', '9222');
+    const pickFreePort = (start: number, max = 50): number => {
+        const isWin = process.platform === 'win32';
+        for (let p = start; p <= start + max; p++) {
+            try {
+                const cmd = isWin ? `netstat -ano -p tcp | findstr LISTENING | findstr :${p}` : `lsof -nPi :${p} -sTCP:LISTEN -t`;
+                const out = execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] })
+                    .toString()
+                    .trim();
+                if (!out) return p;
+            } catch {
+                return p;
+            }
+        }
+        return start;
+    };
+    const debugPort = pickFreePort(9222);
+    app.commandLine.appendSwitch('remote-debugging-port', String(debugPort));
+    if (debugPort !== 9222) {
+        console.log(`[Startup] Remote debugging port 9222 in use, falling back to ${debugPort}`);
+    }
 }
 
 // Startup timing helper
@@ -228,6 +247,8 @@ let galleryWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
 let liveCodingWin: BrowserWindow | null = null;
 let shareWin: BrowserWindow | null = null;
+let moreMenuWin: BrowserWindow | null = null;
+let moreMenuTriggerScreenRect: Electron.Rectangle | null = null;
 let permissionOverlayWin: BrowserWindow | null = null;
 let permissionOverlayTracker: NodeJS.Timeout | null = null;
 let permissionOverlayDisposers: Array<() => void> = [];
@@ -1732,6 +1753,189 @@ function closePermissionOverlay(): void {
     }
     permissionOverlayWin = null;
 }
+
+const MORE_MENU_DEFAULT_SIZE = { width: 280, height: 440 };
+const MORE_MENU_GAP = 6;
+const MORE_MENU_CLOSE_DELAY_MS = 300;
+// Must match SHADOW_PAD_BOTTOM and ARROW_HEIGHT in src/pages/MoreMenuWindow.tsx.
+// Used to place the arrow tip (not the window bottom) above the trigger.
+const MORE_MENU_ARROW_TIP_FROM_WINDOW_BOTTOM = 13 - 8 + 1;
+let pendingMoreMenuExternalThreads = false;
+let moreMenuFirstShown = false;
+let moreMenuLoadPromise: Promise<void> | null = null;
+let moreMenuCloseTimer: NodeJS.Timeout | null = null;
+
+function cancelMoreMenuCloseTimer() {
+    if (moreMenuCloseTimer) {
+        clearTimeout(moreMenuCloseTimer);
+        moreMenuCloseTimer = null;
+    }
+}
+
+function broadcastMoreMenuState(state: 'open' | 'closed') {
+    if (win && !win.isDestroyed()) {
+        win.webContents.send('more-menu:state', state);
+    }
+}
+
+function hideMoreMenu() {
+    cancelMoreMenuCloseTimer();
+    if (moreMenuWin && !moreMenuWin.isDestroyed() && moreMenuWin.isVisible()) {
+        moreMenuWin.hide();
+        broadcastMoreMenuState('closed');
+    }
+}
+
+function scheduleMoreMenuClose() {
+    cancelMoreMenuCloseTimer();
+    moreMenuCloseTimer = setTimeout(() => {
+        moreMenuCloseTimer = null;
+        hideMoreMenu();
+    }, MORE_MENU_CLOSE_DELAY_MS);
+}
+
+async function ensureMoreMenuWindow(): Promise<BrowserWindow> {
+    await app.whenReady();
+    if (moreMenuWin && !moreMenuWin.isDestroyed()) {
+        if (moreMenuLoadPromise) await moreMenuLoadPromise;
+        return moreMenuWin;
+    }
+
+    const isMac = process.platform === 'darwin';
+    moreMenuWin = new BrowserWindow({
+        width: MORE_MENU_DEFAULT_SIZE.width,
+        height: MORE_MENU_DEFAULT_SIZE.height,
+        x: -10000,
+        y: -10000,
+        resizable: false,
+        movable: false,
+        minimizable: false,
+        maximizable: false,
+        closable: false,
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        frame: false,
+        transparent: true,
+        backgroundColor: '#00000000',
+        hasShadow: false,
+        roundedCorners: false,
+        fullscreenable: false,
+        focusable: true,
+        type: isMac ? 'panel' : undefined,
+        show: false,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    if (isMac) {
+        moreMenuWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    }
+
+    moreMenuLoadPromise = new Promise(resolve => {
+        moreMenuWin!.webContents.once('did-finish-load', () => resolve());
+    });
+
+    if (VITE_DEV_SERVER_URL) {
+        moreMenuWin.loadURL(VITE_DEV_SERVER_URL + '#/more-menu');
+    } else {
+        moreMenuWin.loadFile(path.join(RENDERER_DIST, 'index.html'), { hash: '#/more-menu' });
+    }
+
+    moreMenuWin.on('blur', () => {
+        if (moreMenuWin && !moreMenuWin.isDestroyed() && moreMenuWin.isVisible()) {
+            moreMenuWin.hide();
+            broadcastMoreMenuState('closed');
+        }
+    });
+
+    moreMenuWin.on('closed', () => {
+        moreMenuWin = null;
+        moreMenuTriggerScreenRect = null;
+        moreMenuFirstShown = false;
+        moreMenuLoadPromise = null;
+    });
+
+    await moreMenuLoadPromise;
+    return moreMenuWin;
+}
+
+function placeMoreMenu(triggerRect: Electron.Rectangle, contentSize: { width: number; height: number }) {
+    if (!moreMenuWin || moreMenuWin.isDestroyed()) return;
+
+    const triggerCenterX = Math.round(triggerRect.x + triggerRect.width / 2);
+    const display = screen.getDisplayMatching({ ...triggerRect, x: Math.round(triggerRect.x), y: Math.round(triggerRect.y) });
+    const workArea = display.workArea;
+
+    let x = triggerCenterX - Math.round(contentSize.width / 2);
+    x = Math.max(workArea.x + 4, Math.min(x, workArea.x + workArea.width - contentSize.width - 4));
+    let y = Math.round(triggerRect.y - MORE_MENU_GAP - contentSize.height + MORE_MENU_ARROW_TIP_FROM_WINDOW_BOTTOM);
+    y = Math.max(workArea.y + 4, y);
+
+    moreMenuWin.setBounds({ x, y, width: contentSize.width, height: contentSize.height });
+
+    const arrowOffsetX = triggerCenterX - x;
+    moreMenuWin.webContents.send('more-menu:set-anchor', {
+        arrowOffsetX,
+        showExternalThreads: pendingMoreMenuExternalThreads,
+    });
+}
+
+ipcMain.handle('more-menu:open', async (event, payload: { clientRect: Electron.Rectangle; showExternalThreads?: boolean }) => {
+    cancelMoreMenuCloseTimer();
+    const senderWin = BrowserWindow.fromWebContents(event.sender);
+    if (!senderWin) return 'no-sender';
+    const senderBounds = senderWin.getContentBounds();
+    moreMenuTriggerScreenRect = {
+        x: Math.round(senderBounds.x + payload.clientRect.x),
+        y: Math.round(senderBounds.y + payload.clientRect.y),
+        width: Math.round(payload.clientRect.width),
+        height: Math.round(payload.clientRect.height),
+    };
+    pendingMoreMenuExternalThreads = !!payload.showExternalThreads;
+
+    const popoverWin = await ensureMoreMenuWindow();
+    if (moreMenuFirstShown) {
+        placeMoreMenu(moreMenuTriggerScreenRect, popoverWin.getBounds());
+        popoverWin.showInactive();
+        broadcastMoreMenuState('open');
+    }
+    return 'opened';
+});
+
+ipcMain.handle('more-menu:close', () => {
+    hideMoreMenu();
+});
+
+ipcMain.handle('more-menu:cancel-close', () => {
+    cancelMoreMenuCloseTimer();
+});
+
+ipcMain.handle('more-menu:schedule-close', () => {
+    scheduleMoreMenuClose();
+});
+
+ipcMain.handle('more-menu:report-size', (_event, width: number, height: number) => {
+    if (!moreMenuWin || moreMenuWin.isDestroyed() || !moreMenuTriggerScreenRect) return;
+    placeMoreMenu(moreMenuTriggerScreenRect, {
+        width: Math.max(80, Math.round(width)),
+        height: Math.max(40, Math.round(height)),
+    });
+    if (!moreMenuFirstShown) {
+        moreMenuFirstShown = true;
+        moreMenuWin.showInactive();
+        broadcastMoreMenuState('open');
+    }
+});
+
+ipcMain.handle('more-menu:emit', (_event, action: string, payload?: unknown) => {
+    if (win && !win.isDestroyed()) {
+        win.webContents.send('more-menu:action', { action, payload });
+    }
+});
 
 ipcMain.handle('accessibility:get-status', () => getAccessibilityStatus());
 

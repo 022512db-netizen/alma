@@ -3,11 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { CircleX, Cog, ImageIcon, MessageSquare, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, Music, CheckSquare, X } from 'lucide-react';
-import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
-import { SidebarModeSwitcher } from '@/components/SidebarModeSwitcher';
+import { CircleX, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, CheckSquare, X } from 'lucide-react';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
@@ -49,13 +46,12 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const [showExternalThreads, setShowExternalThreads] = useState(() => localStorage.getItem('alma-show-external-threads') === 'true');
     const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
         useThreads(showExternalThreads);
-    const { openManager, openRunner } = usePromptAppsContext();
+    const { openManager } = usePromptAppsContext();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
     const [startWidth, setStartWidth] = useState(0);
-    const [isSettingsClicked, setIsSettingsClicked] = useState(false);
+    const moreButtonRef = useRef<HTMLButtonElement>(null);
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-    const moreMenuCloseTimerRef = useRef<number | null>(null);
     const sidebarRef = useRef<HTMLDivElement>(null);
     const listParentRef = useRef<HTMLDivElement>(null);
     const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(new Set());
@@ -125,6 +121,34 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     }, []);
 
     const hasUpdate = updateStatus?.status === 'update-available' || updateStatus?.status === 'update-downloaded';
+
+    useEffect(() => {
+        if (!window.moreMenu?.onState) return;
+        return window.moreMenu.onState(state => setIsMoreMenuOpen(state === 'open'));
+    }, []);
+
+    useEffect(() => {
+        if (!window.moreMenu?.onAction) return;
+        return window.moreMenu.onAction(({ action, payload }) => {
+            if (action === 'toggle-external-threads') {
+                const next = typeof payload === 'boolean' ? payload : !showExternalThreads;
+                setShowExternalThreads(next);
+                localStorage.setItem('alma-show-external-threads', String(next));
+            } else if (action === 'open-prompt-apps-manager') {
+                openManager();
+            }
+        });
+    }, [openManager, showExternalThreads]);
+
+    const openMoreMenu = useCallback(() => {
+        const btn = moreButtonRef.current;
+        if (!btn || !window.moreMenu) return;
+        const r = btn.getBoundingClientRect();
+        window.moreMenu.open({
+            clientRect: { x: r.left, y: r.top, width: r.width, height: r.height },
+            showExternalThreads,
+        });
+    }, [showExternalThreads]);
 
     // Exit selection mode on Escape
     useEffect(() => {
@@ -902,130 +926,18 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
             {!collapsed && (
                 <div className="p-2 flex items-center justify-between">
-                    <Popover
-                        open={isMoreMenuOpen}
-                        onOpenChange={open => {
-                            // Only allow closing (not opening) via onOpenChange
-                            // This handles clicking outside to close
-                            if (!open) {
-                                if (moreMenuCloseTimerRef.current) {
-                                    clearTimeout(moreMenuCloseTimerRef.current);
-                                }
-                                setIsMoreMenuOpen(false);
-                            }
-                        }}
+                    <Button
+                        ref={moreButtonRef}
+                        variant="ghost"
+                        size="icon"
+                        data-state={isMoreMenuOpen ? 'open' : undefined}
+                        className="rounded-lg data-[state=open]:bg-primary/15 dark:data-[state=open]:bg-primary/25"
+                        onMouseEnter={openMoreMenu}
+                        onMouseLeave={() => window.moreMenu?.scheduleClose()}
+                        onClick={openMoreMenu}
                     >
-                        <PopoverTrigger asChild>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="p-0 justify-start"
-                                onMouseEnter={() => {
-                                    if (moreMenuCloseTimerRef.current) {
-                                        clearTimeout(moreMenuCloseTimerRef.current);
-                                        moreMenuCloseTimerRef.current = null;
-                                    }
-                                    setIsMoreMenuOpen(true);
-                                }}
-                                onClick={e => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                }}
-                            >
-                                <MoreHorizontal size={14} />
-                            </Button>
-                        </PopoverTrigger>
-                        <PopoverContent
-                            side="top"
-                            align="start"
-                            className="w-auto min-w-[180px] max-w-[220px] p-1 flex flex-col gap-1"
-                            onMouseEnter={() => {
-                                if (moreMenuCloseTimerRef.current) {
-                                    clearTimeout(moreMenuCloseTimerRef.current);
-                                    moreMenuCloseTimerRef.current = null;
-                                }
-                            }}
-                            onMouseLeave={() => {
-                                moreMenuCloseTimerRef.current = window.setTimeout(() => {
-                                    setIsMoreMenuOpen(false);
-                                    moreMenuCloseTimerRef.current = null;
-                                }, 300);
-                            }}
-                        >
-                            <SidebarModeSwitcher />
-                            <div className="h-px bg-border my-1" />
-                            <PromptAppsMenuItems
-                                onOpenManager={() => {
-                                    setIsMoreMenuOpen(false);
-                                    openManager();
-                                }}
-                                onRunApp={app => {
-                                    setIsMoreMenuOpen(false);
-                                    openRunner(app);
-                                }}
-                            />
-                            <div className="h-px bg-border my-1" />
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="justify-start gap-2 px-2"
-                                onClick={() => {
-                                    setIsMoreMenuOpen(false);
-                                    if (window.galleryWindow) {
-                                        window.galleryWindow.open().catch(console.error);
-                                    }
-                                }}
-                            >
-                                <ImageIcon size={14} />
-                                <span className="text-sm">{t('gallery.title')}</span>
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="justify-start gap-2 px-2"
-                                onClick={() => {
-                                    setIsMoreMenuOpen(false);
-                                    if (window.liveCodingWindow) {
-                                        window.liveCodingWindow.open().catch(console.error);
-                                    }
-                                }}
-                            >
-                                <Music size={14} />
-                                <span className="text-sm">{t('liveCoding.title')}</span>
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="justify-start gap-2 px-2"
-                                onClick={() => {
-                                    setIsSettingsClicked(true);
-                                    setTimeout(() => setIsSettingsClicked(false), 300);
-                                    setIsMoreMenuOpen(false);
-                                    if (window.settingsWindow) {
-                                        window.settingsWindow.open().catch(console.error);
-                                    }
-                                }}
-                            >
-                                <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
-                                <span className="text-sm">{t('settings.title')}</span>
-                            </Button>
-                            <div className="h-px bg-border my-1" />
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="justify-start gap-2 px-2"
-                                onClick={() => {
-                                    const next = !showExternalThreads;
-                                    setShowExternalThreads(next);
-                                    localStorage.setItem('alma-show-external-threads', String(next));
-                                    setIsMoreMenuOpen(false);
-                                }}
-                            >
-                                <MessageSquare size={14} />
-                                <span className="text-sm">{showExternalThreads ? 'Hide' : 'Show'} External Chats</span>
-                            </Button>
-                        </PopoverContent>
-                    </Popover>
+                        <MoreHorizontal size={14} />
+                    </Button>
 
                     {/* Update Badge */}
                     {hasUpdate && (
