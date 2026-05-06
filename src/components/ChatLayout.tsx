@@ -542,6 +542,29 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (!threadId) return;
 
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
+            // Keep the SWR cache's `isGenerating` flag in sync for ANY thread (not just the
+            // currently-viewed one). Without this, switching to a thread whose generation
+            // ended off-screen serves a cached snapshot with stale `isGenerating=true`,
+            // and Chat.tsx's `setLocalIsLoading(currentThread.isGenerating ?? state.isLoading)`
+            // flips localIsLoading on, which makes the last assistant message render with
+            // `isStreaming=true` — useSmoothStreamContent then replays the typewriter
+            // animation from empty even though the message has long since completed.
+            if (message.type === 'thread_generating') {
+                const threadData = message.data as { id: string; isGenerating: boolean; model?: string };
+                if (!threadData?.id) return;
+                mutate(
+                    `thread-${threadData.id}`,
+                    (current: ChatThreadWithMessages | undefined) => {
+                        if (!current) return current;
+                        if (current.isGenerating === threadData.isGenerating) return current;
+                        return { ...current, isGenerating: threadData.isGenerating };
+                    },
+                    { revalidate: false }
+                );
+                // Fall through — don't return, so other downstream handlers (none today,
+                // but future-proof) still see the event.
+            }
+
             if (message.type === 'message_deleted') {
                 const data = message.data as { id: string; threadId?: string };
                 if (!data.threadId || data.threadId !== threadId) return;
