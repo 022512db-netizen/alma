@@ -180,7 +180,11 @@ class NotificationsManager {
             backgroundColor: '#00000000',
             hasShadow: false,
             roundedCorners: false,
-            alwaysOnTop: true,
+            // NOTE: do NOT set `alwaysOnTop: true` in the constructor on
+            // macOS panels — it interacts badly with NSApp activation
+            // policy and causes the Alma dock icon (and main window) to
+            // disappear. We elevate via `setAlwaysOnTop` below instead,
+            // mirroring the moreMenu fix in electron/main.ts:1847.
             // `focusable: false` is the Electron-side stand-in for macOS
             // NSWindowStyleMaskNonactivatingPanel — without it, clicking the
             // dismiss button would activate Alma and steal focus from the
@@ -203,7 +207,21 @@ class NotificationsManager {
 
         if (isMac) {
             panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-            panel.setAlwaysOnTop(true, 'screen-saver');
+            // `pop-up-menu` instead of `screen-saver` — the latter sits at
+            // kCGScreenSaverWindowLevel and, combined with `type: 'panel'` +
+            // `focusable: false`, causes macOS to re-evaluate NSApp's
+            // activation policy when the panel is order-fronted while Alma
+            // is in the background, yanking the dock icon. Same failure
+            // mode and same fix as moreMenu (electron/main.ts:1847).
+            panel.setAlwaysOnTop(true, 'pop-up-menu');
+            // Even at pop-up-menu level the combo `focusable: false` +
+            // `type: 'panel'` + `setVisibleOnAllWorkspaces(true)` is enough
+            // to flip NSApp into accessory mode and hide the dock icon —
+            // empirically verified: without this call, the icon stays gone;
+            // with it, the icon reappears as the panel mounts. moreMenu
+            // doesn't need this guard because it uses `focusable: true` and
+            // never marks itself cross-space.
+            if (app.dock) void app.dock.show().catch(() => {});
         } else {
             panel.setAlwaysOnTop(true);
         }
