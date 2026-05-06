@@ -726,6 +726,56 @@ contextBridge.exposeInMainWorld('pluginNotification', {
     },
 });
 
+// Expose floating-overlay notification trigger. The actual notification
+// rendering happens inside the dedicated `notifications.html` window — this
+// surface only exists for callers in any other Alma window (main, settings,
+// quick-chat) that want to fire a global notification, plus a `test()` helper
+// that lets us exercise the panel from devtools without writing a feature.
+contextBridge.exposeInMainWorld('almaNotifications', {
+    notify: (input: unknown) => ipcRenderer.invoke('alma-notification:public-notify', input) as Promise<string>,
+    clearAll: () => ipcRenderer.invoke('alma-notification:public-clear-all') as Promise<void>,
+    test: () => ipcRenderer.invoke('alma-notification:public-test') as Promise<string>,
+    /**
+     * Push the current theme snapshot to the notification panel.
+     * Called by every Alma window's ThemeProvider whenever effectiveTheme /
+     * base46 vars / font tokens change. The notification panel is its own
+     * BrowserWindow so it can't inherit the main window's `<html>` mutations
+     * — this is how it stays in sync with theme switches.
+     */
+    setTheme: (snapshot: { mode: 'light' | 'dark'; cssVars?: Record<string, string>; fontFamily?: string; fontSize?: number }) =>
+        ipcRenderer.invoke('alma-notification:set-theme', snapshot) as Promise<void>,
+});
+
+// Internal API used by the dedicated `notifications.html` renderer. It needs
+// proper subscribe/unsubscribe handles (the generic `window.ipcRenderer.on`
+// wrapper above swallows the listener identity and breaks `.off()`), so we
+// give it its own surface that returns unsubscribe functions like the rest
+// of Alma's window-specific bridges.
+contextBridge.exposeInMainWorld('notificationWindow', {
+    onShow: (callback: (notification: unknown) => void) => {
+        const handler = (_evt: Electron.IpcRendererEvent, notification: unknown) => callback(notification);
+        ipcRenderer.on('alma-notification:show', handler);
+        return () => ipcRenderer.removeListener('alma-notification:show', handler);
+    },
+    onQueueChanged: (callback: (count: number) => void) => {
+        const handler = (_evt: Electron.IpcRendererEvent, count: number) => callback(count);
+        ipcRenderer.on('alma-notification:queue-changed', handler);
+        return () => ipcRenderer.removeListener('alma-notification:queue-changed', handler);
+    },
+    sendDismiss: () => ipcRenderer.send('alma-notification:dismiss'),
+    sendClearAll: () => ipcRenderer.send('alma-notification:clear-all'),
+    sendClick: (id: string) => ipcRenderer.send('alma-notification:click', { id }),
+    sendAction: (id: string, actionId: string) => ipcRenderer.send('alma-notification:action', { id, actionId }),
+    sendPresented: (id: string) => ipcRenderer.send('alma-notification:presented', { id }),
+    setClickThrough: (enabled: boolean) => ipcRenderer.send('alma-notification:set-clickthrough', enabled),
+    onTheme: (callback: (snapshot: unknown) => void) => {
+        const handler = (_evt: Electron.IpcRendererEvent, snapshot: unknown) => callback(snapshot);
+        ipcRenderer.on('alma-notification:theme', handler);
+        return () => ipcRenderer.removeListener('alma-notification:theme', handler);
+    },
+    getTheme: () => ipcRenderer.invoke('alma-notification:get-theme') as Promise<unknown>,
+});
+
 // ============================================================================
 // Snapshot Service API
 // ============================================================================

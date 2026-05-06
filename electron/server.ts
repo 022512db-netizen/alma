@@ -6,7 +6,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import JSZip from 'jszip';
-import { app } from 'electron';
+import { app, BrowserWindow } from 'electron';
+import { getNotificationsManager } from './notifications-manager';
+import { focusMainWindowAndNavigateToThread } from './main-window-ref';
 import { getAppInfo, checkForUpdatesManually, downloadUpdate, quitAndInstall } from './auto-updater';
 import { resolveUvPath, resolvePythonPath, hasSystemPython, ensurePython, ensureVenv, hasVenvDeps } from './tts-python';
 import cors from 'cors';
@@ -326,6 +328,55 @@ const GREETING_PATTERNS: RegExp[] = [
     /^(おはよう|こんにちは|こんばんは|やあ|もしもし|ハロー)[\s!?。、~]*$/i,
     /^(안녕|안녕하세요)[\s!?~]*$/i,
 ];
+
+/**
+ * Floating-overlay notification fired when an assistant turn finishes and
+ * Alma is in the background. The Littlebird-style panel is owned by
+ * `notifications-manager.ts`; this helper is just the policy: skip when any
+ * Alma window is focused, build a friendly preview, and on click jump back
+ * to the conversation.
+ */
+function fireBackgroundReplyNotification(threadId: string, messageStorageId: string): void {
+    try {
+        // Any focused Alma window means the user is actively in the app —
+        // they can see the reply already, so don't double-up with a toast.
+        if (BrowserWindow.getFocusedWindow()) return;
+
+        const finalMessage = databaseService.getMessageById(messageStorageId);
+        const parts = finalMessage?.message?.parts;
+        const assistantText = Array.isArray(parts)
+            ? parts
+                  .filter(
+                      (p): p is { type: 'text'; text: string } => (p as { type?: string }).type === 'text' && typeof (p as { text?: unknown }).text === 'string'
+                  )
+                  .map(p => p.text)
+                  .join('\n')
+                  .trim()
+            : '';
+        if (!assistantText) return; // tool-calls-only turn; nothing meaningful to preview
+
+        // Show only the first paragraph. Assistant replies usually open with
+        // a pithy summary line, then code blocks / lists / tables that read
+        // terribly when packed into a 2-line preview. Take the first chunk
+        // up to a blank line, collapse whitespace, clamp to ~110 chars to
+        // fill the card's 2 lines without crowding it.
+        const firstParagraph = (assistantText.split(/\n\s*\n/, 1)[0] ?? '').replace(/\s+/g, ' ').trim();
+        const PREVIEW_MAX = 110;
+        const preview = firstParagraph.length > PREVIEW_MAX ? firstParagraph.slice(0, PREVIEW_MAX).trimEnd() + '…' : firstParagraph;
+        if (!preview) return;
+        const thread = databaseService.getThreadById(threadId);
+        const title = thread?.title?.trim() || 'Alma';
+
+        getNotificationsManager().notify({
+            title,
+            message: preview,
+            cta: 'Open conversation',
+            onClick: () => focusMainWindowAndNavigateToThread(threadId),
+        });
+    } catch (err) {
+        console.warn('[notifications] fireBackgroundReplyNotification failed', err);
+    }
+}
 
 function looksLikeGreeting(text: string): boolean {
     const t = text.trim();
@@ -16510,6 +16561,14 @@ Never:
                         durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
                         turnEndReason,
                     });
+
+                    // Floating reply notification when no Alma window is focused.
+                    // Skip when the user is actively in Alma — they can already
+                    // see the message. `BrowserWindow.getFocusedWindow()` returns
+                    // null whenever any non-Alma app holds focus (and our own
+                    // notification panel is `focusable: false`, so it never
+                    // counts).
+                    fireBackgroundReplyNotification(threadId, messageStorageId);
 
                     // Archive the thread after generation completes
                     if (this.threadArchiver) {

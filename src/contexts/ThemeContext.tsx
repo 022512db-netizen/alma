@@ -197,6 +197,51 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         return unsubscribe;
     }, []);
 
+    // Mirror the active theme to the floating notification panel.
+    // The panel is its own BrowserWindow with a separate `<html>`, so the
+    // `dark` class + base46 CSS variables we mutate here don't reach it.
+    // We snapshot the resolved tokens and ship them over IPC; main caches
+    // the latest and forwards to the panel on connect / on every change.
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.almaNotifications) return;
+        // Defer one frame so any base46 / plugin / font effects above have
+        // finished writing to documentElement before we snapshot.
+        const handle = requestAnimationFrame(() => {
+            const root = document.documentElement;
+            const computed = getComputedStyle(root);
+            const vars = [
+                '--background',
+                '--foreground',
+                '--card',
+                '--card-foreground',
+                '--popover',
+                '--popover-foreground',
+                '--primary',
+                '--primary-foreground',
+                '--secondary',
+                '--secondary-foreground',
+                '--muted',
+                '--muted-foreground',
+                '--accent',
+                '--accent-foreground',
+                '--destructive',
+                '--destructive-foreground',
+                '--border',
+                '--ring',
+            ];
+            const cssVars: Record<string, string> = {};
+            for (const v of vars) {
+                const value = computed.getPropertyValue(v).trim();
+                if (value) cssVars[v] = value;
+            }
+            const fontFamily = computed.getPropertyValue('--ui-font-family').trim() || undefined;
+            const fontSizeRaw = computed.getPropertyValue('--ui-root-font-size').trim();
+            const fontSize = fontSizeRaw ? parseFloat(fontSizeRaw) : undefined;
+            window.almaNotifications?.setTheme({ mode: effectiveTheme, cssVars, fontFamily, fontSize });
+        });
+        return () => cancelAnimationFrame(handle);
+    }, [effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, settings?.ui?.fontFamily, settings?.ui?.fontSize, customThemes]);
+
     // Listen for plugin theme events from the main process
     useEffect(() => {
         if (typeof window === 'undefined' || !window.pluginTheme) {

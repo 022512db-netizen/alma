@@ -52,6 +52,8 @@ import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
 import { applyProxyToSession } from './network';
 import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff, type RollbackResult } from './snapshotService';
+import { initNotificationsManager } from './notifications-manager';
+import { setMainWindow } from './main-window-ref';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -753,6 +755,13 @@ async function createWindow() {
     if (savedState?.isMaximized) {
         win.maximize();
     }
+
+    // Register the main window so other main-process modules (server.ts,
+    // notifications-manager.ts) can focus/navigate it without relying on
+    // the title heuristic — every window that loads `index.html` shares
+    // the same `<title>Alma</title>` and would otherwise be ambiguous.
+    setMainWindow(win);
+    win.on('closed', () => setMainWindow(null));
 
     // Test active push message to Renderer-process.
     win.webContents.on('did-finish-load', () => {
@@ -3998,6 +4007,16 @@ app.whenReady().then(async () => {
     // Pre-compile the Swift focused-window probe binary so the first
     // QuickChat open doesn't eat the compile cost (~5-10s cold).
     warmProbeBinary();
+
+    // Set up the floating notification manager. The panel window itself is
+    // lazy-created on first `notify()` so this is just IPC wiring. We pass
+    // the preload path in because the manager runs in the bundled ESM main
+    // process where `__dirname` is unavailable.
+    initNotificationsManager({
+        rendererDist: RENDERER_DIST,
+        viteDevServerUrl: VITE_DEV_SERVER_URL,
+        preloadPath: path.join(__dirname, '../preload/index.js'),
+    });
 
     // Install CLI wrapper to /usr/local/bin/alma (packaged app only)
     installCliWrapper();

@@ -307,6 +307,32 @@ interface Window {
     pluginNotification?: {
         onShow: (callback: (request: { message: string; type: 'info' | 'success' | 'warning' | 'error'; duration?: number }) => void) => () => void;
     };
+    almaNotifications?: {
+        notify: (input: {
+            id?: string;
+            title: string;
+            message: string;
+            cta?: string;
+            actions?: { id: string; label: string; variant?: 'default' | 'destructive' }[];
+            autoDismissMs?: number | false;
+            iconDataUrl?: string;
+        }) => Promise<string>;
+        clearAll: () => Promise<void>;
+        test: () => Promise<string>;
+        setTheme: (snapshot: { mode: 'light' | 'dark'; cssVars?: Record<string, string>; fontFamily?: string; fontSize?: number }) => Promise<void>;
+    };
+    notificationWindow?: {
+        onShow: (callback: (notification: unknown) => void) => () => void;
+        onQueueChanged: (callback: (count: number) => void) => () => void;
+        sendDismiss: () => void;
+        sendClearAll: () => void;
+        sendClick: (id: string) => void;
+        sendAction: (id: string, actionId: string) => void;
+        sendPresented: (id: string) => void;
+        setClickThrough: (enabled: boolean) => void;
+        onTheme: (callback: (snapshot: unknown) => void) => () => void;
+        getTheme: () => Promise<unknown>;
+    };
     pluginCommands?: {
         getAll: () => Promise<{ id: string; pluginId: string; title?: string; description?: string }[]>;
         execute: (commandId: string, ...args: unknown[]) => Promise<unknown>;
