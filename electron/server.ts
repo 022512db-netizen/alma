@@ -16126,13 +16126,22 @@ Never:
                         _streamPerfPrevYieldTs = performance.now();
                     }
 
-                    // Flush any pending throttled DB write so the final message state is persisted
+                    // Flush any pending throttled DB write so the final message state is persisted.
+                    // Skip the flush if generation was aborted: stopGeneration() already wrote the
+                    // corrected final state (tool parts in input-streaming/input-available moved to
+                    // output-error). The pending write closure still holds the last in-flight
+                    // streaming snapshot — letting it run would overwrite stopGeneration's fix and
+                    // leave tools stuck in pending state on disk, so a thread switch back rehydrates
+                    // those tools as pending (with their loading animation) even though the UI had
+                    // shown them as errored at stop time.
                     if (streamingDbWriteTimer) {
                         clearTimeout(streamingDbWriteTimer);
                         streamingDbWriteTimer = null;
                     }
                     if (pendingStreamingDbWrite) {
-                        pendingStreamingDbWrite();
+                        if (!abortController.signal.aborted) {
+                            pendingStreamingDbWrite();
+                        }
                         pendingStreamingDbWrite = null;
                     }
 
