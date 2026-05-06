@@ -4514,9 +4514,12 @@ export class APIServer {
                         // Process availableModels with auto-detected capabilities merged with user customizations
                         // User customizations are stored in capabilityOverrides field
                         const processedAvailableModels = availableModels.map(m => {
+                            const storedCaps = m.capabilities;
+                            const hasStoredCaps = storedCaps && Object.keys(storedCaps).length > 0;
                             const mergedCapabilities = getModelCapabilitiesWithOverridesSync(m.id, provider.type, {
                                 userCapabilities: m.capabilityOverrides,
                                 forApiResponse: true,
+                                autoCapabilities: hasStoredCaps ? storedCaps : undefined,
                             });
                             return {
                                 ...m,
@@ -5151,10 +5154,14 @@ export class APIServer {
                     // Get model data from availableModels
                     const modelData = modelDataMap.get(modelId);
                     const displayName = modelData?.name || modelId;
-                    // Get capabilities with user customizations merged
+                    // Prefer capabilities persisted at fetch time (authoritative for providers like
+                    // Kimi Coding Plan that return supports_* directly) over models.dev lookup.
+                    const storedCaps = modelData?.capabilities;
+                    const hasStoredCaps = storedCaps && Object.keys(storedCaps).length > 0;
                     const mergedCapabilities = getModelCapabilitiesWithOverridesSync(modelId, provider.type, {
                         userCapabilities: modelData?.capabilityOverrides,
                         forApiResponse: true,
+                        autoCapabilities: hasStoredCaps ? storedCaps : undefined,
                     });
 
                     return {
@@ -5275,12 +5282,16 @@ export class APIServer {
             // Use sync versions to avoid blocking main thread with O(n) extractKnownModelId
             // per model. The cache is already loaded at startup via initializeCapabilitiesCache().
             const modelsWithCapabilities = validModels.map(m => {
-                // Get auto-detected capabilities (without user overrides)
-                const autoDetectedCapabilities = getModelCapabilitiesForApiSync(m.id, provider.type);
+                // Prefer capabilities persisted at fetch time (e.g. Kimi Coding Plan returns
+                // authoritative supports_reasoning/supports_image_in directly) over models.dev lookup.
+                const storedCaps = m.capabilities;
+                const hasStoredCaps = storedCaps && Object.keys(storedCaps).length > 0;
+                const autoDetectedCapabilities = hasStoredCaps ? storedCaps : getModelCapabilitiesForApiSync(m.id, provider.type);
                 // Get merged capabilities (auto-detected + user overrides from capabilityOverrides)
                 const mergedCapabilities = getModelCapabilitiesWithOverridesSync(m.id, provider.type, {
                     userCapabilities: m.capabilityOverrides,
                     forApiResponse: true,
+                    autoCapabilities: autoDetectedCapabilities,
                 });
 
                 return {
@@ -5990,16 +6001,54 @@ export class APIServer {
                     break;
                 }
                 case 'kimi-coding-plan': {
-                    // Kimi Coding Plan models are statically defined (same as opencode's models.dev registry)
-                    // The Anthropic-compatible API does not expose a /models endpoint
-                    const kimiModels = ['kimi-k2-thinking', 'k2p5'];
-                    modelsWithCapabilities = await Promise.all(
-                        kimiModels.map(async id => ({
-                            id,
-                            name: id,
-                            capabilities: await getModelCapabilitiesForApi(id, 'moonshot'),
-                        }))
-                    );
+                    // Kimi Coding Plan exposes an OpenAI-style /models endpoint (requires active membership).
+                    // Each item carries capability hints we map directly onto ModelCapabilities.
+                    // The endpoint is Anthropic-compatible, so streaming and native tool-calling are always supported.
+                    const baseURL = provider.baseURL || 'https://api.kimi.com/coding/v1';
+                    type KimiModel = {
+                        id: string;
+                        display_name?: string;
+                        context_length?: number;
+                        supports_reasoning?: boolean;
+                        supports_image_in?: boolean;
+                        supports_video_in?: boolean;
+                    };
+                    const buildCapabilities = (m: KimiModel) => ({
+                        streaming: true,
+                        functionCalling: true,
+                        vision: (m.supports_image_in ?? false) || (m.supports_video_in ?? false),
+                        reasoning: m.supports_reasoning ?? false,
+                        ...(m.context_length !== undefined && { contextWindow: m.context_length }),
+                    });
+                    try {
+                        const response = await networkFetch(`${baseURL}/models`, {
+                            headers: {
+                                Authorization: `Bearer ${provider.apiKey}`,
+                                'Content-Type': 'application/json',
+                            },
+                        });
+                        if (!response.ok) {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                        const data = await response.json();
+                        const items: KimiModel[] = data.data || [];
+                        modelsWithCapabilities = items.map(m => ({
+                            id: m.id,
+                            name: m.display_name || m.id,
+                            capabilities: buildCapabilities(m),
+                        }));
+                    } catch (error) {
+                        console.error('Error fetching Kimi Coding Plan models:', error);
+                        // Fallback to the unified "always-latest" alias if /models call fails
+                        // (e.g. inactive membership). Kimi routes all legacy IDs to this anyway.
+                        modelsWithCapabilities = [
+                            {
+                                id: 'kimi-for-coding',
+                                name: 'kimi-for-coding',
+                                capabilities: buildCapabilities({ id: 'kimi-for-coding' }),
+                            },
+                        ];
+                    }
                     break;
                 }
                 case 'copilot': {
@@ -6684,10 +6733,12 @@ export class APIServer {
                     modelsToStore.map(async m => {
                         // Get auto-detected capabilities from fetch result, or dynamically fetch for manual models
                         const autoDetectedCaps = autoDetectedCapsMap.get(m.id) || (await getModelCapabilitiesForApi(m.id, provider.type));
-                        // Merge with user overrides (capabilityOverrides from stored model)
+                        // Merge with user overrides, using the freshly-fetched capabilities as the base
+                        // so providers that return authoritative info (e.g. Kimi Coding Plan) win over models.dev
                         const mergedCaps = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
                             userCapabilities: m.capabilityOverrides,
                             forApiResponse: true,
+                            autoCapabilities: autoDetectedCaps,
                         });
                         return {
                             id: m.id,
@@ -9073,9 +9124,12 @@ export class APIServer {
             const enabledModel = summaryProvider.dbProvider
                 ? (summaryProvider.dbProvider.availableModels || []).find((m: StoredProviderModel) => m.id === summaryParsed.modelId)
                 : null;
+            const summaryStoredCaps = enabledModel?.capabilities;
+            const summaryHasStoredCaps = summaryStoredCaps && Object.keys(summaryStoredCaps).length > 0;
             const modelCapabilities = await getModelCapabilitiesWithOverrides(summaryParsed.modelId, summaryProvider.type, {
                 userCapabilities: enabledModel?.capabilityOverrides,
                 forApiResponse: false,
+                autoCapabilities: summaryHasStoredCaps ? summaryStoredCaps : undefined,
             });
             const contextWindow = modelCapabilities.contextWindow || 128000; // Default to 128k if not specified
 
@@ -9941,9 +9995,12 @@ export class APIServer {
 
                 // Get model capabilities for context window with user overrides
                 const enabledModel = (provider.availableModels || []).find((m: StoredProviderModel) => m.id === parsed.modelId);
+                const ctxStoredCaps = enabledModel?.capabilities;
+                const ctxHasStoredCaps = ctxStoredCaps && Object.keys(ctxStoredCaps).length > 0;
                 const capabilities = await getModelCapabilitiesWithOverrides(parsed.modelId, provider.type, {
                     userCapabilities: enabledModel?.capabilityOverrides,
                     forApiResponse: false,
+                    autoCapabilities: ctxHasStoredCaps ? ctxStoredCaps : undefined,
                 });
                 contextWindow = capabilities.contextWindow || 128000;
             }
@@ -14454,9 +14511,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
 
                 if (autoCompactSettings?.enabled) {
                     // Get model's context window size with user overrides (use 'openai' as fallback for plugin providers)
+                    const storedAutoCaps = enabledModel?.capabilities;
+                    const hasStoredAutoCaps = storedAutoCaps && Object.keys(storedAutoCaps).length > 0;
                     const modelCapabilities = await getModelCapabilitiesWithOverrides(modelId, provider?.type ?? 'openai', {
                         userCapabilities: enabledModel?.capabilityOverrides,
                         forApiResponse: false,
+                        autoCapabilities: hasStoredAutoCaps ? storedAutoCaps : undefined,
                     });
                     contextWindow = modelCapabilities.contextWindow;
 
@@ -15353,10 +15413,13 @@ Never:
                 // Claude 3.5+ requires explicit max_tokens for outputs > 4096 tokens
                 // Use getModelCapabilitiesWithOverrides to merge auto-detected and user overrides
                 // For plugin providers, use undefined (plugin handles this internally)
+                const runtimeStoredCaps = enabledModel?.capabilities;
+                const runtimeHasStoredCaps = runtimeStoredCaps && Object.keys(runtimeStoredCaps).length > 0;
                 const mergedModelCapabilities = provider
                     ? await getModelCapabilitiesWithOverrides(modelId, provider.type, {
                           userCapabilities: enabledModel?.capabilityOverrides,
                           forApiResponse: false,
+                          autoCapabilities: runtimeHasStoredCaps ? runtimeStoredCaps : undefined,
                       })
                     : undefined;
                 // Only explicitly set maxOutputTokens for providers that require it

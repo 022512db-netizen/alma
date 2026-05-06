@@ -591,6 +591,13 @@ export interface GetCapabilitiesOptions {
     userCapabilities?: StoredModelCapabilities;
     /** Whether to include functionCallingViaXml for API responses */
     forApiResponse?: boolean;
+    /**
+     * Pre-computed auto-detected capabilities (e.g. from a provider's /models endpoint).
+     * When provided, the registry lookup (getModelCapabilitiesForApi) is skipped and these
+     * are used as the merge base — letting providers with authoritative capability info
+     * (Kimi Coding Plan returning supports_reasoning/supports_image_in/etc.) win over models.dev.
+     */
+    autoCapabilities?: ModelCapabilities;
 }
 
 /**
@@ -604,10 +611,11 @@ export interface GetCapabilitiesOptions {
  * @returns Merged capabilities with user overrides applied
  */
 export async function getModelCapabilitiesWithOverrides(modelId: string, providerType?: string, options?: GetCapabilitiesOptions): Promise<ModelCapabilities> {
-    const { userCapabilities, forApiResponse = true } = options || {};
+    const { userCapabilities, forApiResponse = true, autoCapabilities: injectedAuto } = options || {};
 
-    // Get auto-detected capabilities (with hardcoded overrides applied)
-    const autoCapabilities = forApiResponse ? await getModelCapabilitiesForApi(modelId, providerType) : await getModelCapabilities(modelId, providerType);
+    // Use injected capabilities if the caller already has authoritative values; otherwise look them up.
+    const autoCapabilities =
+        injectedAuto ?? (forApiResponse ? await getModelCapabilitiesForApi(modelId, providerType) : await getModelCapabilities(modelId, providerType));
 
     // If no user customizations, return auto capabilities
     if (!userCapabilities || Object.keys(userCapabilities).length === 0) {
@@ -649,10 +657,10 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
  * Only use this after ensureCacheLoaded() has been called.
  */
 export function getModelCapabilitiesWithOverridesSync(modelId: string, providerType?: string, options?: GetCapabilitiesOptions): ModelCapabilities {
-    const { userCapabilities, forApiResponse = true } = options || {};
+    const { userCapabilities, forApiResponse = true, autoCapabilities: injectedAuto } = options || {};
 
-    // Get auto-detected capabilities (with hardcoded overrides applied)
-    const autoCapabilities = forApiResponse ? getModelCapabilitiesForApiSync(modelId, providerType) : getModelCapabilitiesSync(modelId, providerType);
+    const autoCapabilities =
+        injectedAuto ?? (forApiResponse ? getModelCapabilitiesForApiSync(modelId, providerType) : getModelCapabilitiesSync(modelId, providerType));
 
     // If no user customizations, return auto capabilities
     if (!userCapabilities || Object.keys(userCapabilities).length === 0) {

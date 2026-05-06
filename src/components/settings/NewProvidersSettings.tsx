@@ -386,7 +386,7 @@ const PREDEFINED_PROVIDERS = [
         type: 'kimi-coding-plan' as const,
         description: 'Kimi For Coding - Anthropic-compatible API with K2 models',
         baseURL: 'https://api.kimi.com/coding/v1',
-        models: ['kimi-k2-thinking', 'k2p5'],
+        models: ['kimi-for-coding'],
     },
     {
         id: 'openrouter',
