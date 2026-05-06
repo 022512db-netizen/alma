@@ -542,25 +542,32 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (!threadId) return;
 
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
-            // Keep the SWR cache's `isGenerating` flag in sync for ANY thread (not just the
-            // currently-viewed one). Without this, switching to a thread whose generation
-            // ended off-screen serves a cached snapshot with stale `isGenerating=true`,
-            // and Chat.tsx's `setLocalIsLoading(currentThread.isGenerating ?? state.isLoading)`
-            // flips localIsLoading on, which makes the last assistant message render with
-            // `isStreaming=true` — useSmoothStreamContent then replays the typewriter
-            // animation from empty even though the message has long since completed.
+            // Keep the SWR cache's `isGenerating` flag in sync for OFF-SCREEN threads only.
+            // Why off-screen only: WebSocket message events (message_added, message_delta,
+            // message_updated) update React state's `currentThread` but never mutate the SWR
+            // cache, so the cache's `messages` for the currently-viewed thread is the stale
+            // fetch-time snapshot. If we mutated the cache here for the current thread, the
+            // `swrThread` → `setCurrentThread` sync above would overwrite React state's
+            // freshly-streamed messages with that stale snapshot — making the just-rendered
+            // assistant reply visibly disappear at the end of generation. (Chat.tsx already
+            // updates `localIsLoading` for the current thread via its own `thread_generating`
+            // handler, so we don't need the cache mutation for it.)
+            // For off-screen threads, this still prevents the b6781f90 bug: switching back
+            // to a thread that finished off-screen serves a cached snapshot with the correct
+            // `isGenerating=false`, so the typewriter animation doesn't replay from empty.
             if (message.type === 'thread_generating') {
                 const threadData = message.data as { id: string; isGenerating: boolean; model?: string };
-                if (!threadData?.id) return;
-                mutate(
-                    `thread-${threadData.id}`,
-                    (current: ChatThreadWithMessages | undefined) => {
-                        if (!current) return current;
-                        if (current.isGenerating === threadData.isGenerating) return current;
-                        return { ...current, isGenerating: threadData.isGenerating };
-                    },
-                    { revalidate: false }
-                );
+                if (threadData?.id && threadData.id !== threadId) {
+                    mutate(
+                        `thread-${threadData.id}`,
+                        (current: ChatThreadWithMessages | undefined) => {
+                            if (!current) return current;
+                            if (current.isGenerating === threadData.isGenerating) return current;
+                            return { ...current, isGenerating: threadData.isGenerating };
+                        },
+                        { revalidate: false }
+                    );
+                }
                 // Fall through — don't return, so other downstream handlers (none today,
                 // but future-proof) still see the event.
             }
