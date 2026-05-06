@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -318,6 +318,20 @@ export const Response = memo(
                 }
             }
         }, [showStreamingEffects]);
+
+        // Mark blocks that were already rendered at mount time so they skip the
+        // streaming fade-in. Without this, switching away from a thread mid-
+        // generation and back triggers a full remount: every existing markdown
+        // block is a fresh DOM node and the streamingTextReveal animation
+        // replays from start. Blocks added later (during ongoing streaming)
+        // don't carry the marker and still fade in normally.
+        useLayoutEffect(() => {
+            const streamingEl = containerRef.current?.querySelector('.streaming-response');
+            if (!streamingEl) return;
+            for (const child of Array.from(streamingEl.children)) {
+                (child as HTMLElement).dataset.preMounted = '';
+            }
+        }, []);
 
         // Publish stream debug info to global store for the unified debug panel
         useEffect(() => {

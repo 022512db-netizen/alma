@@ -1210,6 +1210,16 @@
     animation: none;
 }
 
+/* Skip the fade-in for blocks that were already on screen when the Response
+   component mounted. Set by a useLayoutEffect in response.tsx /
+   response-with-citations.tsx so that switching away from a thread mid-
+   generation and back doesn't re-fade content the user has already read.
+   New blocks added after mount don't have this attribute and animate
+   normally. */
+.streaming-response > [data-pre-mounted] {
+    animation: none !important;
+}
+
 /* Staggered animation delays for recent elements - creates wave effect */
 .streaming-response > *:nth-last-child(1) {
     animation-delay: 0s;

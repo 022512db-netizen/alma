@@ -49,8 +49,6 @@ const EMA_ALPHA = 0.15;
 const DEFAULT_CPS = 50;
 /** Skip animation for huge appends */
 const LARGE_APPEND = 500;
-/** Keep initial replay bounded when a streaming text part first mounts. */
-const INITIAL_STREAM_FROM_EMPTY_LIMIT = 500;
 /** Let the post-generation tail finish naturally instead of popping in. */
 const FLUSH_MAX_SECONDS = 4;
 const FLUSH_SPEEDUP = 1.25;
@@ -70,14 +68,22 @@ const alignSliceEnd = (text: string, end: number): number => {
 };
 
 export function useSmoothStreamContent(content: string, streaming: boolean): SmoothStreamResult {
-    const initialDisplayed = streaming && content.length > 0 && content.length <= INITIAL_STREAM_FROM_EMPTY_LIMIT ? '' : content;
+    // Always start displaying at whatever content we mount with. Previously we
+    // forced a replay-from-empty for short streams (<=500 chars), but that's
+    // wrong on remounts: switching away from a thread mid-generation and back
+    // unmounts the Response component, so on return the hook re-initialized
+    // with displayed='' and the user watched the same tokens "replay" from the
+    // start. Brand-new streams typically mount with content='' (the text part
+    // is added empty, then grows via deltas), so the typewriter effect still
+    // plays naturally for incoming tokens via the append path below.
+    const initialDisplayed = content;
     const [displayed, setDisplayed] = useState(initialDisplayed);
     const displayedRef = useRef(initialDisplayed);
     const displayedCountRef = useRef(initialDisplayed.length);
 
     const targetRef = useRef(initialDisplayed);
     const targetCountRef = useRef(initialDisplayed.length);
-    const [isAnimating, setIsAnimatingState] = useState(streaming && initialDisplayed.length < content.length);
+    const [isAnimating, setIsAnimatingState] = useState(false);
     const isAnimatingRef = useRef(isAnimating);
 
     const emaCpsRef = useRef(DEFAULT_CPS);
@@ -549,6 +555,27 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
     }, [streaming, startLoop]);
 
     useEffect(() => () => stopLoop(), [stopLoop]);
+
+    // When the window comes back to the foreground after being hidden, RAF was
+    // throttled (Electron's default `backgroundThrottling: true` clamps it near
+    // 1 fps for occluded windows) while WebSocket deltas kept arriving — so the
+    // smoother's `displayed` is far behind `target`. Without intervention, the
+    // user would watch a long "streaming replay" of content that already
+    // finished generating. Jump straight to the latest target on visibility
+    // restore: if generation is over the user sees the final answer
+    // immediately; if generation is still in flight, streaming resumes from
+    // the current point with no replay of the bits they couldn't have watched
+    // anyway.
+    useEffect(() => {
+        const handleVisibilityChange = () => {
+            if (document.visibilityState !== 'visible') return;
+            if (targetCountRef.current > displayedCountRef.current) {
+                syncImmediate(targetRef.current);
+            }
+        };
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }, [syncImmediate]);
 
     return { content: displayed, debug: debugInfo, isAnimating };
 }
