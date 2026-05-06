@@ -2412,7 +2412,7 @@ export class DatabaseService {
         // Determine active path from metadata or initialize
         let activePath: string[] = [];
         const metadata = (thread.metadata || {}) as any;
-        if (Array.isArray(metadata.activePath) && metadata.activePath.length > 0) {
+        if (Array.isArray(metadata.activePath)) {
             activePath = metadata.activePath;
         } else {
             // Fallback: linearize by timestamp order - use lightweight query (no message content)
@@ -2423,9 +2423,12 @@ export class DatabaseService {
                 .orderBy(asc(chatMessages.timestamp))
                 .all();
             activePath = linear.map(m => m.id);
-            // Save back for future use
+            // Save back for future use. skipUpdatedAt: this is internal data
+            // normalization (lazy migration), not a user-driven change — bumping
+            // updatedAt would shuffle the thread to the top of the list on every
+            // open.
             const newMeta = { ...(thread.metadata || {}), activePath } as any;
-            this.updateThread(thread.id, { metadata: newMeta });
+            this.updateThread(thread.id, { metadata: newMeta }, { skipUpdatedAt: true });
         }
 
         // One-time migration: rebuild activePath from message tree to fix corruption
@@ -2513,8 +2516,10 @@ export class DatabaseService {
                 }
             }
 
+            // skipUpdatedAt: same reasoning as above — this is a one-time
+            // internal migration, not a user-driven change.
             const migratedMeta = { ...metadata, activePath, _activePathRebuilt: true } as any;
-            this.updateThread(thread.id, { metadata: migratedMeta });
+            this.updateThread(thread.id, { metadata: migratedMeta }, { skipUpdatedAt: true });
         }
 
         // First, fetch lightweight version info for ALL messages (only id, slotId, createdAt - no content)
