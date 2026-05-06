@@ -106,6 +106,17 @@ export function hasCommand(commandId: string): boolean {
 // Pending input box requests map: requestId -> resolve function
 const pendingInputBoxRequests = new Map<string, (value: string | undefined) => void>();
 
+// Broadcast a dismiss event to every window so any modal still showing this
+// request (e.g. in a hidden auxiliary window) clears its state. Without this,
+// the next time that window becomes visible it will display the stale modal.
+function broadcastDismiss(channel: string, requestId: string) {
+    for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+            win.webContents.send(channel, requestId);
+        }
+    }
+}
+
 // Register IPC handler for input box responses (only once)
 let inputBoxHandlerRegistered = false;
 
@@ -123,6 +134,7 @@ function ensureInputBoxHandler() {
             pendingInputBoxRequests.delete(requestId);
             resolve(value === null ? undefined : value);
         }
+        broadcastDismiss('plugin-input-box-dismiss', requestId);
     });
 }
 
@@ -155,6 +167,7 @@ function ensureQuickPickHandler() {
         } else {
             console.log(`[QuickPick] No pending request found for ${requestId}`);
         }
+        broadcastDismiss('plugin-quick-pick-dismiss', requestId);
     });
 }
 
@@ -182,6 +195,7 @@ function ensureConfirmDialogHandler() {
             pendingConfirmDialogRequests.delete(requestId);
             resolve(confirmed);
         }
+        broadcastDismiss('plugin-confirm-dialog-dismiss', requestId);
     });
 }
 

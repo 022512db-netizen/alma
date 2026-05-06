@@ -24,10 +24,16 @@ export function PluginConfirmModal() {
     const [request, setRequest] = useState<PluginConfirmDialogRequest | null>(null);
 
     useEffect(() => {
-        const cleanup = window.pluginConfirmDialog?.onShow((req: PluginConfirmDialogRequest) => {
+        const cleanupShow = window.pluginConfirmDialog?.onShow((req: PluginConfirmDialogRequest) => {
             setRequest(req);
         });
-        return cleanup;
+        const cleanupDismiss = window.pluginConfirmDialog?.onDismiss((requestId: string) => {
+            setRequest(prev => (prev && prev.requestId === requestId ? null : prev));
+        });
+        return () => {
+            cleanupShow?.();
+            cleanupDismiss?.();
+        };
     }, []);
 
     const handleConfirm = useCallback(() => {

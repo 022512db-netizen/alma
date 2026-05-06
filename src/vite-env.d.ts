@@ -244,6 +244,7 @@ interface Window {
         onShow: (
             callback: (request: { requestId: string; title?: string; prompt?: string; placeholder?: string; value?: string; password?: boolean }) => void
         ) => () => void;
+        onDismiss: (callback: (requestId: string) => void) => () => void;
         respond: (requestId: string, value: string | null) => Promise<void>;
     };
     pluginQuickPick?: {
@@ -256,6 +257,7 @@ interface Window {
                 canSelectMany?: boolean;
             }) => void
         ) => () => void;
+        onDismiss: (callback: (requestId: string) => void) => () => void;
         respond: (requestId: string, value: unknown | null) => Promise<void>;
     };
     pluginConfirmDialog?: {
@@ -269,6 +271,7 @@ interface Window {
                 type?: 'info' | 'warning' | 'danger';
             }) => void
         ) => () => void;
+        onDismiss: (callback: (requestId: string) => void) => () => void;
         respond: (requestId: string, confirmed: boolean) => Promise<void>;
     };
     toolApprovalDialog?: {

@@ -18,12 +18,24 @@ export function PluginInputBoxModal() {
     const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
-        const cleanup = window.pluginInputBox?.onShow((req: PluginInputBoxRequest) => {
+        const cleanupShow = window.pluginInputBox?.onShow((req: PluginInputBoxRequest) => {
             // Show modal regardless of focus - user will interact with the visible window
             setRequest(req);
             setValue(req.value || '');
         });
-        return cleanup;
+        const cleanupDismiss = window.pluginInputBox?.onDismiss((requestId: string) => {
+            setRequest(prev => {
+                if (prev && prev.requestId === requestId) {
+                    setValue('');
+                    return null;
+                }
+                return prev;
+            });
+        });
+        return () => {
+            cleanupShow?.();
+            cleanupDismiss?.();
+        };
     }, []);
 
     // Focus input when modal opens

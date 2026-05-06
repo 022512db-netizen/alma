@@ -621,6 +621,11 @@ contextBridge.exposeInMainWorld('pluginInputBox', {
         ipcRenderer.on('plugin-input-box-show', handler);
         return () => ipcRenderer.removeListener('plugin-input-box-show', handler);
     },
+    onDismiss: (callback: (requestId: string) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
+        ipcRenderer.on('plugin-input-box-dismiss', handler);
+        return () => ipcRenderer.removeListener('plugin-input-box-dismiss', handler);
+    },
     respond: (requestId: string, value: string | null) => ipcRenderer.invoke('plugin-input-box-respond', requestId, value),
 });
 
@@ -648,6 +653,11 @@ contextBridge.exposeInMainWorld('pluginQuickPick', {
         ipcRenderer.on('plugin-quick-pick-show', handler);
         return () => ipcRenderer.removeListener('plugin-quick-pick-show', handler);
     },
+    onDismiss: (callback: (requestId: string) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
+        ipcRenderer.on('plugin-quick-pick-dismiss', handler);
+        return () => ipcRenderer.removeListener('plugin-quick-pick-dismiss', handler);
+    },
     respond: (requestId: string, value: unknown | null) => ipcRenderer.invoke('plugin-quick-pick-respond', requestId, value),
 });
 
@@ -667,6 +677,11 @@ contextBridge.exposeInMainWorld('pluginConfirmDialog', {
         const handler = (_: Electron.IpcRendererEvent, request: PluginConfirmDialogRequest) => callback(request);
         ipcRenderer.on('plugin-confirm-dialog-show', handler);
         return () => ipcRenderer.removeListener('plugin-confirm-dialog-show', handler);
+    },
+    onDismiss: (callback: (requestId: string) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, requestId: string) => callback(requestId);
+        ipcRenderer.on('plugin-confirm-dialog-dismiss', handler);
+        return () => ipcRenderer.removeListener('plugin-confirm-dialog-dismiss', handler);
     },
     respond: (requestId: string, confirmed: boolean) => ipcRenderer.invoke('plugin-confirm-dialog-respond', requestId, confirmed),
 });

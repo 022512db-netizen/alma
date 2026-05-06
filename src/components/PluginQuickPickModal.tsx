@@ -22,11 +22,17 @@ export function PluginQuickPickModal() {
     const [hoveredIndex, setHoveredIndex] = useState<number>(-1);
 
     useEffect(() => {
-        const cleanup = window.pluginQuickPick?.onShow((req: PluginQuickPickRequest) => {
+        const cleanupShow = window.pluginQuickPick?.onShow((req: PluginQuickPickRequest) => {
             setRequest(req);
             setHoveredIndex(-1);
         });
-        return cleanup;
+        const cleanupDismiss = window.pluginQuickPick?.onDismiss((requestId: string) => {
+            setRequest(prev => (prev && prev.requestId === requestId ? null : prev));
+        });
+        return () => {
+            cleanupShow?.();
+            cleanupDismiss?.();
+        };
     }, []);
 
     // Handle keyboard navigation
