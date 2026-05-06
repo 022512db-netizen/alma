@@ -382,29 +382,50 @@ class SkillsManager {
             console.log(`[Skills] Found ${projectSkills.length} project skills`);
         }
 
-        // Combine all filesystem skills (dedupe by name, prefer personal > claude-code > codex > agent > marketplace > project > bundled)
+        // Combine all filesystem skills (dedupe by name).
+        // Bundled skills are authoritative against user-managed installs under
+        // ~/.config/alma, ~/.claude (skills + plugins), and ~/.agents — these
+        // sources cannot shadow a same-named bundled skill. Codex (~/.codex) and
+        // project (<workspace>/.alma) skills can still override bundled.
+        // Within the non-bundled tier the priority is:
+        //   personal > claude-code > codex > agent > marketplace > project
+        const bundledNames = new Set(bundledSkills.map(s => s.name.toLowerCase()));
         const skillsByName = new Map<string, FileSystemSkill>();
         // Add in reverse priority order so higher priority overwrites
-        for (const skill of bundledSkills) {
-            skillsByName.set(skill.name.toLowerCase(), skill);
-        }
         for (const skill of projectSkills) {
             skillsByName.set(skill.name.toLowerCase(), skill);
         }
         for (const skill of marketplaceSkills) {
-            skillsByName.set(skill.name.toLowerCase(), skill);
+            const key = skill.name.toLowerCase();
+            if (bundledNames.has(key)) continue;
+            skillsByName.set(key, skill);
         }
         for (const skill of agentSkills) {
-            skillsByName.set(skill.name.toLowerCase(), skill);
+            const key = skill.name.toLowerCase();
+            if (bundledNames.has(key)) continue;
+            skillsByName.set(key, skill);
         }
         for (const skill of codexSkills) {
             skillsByName.set(skill.name.toLowerCase(), skill);
         }
         for (const skill of claudeCodeSkills) {
-            skillsByName.set(skill.name.toLowerCase(), skill);
+            const key = skill.name.toLowerCase();
+            if (bundledNames.has(key)) continue;
+            skillsByName.set(key, skill);
         }
         for (const skill of personalSkills) {
-            skillsByName.set(skill.name.toLowerCase(), skill);
+            const key = skill.name.toLowerCase();
+            if (bundledNames.has(key)) continue;
+            skillsByName.set(key, skill);
+        }
+        // Bundled skills fill any name not already taken by project/codex (the only
+        // sources allowed to override bundled). Names from blocked sources were
+        // already filtered out above, so bundled fills its slots here.
+        for (const skill of bundledSkills) {
+            const key = skill.name.toLowerCase();
+            if (!skillsByName.has(key)) {
+                skillsByName.set(key, skill);
+            }
         }
         const allFsSkills = Array.from(skillsByName.values());
 
@@ -628,9 +649,11 @@ class SkillsManager {
 
     /**
      * Scan bundled skills directly from their source directory.
-     * These are read-only, always reflect the current app version, and cannot be
-     * modified by users. Users can override a bundled skill by placing a skill
-     * with the same name in their personal skills directory.
+     * These are read-only and always reflect the current app version. Bundled
+     * skills are authoritative against same-named skills in ~/.config/alma,
+     * ~/.claude (skills + plugins), and ~/.agents — those sources cannot
+     * shadow a bundled skill. Project (<workspace>/.alma) and Codex (~/.codex)
+     * skills can still override.
      */
     private async scanBundledSkills(): Promise<FileSystemSkill[]> {
         const bundledDir = await this.resolveBundledSkillsDir();
