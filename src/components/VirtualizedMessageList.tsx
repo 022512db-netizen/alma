@@ -330,27 +330,39 @@ export const VirtualizedMessageList = memo(
                 vlist.scrollTo(vlist.scrollSize);
             }, []);
 
-            // Follow scrollSize growth during streaming.
-            // This catches CSS height transitions on tool/subagent cards (260ms ease)
-            // that don't change message content — so AutoScroll's content-driven deps
-            // miss them. Uses isAtBottomRef (not state) to avoid oscillation issues.
-            // This is safe now because the old anchor/freeze mechanisms that used to
-            // fight with the RAF loop have been removed.
+            // Follow scrollSize during streaming and for a short settling period after.
+            // During streaming we catch CSS height transitions on tool/subagent cards
+            // (260ms ease) that don't change message content — so AutoScroll's
+            // content-driven deps miss them. Uses isAtBottomRef (not state) to avoid
+            // oscillation issues.
+            //
+            // Pin on BOTH growth and shrink while at bottom: at end-of-stream the
+            // streaming cursor pseudo-element (`with-streaming-cursor::after`) is
+            // removed when isLoading flips false, shrinking the last message height
+            // by ~24px. Without re-pinning, virtua clamps offset down → user sees
+            // the viewport jump UP. The settling period keeps the loop alive briefly
+            // after streaming ends so the cursor-removal layout commit is caught
+            // even if it lands a frame after isFollowingGeneratedContent flipped.
+            const SETTLE_AFTER_FOLLOW_MS = 600;
             useEffect(() => {
-                if (!isFollowingGeneratedContent) return;
-
                 let lastScrollSize = virtuaRef.current?.scrollSize ?? 0;
                 let rafId: number | null = null;
+                const settleEndAt = isFollowingGeneratedContent ? Number.POSITIVE_INFINITY : performance.now() + SETTLE_AFTER_FOLLOW_MS;
 
                 const tick = () => {
                     const vlist = virtuaRef.current;
                     const now = performance.now();
+                    if (now >= settleEndAt) {
+                        rafId = null;
+                        return;
+                    }
                     const autoFollowPaused = now < userAutoFollowPauseUntilRef.current;
                     if (vlist && isAtBottomRef.current && !autoFollowPaused && !isPointerDownRef.current && !isWheelScrollingRef.current) {
                         const currentScrollSize = vlist.scrollSize;
-                        if (currentScrollSize > lastScrollSize) {
+                        if (currentScrollSize !== lastScrollSize) {
+                            const delta = currentScrollSize - lastScrollSize;
                             logScrollEvent(
-                                `RAF: scrollSize grew ${lastScrollSize}→${currentScrollSize} (+${currentScrollSize - lastScrollSize}px)`,
+                                `RAF: scrollSize ${delta > 0 ? 'grew' : 'shrank'} ${lastScrollSize}→${currentScrollSize} (${delta > 0 ? '+' : ''}${delta}px)`,
                                 'raf-follow',
                                 {
                                     offset: vlist.scrollOffset,
@@ -358,7 +370,7 @@ export const VirtualizedMessageList = memo(
                                     viewport: vlist.viewportSize,
                                     bottom: currentScrollSize - vlist.scrollOffset - vlist.viewportSize,
                                     atBottom: true,
-                                    generating: true,
+                                    generating: isFollowingGeneratedContent,
                                 }
                             );
                             autoFollowScrollUntilRef.current = now + AUTO_FOLLOW_SCROLL_GUARD_MS;
