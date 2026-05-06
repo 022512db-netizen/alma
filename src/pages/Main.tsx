@@ -264,13 +264,20 @@ export function Main() {
             // max(spring, network) instead of spring + network.
             const networkWork = (async () => {
                 const newThread = await chatThreadManager.createThread(undefined, selectedModel || undefined, enableArtifacts);
+                // Only include workspaceId when the user explicitly picked one.
+                // Otherwise the server-assigned temporary workspace (created in
+                // POST /api/threads when no workspaceId is provided) would be
+                // clobbered to null, leaving the thread without a workspace and
+                // suppressing the floating artifact bar.
                 const updatePayload: Parameters<typeof chatThreadManager.updateThread>[1] = {
-                    workspaceId: workspaceId ?? null,
                     isIncognito,
                     skillIds: selectedSkillIds,
                     tools: selectedTools,
                     toolsCompactView,
                 };
+                if (workspaceId) {
+                    updatePayload.workspaceId = workspaceId;
+                }
                 const updated = await chatThreadManager.updateThread(newThread.id, updatePayload);
                 return updated ?? newThread;
             })();
