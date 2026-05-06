@@ -15,7 +15,6 @@ import { ArtifactPanel } from '@/components/artifacts';
 import { ArtifactSidebar } from '@/components/artifacts/ArtifactSidebar';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
-import { threadStates } from '@/lib/threadState';
 
 // SWR fetcher for thread data
 const fetchThread = async (id: string): Promise<ChatThreadWithMessages | null> => {
@@ -302,18 +301,27 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     setSubagentMessages(new Map());
                 }
 
-                // Refresh thread data if generating
-                const targetThreadState = threadStates.get(threadId);
-                if (targetThreadState?.isLoading) {
-                    console.log('[ChatLayout] Target thread is generating, forcing refresh');
+                // Force-refresh thread data on every thread switch.
+                // Why: WebSocket handlers (message_added, message_delta, thread_updated) update
+                // currentThread React state but NEVER mutate the SWR cache. Combined with
+                // revalidateIfStale: false, SWR returns whatever cached snapshot it has — which
+                // may be stale or even empty (e.g., from a prior session, or from a window
+                // when the listener was filtering events by threadId). Without this refresh,
+                // switching mid-generation from A to B can render B with missing messages.
+                //
+                // The new-chat handshake's reliance on revalidateIfStale: false is preserved:
+                // this whole block only runs when prevThreadIdRef.current !== threadId, which
+                // is false on initial mount (the ref is initialized to threadId at line 71).
+                const isNewChatHandshake = window.__pendingNewChatSubmit?.threadId === threadId;
+                if (!isNewChatHandshake) {
                     (async () => {
                         try {
                             const freshThread = await fetchThread(threadId);
-                            if (freshThread) {
+                            if (freshThread && threadIdRef.current === threadId) {
                                 mutate(`thread-${threadId}`, freshThread, { revalidate: false });
                             }
                         } catch (error) {
-                            console.error('[ChatLayout] Failed to refresh generating thread:', error);
+                            console.error('[ChatLayout] Failed to refresh thread on switch:', error);
                         }
                     })();
                 }
