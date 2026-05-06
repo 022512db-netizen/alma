@@ -349,6 +349,24 @@ function isAbortError(error: unknown): boolean {
     return Boolean(error && typeof error === 'object' && 'name' in error && (error as { name: string }).name === 'AbortError');
 }
 
+function isLoopbackTarget(input: RequestInfo | URL): boolean {
+    let host: string | undefined;
+    try {
+        if (typeof input === 'string') {
+            host = new URL(input).hostname;
+        } else if (input instanceof URL) {
+            host = input.hostname;
+        } else if (input instanceof Request) {
+            host = new URL(input.url).hostname;
+        }
+    } catch {
+        return false;
+    }
+    if (!host) return false;
+    const h = host.toLowerCase();
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+}
+
 export const networkFetch: typeof fetch = async (input, init = {}) => {
     if (input instanceof Request) {
         console.warn('networkFetch received a Request object; falling back to native fetch without overrides.');
@@ -356,12 +374,13 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
     }
 
     const settings = getNetworkSettings();
+    const loopback = isLoopbackTarget(input);
     const headers = new Headers(init.headers ?? undefined);
-    if (settings.userAgent) {
+    if (settings.userAgent && !loopback) {
         headers.set('User-Agent', settings.userAgent);
     }
 
-    const dispatcher = getDispatcher(settings);
+    const dispatcher = loopback ? undefined : getDispatcher(settings);
     const retries = clamp(settings.retryAttempts, 0, 10);
     const timeoutMs = clamp(settings.timeout, 1_000, 300_000);
 
@@ -419,15 +438,18 @@ export function wrapFetchWithProxy(customFetch?: typeof fetch): typeof fetch {
 
     return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         const settings = getNetworkSettings();
-        const dispatcher = getDispatcher(settings);
+        const loopback = isLoopbackTarget(input);
+        const dispatcher = loopback ? undefined : getDispatcher(settings);
 
-        // Add User-Agent if configured
+        // Add User-Agent if configured (skip for loopback so plugin proxies see clean headers)
         const headers = new Headers(init?.headers ?? undefined);
-        if (settings.userAgent) {
+        if (settings.userAgent && !loopback) {
             headers.set('User-Agent', settings.userAgent);
         }
 
-        // Call the custom fetch with the dispatcher (proxy or IPv4 agent)
+        // Call the custom fetch with the dispatcher (proxy or IPv4 agent).
+        // For loopback (plugin local proxies like cursor-auth/codex-auth) we must
+        // not tunnel through the user's HTTP/SOCKS proxy or IPv4 agent.
         return customFetch(input, {
             ...init,
             headers,
