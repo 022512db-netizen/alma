@@ -24,7 +24,7 @@
  * toggled off by the renderer on hover so dismiss / action buttons remain
  * interactive without the panel ever swallowing background clicks.
  */
-import { app, BrowserWindow, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, screen } from 'electron';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AlmaNotification, AlmaNotificationChannels } from '../src/types/notification';
@@ -101,6 +101,41 @@ class NotificationsManager {
             }
         }
         this.registerIpc();
+        this.registerDevShortcut();
+    }
+
+    /**
+     * Dev-only global shortcut for firing a sample toast — saves the
+     * round-trip of "send a real message → send Alma to background →
+     * wait for the AI to reply" while iterating on the toast UI.
+     *
+     * Default accelerator: `Cmd/Ctrl + Shift + T`. Override with
+     * `ALMA_DEV_NOTIFY_SHORTCUT` (e.g. `Cmd+Alt+0`). Set
+     * `ALMA_DEV_NOTIFY_SHORTCUT=off` to disable. Press multiple
+     * times in rapid succession to exercise stacking.
+     *
+     * Only registered in unpackaged builds — never ships to prod.
+     */
+    private registerDevShortcut(): void {
+        if (app.isPackaged) return;
+        const override = process.env.ALMA_DEV_NOTIFY_SHORTCUT;
+        if (override === 'off') return;
+        const accel = override && override.length > 0 ? override : 'CommandOrControl+Shift+T';
+        let counter = 0;
+        const ok = globalShortcut.register(accel, () => {
+            counter += 1;
+            this.notify({
+                title: `Dev toast #${counter}`,
+                message: 'Triggered by the dev shortcut. Press the same combo again to fire another and exercise stacking.',
+                cta: 'Open conversation',
+                autoDismissMs: 8_000,
+            });
+        });
+        if (ok) {
+            console.log(`[notifications] dev shortcut registered: ${accel}`);
+        } else {
+            console.warn(`[notifications] could not register dev shortcut ${accel} (probably taken by another app)`);
+        }
     }
 
     /**
