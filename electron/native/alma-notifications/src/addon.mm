@@ -150,6 +150,13 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         [uc addScriptMessageHandler:h name:@"toast"];
         config.userContentController = uc;
         config.websiteDataStore      = [WKWebsiteDataStore nonPersistentDataStore];
+        // Allow the toast's Web Audio chime to play without a prior user
+        // gesture. WKWebView's default policy
+        // (`WKAudiovisualMediaTypeAll`) blocks AudioContext until the
+        // user clicks the page, which never happens for a toast. Setting
+        // this to 0 mirrors Electron's `autoplayPolicy:
+        // 'no-user-gesture-required'` used on the BrowserWindow path.
+        config.mediaTypesRequiringUserActionForPlayback = 0;
 
         WKWebView *web = [[WKWebView alloc]
             initWithFrame:win.contentView.bounds
@@ -179,8 +186,14 @@ static void NativeReveal(NSString *toastId) {
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
         [win orderFrontRegardless];
+        // Snappy window-level fade — the CSS keyframe animation in
+        // `toast.html` does the visible spring (scale + translateY +
+        // blur over ~360ms), so a long native alpha fade here would
+        // just blur its onset. 80ms keeps the empty unstyled window
+        // off-screen long enough to avoid first-paint flash without
+        // competing with the CSS animation.
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = 0.18;
+            ctx.duration = 0.08;
             win.animator.alphaValue = 1.0;
         } completionHandler:nil];
     });
@@ -202,12 +215,14 @@ static void NativeBeginDismiss(NSString *toastId) {
     dispatch_async(dispatch_get_main_queue(), ^{
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
+        // Trigger the CSS slide-right + fade defined in `toast.html`. We
+        // intentionally don't fade `alphaValue` on the native side — the
+        // window stays at alpha 1 while the card translates off-screen,
+        // so the user sees the card slide out cleanly. Native side then
+        // closes the window once the CSS animation completes (gated by
+        // FADE_OUT_MS in the TS wrapper).
         [win.webView evaluateJavaScript:@"window.__toastFadeOut && window.__toastFadeOut();"
                        completionHandler:nil];
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = 0.16;
-            win.animator.alphaValue = 0.0;
-        } completionHandler:nil];
     });
 }
 

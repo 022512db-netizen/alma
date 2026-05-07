@@ -48,19 +48,45 @@ interface VisibleToast {
     ready: boolean;
 }
 
-const PANEL_WIDTH = 400;
-const PANEL_HEIGHT = 104;
-const PANEL_TOP_MARGIN = 12;
+/**
+ * Window dimensions are LARGER than the visible card so:
+ *
+ *   - the heavy macOS-style shadow (`0 12px 32px -4px`) has room
+ *   - the entrance `translateY(-18px)` doesn't push the card past
+ *     the window's top edge
+ *   - the exit `translateX(440px)` slides the card into a wide
+ *     transparent right-side region of the window WITHOUT the
+ *     NSWindow mask clipping the card's right shadow mid-animation
+ *
+ * Card visual position inside the window: top=36px, left=28px, width=360px,
+ * height auto (~92-100). The window extends ~212px right of the card to
+ * give the slide-right exit room; that extra strip is fully transparent
+ * and extends past the screen's right edge, so the card slides off-screen
+ * cleanly without any visible "shadow cut at window edge" artefact.
+ */
+const PANEL_WIDTH = 600;
+const PANEL_HEIGHT = 168;
+/** Visual top of the first card relative to display.workArea.y. */
+const VISUAL_TOP_MARGIN = 12;
+/** Where inside the window the visible card sits (matches absolute `top` / `left` on `.card` in toast.html). */
+const CARD_OFFSET_TOP = 36;
+const CARD_OFFSET_LEFT = 28;
+const CARD_VISIBLE_WIDTH = 360;
 const PANEL_RIGHT_MARGIN = 16;
 /**
- * Negative gap so each card overlaps its predecessor by 6px in window space,
- * cancelling 6 of the 8px top margin baked into the toast HTML and leaving
- * a tight ~2px visual gap between stacked cards. Matches Yansu's setup.
+ * Visual stride between consecutive toasts in screen-Y (top-down). Sized
+ * for `card_height (~92) + visual_gap (~8)` so stacking looks like macOS
+ * Notification Center: cards close together but distinctly separated.
  */
-const STACK_GAP = -6;
+const PANEL_STACK_STEP = 100;
 const MAX_VISIBLE = 5;
 const DEFAULT_AUTO_DISMISS_MS = 5_000;
-const FADE_OUT_MS = 170;
+/**
+ * Match the CSS exit animation in `toast.html` — 200ms slide-right + fade.
+ * The native side close happens after this so the JS animation finishes
+ * before the window is destroyed.
+ */
+const FADE_OUT_MS = 200;
 
 interface NativeAddon {
     prewarm(): void;
@@ -72,6 +98,8 @@ interface NativeAddon {
     close(id: string): void;
     setEventCallback(fn: ((id: string, type: string) => void) | null): void;
     toastTemplatePath: string;
+    /** Base64 data URL for the bundled Alma icon, embedded into toasts that don't supply their own. */
+    defaultIconDataUrl: string;
 }
 
 let nativeAddon: NativeAddon | null = null;
@@ -98,7 +126,12 @@ export class NativeNotificationsMac {
 
     constructor() {
         const native = loadNative();
-        this.template = fs.readFileSync(native.toastTemplatePath, 'utf8');
+        // Read the template once and bake the bundled Alma icon's data URL
+        // into the `__ALMA_ICON_DATA_URL__` placeholder so every toast
+        // without its own iconDataUrl shows the proper badge instead of
+        // an empty placeholder.
+        const raw = fs.readFileSync(native.toastTemplatePath, 'utf8');
+        this.template = raw.replace('/*__ALMA_ICON_DATA_URL__*/', native.defaultIconDataUrl || '');
         native.setEventCallback((id, type) => this.handleNativeEvent(id, type));
         // Warm WebKit so the first toast paints quickly. Cheap, idempotent.
         native.prewarm();
@@ -209,13 +242,23 @@ export class NativeNotificationsMac {
     /**
      * Stacked top-right of the cursor's display, AppKit coordinate space
      * (origin = bottom-left of the primary display, y grows upward).
+     *
+     * The visible card's right edge should land at
+     * `display.workArea.right - PANEL_RIGHT_MARGIN`. The card sits at
+     * `CARD_OFFSET_LEFT` inside the window, so the window's left edge =
+     * card-right-screen − (CARD_OFFSET_LEFT + CARD_VISIBLE_WIDTH).
+     * The remainder of the window (PANEL_WIDTH − that anchor) extends
+     * RIGHT of the visible card, off the screen edge, providing the
+     * transparent slide-out runway for the exit animation.
      */
     private computePosition(index: number): { x: number; y: number } {
         const cursor = screen.getCursorScreenPoint();
         const display = screen.getDisplayNearestPoint(cursor);
         const primary = screen.getPrimaryDisplay();
-        const xElectron = display.workArea.x + display.workArea.width - PANEL_WIDTH - PANEL_RIGHT_MARGIN;
-        const yElectronTop = display.workArea.y + PANEL_TOP_MARGIN + (PANEL_HEIGHT + STACK_GAP) * index;
+        const cardRightScreen = display.workArea.x + display.workArea.width - PANEL_RIGHT_MARGIN;
+        const xElectron = cardRightScreen - (CARD_OFFSET_LEFT + CARD_VISIBLE_WIDTH);
+        const yVisibleTop = display.workArea.y + VISUAL_TOP_MARGIN + PANEL_STACK_STEP * index;
+        const yElectronTop = yVisibleTop - CARD_OFFSET_TOP;
         // Flip Y: AppKit y = totalHeight - electronY - windowHeight.
         const yAppKit = primary.bounds.height - yElectronTop - PANEL_HEIGHT;
         return { x: Math.round(xElectron), y: Math.round(yAppKit) };
