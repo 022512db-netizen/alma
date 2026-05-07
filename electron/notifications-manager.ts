@@ -135,19 +135,27 @@ class NotificationsManager {
             }
         }
         this.registerIpc();
-        // Auto-trigger a test notification N ms after init when env var set.
-        // Lets us reproduce the dock issue without manual UI interaction.
+        // Auto-trigger test notifications N ms after init when env var set.
+        // Lets us reproduce the dock issue / verify stacking without manual
+        // UI interaction. ALMA_AUTO_TOAST_COUNT controls how many fire in
+        // sequence (default 1) — useful for exercising the Phase 2 stacking.
         const autoMs = Number(process.env.ALMA_AUTO_TOAST_AT_BOOT_MS);
         if (Number.isFinite(autoMs) && autoMs > 0) {
-            setTimeout(() => {
-                diagLog('AUTO_TOAST: firing test notification');
-                this.notify({
-                    title: 'Diagnostic toast',
-                    message: 'Auto-fired by ALMA_AUTO_TOAST_AT_BOOT_MS. Watch the dock.',
-                    cta: 'cta',
-                    autoDismissMs: 30_000,
-                });
-            }, autoMs);
+            const count = Math.max(1, Number(process.env.ALMA_AUTO_TOAST_COUNT) || 1);
+            for (let i = 0; i < count; i++) {
+                setTimeout(
+                    () => {
+                        diagLog('AUTO_TOAST: firing test notification', { index: i });
+                        this.notify({
+                            title: `Diagnostic toast #${i + 1}`,
+                            message: `Auto-fired ${i + 1}/${count}. Watch the dock and the stacking.`,
+                            cta: 'cta',
+                            autoDismissMs: 60_000,
+                        });
+                    },
+                    autoMs + i * 700
+                );
+            }
         }
     }
 
