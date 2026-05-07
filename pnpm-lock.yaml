@@ -114,6 +114,9 @@ importers:
       ai:
         specifier: ^6.0.105
         version: 6.0.105(zod@4.3.5)
+      alma-notifications:
+        specifier: file:./electron/native/alma-notifications
+        version: file:electron/native/alma-notifications
       best-effort-json-parser:
         specifier: ^1.2.1
         version: 1.2.1
@@ -4197,6 +4200,10 @@ packages:
 
   ajv@8.17.1:
     resolution: {integrity: sha512-B/gBuNg5SiMTrPkC+A2+cW0RszwxYmn6VYxB/inlBStS5nx6xHIt/ehKRhIMhqusl7a8LjQoZnjCs5vhwxOQ1g==}
+
+  alma-notifications@file:electron/native/alma-notifications:
+    resolution: {directory: electron/native/alma-notifications, type: directory}
+    os: [darwin]
 
   ansi-escapes@7.2.0:
     resolution: {integrity: sha512-g6LhBsl+GBPRWGWsBtutpzBYuIIdBkLEvad5C/va/74Db018+5TZiyA26cZJAr3Rft5lprVqOIPxf5Vid6tqAw==}
@@ -13575,6 +13582,11 @@ snapshots:
       fast-uri: 3.1.0
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
+
+  alma-notifications@file:electron/native/alma-notifications:
+    dependencies:
+      node-addon-api: 8.5.0
+      node-gyp-build: 4.8.4
 
   ansi-escapes@7.2.0:
     dependencies:

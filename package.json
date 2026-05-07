@@ -23,6 +23,7 @@
     "serve": "node bin/server.mjs",
     "headless": "node bin/tui.mjs",
     "rebuild:node": "npm rebuild better-sqlite3 node-pty",
+    "rebuild:notifications-mac": "node-gyp rebuild --directory electron/native/alma-notifications",
     "preview": "electron-vite preview",
     "download-bun": "tsx scripts/download-bun.ts",
     "download-uv": "tsx scripts/download-uv.ts",
@@ -36,7 +37,7 @@
     "make": "pnpm download-vendors && pnpm build:native-helpers && pnpm build:tui && electron-vite build && electron-builder",
     "publish": "pnpm download-vendors && pnpm build:native-helpers && pnpm build:tui && electron-vite build && electron-builder --publish always",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
-    "postinstall": "patch-package && electron-rebuild -f -o better-sqlite3,node-pty",
+    "postinstall": "patch-package && electron-rebuild -f -o better-sqlite3,node-pty,alma-notifications",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "websearch:beijing": "tsx electron/tools/webSearch.integration.ts",
@@ -49,7 +50,8 @@
       "electron",
       "esbuild",
       "utf-8-validate",
-      "better-sqlite3"
+      "better-sqlite3",
+      "alma-notifications"
     ],
     "overrides": {
       "node-abi": "^4.24.0",
@@ -91,6 +93,7 @@
     "acpx": "^0.1.15",
     "adm-zip": "^0.5.16",
     "ai": "^6.0.105",
+    "alma-notifications": "file:./electron/native/alma-notifications",
     "best-effort-json-parser": "^1.2.1",
     "better-sqlite3": "^12.2.0",
     "bufferutil": "^4.0.9",

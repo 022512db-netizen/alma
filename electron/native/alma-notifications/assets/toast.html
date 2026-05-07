@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Alma toast</title>
+<style>
+    /* Phase-1 baseline. Theme bridge (CSS vars from main) lands in Phase 5. */
+    :root {
+        color-scheme: light dark;
+        --alma-card-bg: rgba(255, 255, 255, 0.82);
+        --alma-card-border: rgba(0, 0, 0, 0.06);
+        --alma-card-ring: rgba(0, 0, 0, 0.05);
+        --alma-card-shadow: 0 12px 32px -4px rgba(0,0,0,0.20),
+                            0 2px 6px rgba(0,0,0,0.08),
+                            inset 0 1px 0 rgba(255,255,255,0.45);
+        --alma-text: rgba(20, 20, 20, 0.92);
+        --alma-text-muted: rgba(20, 20, 20, 0.6);
+        --alma-text-cta: #6366f1;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --alma-card-bg: rgba(28, 28, 30, 0.78);
+            --alma-card-border: rgba(255, 255, 255, 0.06);
+            --alma-card-ring: rgba(255, 255, 255, 0.08);
+            --alma-card-shadow: 0 12px 32px -4px rgba(0,0,0,0.55),
+                                0 2px 6px rgba(0,0,0,0.30),
+                                inset 0 1px 0 rgba(255,255,255,0.06);
+            --alma-text: rgba(245, 245, 247, 0.95);
+            --alma-text-muted: rgba(245, 245, 247, 0.65);
+            --alma-text-cta: #818cf8;
+        }
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+        background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        letter-spacing: -0.005em;
+        height: 100%;
+        overflow: hidden;
+        user-select: none;
+        cursor: default;
+    }
+    .card {
+        position: relative;
+        margin: 8px 0;
+        border-radius: 18px;
+        background: var(--alma-card-bg);
+        backdrop-filter: blur(28px) saturate(1.6);
+        -webkit-backdrop-filter: blur(28px) saturate(1.6);
+        box-shadow: var(--alma-card-shadow);
+        box-sizing: border-box;
+        border: 1px solid var(--alma-card-ring);
+        overflow: hidden;
+        transform-origin: top center;
+        transition: opacity 160ms ease;
+    }
+    .card.fading {
+        opacity: 0;
+    }
+    .body {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        padding: 16px;
+        cursor: pointer;
+    }
+    .icon {
+        flex: 0 0 auto;
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        background: rgba(127, 127, 127, 0.12);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+    .icon img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+    .text {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+    .title {
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.35;
+        color: var(--alma-text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .message {
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--alma-text-muted);
+        white-space: pre-wrap;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+    .cta {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--alma-text-cta);
+    }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+    <div class="body" id="body">
+        <div class="icon" id="icon" hidden>
+            <img id="icon-img" alt="" />
+        </div>
+        <div class="text">
+            <div class="title" id="title"></div>
+            <div class="message" id="message"></div>
+            <div class="cta" id="cta" hidden></div>
+        </div>
+    </div>
+</div>
+<script>
+    (function () {
+        var data = /*__TOAST_DATA__*/ null;
+        if (!data) data = {};
+
+        var titleEl = document.getElementById('title');
+        var messageEl = document.getElementById('message');
+        var ctaEl = document.getElementById('cta');
+        var iconWrap = document.getElementById('icon');
+        var iconImg = document.getElementById('icon-img');
+        var bodyEl = document.getElementById('body');
+        var card = document.getElementById('card');
+
+        titleEl.textContent = data.title || 'Alma';
+        messageEl.textContent = data.message || '';
+        if (data.cta) {
+            ctaEl.textContent = data.cta;
+            ctaEl.hidden = false;
+        }
+        if (data.icon) {
+            iconImg.src = data.icon;
+            iconWrap.hidden = false;
+        }
+
+        function post(type) {
+            try {
+                window.webkit.messageHandlers.toast.postMessage({ type: type });
+            } catch (e) {
+                /* host bridge not attached — running outside Alma */
+            }
+        }
+
+        bodyEl.addEventListener('click', function () { post('click'); });
+
+        // Expose a fadeOut hook the native side calls during dismiss to
+        // avoid a hard pop-out — matches Yansu's window.__toastFadeOut.
+        window.__toastFadeOut = function () {
+            card.classList.add('fading');
+        };
+
+        // Fire 'ready' as soon as the script runs. We can't depend on
+        // requestAnimationFrame here — the host window starts at
+        // alphaValue=0 and isn't order-fronted yet, so WebKit may pause
+        // rAF callbacks until first reveal, deadlocking us. A microtask
+        // is enough: the DOM is already populated above, the native side
+        // can reveal the window, and the entrance fade is what the user
+        // sees as the "first paint".
+        Promise.resolve().then(function () { post('ready'); });
+    })();
+</script>
+</body>
+</html>

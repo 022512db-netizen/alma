@@ -1,19 +1,54 @@
 /**
- * Floating notification manager — the Alma analogue of Littlebird's
- * lb-notifications panel. Owns a single panel BrowserWindow that is:
+ * Floating notification manager.
  *
- *   - Lazily created when the first notification is queued
- *   - Positioned at the top-right of the display closest to the cursor
- *   - `type: 'panel'` + `focusable: false` on macOS so clicks don't activate Alma
- *   - Click-through by default (`setIgnoreMouseEvents(true, { forward: true })`),
- *     toggled off by the renderer on hover so the dismiss / action buttons
- *     remain interactive without the panel ever swallowing background clicks
- *   - Destroyed once the queue empties so we're not paying for an idle window
+ * Two implementations live behind this orchestrator:
+ *
+ * 1. **Native NSWindow path** (Phase 1, opt-in via `ALMA_NATIVE_NOTIFICATIONS=1`):
+ *    delegates to `NativeNotificationsMac`, which mirrors Yansu's
+ *    `wails-gui/toast_window_darwin.go` end-to-end — custom NSWindow
+ *    subclass with `canBecomeKeyWindow → NO`, `Transient | IgnoresCycle`
+ *    collection behavior, WKWebView, no Electron BrowserWindow involved.
+ *    AppKit never re-evaluates the activation policy, so the dock icon
+ *    stays visible when a toast appears in the background.
+ *
+ * 2. **BrowserWindow fallback** (this file, the default until Phase 6):
+ *    a `type: 'panel'` BrowserWindow with `focusable: false`, with the
+ *    `app.dock.show()` workaround (see af72d06d) to undo AppKit's
+ *    activation-policy demote. Used when:
+ *      - non-darwin (the addon target is `none` on Windows/Linux)
+ *      - the addon failed to load
+ *      - `ALMA_NATIVE_NOTIFICATIONS` is unset or `0`
+ *
+ * Renderer-side rendering happens inside `notifications.html`. Click-through
+ * is on by default (`setIgnoreMouseEvents(true, { forward: true })`) and
+ * toggled off by the renderer on hover so dismiss / action buttons remain
+ * interactive without the panel ever swallowing background clicks.
  */
 import { app, BrowserWindow, ipcMain, screen } from 'electron';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AlmaNotification, AlmaNotificationChannels } from '../src/types/notification';
+import { NativeNotificationsMac, isNativeNotificationsAvailable } from './notifications-native-mac';
+import { diagLog } from './notifications-diag';
+
+/**
+ * Feature flag for the native NSWindow + WKWebView notifications path
+ * (mirrors Yansu's toast_window_darwin.go). Default OFF — the BrowserWindow
+ * path remains the source of truth until parity is reached. Flip on with
+ * `ALMA_NATIVE_NOTIFICATIONS=1` in the environment to test.
+ */
+const NATIVE_NOTIFICATIONS_FLAG = process.env.ALMA_NATIVE_NOTIFICATIONS === '1';
+
+// Boot probe — only runs when ALMA_TOAST_DIAG_FILE is set. Tells the
+// diagnostic harness which env vars and code path we're on.
+if (process.env.ALMA_TOAST_DIAG_FILE) {
+    diagLog('BOOT notifications-manager.ts', {
+        ALMA_NATIVE_NOTIFICATIONS: process.env.ALMA_NATIVE_NOTIFICATIONS,
+        ALMA_TOAST_DIAG_FILE: process.env.ALMA_TOAST_DIAG_FILE,
+        ALMA_AUTO_TOAST_AT_BOOT_MS: process.env.ALMA_AUTO_TOAST_AT_BOOT_MS,
+        NATIVE_NOTIFICATIONS_FLAG,
+    });
+}
 
 interface ResolvedNotification extends AlmaNotification {
     id: string;
@@ -52,6 +87,12 @@ class NotificationsManager {
     private viteDevServerUrl: string | undefined;
     private preloadPath: string;
     /**
+     * If set, notify/clearAll are forwarded to the native NSWindow + WKWebView
+     * implementation instead of using the BrowserWindow panel path. Set when
+     * NATIVE_NOTIFICATIONS_FLAG is on AND the addon loaded successfully.
+     */
+    private nativeImpl: NativeNotificationsMac | null = null;
+    /**
      * Latest theme snapshot pushed by any Alma window. Cached so a
      * just-spawned panel can sync immediately on `did-finish-load` instead
      * of starting in default theme and flashing into the user's choice.
@@ -59,10 +100,55 @@ class NotificationsManager {
     private themeSnapshot: NotificationThemeSnapshot | null = null;
 
     constructor(opts: { rendererDist: string; viteDevServerUrl: string | undefined; preloadPath: string }) {
+        if (process.env.ALMA_TOAST_DIAG_FILE) {
+            diagLog('NotificationsManager constructor entered. flag=', NATIVE_NOTIFICATIONS_FLAG, 'available=', isNativeNotificationsAvailable());
+        }
         this.rendererDist = opts.rendererDist;
         this.viteDevServerUrl = opts.viteDevServerUrl;
         this.preloadPath = opts.preloadPath;
+        if (NATIVE_NOTIFICATIONS_FLAG && isNativeNotificationsAvailable()) {
+            try {
+                this.nativeImpl = new NativeNotificationsMac();
+                console.log('[notifications] using native NSWindow path (ALMA_NATIVE_NOTIFICATIONS=1)');
+            } catch (err) {
+                console.warn('[notifications] native init failed, falling back to BrowserWindow', err);
+                this.nativeImpl = null;
+            }
+        }
+        // Diagnostic monkey-patches — only installed when
+        // ALMA_TOAST_DIAG_FILE is set. Catch anyone (us, Electron,
+        // third-party libs) hiding the dock or flipping the activation
+        // policy out from under us. Useful for future regression
+        // investigation; off by default so production never pays.
+        if (process.env.ALMA_TOAST_DIAG_FILE && process.platform === 'darwin' && app.dock) {
+            const origHide = app.dock.hide.bind(app.dock);
+            app.dock.hide = (() => {
+                diagLog('app.dock.hide() called. Stack:', String(new Error().stack));
+                return origHide();
+            }) as typeof app.dock.hide;
+            const origSetPolicy = app.setActivationPolicy?.bind(app);
+            if (origSetPolicy) {
+                app.setActivationPolicy = ((policy: 'regular' | 'accessory' | 'prohibited') => {
+                    diagLog('app.setActivationPolicy() called. Policy:', policy, 'Stack:', String(new Error().stack));
+                    return origSetPolicy(policy);
+                }) as typeof app.setActivationPolicy;
+            }
+        }
         this.registerIpc();
+        // Auto-trigger a test notification N ms after init when env var set.
+        // Lets us reproduce the dock issue without manual UI interaction.
+        const autoMs = Number(process.env.ALMA_AUTO_TOAST_AT_BOOT_MS);
+        if (Number.isFinite(autoMs) && autoMs > 0) {
+            setTimeout(() => {
+                diagLog('AUTO_TOAST: firing test notification');
+                this.notify({
+                    title: 'Diagnostic toast',
+                    message: 'Auto-fired by ALMA_AUTO_TOAST_AT_BOOT_MS. Watch the dock.',
+                    cta: 'cta',
+                    autoDismissMs: 30_000,
+                });
+            }, autoMs);
+        }
     }
 
     /**
@@ -77,6 +163,9 @@ class NotificationsManager {
             onDismiss?: () => void;
         }
     ): string {
+        if (this.nativeImpl) {
+            return this.nativeImpl.notify(input);
+        }
         const id = input.id ?? randomUUID();
         const resolved: ResolvedNotification = {
             id,
@@ -98,6 +187,10 @@ class NotificationsManager {
 
     /** Public: drop everything in flight and tear down the panel. */
     clearAll(): void {
+        if (this.nativeImpl) {
+            this.nativeImpl.clearAll();
+            return;
+        }
         const dismissed = [this.active, ...this.queue].filter((n): n is ResolvedNotification => Boolean(n));
         this.queue = [];
         this.active = null;
@@ -161,6 +254,9 @@ class NotificationsManager {
     }
 
     private async createPanel(): Promise<BrowserWindow | null> {
+        if (process.env.ALMA_TOAST_DIAG_FILE) {
+            diagLog('[bw] createPanel() — BrowserWindow path. If native flag is on, this is a routing bug.', String(new Error().stack));
+        }
         await app.whenReady();
         const isMac = process.platform === 'darwin';
 
@@ -180,15 +276,19 @@ class NotificationsManager {
             backgroundColor: '#00000000',
             hasShadow: false,
             roundedCorners: false,
-            // NOTE: do NOT set `alwaysOnTop: true` in the constructor on
-            // macOS panels — it interacts badly with NSApp activation
-            // policy and causes the Alma dock icon (and main window) to
-            // disappear. We elevate via `setAlwaysOnTop` below instead,
-            // mirroring the moreMenu fix in electron/main.ts:1847.
             // `focusable: false` is the Electron-side stand-in for macOS
             // NSWindowStyleMaskNonactivatingPanel — without it, clicking the
             // dismiss button would activate Alma and steal focus from the
             // user's current app.
+            //
+            // NOTE: this BrowserWindow path is the FALLBACK used when the
+            // native NSWindow path (alma-notifications addon) is unavailable
+            // or opted out via ALMA_NATIVE_NOTIFICATIONS=0. The combination
+            // `type: 'panel'` + cross-Space + status-level still flips NSApp
+            // into accessory mode (hiding Alma's dock icon) — see
+            // af72d06d. The `app.dock.show()` workaround below patches over
+            // it. Phase 6 deletes this whole path; the native impl matches
+            // Yansu's clean approach.
             focusable: false,
             type: isMac ? 'panel' : undefined,
             webPreferences: {
@@ -207,20 +307,18 @@ class NotificationsManager {
 
         if (isMac) {
             panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-            // `pop-up-menu` instead of `screen-saver` — the latter sits at
-            // kCGScreenSaverWindowLevel and, combined with `type: 'panel'` +
-            // `focusable: false`, causes macOS to re-evaluate NSApp's
-            // activation policy when the panel is order-fronted while Alma
-            // is in the background, yanking the dock icon. Same failure
-            // mode and same fix as moreMenu (electron/main.ts:1847).
+            // `pop-up-menu` rather than `screen-saver` — the screen-saver
+            // level (kCGScreenSaverWindowLevel) interacts with the
+            // panel + cross-Space combo to demote NSApp's activation
+            // policy more aggressively. See af72d06d for the matching
+            // moreMenu fix in electron/main.ts.
             panel.setAlwaysOnTop(true, 'pop-up-menu');
-            // Even at pop-up-menu level the combo `focusable: false` +
-            // `type: 'panel'` + `setVisibleOnAllWorkspaces(true)` is enough
-            // to flip NSApp into accessory mode and hide the dock icon —
-            // empirically verified: without this call, the icon stays gone;
-            // with it, the icon reappears as the panel mounts. moreMenu
-            // doesn't need this guard because it uses `focusable: true` and
-            // never marks itself cross-space.
+            // Defensive: even at pop-up-menu level the combo
+            // (`focusable: false` + `type: 'panel'` + cross-Space) is
+            // enough to flip NSApp into accessory mode and hide the dock
+            // icon — empirically verified. Reverses the policy switch
+            // as the panel mounts. The native NSWindow path doesn't need
+            // this guard because it sets `Transient | IgnoresCycle`.
             if (app.dock) void app.dock.show().catch(() => {});
         } else {
             panel.setAlwaysOnTop(true);

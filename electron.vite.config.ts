@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { builtinModules } from 'node:module';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 
-const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playwright-core', 'esbuild', 'esbuild-wasm'];
+const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playwright-core', 'esbuild', 'esbuild-wasm', 'alma-notifications'];
 
 // Preserve Sentry debug ID comments (//# debugId=...) so source maps can be matched
 const terserCommentsFilter = /debugId|sourceMappingURL/;
