@@ -86,7 +86,7 @@ static void DispatchEventToJS(const std::string &id, const std::string &type) {
 static const CGFloat kCardOffsetLeft = 28.0;
 static const CGFloat kCardOffsetTopFromTop = 36.0; // distance from window TOP to card top
 static const CGFloat kCardWidth  = 360.0;
-static const CGFloat kCardHeight = 115.0;
+static const CGFloat kCardHeight = 110.0;
 static const CGFloat kCardCornerRadius = 18.0;
 
 // ── Toast registry (id → window). Touched only on the main queue. ────
@@ -239,17 +239,25 @@ static void NativeReveal(NSString *toastId) {
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
         [win orderFrontRegardless];
-        // Match the CSS entrance EXACTLY — same duration (420ms) and
-        // same easing curve (an Apple-style easeOutExpo, control
-        // points 0.22, 1, 0.36, 1). The CSS animation in toast.html
-        // animates opacity + scale + translateY against the SAME
-        // curve, so the window's alpha and the inner content's
-        // movement travel together as one motion: silky, refined,
-        // no bounce, no "card-then-text" two-step.
+        // Kick the CSS content animation by adding `.entering` to
+        // `.content` AT THE SAME runloop tick we start the alpha
+        // fade — the CSS rule's `from` state holds the content at
+        // opacity 0 / translateY -10 until this class flip, so both
+        // animations begin from a stable baseline at the SAME
+        // instant. Without this synchronisation the CSS clock starts
+        // at WKWebView's first paint (a few frames earlier than the
+        // native clock) and the frost arrives visibly before the
+        // text — the regression the user described as "frame appears
+        // first, text appears 1 second later".
+        [win.webView evaluateJavaScript:
+            @"document.querySelector('.content').classList.add('entering');"
+            completionHandler:nil];
+        // Same 500ms easeOutQuint (control points 0.16, 1.0, 0.3,
+        // 1.0) the CSS uses, so both animations resolve in lockstep.
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = 0.42;
+            ctx.duration = 0.5;
             ctx.timingFunction =
-                [CAMediaTimingFunction functionWithControlPoints:0.22f :1.0f :0.36f :1.0f];
+                [CAMediaTimingFunction functionWithControlPoints:0.16f :1.0f :0.3f :1.0f];
             win.animator.alphaValue = 1.0;
         } completionHandler:nil];
     });

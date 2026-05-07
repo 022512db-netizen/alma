@@ -100,7 +100,7 @@
            was too tall when the message was short. Must match
            `kCardHeight` in `addon.mm` so the NSVisualEffectView frost
            layer aligns with the visible card. */
-        height: 115px;
+        height: 110px;
         border-radius: 18px;
         /* No background, no backdrop-filter — see comment above. */
         box-shadow: var(--alma-card-shadow);
@@ -129,6 +129,15 @@
        toast materialises smoothly into place as one cohesive
        element. The user described the desired feel as
        「优雅、丝滑、精致」 — elegant, silky, refined. */
+    /* `.content` rests at the `from` keyframe state until the native
+       side adds the `.entering` class via `evaluateJavaScript` —
+       which it does at the SAME runloop tick that it kicks off the
+       window's alphaValue animation. Tying the CSS clock to the
+       native clock at the JS-injection instant guarantees the frame
+       fade and the content slide travel together; without it the
+       CSS clock starts at WKWebView's first paint (a few frames
+       earlier on cold paint, much earlier on a warm slot) and the
+       user sees the frost arrive ahead of the text. */
     .content {
         position: relative;
         height: 100%;
@@ -137,16 +146,16 @@
         padding: 16px;
         box-sizing: border-box;
         transform-origin: top center;
-        animation: alma-content-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    .content.entering {
+        animation: alma-content-enter 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
     @keyframes alma-content-enter {
-        from {
-            opacity: 0;
-            transform: translateY(-6px) scale(0.985);
-        }
         to {
             opacity: 1;
-            transform: translateY(0) scale(1);
+            transform: translateY(0);
         }
     }
 

@@ -64,7 +64,7 @@ interface VisibleToast {
  * cleanly without any visible "shadow cut at window edge" artefact.
  */
 const PANEL_WIDTH = 600;
-const PANEL_HEIGHT = 185;
+const PANEL_HEIGHT = 180;
 /** Visual top of the first card relative to display.workArea.y. */
 const VISUAL_TOP_MARGIN = 12;
 /** Where inside the window the visible card sits (matches absolute `top` / `left` on `.card` in toast.html). */
