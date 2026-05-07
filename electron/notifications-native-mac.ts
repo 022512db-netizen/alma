@@ -73,11 +73,12 @@ const CARD_OFFSET_LEFT = 28;
 const CARD_VISIBLE_WIDTH = 360;
 const PANEL_RIGHT_MARGIN = 16;
 /**
- * Visual stride between consecutive toasts in screen-Y (top-down). Sized
- * for `card_height (~92) + visual_gap (~8)` so stacking looks like macOS
- * Notification Center: cards close together but distinctly separated.
+ * Visual stride between consecutive toasts in screen-Y (top-down). Must be
+ * `>= kCardHeight (110 in addon.mm) + visual_gap` so cards don't visibly
+ * overlap. 122 = 110 card + 12 gap, mirroring macOS Notification Center
+ * spacing (close but cleanly separated).
  */
-const PANEL_STACK_STEP = 100;
+const PANEL_STACK_STEP = 122;
 const MAX_VISIBLE = 5;
 const DEFAULT_AUTO_DISMISS_MS = 5_000;
 /**

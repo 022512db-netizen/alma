@@ -16,7 +16,7 @@
                         "CLANG_CXX_LIBRARY": "libc++",
                         "MACOSX_DEPLOYMENT_TARGET": "11.0",
                         "OTHER_CPLUSPLUSFLAGS": ["-std=c++17", "-stdlib=libc++"],
-                        "OTHER_LDFLAGS": ["-framework", "Cocoa", "-framework", "WebKit"]
+                        "OTHER_LDFLAGS": ["-framework", "Cocoa", "-framework", "WebKit", "-framework", "QuartzCore"]
                     }
                 }],
                 ["OS!=\"mac\"", {

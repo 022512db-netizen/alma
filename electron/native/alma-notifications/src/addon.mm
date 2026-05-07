@@ -20,6 +20,7 @@
 //   setEventCallback(fn)                     → fn(id, type) for ready/click/close/pause/resume
 
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>
 #include <napi.h>
 #include <string>

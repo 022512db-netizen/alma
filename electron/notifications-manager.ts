@@ -3,21 +3,23 @@
  *
  * Two implementations live behind this orchestrator:
  *
- * 1. **Native NSWindow path** (Phase 1, opt-in via `ALMA_NATIVE_NOTIFICATIONS=1`):
- *    delegates to `NativeNotificationsMac`, which mirrors Yansu's
+ * 1. **Native NSWindow path** (DEFAULT in dev): delegates to
+ *    `NativeNotificationsMac`, which mirrors Yansu's
  *    `wails-gui/toast_window_darwin.go` end-to-end — custom NSWindow
  *    subclass with `canBecomeKeyWindow → NO`, `Transient | IgnoresCycle`
  *    collection behavior, WKWebView, no Electron BrowserWindow involved.
  *    AppKit never re-evaluates the activation policy, so the dock icon
  *    stays visible when a toast appears in the background.
  *
- * 2. **BrowserWindow fallback** (this file, the default until Phase 6):
+ * 2. **BrowserWindow fallback** (this file, default in PROD until Phase 6):
  *    a `type: 'panel'` BrowserWindow with `focusable: false`, with the
  *    `app.dock.show()` workaround (see af72d06d) to undo AppKit's
  *    activation-policy demote. Used when:
  *      - non-darwin (the addon target is `none` on Windows/Linux)
  *      - the addon failed to load
- *      - `ALMA_NATIVE_NOTIFICATIONS` is unset or `0`
+ *      - `ALMA_NATIVE_NOTIFICATIONS=0` is explicitly set
+ *      - production build (`app.isPackaged === true`) and
+ *        `ALMA_NATIVE_NOTIFICATIONS=1` is NOT set
  *
  * Renderer-side rendering happens inside `notifications.html`. Click-through
  * is on by default (`setIgnoreMouseEvents(true, { forward: true })`) and
@@ -32,11 +34,23 @@ import { NativeNotificationsMac, isNativeNotificationsAvailable } from './notifi
 
 /**
  * Feature flag for the native NSWindow + WKWebView notifications path
- * (mirrors Yansu's toast_window_darwin.go). Default OFF — the BrowserWindow
- * path remains the source of truth until parity is reached. Flip on with
- * `ALMA_NATIVE_NOTIFICATIONS=1` in the environment to test.
+ * (mirrors Yansu's toast_window_darwin.go).
+ *
+ *   - Explicit `ALMA_NATIVE_NOTIFICATIONS=1` → on
+ *   - Explicit `ALMA_NATIVE_NOTIFICATIONS=0` → off
+ *   - Otherwise → default: on in unpackaged dev builds, off in prod
+ *
+ * Dev defaults to native because the BrowserWindow fallback's
+ * `app.dock.show()` workaround flashes the Electron-runtime icon (see
+ * `notifications-native-mac.ts` doc comment) — annoying when iterating
+ * locally. Prod stays on the BrowserWindow path until Phase 6 cutover.
  */
-const NATIVE_NOTIFICATIONS_FLAG = process.env.ALMA_NATIVE_NOTIFICATIONS === '1';
+function shouldUseNativePath(): boolean {
+    const explicit = process.env.ALMA_NATIVE_NOTIFICATIONS;
+    if (explicit === '1') return true;
+    if (explicit === '0') return false;
+    return !app.isPackaged;
+}
 
 interface ResolvedNotification extends AlmaNotification {
     id: string;
@@ -77,7 +91,7 @@ class NotificationsManager {
     /**
      * If set, notify/clearAll are forwarded to the native NSWindow + WKWebView
      * implementation instead of using the BrowserWindow panel path. Set when
-     * NATIVE_NOTIFICATIONS_FLAG is on AND the addon loaded successfully.
+     * `shouldUseNativePath()` returns true AND the addon loaded successfully.
      */
     private nativeImpl: NativeNotificationsMac | null = null;
     /**
@@ -91,10 +105,10 @@ class NotificationsManager {
         this.rendererDist = opts.rendererDist;
         this.viteDevServerUrl = opts.viteDevServerUrl;
         this.preloadPath = opts.preloadPath;
-        if (NATIVE_NOTIFICATIONS_FLAG && isNativeNotificationsAvailable()) {
+        if (shouldUseNativePath() && isNativeNotificationsAvailable()) {
             try {
                 this.nativeImpl = new NativeNotificationsMac();
-                console.log('[notifications] using native NSWindow path (ALMA_NATIVE_NOTIFICATIONS=1)');
+                console.log(`[notifications] using native NSWindow path (dev default = on; explicit=${process.env.ALMA_NATIVE_NOTIFICATIONS ?? 'unset'})`);
             } catch (err) {
                 console.warn('[notifications] native init failed, falling back to BrowserWindow', err);
                 this.nativeImpl = null;
