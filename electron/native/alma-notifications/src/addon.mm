@@ -66,6 +66,7 @@ static void DispatchEventToJS(const std::string &id, const std::string &type) {
 // ── The window class that does NOT play AppKit's key/main game ──────
 @interface AlmaToastWindow : NSWindow
 @property (strong) WKWebView *webView;
+@property (strong) NSVisualEffectView *frostView;
 @property (strong) AlmaToastMessageHandler *handler;
 @property (copy) NSString *toastId;
 @end
@@ -74,6 +75,17 @@ static void DispatchEventToJS(const std::string &id, const std::string &type) {
 - (BOOL)canBecomeKeyWindow   { return NO; }
 - (BOOL)canBecomeMainWindow  { return NO; }
 @end
+
+// Card geometry inside the window (must match CARD_OFFSET_* + width in
+// notifications-native-mac.ts AND `.card` `top` / `left` / `width` in
+// toast.html). The card height is approximate — the frost view is sized
+// once at create; CSS auto-sizes the .card content above it. Mismatches
+// just leave the frost extending slightly past the card or vice versa.
+static const CGFloat kCardOffsetLeft = 28.0;
+static const CGFloat kCardOffsetTopFromTop = 36.0; // distance from window TOP to card top
+static const CGFloat kCardWidth  = 360.0;
+static const CGFloat kCardHeight = 110.0;
+static const CGFloat kCardCornerRadius = 18.0;
 
 // ── Toast registry (id → window). Touched only on the main queue. ────
 static NSMutableDictionary<NSString *, AlmaToastWindow *> *_toastWindows = nil;
@@ -92,6 +104,10 @@ static void TeardownWindow(AlmaToastWindow *win) {
         [web stopLoading];
         [web removeFromSuperview];
         win.webView = nil;
+    }
+    if (win.frostView) {
+        [win.frostView removeFromSuperview];
+        win.frostView = nil;
     }
     win.handler = nil;
     win.toastId = nil;
@@ -158,15 +174,48 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         // 'no-user-gesture-required'` used on the BrowserWindow path.
         config.mediaTypesRequiringUserActionForPlayback = 0;
 
+        // Build the frosted background as a real NSVisualEffectView so we
+        // get macOS-native vibrancy that's stable over time. WKWebView's
+        // `backdrop-filter: blur(...)` works for the first frame but
+        // WebKit stops re-sampling the backdrop after a moment, leaving
+        // a flat translucent rectangle. The visual effect view is
+        // continuously refreshed by the WindowServer.
+        NSRect winBounds = win.contentView.bounds;
+        NSRect cardFrame = NSMakeRect(
+            kCardOffsetLeft,
+            // AppKit y grows up; convert "distance from window top to
+            // card top" + "card height" into AppKit y.
+            winBounds.size.height - kCardOffsetTopFromTop - kCardHeight,
+            kCardWidth,
+            kCardHeight);
+        NSVisualEffectView *frost = [[NSVisualEffectView alloc] initWithFrame:cardFrame];
+        // `Popover` is the modern (10.14+) material macOS uses for
+        // popovers and Notification Center cards. Unlike the legacy
+        // `HUDWindow` (which is hard-coded dark), this material adapts
+        // to the view's `appearance` — Aqua for light, DarkAqua for
+        // dark — so flipping appearance via `setAppearance` is enough
+        // to retheme the frost.
+        frost.material      = NSVisualEffectMaterialPopover;
+        frost.blendingMode  = NSVisualEffectBlendingModeBehindWindow;
+        frost.state         = NSVisualEffectStateActive;
+        frost.wantsLayer    = YES;
+        frost.layer.cornerRadius = kCardCornerRadius;
+        frost.layer.masksToBounds = YES;
+        // Don't autoresize — card stays at fixed offset from window top.
+        frost.autoresizingMask = NSViewMinYMargin;
+        [win.contentView addSubview:frost];
+        win.frostView = frost;
+
         WKWebView *web = [[WKWebView alloc]
-            initWithFrame:win.contentView.bounds
+            initWithFrame:winBounds
             configuration:config];
         web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         web.wantsLayer       = YES;
         web.layer.backgroundColor = [[NSColor clearColor] CGColor];
-        // Make the WebKit compositor transparent so window's clear bg shows
-        // through. KVC-set: officially private but stable across recent
-        // macOS. Wrap in @try so a future drop doesn't break us.
+        // Make the WebKit compositor transparent so the visual effect
+        // view below shows through. KVC-set: officially private but
+        // stable across recent macOS. Wrap in @try so a future drop
+        // doesn't break us.
         @try { [web setValue:@NO forKey:@"drawsBackground"]; }
         @catch (NSException *e) { /* swallow */ }
         web.allowsBackForwardNavigationGestures = NO;
@@ -174,6 +223,8 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         win.webView = web;
         win.handler = h;
 
+        // Add WKWebView ABOVE the frost so its content (text, icon, css
+        // shadow ring) renders on top of the vibrancy.
         [win.contentView addSubview:web];
         [_toastWindows setObject:win forKey:toastId];
 
@@ -215,14 +266,44 @@ static void NativeBeginDismiss(NSString *toastId) {
     dispatch_async(dispatch_get_main_queue(), ^{
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
-        // Trigger the CSS slide-right + fade defined in `toast.html`. We
-        // intentionally don't fade `alphaValue` on the native side — the
-        // window stays at alpha 1 while the card translates off-screen,
-        // so the user sees the card slide out cleanly. Native side then
-        // closes the window once the CSS animation completes (gated by
-        // FADE_OUT_MS in the TS wrapper).
+        // Trigger the CSS slide-right + fade in `toast.html`, AND fade
+        // the window alpha so the underlying NSVisualEffectView frost
+        // exits with the content. Without the native alpha fade, the
+        // text would slide off but the frosted glass would remain at
+        // full opacity until the window snap-closes — visually jarring.
         [win.webView evaluateJavaScript:@"window.__toastFadeOut && window.__toastFadeOut();"
                        completionHandler:nil];
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.2;
+            win.animator.alphaValue = 0.0;
+        } completionHandler:nil];
+    });
+}
+
+static void NativeSetAppearance(NSString *toastId, NSString *mode) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        AlmaToastWindow *win = _toastWindows[toastId];
+        if (!win) return;
+        NSAppearance *appearance = nil;
+        NSString *modeAttr = nil;
+        if ([mode isEqualToString:@"dark"]) {
+            appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+            modeAttr = @"dark";
+        } else {
+            appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+            modeAttr = @"light";
+        }
+        if (win.frostView) {
+            win.frostView.appearance = appearance;
+        }
+        win.appearance = appearance;
+        // Also flip the WKWebView's `<html data-theme="...">` so the CSS
+        // tokens in toast.html switch in lock-step with the visual
+        // effect view's material.
+        NSString *js = [NSString stringWithFormat:
+            @"document.documentElement.setAttribute('data-theme', '%@');",
+            modeAttr];
+        [win.webView evaluateJavaScript:js completionHandler:nil];
     });
 }
 
@@ -321,6 +402,20 @@ static Napi::Value JsBeginDismiss(const Napi::CallbackInfo &info) {
     return env.Undefined();
 }
 
+static Napi::Value JsSetAppearance(const Napi::CallbackInfo &info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsString() || !info[1].IsString()) {
+        Napi::TypeError::New(env, "setAppearance(id, mode) requires (string, string)").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::string id   = info[0].As<Napi::String>().Utf8Value();
+    std::string mode = info[1].As<Napi::String>().Utf8Value();
+    NSString *nsId   = [NSString stringWithUTF8String:id.c_str()];
+    NSString *nsMode = [NSString stringWithUTF8String:mode.c_str()];
+    NativeSetAppearance(nsId, nsMode);
+    return env.Undefined();
+}
+
 static Napi::Value JsClose(const Napi::CallbackInfo &info) {
     Napi::Env env = info.Env();
     if (info.Length() < 1 || !info[0].IsString()) {
@@ -370,6 +465,7 @@ static Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("reveal",           Napi::Function::New(env, JsReveal));
     exports.Set("setBounds",        Napi::Function::New(env, JsSetBounds));
     exports.Set("beginDismiss",     Napi::Function::New(env, JsBeginDismiss));
+    exports.Set("setAppearance",    Napi::Function::New(env, JsSetAppearance));
     exports.Set("close",            Napi::Function::New(env, JsClose));
     exports.Set("setEventCallback", Napi::Function::New(env, JsSetEventCallback));
     return exports;

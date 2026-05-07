@@ -126,6 +126,11 @@ class NotificationsManager {
                 diagLog('app.dock.hide() called. Stack:', String(new Error().stack));
                 return origHide();
             }) as typeof app.dock.hide;
+            const origShow = app.dock.show.bind(app.dock);
+            app.dock.show = ((...args: Parameters<typeof origShow>) => {
+                diagLog('app.dock.show() called. Stack:', String(new Error().stack));
+                return origShow(...args);
+            }) as typeof app.dock.show;
             const origSetPolicy = app.setActivationPolicy?.bind(app);
             if (origSetPolicy) {
                 app.setActivationPolicy = ((policy: 'regular' | 'accessory' | 'prohibited') => {
@@ -431,6 +436,11 @@ class NotificationsManager {
      */
     setTheme(snapshot: NotificationThemeSnapshot): void {
         this.themeSnapshot = snapshot;
+        // Forward to native path too — the NSVisualEffectView material
+        // and the toast HTML's `data-theme` attribute both follow this.
+        if (this.nativeImpl) {
+            this.nativeImpl.setTheme({ mode: snapshot.mode });
+        }
         if (this.panel && !this.panel.isDestroyed()) {
             this.panel.webContents.send('alma-notification:theme', snapshot);
         }

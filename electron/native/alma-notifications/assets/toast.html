@@ -3,14 +3,27 @@
 <head>
 <meta charset="utf-8" />
 <title>Alma toast</title>
+<script>
+    // The TS wrapper replaces `/*__ALMA_THEME__*/'light'` with the active
+    // mode at render time. Runs synchronously before any CSS paint so
+    // `[data-theme="dark"]` rules in the stylesheet below take effect on
+    // the very first frame — no light-then-dark flash.
+    (function () {
+        var mode = /*__ALMA_THEME__*/'light';
+        if (mode !== 'light' && mode !== 'dark') mode = 'light';
+        document.documentElement.setAttribute('data-theme', mode);
+    })();
+</script>
 <style>
     /* ── Theme tokens ──────────────────────────────────────────────────
-       These mirror Alma's React notification component (NotificationsRoot.tsx).
-       Phase 5 will push the live theme via IPC; for now we follow the system
-       prefers-color-scheme. */
+       Light is the default at `:root`. The native side flips the toast to
+       dark by setting `data-theme="dark"` on `<html>` (via
+       `evaluateJavaScript`) AND swapping the NSVisualEffectView's
+       appearance to NSAppearanceNameDarkAqua. Tokens here only need to
+       drive the WKWebView content (text, ring, shadow) — the frosted bg
+       comes from the visual effect view. */
     :root {
-        color-scheme: light dark;
-        --alma-card-bg: rgba(255, 255, 255, 0.82);
+        color-scheme: light;
         --alma-card-ring: rgba(0, 0, 0, 0.05);
         --alma-card-shadow:
             0 12px 32px -4px rgba(0, 0, 0, 0.20),
@@ -20,18 +33,17 @@
         --alma-text-muted:  rgba(20, 20, 20, 0.60);
         --alma-text-cta:    #6366f1;
     }
-    @media (prefers-color-scheme: dark) {
-        :root {
-            --alma-card-bg: rgba(28, 28, 30, 0.78);
-            --alma-card-ring: rgba(255, 255, 255, 0.08);
-            --alma-card-shadow:
-                0 12px 32px -4px rgba(0, 0, 0, 0.55),
-                0 2px 6px rgba(0, 0, 0, 0.30),
-                inset 0 1px 0 rgba(255, 255, 255, 0.06);
-            --alma-text:        rgba(245, 245, 247, 0.95);
-            --alma-text-muted:  rgba(245, 245, 247, 0.65);
-            --alma-text-cta:    #818cf8;
-        }
+    [data-theme="dark"]:root,
+    :root[data-theme="dark"] {
+        color-scheme: dark;
+        --alma-card-ring: rgba(255, 255, 255, 0.08);
+        --alma-card-shadow:
+            0 12px 32px -4px rgba(0, 0, 0, 0.55),
+            0 2px 6px rgba(0, 0, 0, 0.30),
+            inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        --alma-text:        rgba(245, 245, 247, 0.95);
+        --alma-text-muted:  rgba(245, 245, 247, 0.65);
+        --alma-text-cta:    #818cf8;
     }
 
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -54,68 +66,77 @@
          off the screen edge on the right; card sliding into that area
          leaves the screen smoothly without `NSWindow` mask clipping the
          shadow. */
+    /* ── The card itself — frosted glass surface.
+       The CRITICAL invariant for WKWebView's backdrop-filter to keep
+       working past the first second: this element must NOT receive any
+       `transform` or `filter` animation, ever. Either of them promotes
+       the element into its own compositing layer, and once promoted,
+       WebKit stops re-sampling the backdrop and the blur visibly drops
+       off after a moment. So `.card` stays static (just opacity for
+       fade-in), and the spring scale/translateY moves to a child. */
+    /* The frosted background is provided by an NSVisualEffectView
+       living underneath the WKWebView in the native window — see
+       addon.mm. WKWebView itself stays transparent; `.card` is just a
+       click target with the shadow + outline. CSS `backdrop-filter`
+       was unreliable in WKWebView (blur faded out after a moment,
+       even with no animations), and NSVisualEffectView is the
+       AppKit-native equivalent that's continuously refreshed by the
+       WindowServer. */
     .card {
         position: absolute;
         top: 36px;
         left: 28px;
         width: 360px;
+        height: 110px;
         border-radius: 18px;
-        background: var(--alma-card-bg);
-        backdrop-filter: blur(28px) saturate(1.6);
-        -webkit-backdrop-filter: blur(28px) saturate(1.6);
+        /* No background, no backdrop-filter — see comment above. */
         box-shadow: var(--alma-card-shadow);
         outline: 1px solid var(--alma-card-ring);
         outline-offset: -1px;
         cursor: pointer;
+        animation: alma-card-fade 280ms ease-out backwards;
+    }
+    @keyframes alma-card-fade {
+        from { opacity: 0; }
+        to   { opacity: 1; }
+    }
+
+    .content {
+        position: relative;
         transform-origin: top center;
-        will-change: transform, opacity;
-        opacity: 0;
-        animation: alma-toast-enter 360ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        animation: alma-content-spring 360ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+    }
+    @keyframes alma-content-spring {
+        from { transform: translateY(-18px) scale(0.6); }
+        to   { transform: translateY(0) scale(1); }
     }
 
-    /*
-       Entrance — opacity + scale + translateY only. No `filter` on this
-       element: combining `filter` with `backdrop-filter` on the same box
-       forces the element into its own compositing layer (and the
-       fill-mode-persisted `filter: blur(0)` keeps it there forever),
-       which breaks backdrop-filter rendering and produces a "card looks
-       opaque for ~1s before turning translucent" flash. The blur effect
-       is achieved on the inner `.body` wrapper instead.
-    */
-    @keyframes alma-toast-enter {
-        from {
-            opacity: 0;
-            transform: translateY(-18px) scale(0.6);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-        }
-    }
-
-    .card.fading {
-        animation: alma-toast-exit 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
-    }
-    @keyframes alma-toast-exit {
-        from { opacity: 1; transform: translateX(0); }
-        to   { opacity: 0; transform: translateX(440px); }
-    }
-
-    /* Inner wrapper: hosts the entrance blur effect WITHOUT touching the
-       card's backdrop-filter. After the keyframe ends the `filter`
-       property reverts to its base value (none), so the card's
-       backdrop-filter is unaffected during rest. */
     .body {
         display: flex;
         align-items: flex-start;
         gap: 14px;
         padding: 16px;
-        will-change: filter;
-        animation: alma-toast-blur-out 360ms ease-out forwards;
+        animation: alma-body-blur-out 360ms ease-out backwards;
     }
-    @keyframes alma-toast-blur-out {
+    @keyframes alma-body-blur-out {
         from { filter: blur(2px); }
         to   { filter: blur(0); }
+    }
+
+    /* Exit: card opacity fades, content slides right. */
+    .card.fading {
+        animation: alma-card-fade-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    }
+    .card.fading .content {
+        animation: alma-content-slide-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    }
+    @keyframes alma-card-fade-out {
+        from { opacity: 1; }
+        to   { opacity: 0; }
+    }
+    @keyframes alma-content-slide-out {
+        from { transform: translateX(0); }
+        to   { transform: translateX(440px); }
     }
 
     .icon {
@@ -180,14 +201,16 @@
 </head>
 <body>
 <div class="card" id="card">
-    <div class="body" id="body">
-        <div class="icon" id="icon">
-            <img id="icon-img" alt="" src="" />
-        </div>
-        <div class="text">
-            <div class="title" id="title"></div>
-            <div class="message" id="message"></div>
-            <div class="cta" id="cta" hidden></div>
+    <div class="content">
+        <div class="body" id="body">
+            <div class="icon" id="icon">
+                <img id="icon-img" alt="" src="" />
+            </div>
+            <div class="text">
+                <div class="title" id="title"></div>
+                <div class="message" id="message"></div>
+                <div class="cta" id="cta" hidden></div>
+            </div>
         </div>
     </div>
 </div>

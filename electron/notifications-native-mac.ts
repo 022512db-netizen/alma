@@ -96,10 +96,15 @@ interface NativeAddon {
     setBounds(id: string, opts: { x: number; y: number; width: number; height: number }): void;
     beginDismiss(id: string): void;
     close(id: string): void;
+    setAppearance(id: string, mode: 'light' | 'dark'): void;
     setEventCallback(fn: ((id: string, type: string) => void) | null): void;
     toastTemplatePath: string;
     /** Base64 data URL for the bundled Alma icon, embedded into toasts that don't supply their own. */
     defaultIconDataUrl: string;
+}
+
+export interface ToastThemeSnapshot {
+    mode: 'light' | 'dark';
 }
 
 let nativeAddon: NativeAddon | null = null;
@@ -123,6 +128,8 @@ export class NativeNotificationsMac {
     private visible: VisibleToast[] = [];
     private pending: ResolvedNotification[] = [];
     private template: string;
+    /** Latest theme pushed by Alma's ThemeProvider. Defaults to light until set. */
+    private themeMode: 'light' | 'dark' = 'light';
 
     constructor() {
         const native = loadNative();
@@ -161,6 +168,20 @@ export class NativeNotificationsMac {
         this.pending.push(resolved);
         this.drain();
         return id;
+    }
+
+    /**
+     * Apply Alma's effective theme (light/dark) to every visible toast and
+     * cache it so future toasts render in the right mode from the first
+     * frame. Called via NotificationsManager from the renderer's
+     * ThemeProvider whenever effectiveTheme / base46 vars change.
+     */
+    setTheme(snapshot: ToastThemeSnapshot): void {
+        this.themeMode = snapshot.mode === 'dark' ? 'dark' : 'light';
+        const native = loadNative();
+        for (const v of this.visible) {
+            native.setAppearance(v.notification.id, this.themeMode);
+        }
     }
 
     clearAll(): void {
@@ -214,6 +235,10 @@ export class NativeNotificationsMac {
             width: PANEL_WIDTH,
             height: PANEL_HEIGHT,
         });
+        // Apply current theme immediately so NSVisualEffectView's material
+        // matches mode from the first frame. CSS data-theme is already
+        // baked into the rendered HTML via the template substitution.
+        native.setAppearance(toast.notification.id, this.themeMode);
         // Diagnostic policy sampling — only when ALMA_TOAST_DIAG_FILE is
         // set. Captures activation-policy state at multiple intervals to
         // catch any future regressions where AppKit demotes Alma when a
@@ -236,7 +261,7 @@ export class NativeNotificationsMac {
         if (n.cta) payload.cta = n.cta;
         if (n.iconDataUrl) payload.icon = n.iconDataUrl;
         const encoded = JSON.stringify(payload);
-        return this.template.replace('/*__TOAST_DATA__*/ null', encoded);
+        return this.template.replace('/*__TOAST_DATA__*/ null', encoded).replace("/*__ALMA_THEME__*/'light'", `/*__ALMA_THEME__*/'${this.themeMode}'`);
     }
 
     /**
