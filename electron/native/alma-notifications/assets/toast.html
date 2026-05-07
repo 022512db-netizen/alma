@@ -129,15 +129,13 @@
        toast materialises smoothly into place as one cohesive
        element. The user described the desired feel as
        「优雅、丝滑、精致」 — elegant, silky, refined. */
-    /* `.content` rests at the `from` keyframe state until the native
-       side adds the `.entering` class via `evaluateJavaScript` —
-       which it does at the SAME runloop tick that it kicks off the
-       window's alphaValue animation. Tying the CSS clock to the
-       native clock at the JS-injection instant guarantees the frame
-       fade and the content slide travel together; without it the
-       CSS clock starts at WKWebView's first paint (a few frames
-       earlier on cold paint, much earlier on a warm slot) and the
-       user sees the frost arrive ahead of the text. */
+    /* `.content` rests at the `from` keyframe state — invisible,
+       offset down — until the inline JS at the bottom of this file
+       adds the `.entering` class right before posting `'ready'`.
+       The native side starts the window's alpha animation when it
+       receives `'ready'`, which is microseconds after the class is
+       added, so both CSS and native clocks start at effectively the
+       same instant: no "frame appears first, text follows" gap. */
     .content {
         position: relative;
         height: 100%;
@@ -147,15 +145,15 @@
         box-sizing: border-box;
         transform-origin: top center;
         opacity: 0;
-        transform: translateY(-10px);
+        transform: translateY(-18px) scale(0.96);
     }
     .content.entering {
-        animation: alma-content-enter 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        animation: alma-content-enter 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
     @keyframes alma-content-enter {
         to {
             opacity: 1;
-            transform: translateY(0);
+            transform: translateY(0) scale(1);
         }
     }
 
@@ -396,6 +394,17 @@
         // inside NotificationsRoot.tsx.
         setTimeout(playChime, 30);
 
+        // Trigger the CSS entrance animation from this JS — adding
+        // `.entering` to `.content` here, microseconds before posting
+        // `'ready'`, keeps the CSS clock in sync with the native
+        // window's alpha animation (which starts when the addon
+        // receives the `'ready'` event). If the class addition were
+        // deferred to the native side via `evaluateJavaScript`, it'd
+        // arrive a few ms after the JS already finished — opening a
+        // visible gap between the frost fading in and the text
+        // sliding in. Doing it inline removes that gap.
+        var contentEl = document.querySelector('.content');
+        if (contentEl) contentEl.classList.add('entering');
         // Microtask post — robust against `requestAnimationFrame` being
         // paused while the host window is still at alphaValue=0 / not
         // ordered front. Native side reveals on this signal.

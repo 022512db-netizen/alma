@@ -239,23 +239,15 @@ static void NativeReveal(NSString *toastId) {
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
         [win orderFrontRegardless];
-        // Kick the CSS content animation by adding `.entering` to
-        // `.content` AT THE SAME runloop tick we start the alpha
-        // fade — the CSS rule's `from` state holds the content at
-        // opacity 0 / translateY -10 until this class flip, so both
-        // animations begin from a stable baseline at the SAME
-        // instant. Without this synchronisation the CSS clock starts
-        // at WKWebView's first paint (a few frames earlier than the
-        // native clock) and the frost arrives visibly before the
-        // text — the regression the user described as "frame appears
-        // first, text appears 1 second later".
-        [win.webView evaluateJavaScript:
-            @"document.querySelector('.content').classList.add('entering');"
-            completionHandler:nil];
-        // Same 500ms easeOutQuint (control points 0.16, 1.0, 0.3,
-        // 1.0) the CSS uses, so both animations resolve in lockstep.
+        // Animate window alpha 0 → 1 over 600ms with easeOutQuint
+        // (control points 0.16, 1, 0.3, 1) — same duration and curve
+        // the CSS uses for `.content.entering`. The CSS class is
+        // added by the toast's inline JS right before it posts the
+        // `'ready'` event, so by the time we get here the CSS clock
+        // and this animation start within microseconds of each
+        // other.
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = 0.5;
+            ctx.duration = 0.6;
             ctx.timingFunction =
                 [CAMediaTimingFunction functionWithControlPoints:0.16f :1.0f :0.3f :1.0f];
             win.animator.alphaValue = 1.0;
