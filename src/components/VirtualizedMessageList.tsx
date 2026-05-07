@@ -238,11 +238,18 @@ export const VirtualizedMessageList = memo(
                 const pinToBottom = () => {
                     const vlist = virtuaRef.current;
                     if (!vlist) return false;
-                    const scrollSize = vlist.scrollSize;
                     autoFollowScrollUntilRef.current = performance.now() + AUTO_FOLLOW_SCROLL_GUARD_MS;
-                    vlist.scrollTo(scrollSize);
-                    prevOffsetRef.current = scrollSize;
-                    prevScrollSizeRef.current = scrollSize;
+                    // Prefer scrollToIndex(last, align:'end') over scrollTo(scrollSize): virtua iterates
+                    // measure-and-scroll until the last item is actually aligned to the viewport bottom,
+                    // which is robust against estimated→real height discrepancies during initial mount.
+                    if (messages.length > 0) {
+                        vlist.scrollToIndex(messages.length - 1, { align: 'end' });
+                    } else {
+                        vlist.scrollTo(vlist.scrollSize);
+                    }
+                    const settledSize = vlist.scrollSize;
+                    prevOffsetRef.current = settledSize;
+                    prevScrollSizeRef.current = settledSize;
                     return true;
                 };
 
@@ -254,11 +261,16 @@ export const VirtualizedMessageList = memo(
                         const nextSize = vlist.scrollSize;
                         if (nextSize !== lastSize) {
                             autoFollowScrollUntilRef.current = performance.now() + AUTO_FOLLOW_SCROLL_GUARD_MS;
-                            vlist.scrollTo(nextSize);
-                            prevOffsetRef.current = nextSize;
-                            prevScrollSizeRef.current = nextSize;
+                            if (messages.length > 0) {
+                                vlist.scrollToIndex(messages.length - 1, { align: 'end' });
+                            } else {
+                                vlist.scrollTo(nextSize);
+                            }
+                            const settledSize = vlist.scrollSize;
+                            prevOffsetRef.current = settledSize;
+                            prevScrollSizeRef.current = settledSize;
                         }
-                        followBottomForSettlingContent(framesLeft - 1, nextSize);
+                        followBottomForSettlingContent(framesLeft - 1, vlist.scrollSize);
                     });
                 };
 
