@@ -24,7 +24,6 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { AlmaNotification } from '../src/types/notification';
-import { diagLog } from './notifications-diag';
 
 // The main process is bundled as ESM; bare `require` is unavailable. Build
 // our own via createRequire so externalized native modules resolve from
@@ -90,7 +89,6 @@ const FADE_OUT_MS = 200;
 
 interface NativeAddon {
     prewarm(): void;
-    getActivationPolicy(): 'regular' | 'accessory' | 'prohibited' | 'unknown';
     show(opts: { id: string; html: string; x: number; y: number; width: number; height: number }): void;
     reveal(id: string): void;
     setBounds(id: string, opts: { x: number; y: number; width: number; height: number }): void;
@@ -239,18 +237,6 @@ export class NativeNotificationsMac {
         // matches mode from the first frame. CSS data-theme is already
         // baked into the rendered HTML via the template substitution.
         native.setAppearance(toast.notification.id, this.themeMode);
-        // Diagnostic policy sampling — only when ALMA_TOAST_DIAG_FILE is
-        // set. Captures activation-policy state at multiple intervals to
-        // catch any future regressions where AppKit demotes Alma when a
-        // toast appears.
-        if (process.env.ALMA_TOAST_DIAG_FILE) {
-            diagLog('[native] show()', { id: toast.notification.id, index: toast.index, x, y, policyBefore: native.getActivationPolicy() });
-            setTimeout(() => diagLog('[native] policy +50ms', native.getActivationPolicy()), 50);
-            setTimeout(() => diagLog('[native] policy +250ms', native.getActivationPolicy()), 250);
-            setTimeout(() => diagLog('[native] policy +500ms', native.getActivationPolicy()), 500);
-            setTimeout(() => diagLog('[native] policy +1000ms', native.getActivationPolicy()), 1000);
-            setTimeout(() => diagLog('[native] policy +2000ms', native.getActivationPolicy()), 2000);
-        }
     }
 
     private renderHtml(n: ResolvedNotification): string {
@@ -290,9 +276,6 @@ export class NativeNotificationsMac {
     }
 
     private handleNativeEvent(id: string, type: string): void {
-        if (process.env.ALMA_TOAST_DIAG_FILE) {
-            diagLog('[native] event from WKWebView:', { id, type });
-        }
         switch (type) {
             case 'ready':
                 this.handleReady(id);
@@ -434,7 +417,7 @@ export function isNativeNotificationsAvailable(): boolean {
         loadNative();
         return true;
     } catch (err) {
-        diagLog('[native] addon unavailable, falling back to BrowserWindow:', String((err && (err as Error).stack) || err));
+        console.warn('[notifications:native] addon unavailable, falling back to BrowserWindow', err);
         return false;
     }
 }

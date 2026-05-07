@@ -29,7 +29,6 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AlmaNotification, AlmaNotificationChannels } from '../src/types/notification';
 import { NativeNotificationsMac, isNativeNotificationsAvailable } from './notifications-native-mac';
-import { diagLog } from './notifications-diag';
 
 /**
  * Feature flag for the native NSWindow + WKWebView notifications path
@@ -38,17 +37,6 @@ import { diagLog } from './notifications-diag';
  * `ALMA_NATIVE_NOTIFICATIONS=1` in the environment to test.
  */
 const NATIVE_NOTIFICATIONS_FLAG = process.env.ALMA_NATIVE_NOTIFICATIONS === '1';
-
-// Boot probe — only runs when ALMA_TOAST_DIAG_FILE is set. Tells the
-// diagnostic harness which env vars and code path we're on.
-if (process.env.ALMA_TOAST_DIAG_FILE) {
-    diagLog('BOOT notifications-manager.ts', {
-        ALMA_NATIVE_NOTIFICATIONS: process.env.ALMA_NATIVE_NOTIFICATIONS,
-        ALMA_TOAST_DIAG_FILE: process.env.ALMA_TOAST_DIAG_FILE,
-        ALMA_AUTO_TOAST_AT_BOOT_MS: process.env.ALMA_AUTO_TOAST_AT_BOOT_MS,
-        NATIVE_NOTIFICATIONS_FLAG,
-    });
-}
 
 interface ResolvedNotification extends AlmaNotification {
     id: string;
@@ -100,9 +88,6 @@ class NotificationsManager {
     private themeSnapshot: NotificationThemeSnapshot | null = null;
 
     constructor(opts: { rendererDist: string; viteDevServerUrl: string | undefined; preloadPath: string }) {
-        if (process.env.ALMA_TOAST_DIAG_FILE) {
-            diagLog('NotificationsManager constructor entered. flag=', NATIVE_NOTIFICATIONS_FLAG, 'available=', isNativeNotificationsAvailable());
-        }
         this.rendererDist = opts.rendererDist;
         this.viteDevServerUrl = opts.viteDevServerUrl;
         this.preloadPath = opts.preloadPath;
@@ -115,53 +100,7 @@ class NotificationsManager {
                 this.nativeImpl = null;
             }
         }
-        // Diagnostic monkey-patches — only installed when
-        // ALMA_TOAST_DIAG_FILE is set. Catch anyone (us, Electron,
-        // third-party libs) hiding the dock or flipping the activation
-        // policy out from under us. Useful for future regression
-        // investigation; off by default so production never pays.
-        if (process.env.ALMA_TOAST_DIAG_FILE && process.platform === 'darwin' && app.dock) {
-            const origHide = app.dock.hide.bind(app.dock);
-            app.dock.hide = (() => {
-                diagLog('app.dock.hide() called. Stack:', String(new Error().stack));
-                return origHide();
-            }) as typeof app.dock.hide;
-            const origShow = app.dock.show.bind(app.dock);
-            app.dock.show = ((...args: Parameters<typeof origShow>) => {
-                diagLog('app.dock.show() called. Stack:', String(new Error().stack));
-                return origShow(...args);
-            }) as typeof app.dock.show;
-            const origSetPolicy = app.setActivationPolicy?.bind(app);
-            if (origSetPolicy) {
-                app.setActivationPolicy = ((policy: 'regular' | 'accessory' | 'prohibited') => {
-                    diagLog('app.setActivationPolicy() called. Policy:', policy, 'Stack:', String(new Error().stack));
-                    return origSetPolicy(policy);
-                }) as typeof app.setActivationPolicy;
-            }
-        }
         this.registerIpc();
-        // Auto-trigger test notifications N ms after init when env var set.
-        // Lets us reproduce the dock issue / verify stacking without manual
-        // UI interaction. ALMA_AUTO_TOAST_COUNT controls how many fire in
-        // sequence (default 1) — useful for exercising the Phase 2 stacking.
-        const autoMs = Number(process.env.ALMA_AUTO_TOAST_AT_BOOT_MS);
-        if (Number.isFinite(autoMs) && autoMs > 0) {
-            const count = Math.max(1, Number(process.env.ALMA_AUTO_TOAST_COUNT) || 1);
-            for (let i = 0; i < count; i++) {
-                setTimeout(
-                    () => {
-                        diagLog('AUTO_TOAST: firing test notification', { index: i });
-                        this.notify({
-                            title: `Diagnostic toast #${i + 1}`,
-                            message: `Auto-fired ${i + 1}/${count}. Watch the dock and the stacking.`,
-                            cta: 'cta',
-                            autoDismissMs: 60_000,
-                        });
-                    },
-                    autoMs + i * 700
-                );
-            }
-        }
     }
 
     /**
@@ -267,9 +206,6 @@ class NotificationsManager {
     }
 
     private async createPanel(): Promise<BrowserWindow | null> {
-        if (process.env.ALMA_TOAST_DIAG_FILE) {
-            diagLog('[bw] createPanel() — BrowserWindow path. If native flag is on, this is a routing bug.', String(new Error().stack));
-        }
         await app.whenReady();
         const isMac = process.platform === 'darwin';
 

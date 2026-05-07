@@ -15,6 +15,7 @@
 //   setBounds(id, {x, y, width, height})     → animate frame change
 //   beginDismiss(id)                         → fade alpha to 0 (don't close)
 //   close(id)                                → tear down + remove
+//   setAppearance(id, mode)                  → flip NSVisualEffectView appearance + html data-theme
 //   setEventCallback(fn)                     → fn(id, type) for ready/click/close/pause/resume
 
 #import <Cocoa/Cocoa.h>
@@ -325,21 +326,6 @@ static Napi::Value JsPrewarm(const Napi::CallbackInfo &info) {
     return info.Env().Undefined();
 }
 
-// Diagnostic: read NSApp's current activation policy. Electron's `app` API
-// only has a setter, no getter. Useful for proving whether the dock icon
-// disappearing is caused by AppKit silently demoting us.
-static Napi::Value JsGetActivationPolicy(const Napi::CallbackInfo &info) {
-    Napi::Env env = info.Env();
-    NSApplicationActivationPolicy p = [NSApp activationPolicy];
-    const char *name = "unknown";
-    switch (p) {
-        case NSApplicationActivationPolicyRegular:    name = "regular";    break;
-        case NSApplicationActivationPolicyAccessory:  name = "accessory";  break;
-        case NSApplicationActivationPolicyProhibited: name = "prohibited"; break;
-    }
-    return Napi::String::New(env, name);
-}
-
 static Napi::Value JsShow(const Napi::CallbackInfo &info) {
     Napi::Env env = info.Env();
     if (info.Length() < 1 || !info[0].IsObject()) {
@@ -460,7 +446,6 @@ static Napi::Value JsSetEventCallback(const Napi::CallbackInfo &info) {
 
 static Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("prewarm",          Napi::Function::New(env, JsPrewarm));
-    exports.Set("getActivationPolicy", Napi::Function::New(env, JsGetActivationPolicy));
     exports.Set("show",             Napi::Function::New(env, JsShow));
     exports.Set("reveal",           Napi::Function::New(env, JsReveal));
     exports.Set("setBounds",        Napi::Function::New(env, JsSetBounds));
