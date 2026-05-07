@@ -64,7 +64,7 @@ interface VisibleToast {
  * cleanly without any visible "shadow cut at window edge" artefact.
  */
 const PANEL_WIDTH = 600;
-const PANEL_HEIGHT = 168;
+const PANEL_HEIGHT = 180;
 /** Visual top of the first card relative to display.workArea.y. */
 const VISUAL_TOP_MARGIN = 12;
 /** Where inside the window the visible card sits (matches absolute `top` / `left` on `.card` in toast.html). */
@@ -188,6 +188,12 @@ export class NativeNotificationsMac {
     setTheme(snapshot: ToastThemeSnapshot): void {
         this.themeMode = snapshot.mode === 'dark' ? 'dark' : 'light';
         this.themeCssVars = snapshot.cssVars ?? {};
+        // For toasts not yet shown, the new theme is baked into the
+        // template at render time. Live (already-visible) toasts need an
+        // `evaluate` round-trip to update their CSS vars in place — by
+        // the time a toast is on screen its WKWebView has finished its
+        // initial parse, so the timing race that affected post-show
+        // evaluate calls doesn't apply here.
         const native = loadNative();
         const cssVarsScript = buildCssVarsScript(this.themeCssVars);
         for (const v of this.visible) {
@@ -249,16 +255,14 @@ export class NativeNotificationsMac {
             width: PANEL_WIDTH,
             height: PANEL_HEIGHT,
         });
-        // Apply current theme immediately so NSVisualEffectView's material
-        // matches mode from the first frame. CSS data-theme is already
-        // baked into the rendered HTML via the template substitution.
+        // Apply current theme's NSVisualEffectView material immediately. The
+        // CSS `data-theme` attribute and the resolved `--foreground` /
+        // `--primary` etc. tokens are already baked into the rendered HTML
+        // via the template substitutions in `renderHtml`, so the toast
+        // paints with correct colors from the first frame — no
+        // post-show `evaluateJavaScript` round-trip (which raced the
+        // WKWebView's page parse and silently dropped vars).
         native.setAppearance(toast.notification.id, this.themeMode);
-        // Push cached CSS variables (--foreground, --primary, etc.) so
-        // text colors honor Alma's active theme, not just light/dark.
-        const cssVarsScript = buildCssVarsScript(this.themeCssVars);
-        if (cssVarsScript) {
-            native.evaluate(toast.notification.id, cssVarsScript);
-        }
     }
 
     private renderHtml(n: ResolvedNotification): string {
@@ -269,7 +273,11 @@ export class NativeNotificationsMac {
         if (n.cta) payload.cta = n.cta;
         if (n.iconDataUrl) payload.icon = n.iconDataUrl;
         const encoded = JSON.stringify(payload);
-        return this.template.replace('/*__TOAST_DATA__*/ null', encoded).replace("/*__ALMA_THEME__*/'light'", `/*__ALMA_THEME__*/'${this.themeMode}'`);
+        const cssVarsBlock = buildCssVarsBlock(this.themeCssVars);
+        return this.template
+            .replace('/*__TOAST_DATA__*/ null', encoded)
+            .replace("/*__ALMA_THEME__*/'light'", `/*__ALMA_THEME__*/'${this.themeMode}'`)
+            .replace('/*__ALMA_THEME_VARS__*/', cssVarsBlock);
     }
 
     /**
@@ -416,13 +424,35 @@ export class NativeNotificationsMac {
 }
 
 /**
- * Build a JS snippet that applies a map of CSS custom properties to the
- * toast's document root. Returns an empty string when the map is empty,
- * so callers can `if (script) native.evaluate(id, script)` without a
- * pointless round-trip.
+ * Build a CSS rule body — `:root { --foo: bar; --baz: qux; }` — that's
+ * safe to splice into a `<style>` block at HTML render time. Used to
+ * bake Alma's theme tokens into the initial style cascade so we don't
+ * need a runtime `evaluateJavaScript` to mutate
+ * `documentElement.style` (which races the WKWebView's page parse and
+ * silently applies to the wrong document).
  *
- * The keys/values are JSON-encoded to safely escape any quotes in oklch()
- * / rgb() values that Alma's tokens may contain.
+ * Keys are validated against `^--[\w-]+$`; values strip `<`, `}`, and
+ * `*\/` so a malformed token can't break out of the rule body or
+ * smuggle in a `</style>` close.
+ */
+function buildCssVarsBlock(cssVars: Record<string, string>): string {
+    const entries = Object.entries(cssVars)
+        .filter(([k, v]) => /^--[\w-]+$/.test(k) && typeof v === 'string')
+        .map(([k, v]) => [k, v.replace(/[<}]|\*\//g, '')] as const);
+    if (entries.length === 0) return '';
+    return `:root{${entries.map(([k, v]) => `${k}:${v};`).join('')}}`;
+}
+
+/**
+ * Build a JS snippet that applies a map of CSS custom properties to the
+ * toast's document root via `style.setProperty`. Used by `setTheme` for
+ * LIVE updates to already-visible toasts; new toasts get the values
+ * baked in via `buildCssVarsBlock` at render time instead.
+ *
+ * Returns an empty string when the map is empty, so callers can
+ * `if (script) native.evaluate(id, script)` without a pointless
+ * round-trip. Keys/values are JSON-encoded to safely escape any quotes
+ * in oklch() / rgb() values that Alma's tokens may contain.
  */
 function buildCssVarsScript(cssVars: Record<string, string>): string {
     const entries = Object.entries(cssVars).filter(([k, v]) => k && v);

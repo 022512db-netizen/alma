@@ -29,10 +29,14 @@
        first frame, before the theme bridge has run. */
     :root {
         color-scheme: light;
+        /* Refined "lifted glass" — small drop shadow + tight contact
+           shadow + inner top highlight. Designed to fit within the
+           window's CARD_OFFSET_TOP (36) above and ~32px below; user
+           feedback was the previous shadow felt heavy and got clipped. */
         --alma-card-ring: rgba(0, 0, 0, 0.05);
         --alma-card-shadow:
-            0 12px 32px -4px rgba(0, 0, 0, 0.20),
-            0 2px 6px rgba(0, 0, 0, 0.08),
+            0 8px 22px -6px rgba(0, 0, 0, 0.16),
+            0 1px 3px rgba(0, 0, 0, 0.06),
             inset 0 1px 0 rgba(255, 255, 255, 0.45);
         --alma-fallback-text:        rgba(20, 20, 20, 0.92);
         --alma-fallback-text-muted:  rgba(20, 20, 20, 0.60);
@@ -43,8 +47,8 @@
         color-scheme: dark;
         --alma-card-ring: rgba(255, 255, 255, 0.08);
         --alma-card-shadow:
-            0 12px 32px -4px rgba(0, 0, 0, 0.55),
-            0 2px 6px rgba(0, 0, 0, 0.30),
+            0 8px 22px -6px rgba(0, 0, 0, 0.45),
+            0 1px 3px rgba(0, 0, 0, 0.20),
             inset 0 1px 0 rgba(255, 255, 255, 0.06);
         --alma-fallback-text:        rgba(245, 245, 247, 0.95);
         --alma-fallback-text-muted:  rgba(245, 245, 247, 0.65);
@@ -185,7 +189,13 @@
     .message {
         font-size: 12px;
         line-height: 1.55;
-        color: var(--muted-foreground, var(--alma-fallback-text-muted));
+        /* Same `--foreground` as the title — visual hierarchy comes from
+           weight + size, not color shift. The user pushed back on
+           `--muted-foreground` because Alma's base16 themes resolve it
+           to a desaturated slate that doesn't match the rest of the
+           palette; using the regular text color keeps the toast looking
+           coherent across themes. */
+        color: var(--foreground, var(--alma-fallback-text));
         white-space: pre-wrap;
         display: -webkit-box;
         -webkit-line-clamp: 2;
@@ -202,6 +212,16 @@
        HTML `hidden` attribute would otherwise be defeated by the
        `display: flex` on `.icon`. */
     [hidden] { display: none !important; }
+</style>
+<style id="alma-theme-vars">
+    /* Alma's resolved theme tokens (--foreground, --primary, …) are
+       baked here at render time by `NativeNotificationsMac.renderHtml`
+       so they're part of the initial style cascade — no need for a
+       post-load `evaluateJavaScript` to mutate
+       `documentElement.style`, which can race the WKWebView's page
+       parse and silently apply to the wrong document. Live theme
+       changes go through `native.evaluate` (in `setTheme`) instead. */
+    /*__ALMA_THEME_VARS__*/
 </style>
 </head>
 <body>
