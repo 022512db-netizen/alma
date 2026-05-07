@@ -9,6 +9,41 @@ import { pluginHooks, type HookName, type HookHandler } from './hooks';
 import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
 import { statusBarManager } from './statusBarManager';
 import { providerRegistry } from './providerRegistry';
+import { getMainWindow } from '../main-window-ref';
+
+// ============================================================================
+// Plugin UI target window selection
+// ============================================================================
+//
+// Plugin UI (notifications, quick pick, input box, confirm) used to broadcast
+// to BrowserWindow.getAllWindows(), so the same modal/toast appeared in every
+// open window — main + settings + transient panels like the more-menu. Pick a
+// single target instead: prefer the focused primary window, then the main
+// window, then any other primary window. Transient panels (more-menu,
+// quick-chat, permission-overlay) are excluded so plugin UI never lands there.
+function isPrimaryPluginUIWindow(window: BrowserWindow): boolean {
+    if (window.isDestroyed()) return false;
+    const url = window.webContents.getURL();
+    if (!url) return false;
+    if (url.includes('settings.html')) return true;
+    if (url.includes('index.html')) {
+        if (url.includes('#/more-menu')) return false;
+        if (url.includes('#/quick-chat')) return false;
+        if (url.includes('#/permission-overlay')) return false;
+        return true;
+    }
+    return false;
+}
+
+function getPluginUITargetWindow(): BrowserWindow | null {
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && isPrimaryPluginUIWindow(focused)) return focused;
+
+    const main = getMainWindow();
+    if (main && !main.isDestroyed()) return main;
+
+    return BrowserWindow.getAllWindows().find(isPrimaryPluginUIWindow) ?? null;
+}
 
 // ============================================================================
 // Global Command Registry
@@ -1115,18 +1150,13 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     logger.warn('Missing notification permission');
                     return;
                 }
-                // Send notification to all windows via IPC
-                const allWindows = BrowserWindow.getAllWindows();
-                const request = {
+                const target = getPluginUITargetWindow();
+                if (!target) return;
+                target.webContents.send('plugin-notification-show', {
                     message,
                     type: notificationOptions?.type || 'info',
                     duration: notificationOptions?.duration,
-                };
-                for (const window of allWindows) {
-                    if (!window.isDestroyed()) {
-                        window.webContents.send('plugin-notification-show', request);
-                    }
-                }
+                });
             },
             showError(message: string): void {
                 this.showNotification(message, { type: 'error' });
@@ -1147,11 +1177,16 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     // Store resolve function
                     pendingQuickPickRequests.set(requestId, resolve);
 
-                    // Send request to all windows
-                    const allWindows = BrowserWindow.getAllWindows();
-                    logger.info(`showQuickPick sending to ${allWindows.length} windows`);
+                    const target = getPluginUITargetWindow();
+                    if (!target) {
+                        logger.warn('No window available for showQuickPick');
+                        pendingQuickPickRequests.delete(requestId);
+                        resolve(undefined);
+                        return;
+                    }
 
-                    const request = {
+                    logger.info(`Sending plugin-quick-pick-show to window ${target.id}`);
+                    target.webContents.send('plugin-quick-pick-show', {
                         requestId,
                         items: items.map(item => ({
                             label: item.label,
@@ -1162,20 +1197,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                         title: quickPickOptions?.title,
                         placeholder: quickPickOptions?.placeholder,
                         canSelectMany: quickPickOptions?.canSelectMany,
-                    };
-
-                    if (allWindows.length > 0) {
-                        for (const window of allWindows) {
-                            if (!window.isDestroyed()) {
-                                logger.info(`Sending plugin-quick-pick-show to window ${window.id}`);
-                                window.webContents.send('plugin-quick-pick-show', request);
-                            }
-                        }
-                    } else {
-                        logger.warn('No windows available for showQuickPick');
-                        pendingQuickPickRequests.delete(requestId);
-                        resolve(undefined);
-                    }
+                    });
                 });
             },
             async showInputBox(inputBoxOptions?: InputBoxOptions): Promise<string | undefined> {
@@ -1191,33 +1213,23 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     // Store resolve function
                     pendingInputBoxRequests.set(requestId, resolve);
 
-                    // Send request to all windows - one of them (likely settings window) will show the modal
-                    const allWindows = BrowserWindow.getAllWindows();
-                    logger.info(`showInputBox sending to ${allWindows.length} windows`);
+                    const target = getPluginUITargetWindow();
+                    if (!target) {
+                        logger.warn('No window available for showInputBox');
+                        pendingInputBoxRequests.delete(requestId);
+                        resolve(undefined);
+                        return;
+                    }
 
-                    const request = {
+                    logger.info(`Sending plugin-input-box-show to window ${target.id}`);
+                    target.webContents.send('plugin-input-box-show', {
                         requestId,
                         title: inputBoxOptions?.title,
                         prompt: inputBoxOptions?.prompt,
                         placeholder: inputBoxOptions?.placeholder,
                         value: inputBoxOptions?.value,
                         password: inputBoxOptions?.password,
-                    };
-
-                    if (allWindows.length > 0) {
-                        // Send to all windows - the focused one or the one with the settings page will show it
-                        for (const window of allWindows) {
-                            if (!window.isDestroyed()) {
-                                logger.info(`Sending plugin-input-box-show to window ${window.id}`);
-                                window.webContents.send('plugin-input-box-show', request);
-                            }
-                        }
-                    } else {
-                        // No window available, resolve with undefined
-                        logger.warn('No windows available for showInputBox');
-                        pendingInputBoxRequests.delete(requestId);
-                        resolve(undefined);
-                    }
+                    });
                 });
             },
             async showConfirmDialog(message: string, confirmOptions?: ConfirmOptions): Promise<boolean> {
@@ -1233,31 +1245,23 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     // Store resolve function
                     pendingConfirmDialogRequests.set(requestId, resolve);
 
-                    // Send request to all windows
-                    const allWindows = BrowserWindow.getAllWindows();
-                    logger.info(`showConfirmDialog sending to ${allWindows.length} windows`);
+                    const target = getPluginUITargetWindow();
+                    if (!target) {
+                        logger.warn('No window available for showConfirmDialog');
+                        pendingConfirmDialogRequests.delete(requestId);
+                        resolve(false);
+                        return;
+                    }
 
-                    const request = {
+                    logger.info(`Sending plugin-confirm-dialog-show to window ${target.id}`);
+                    target.webContents.send('plugin-confirm-dialog-show', {
                         requestId,
                         message,
                         title: confirmOptions?.title,
                         confirmLabel: confirmOptions?.confirmLabel,
                         cancelLabel: confirmOptions?.cancelLabel,
                         type: confirmOptions?.type,
-                    };
-
-                    if (allWindows.length > 0) {
-                        for (const window of allWindows) {
-                            if (!window.isDestroyed()) {
-                                logger.info(`Sending plugin-confirm-dialog-show to window ${window.id}`);
-                                window.webContents.send('plugin-confirm-dialog-show', request);
-                            }
-                        }
-                    } else {
-                        logger.warn('No windows available for showConfirmDialog');
-                        pendingConfirmDialogRequests.delete(requestId);
-                        resolve(false);
-                    }
+                    });
                 });
             },
             async withProgress<T>(progressOptions: ProgressOptions, task: ProgressTask<T>): Promise<T> {
