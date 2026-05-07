@@ -86,7 +86,7 @@ static void DispatchEventToJS(const std::string &id, const std::string &type) {
 static const CGFloat kCardOffsetLeft = 28.0;
 static const CGFloat kCardOffsetTopFromTop = 36.0; // distance from window TOP to card top
 static const CGFloat kCardWidth  = 360.0;
-static const CGFloat kCardHeight = 110.0;
+static const CGFloat kCardHeight = 115.0;
 static const CGFloat kCardCornerRadius = 18.0;
 
 // ── Toast registry (id → window). Touched only on the main queue. ────
@@ -239,14 +239,17 @@ static void NativeReveal(NSString *toastId) {
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
         [win orderFrontRegardless];
-        // Snappy window-level fade — the CSS keyframe animation in
-        // `toast.html` does the visible spring (scale + translateY +
-        // blur over ~360ms), so a long native alpha fade here would
-        // just blur its onset. 80ms keeps the empty unstyled window
-        // off-screen long enough to avoid first-paint flash without
-        // competing with the CSS animation.
+        // Match the CSS entrance EXACTLY — same duration (420ms) and
+        // same easing curve (an Apple-style easeOutExpo, control
+        // points 0.22, 1, 0.36, 1). The CSS animation in toast.html
+        // animates opacity + scale + translateY against the SAME
+        // curve, so the window's alpha and the inner content's
+        // movement travel together as one motion: silky, refined,
+        // no bounce, no "card-then-text" two-step.
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = 0.08;
+            ctx.duration = 0.42;
+            ctx.timingFunction =
+                [CAMediaTimingFunction functionWithControlPoints:0.22f :1.0f :0.36f :1.0f];
             win.animator.alphaValue = 1.0;
         } completionHandler:nil];
     });

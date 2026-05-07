@@ -29,15 +29,14 @@
        first frame, before the theme bridge has run. */
     :root {
         color-scheme: light;
-        /* Refined "lifted glass" — small drop shadow + tight contact
-           shadow + inner top highlight. Designed to fit within the
-           window's CARD_OFFSET_TOP (36) above and ~32px below; user
-           feedback was the previous shadow felt heavy and got clipped. */
-        --alma-card-ring: rgba(0, 0, 0, 0.05);
+        /* "Refined glass card": soft drop shadow + barely-there
+           contact + inner top highlight. Designed to fit within the
+           window's bottom buffer with margin to spare. */
+        --alma-card-ring: rgba(0, 0, 0, 0.06);
         --alma-card-shadow:
-            0 8px 22px -6px rgba(0, 0, 0, 0.16),
-            0 1px 3px rgba(0, 0, 0, 0.06),
-            inset 0 1px 0 rgba(255, 255, 255, 0.45);
+            0 6px 16px -6px rgba(0, 0, 0, 0.14),
+            0 1px 2px rgba(0, 0, 0, 0.05),
+            inset 0 1px 0 rgba(255, 255, 255, 0.50);
         --alma-fallback-text:        rgba(20, 20, 20, 0.92);
         --alma-fallback-text-muted:  rgba(20, 20, 20, 0.60);
         --alma-fallback-text-cta:    #6366f1;
@@ -45,11 +44,11 @@
     [data-theme="dark"]:root,
     :root[data-theme="dark"] {
         color-scheme: dark;
-        --alma-card-ring: rgba(255, 255, 255, 0.08);
+        --alma-card-ring: rgba(255, 255, 255, 0.10);
         --alma-card-shadow:
-            0 8px 22px -6px rgba(0, 0, 0, 0.45),
-            0 1px 3px rgba(0, 0, 0, 0.20),
-            inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            0 6px 16px -6px rgba(0, 0, 0, 0.40),
+            0 1px 2px rgba(0, 0, 0, 0.18),
+            inset 0 1px 0 rgba(255, 255, 255, 0.07);
         --alma-fallback-text:        rgba(245, 245, 247, 0.95);
         --alma-fallback-text-muted:  rgba(245, 245, 247, 0.65);
         --alma-fallback-text-cta:    #818cf8;
@@ -96,40 +95,66 @@
         top: 36px;
         left: 28px;
         width: 360px;
-        height: 110px;
+        /* Sized to fit a 2-line message + cta with minimal slack.
+           Smaller than the previous 130 because users felt the card
+           was too tall when the message was short. Must match
+           `kCardHeight` in `addon.mm` so the NSVisualEffectView frost
+           layer aligns with the visible card. */
+        height: 115px;
         border-radius: 18px;
         /* No background, no backdrop-filter — see comment above. */
         box-shadow: var(--alma-card-shadow);
         outline: 1px solid var(--alma-card-ring);
         outline-offset: -1px;
         cursor: pointer;
-        animation: alma-card-fade 280ms ease-out backwards;
-    }
-    @keyframes alma-card-fade {
-        from { opacity: 0; }
-        to   { opacity: 1; }
+        /* No opacity animation here — the native side fades the window
+           `alphaValue` 0 → 1 over the same 360ms as the CSS content
+           spring, so the card frame, shadow, frost, and inner content
+           all materialise together. Animating `.card` opacity in CSS
+           would split the entrance into "card appears → text springs
+           in", which the user explicitly called out as feeling
+           disconnected. */
     }
 
+    /* `.content` fills the card vertically and stacks (icon+text) at
+       the top + cta at the bottom. `margin-top: auto` on cta absorbs
+       the leftover vertical space so the cta hugs the bottom of the
+       card regardless of how short the message is.
+
+       The entrance animation is intentionally subtle: a small
+       translateY and a barely-perceptible scale, eased with an
+       Apple-style easeOutExpo (control points 0.22, 1, 0.36, 1) —
+       same curve and duration the native side uses for the window's
+       alphaValue. No bounce, no blur, no exaggerated motion: the
+       toast materialises smoothly into place as one cohesive
+       element. The user described the desired feel as
+       「优雅、丝滑、精致」 — elegant, silky, refined. */
     .content {
         position: relative;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        padding: 16px;
+        box-sizing: border-box;
         transform-origin: top center;
-        animation: alma-content-spring 360ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+        animation: alma-content-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
     }
-    @keyframes alma-content-spring {
-        from { transform: translateY(-18px) scale(0.6); }
-        to   { transform: translateY(0) scale(1); }
+    @keyframes alma-content-enter {
+        from {
+            opacity: 0;
+            transform: translateY(-6px) scale(0.985);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
     }
 
     .body {
         display: flex;
         align-items: flex-start;
         gap: 14px;
-        padding: 16px;
-        animation: alma-body-blur-out 360ms ease-out backwards;
-    }
-    @keyframes alma-body-blur-out {
-        from { filter: blur(2px); }
-        to   { filter: blur(0); }
+        flex: 0 0 auto;
     }
 
     /* Exit: card opacity fades, content slides right. */
@@ -203,9 +228,26 @@
         overflow: hidden;
     }
     .cta {
-        font-size: 11px;
-        font-weight: 500;
-        color: var(--primary, var(--alma-fallback-text-cta));
+        /* Hugs the card bottom — `margin-top: auto` inside `.content`'s
+           flex column absorbs the spare vertical room above the cta,
+           so even a one-line message doesn't leave dead space below. */
+        margin-top: auto;
+        /* Indent to align with the title / message column (icon width
+           40 + body gap 14 = 54). Visually anchors the cta to the
+           text, not the card edge. */
+        padding-left: 54px;
+        padding-top: 6px;
+        /* Differentiated from body via TYPOGRAPHY rather than color —
+           uppercase tracking + smaller size + lower opacity reads as a
+           "button label", clearly distinct from the body paragraph
+           but still using the regular `--foreground` so it's
+           comfortable to read on any theme. */
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--foreground, var(--alma-fallback-text));
+        opacity: 0.55;
     }
 
     /* Important: hide the icon container when no icon is supplied. The
@@ -234,9 +276,9 @@
             <div class="text">
                 <div class="title" id="title"></div>
                 <div class="message" id="message"></div>
-                <div class="cta" id="cta" hidden></div>
             </div>
         </div>
+        <div class="cta" id="cta" hidden></div>
     </div>
 </div>
 <script>
