@@ -13,6 +13,7 @@
                     "cflags_cc!": ["-fno-exceptions"],
                     "xcode_settings": {
                         "GCC_ENABLE_CPP_EXCEPTIONS": "YES",
+                        "CLANG_ENABLE_OBJC_ARC": "YES",
                         "CLANG_CXX_LIBRARY": "libc++",
                         "MACOSX_DEPLOYMENT_TARGET": "11.0",
                         "OTHER_CPLUSPLUSFLAGS": ["-std=c++17", "-stdlib=libc++"],

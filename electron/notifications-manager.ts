@@ -3,23 +3,23 @@
  *
  * Two implementations live behind this orchestrator:
  *
- * 1. **Native NSWindow path** (DEFAULT in dev): delegates to
- *    `NativeNotificationsMac`, which mirrors Yansu's
- *    `wails-gui/toast_window_darwin.go` end-to-end — custom NSWindow
- *    subclass with `canBecomeKeyWindow → NO`, `Transient | IgnoresCycle`
- *    collection behavior, WKWebView, no Electron BrowserWindow involved.
- *    AppKit never re-evaluates the activation policy, so the dock icon
- *    stays visible when a toast appears in the background.
+ * 1. **Native NSPanel path** (default everywhere on macOS): delegates
+ *    to `NativeNotificationsMac`, which mirrors Yansu's
+ *    `wails-gui/toast_window_darwin.go` end-to-end — `NSPanel` subclass
+ *    with `nonactivatingPanel` style, `canBecomeKeyWindow → NO`,
+ *    `Transient | IgnoresCycle` collection behavior, WKWebView. No
+ *    Electron BrowserWindow involved. AppKit never re-evaluates the
+ *    activation policy, so the dock icon stays visible when a toast
+ *    appears in the background, and clicks on the toast don't pull
+ *    Alma to the foreground.
  *
- * 2. **BrowserWindow fallback** (this file, default in PROD until Phase 6):
- *    a `type: 'panel'` BrowserWindow with `focusable: false`, with the
- *    `app.dock.show()` workaround (see af72d06d) to undo AppKit's
- *    activation-policy demote. Used when:
+ * 2. **BrowserWindow fallback** (safety net): a `type: 'panel'`
+ *    BrowserWindow with `focusable: false`, plus the `app.dock.show()`
+ *    workaround (see af72d06d) to undo AppKit's activation-policy
+ *    demote. Used when:
  *      - non-darwin (the addon target is `none` on Windows/Linux)
- *      - the addon failed to load
- *      - `ALMA_NATIVE_NOTIFICATIONS=0` is explicitly set
- *      - production build (`app.isPackaged === true`) and
- *        `ALMA_NATIVE_NOTIFICATIONS=1` is NOT set
+ *      - the addon failed to load (binary missing / ABI mismatch)
+ *      - `ALMA_NATIVE_NOTIFICATIONS=0` explicitly set as an escape hatch
  *
  * Renderer-side rendering happens inside `notifications.html`. Click-through
  * is on by default (`setIgnoreMouseEvents(true, { forward: true })`) and
@@ -33,23 +33,22 @@ import { AlmaNotification, AlmaNotificationChannels } from '../src/types/notific
 import { NativeNotificationsMac, isNativeNotificationsAvailable } from './notifications-native-mac';
 
 /**
- * Feature flag for the native NSWindow + WKWebView notifications path
- * (mirrors Yansu's toast_window_darwin.go).
+ * Feature flag for the native NSWindow + WKWebView notifications path.
+ * Native is the only first-class implementation now — the BrowserWindow
+ * fallback exists only as a safety net for non-darwin builds and for
+ * the rare case where the addon binary fails to load (corrupt
+ * download, ABI mismatch, etc.).
  *
- *   - Explicit `ALMA_NATIVE_NOTIFICATIONS=1` → on
- *   - Explicit `ALMA_NATIVE_NOTIFICATIONS=0` → off
- *   - Otherwise → default: on in unpackaged dev builds, off in prod
+ *   - `ALMA_NATIVE_NOTIFICATIONS=0` → force the BrowserWindow fallback
+ *     (escape hatch if the native path regresses in production)
+ *   - any other value → use the native path when the addon is available
  *
- * Dev defaults to native because the BrowserWindow fallback's
- * `app.dock.show()` workaround flashes the Electron-runtime icon (see
- * `notifications-native-mac.ts` doc comment) — annoying when iterating
- * locally. Prod stays on the BrowserWindow path until Phase 6 cutover.
+ * On Windows / Linux the addon target is `none` (binding.gyp), so
+ * `isNativeNotificationsAvailable()` returns false there and the
+ * fallback kicks in regardless of this flag.
  */
 function shouldUseNativePath(): boolean {
-    const explicit = process.env.ALMA_NATIVE_NOTIFICATIONS;
-    if (explicit === '1') return true;
-    if (explicit === '0') return false;
-    return !app.isPackaged;
+    return process.env.ALMA_NATIVE_NOTIFICATIONS !== '0';
 }
 
 interface ResolvedNotification extends AlmaNotification {
@@ -138,12 +137,37 @@ class NotificationsManager {
         let counter = 0;
         const ok = globalShortcut.register(accel, () => {
             counter += 1;
-            this.notify({
+            // Cycle test variants so dev runs exercise every render path:
+            //   1, 4, 7, … → single CTA
+            //   2, 5, 8, … → two action buttons
+            //   3, 6, 9, … → action buttons with a destructive variant
+            const variant = counter % 3;
+            const base = {
                 title: `Dev toast #${counter}`,
                 message: 'Triggered by the dev shortcut. Press the same combo again to fire another and exercise stacking.',
-                cta: 'Open conversation',
                 autoDismissMs: 8_000,
-            });
+            };
+            if (variant === 1) {
+                this.notify({ ...base, cta: 'Open conversation' });
+            } else if (variant === 2) {
+                this.notify({
+                    ...base,
+                    actions: [
+                        { id: 'reply', label: 'Reply' },
+                        { id: 'view', label: 'View' },
+                    ],
+                    onAction: id => console.log('[dev toast] action', id),
+                });
+            } else {
+                this.notify({
+                    ...base,
+                    actions: [
+                        { id: 'discard', label: 'Discard', variant: 'destructive' },
+                        { id: 'keep', label: 'Keep' },
+                    ],
+                    onAction: id => console.log('[dev toast] action', id),
+                });
+            }
         });
         if (ok) {
             console.log(`[notifications] dev shortcut registered: ${accel}`);

@@ -106,6 +106,11 @@
         box-shadow: var(--alma-card-shadow);
         outline: 1px solid var(--alma-card-ring);
         outline-offset: -1px;
+        /* Clip the bottom progress bar to the card's rounded bottom
+           corners. box-shadow paints OUTSIDE the box so it's
+           unaffected by overflow clipping — the lifted-glass shadow
+           still renders correctly. */
+        overflow: hidden;
         cursor: pointer;
         /* No opacity animation here — the native side fades the window
            `alphaValue` 0 → 1 over the same 360ms as the CSS content
@@ -115,6 +120,140 @@
            in", which the user explicitly called out as feeling
            disconnected. */
     }
+
+    /* ── Auto-dismiss progress bar ────────────────────────────────────
+       Sits flush at the bottom of the card, shrinking left-to-right
+       over the auto-dismiss duration. Driven by a CSS keyframe whose
+       duration is set inline (`--dismiss-ms`) at script-init time so
+       it always matches the TS-side `setTimeout` budget. Hover on the
+       card sets `animation-play-state: paused`; mouseleave resumes —
+       this gives the user an immediate visual cue *before* the
+       postMessage round-trip to native lands. */
+    .progress {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 2px;
+        width: 100%;
+        background: var(--foreground, var(--alma-fallback-text));
+        /* Soft tint so the bar doesn't compete with the title color
+           when both use --foreground. */
+        opacity: 0.18;
+        transform-origin: 0 50%;
+        will-change: transform;
+        animation-name: alma-progress;
+        animation-duration: var(--dismiss-ms, 5000ms);
+        animation-timing-function: linear;
+        animation-fill-mode: forwards;
+        animation-play-state: running;
+        pointer-events: none;
+    }
+    .card[data-paused="1"] .progress { animation-play-state: paused; }
+    .card[data-no-progress="1"] .progress { display: none; }
+    @keyframes alma-progress {
+        from { transform: scaleX(1); }
+        to   { transform: scaleX(0); }
+    }
+
+    /* ── Hover dismiss (✕) button ─────────────────────────────────────
+       Sits in the top-left of the card (inside the rounded corner),
+       hidden by default, fades in only while the card is hovered.
+       Click-through is on by default (window passes clicks through
+       transparent regions); button is opaque enough to capture the
+       click and post a 'dismiss' event distinct from the body's
+       'click' (so onDismiss fires instead of onClick). */
+    .dismiss-btn {
+        position: absolute;
+        top: 6px;
+        left: 6px;
+        width: 18px;
+        height: 18px;
+        border: none;
+        border-radius: 50%;
+        background: rgba(0, 0, 0, 0.45);
+        color: rgba(255, 255, 255, 0.96);
+        font-size: 11px;
+        line-height: 18px;
+        font-weight: 700;
+        text-align: center;
+        cursor: pointer;
+        opacity: 0;
+        transform: scale(0.85);
+        transition: opacity 140ms ease-out, transform 140ms ease-out;
+        padding: 0;
+        font-family: inherit;
+        -webkit-appearance: none;
+        appearance: none;
+        z-index: 2;
+    }
+    [data-theme="dark"] .dismiss-btn {
+        background: rgba(255, 255, 255, 0.18);
+        color: rgba(255, 255, 255, 0.92);
+    }
+    /* Driven entirely by JS-toggled attributes (`data-hover`,
+       `data-hot`, `data-pressed`) rather than CSS `:hover` — WKWebView
+       in a non-key host window doesn't reliably evaluate hover state
+       (see addon.mm AlmaToastWebView). The native side synthesises
+       hover events via `__almaHover` and the JS toggles attributes
+       that this CSS keys off of.
+         - data-hover  on .card        → cursor is anywhere on the card
+         - data-hot    on .dismiss-btn → cursor is over the ✕ button
+         - data-pressed on .dismiss-btn → mouse is pressed on the ✕   */
+    .card[data-hover="1"] .dismiss-btn {
+        opacity: 1;
+        transform: scale(1);
+    }
+    .dismiss-btn[data-hot="1"] { background: rgba(0, 0, 0, 0.60); }
+    [data-theme="dark"] .dismiss-btn[data-hot="1"] { background: rgba(255, 255, 255, 0.28); }
+    .dismiss-btn[data-pressed="1"] { background: rgba(0, 0, 0, 0.75); }
+    [data-theme="dark"] .dismiss-btn[data-pressed="1"] { background: rgba(255, 255, 255, 0.36); }
+
+    /* ── Clear All hover pill ─────────────────────────────────────────
+       Sits in the top-RIGHT of the card. Renders only when:
+         - the cursor is hovering the card (data-hover="1") AND
+         - there's actually something to clear behind this toast
+           (data-queue-count attribute, set by native via setQueueCount,
+           parsed below as a numeric > 0).
+       Posts `clear-all` which the TS layer maps to clearAll(). */
+    .clear-all-btn {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        height: 18px;
+        padding: 0 8px;
+        border: none;
+        border-radius: 9px;
+        background: rgba(0, 0, 0, 0.45);
+        color: rgba(255, 255, 255, 0.96);
+        font-family: inherit;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        line-height: 18px;
+        cursor: pointer;
+        opacity: 0;
+        transform: scale(0.92) translateX(2px);
+        transition: opacity 140ms ease-out, transform 140ms ease-out;
+        -webkit-appearance: none;
+        appearance: none;
+        z-index: 2;
+        pointer-events: none;
+        white-space: nowrap;
+    }
+    [data-theme="dark"] .clear-all-btn {
+        background: rgba(255, 255, 255, 0.18);
+        color: rgba(255, 255, 255, 0.92);
+    }
+    .card[data-hover="1"][data-queue-count]:not([data-queue-count="0"]) .clear-all-btn {
+        opacity: 1;
+        transform: scale(1) translateX(0);
+        pointer-events: auto;
+    }
+    .clear-all-btn[data-hot="1"] { background: rgba(0, 0, 0, 0.60); }
+    [data-theme="dark"] .clear-all-btn[data-hot="1"] { background: rgba(255, 255, 255, 0.28); }
+    .clear-all-btn[data-pressed="1"] { background: rgba(0, 0, 0, 0.75); }
+    [data-theme="dark"] .clear-all-btn[data-pressed="1"] { background: rgba(255, 255, 255, 0.36); }
 
     /* `.content` fills the card vertically and stacks (icon+text) at
        the top + cta at the bottom. `margin-top: auto` on cta absorbs
@@ -234,10 +373,117 @@
         opacity: 0.55;
     }
 
+    /* ── Action button row ─────────────────────────────────────────────
+       Rendered when the caller passes `actions[]`. Replaces the .cta
+       slot at the card bottom (we hide .cta when actions are present
+       — both occupying the same vertical band would crowd the card).
+       Indent matches .cta (54 = icon 40 + gap 14) so the row aligns
+       with the text column, not the card edge.
+
+       Buttons are small pill targets with subtle theme-tinted
+       backgrounds. Hover/press visuals are JS-driven (data-hot /
+       data-pressed) because CSS `:hover` doesn't fire reliably in
+       non-key WKWebView windows — see the AlmaToastWebView comment
+       in addon.mm. */
+    .actions {
+        margin-top: auto;
+        padding-left: 54px;
+        padding-top: 6px;
+        display: flex;
+        gap: 8px;
+        flex-wrap: nowrap;
+    }
+    .action-btn {
+        flex: 0 1 auto;
+        min-width: 0;
+        height: 22px;
+        padding: 0 10px;
+        border: none;
+        border-radius: 11px;
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: -0.005em;
+        line-height: 22px;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        background: rgba(0, 0, 0, 0.06);
+        color: var(--foreground, var(--alma-fallback-text));
+        -webkit-appearance: none;
+        appearance: none;
+        transition: background-color 120ms ease-out;
+    }
+    [data-theme="dark"] .action-btn {
+        background: rgba(255, 255, 255, 0.10);
+    }
+    .action-btn[data-hot="1"] { background: rgba(0, 0, 0, 0.10); }
+    [data-theme="dark"] .action-btn[data-hot="1"] { background: rgba(255, 255, 255, 0.16); }
+    .action-btn[data-pressed="1"] { background: rgba(0, 0, 0, 0.16); }
+    [data-theme="dark"] .action-btn[data-pressed="1"] { background: rgba(255, 255, 255, 0.22); }
+
+    /* Destructive variant: red text + red-tinted bg. Restraint: not a
+       solid red fill (too loud against the frosted card), just enough
+       to read as "danger". The destructive color is computed from
+       Alma's theme's `--destructive` token when present, falling back
+       to a sensible red. */
+    .action-btn[data-variant="destructive"] {
+        color: var(--destructive, #d4423a);
+        background: rgba(212, 66, 58, 0.10);
+    }
+    [data-theme="dark"] .action-btn[data-variant="destructive"] {
+        color: var(--destructive, #f87171);
+        background: rgba(248, 113, 113, 0.14);
+    }
+    .action-btn[data-variant="destructive"][data-hot="1"] {
+        background: rgba(212, 66, 58, 0.18);
+    }
+    [data-theme="dark"] .action-btn[data-variant="destructive"][data-hot="1"] {
+        background: rgba(248, 113, 113, 0.22);
+    }
+    .action-btn[data-variant="destructive"][data-pressed="1"] {
+        background: rgba(212, 66, 58, 0.28);
+    }
+    [data-theme="dark"] .action-btn[data-variant="destructive"][data-pressed="1"] {
+        background: rgba(248, 113, 113, 0.32);
+    }
+
     /* Important: hide the icon container when no icon is supplied. The
        HTML `hidden` attribute would otherwise be defeated by the
        `display: flex` on `.icon`. */
     [hidden] { display: none !important; }
+
+    /* ── Content entrance micro-animation ─────────────────────────────
+       Subtle blur+scale spring on the inner content so the toast
+       doesn't feel like a static card simply fading in. The native
+       side animates the WHOLE window's alphaValue + frame.origin
+       (see addon.mm NativeReveal) over ~600ms; this CSS animation
+       is kicked off at the SAME wall-clock moment by JS adding
+       `data-entered="1"` to .card right before posting 'ready'. The
+       two clocks running together gives a unified arrival —
+       neither "frame appears, then text pops" nor "text appears
+       through fog".
+
+       Duration is intentionally a hair shorter than native (~500ms
+       vs 600ms) so the content settles a touch before the window
+       alpha completes — the toast feels finished as it arrives. */
+    @keyframes alma-content-entrance {
+        from {
+            transform: scale(0.96) translateY(-3px);
+            filter: blur(2.5px);
+        }
+        to {
+            transform: scale(1) translateY(0);
+            filter: blur(0);
+        }
+    }
+    .card[data-entered="1"] .body,
+    .card[data-entered="1"] .cta,
+    .card[data-entered="1"] .actions {
+        animation: alma-content-entrance 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        will-change: transform, filter;
+    }
 </style>
 <style id="alma-theme-vars">
     /* Alma's resolved theme tokens (--foreground, --primary, …) are
@@ -251,7 +497,9 @@
 </style>
 </head>
 <body>
-<div class="card" id="card">
+<div class="card" id="card" role="status" aria-live="polite" aria-atomic="true">
+    <button type="button" class="dismiss-btn" id="dismiss-btn" aria-label="Dismiss notification">×</button>
+    <button type="button" class="clear-all-btn" id="clear-all-btn" aria-label="Clear all notifications">Clear all</button>
     <div class="content">
         <div class="body" id="body">
             <div class="icon" id="icon">
@@ -263,7 +511,9 @@
             </div>
         </div>
         <div class="cta" id="cta" hidden></div>
+        <div class="actions" id="actions" hidden></div>
     </div>
+    <div class="progress" id="progress"></div>
 </div>
 <script>
     (function () {
@@ -281,7 +531,36 @@
 
         titleEl.textContent   = data.title   || 'Alma';
         messageEl.textContent = data.message || '';
-        if (data.cta) {
+        // Compose an aria-label so VoiceOver reads the whole notification
+        // as a single status announcement (role="status" + aria-live
+        // are on .card already). Without aria-label the screen reader
+        // reads each child node piecemeal — title, message, cta button —
+        // sounding fragmented.
+        card.setAttribute('aria-label',
+            (data.title || 'Alma') + (data.message ? ': ' + data.message : ''));
+        // .cta and .actions occupy the same vertical slot at the card
+        // bottom; show .actions when present, otherwise fall back to
+        // the simpler single-string .cta hint.
+        var actionsEl = document.getElementById('actions');
+        var actionButtons = []; // populated below; used by hover hit-test
+        if (Array.isArray(data.actions) && data.actions.length > 0) {
+            for (var i = 0; i < data.actions.length; i++) {
+                var a = data.actions[i];
+                if (!a || typeof a.id !== 'string') continue;
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'action-btn';
+                btn.textContent = a.label || a.id;
+                btn.setAttribute('data-action-id', a.id);
+                btn.setAttribute('data-variant',
+                    a.variant === 'destructive' ? 'destructive' : 'default');
+                actionsEl.appendChild(btn);
+                actionButtons.push(btn);
+            }
+            if (actionButtons.length > 0) {
+                actionsEl.hidden = false;
+            }
+        } else if (data.cta) {
             ctaEl.textContent = data.cta;
             ctaEl.hidden = false;
         }
@@ -303,7 +582,232 @@
             }
         }
 
-        card.addEventListener('click', function () { post('click'); });
+        // ── Swipe-to-dismiss ──────────────────────────────────────────
+        // Drag accumulates `dx` in client-X relative to the press point;
+        // each move posts `swipe:<dx>` so native can translate the
+        // window in real-time. On release: if |dx| > threshold, post
+        // `swipe-dismiss` (TS calls handleAutoDismiss → onDismiss);
+        // otherwise post `swipe-cancel` (TS calls native swipeCancel
+        // which springs the window back to its rest origin).
+        //
+        // Why mousemove on `document` rather than `card`: when the
+        // cursor moves with the card during drag, the native window
+        // moves so the cursor stays at the same RELATIVE position on
+        // the card. mouseenter/leave on card don't fire during drag,
+        // but mousemove on document keeps streaming as long as the
+        // window's `ignoresMouseEvents` is NO (the window-level poll
+        // keeps it ON because the cursor is still over the card's
+        // moving screen rect). If the user shoves the cursor very
+        // quickly and outpaces the window, ignoresMouseEvents flips
+        // YES — at which point mousemove stops too. We treat that
+        // as an implicit cancel by listening for mouseleave on .card
+        // as a fallback.
+        var SWIPE_COMMIT_PX = 80;
+        var swipeStartX = null;
+        var swipeLastDx = 0;
+        var swipeDidDrag = false;
+        function onCardMouseDown(e) {
+            // Don't initiate swipe from button clicks (dismiss, clear-all,
+            // action buttons handle their own clicks). e.target.closest
+            // walks up the DOM to find a <button>, returns null if not
+            // inside one.
+            if (e.target.closest && e.target.closest('button')) return;
+            swipeStartX = e.clientX;
+            swipeLastDx = 0;
+            swipeDidDrag = false;
+            // Pause the auto-dismiss timer for the duration of the drag —
+            // even a cancel shouldn't shorten the user's reading window.
+            if (dismissMs > 0 && !card.hasAttribute('data-paused')) {
+                card.setAttribute('data-paused', '1');
+                post('pause');
+            }
+        }
+        function onSwipeMove(e) {
+            if (swipeStartX === null) return;
+            var dx = e.clientX - swipeStartX;
+            swipeLastDx = dx;
+            if (Math.abs(dx) > 5) swipeDidDrag = true;
+            // Round to integer to keep the bridge string short.
+            post('swipe:' + Math.round(dx));
+        }
+        function onSwipeEnd() {
+            if (swipeStartX === null) return;
+            swipeStartX = null;
+            if (swipeDidDrag) {
+                if (Math.abs(swipeLastDx) > SWIPE_COMMIT_PX) {
+                    post('swipe-dismiss');
+                } else {
+                    post('swipe-cancel');
+                }
+            } else if (dismissMs > 0) {
+                // Mousedown without an actual drag: nothing to commit
+                // OR cancel on the native side, but we DID pause —
+                // resume directly. (A 'click' is still about to fire
+                // after this mouseup → that path also works because
+                // the click listener no-ops when swipeDidDrag.)
+                card.removeAttribute('data-paused');
+                post('resume');
+            }
+        }
+        card.addEventListener('mousedown', onCardMouseDown);
+        document.addEventListener('mousemove', onSwipeMove);
+        document.addEventListener('mouseup', onSwipeEnd);
+
+        card.addEventListener('click', function (e) {
+            // Suppress the click that follows a real drag — the swipe
+            // already resolved (dismiss or cancel). Reset the flag so
+            // the NEXT click works normally.
+            if (swipeDidDrag) {
+                swipeDidDrag = false;
+                e.stopPropagation();
+                return;
+            }
+            post('click');
+        });
+
+        // ── Auto-dismiss progress bar + hover pause/resume ─────────────
+        // Native side passes the resolved dismiss budget through `data`
+        // so the CSS keyframe matches the TS-side timer 1:1. A budget
+        // of 0 / missing means "sticky toast" (autoDismissMs === false
+        // upstream); hide the bar and skip pause/resume bridging.
+        var dismissMs = (typeof data.autoDismissMs === 'number' && data.autoDismissMs > 0)
+            ? data.autoDismissMs : 0;
+        if (dismissMs > 0) {
+            card.style.setProperty('--dismiss-ms', dismissMs + 'ms');
+        } else {
+            card.setAttribute('data-no-progress', '1');
+        }
+
+        // ── Hover state: drives both auto-dismiss pause and the
+        // dismiss ✕ button visibility.
+        //
+        // The host window can't become key (canBecomeKeyWindow=NO,
+        // by design — keeps Alma's dock icon from flickering when a
+        // toast appears). WebKit's hover-state pass (CSS `:hover`,
+        // JS `mouseenter`) short-circuits for non-key windows even
+        // when AppKit's mouse-moved events DO reach the WKWebView
+        // — so neither CSS nor standard JS hover events fire.
+        //
+        // Workaround: the native side (addon.mm AlmaToastWebView)
+        // overrides `mouseEntered:` / `mouseExited:` / `mouseMoved:`
+        // and calls `evaluateJavaScript` against `window.__almaHover`.
+        // We then synthesise our own state-change locally — fully
+        // bypassing WebKit's gated hover machinery.
+        var hoverInside = false;
+        function onHoverEnter() {
+            if (hoverInside) return;
+            hoverInside = true;
+            card.setAttribute('data-hover', '1');
+            if (dismissMs > 0) {
+                card.setAttribute('data-paused', '1');
+                post('pause');
+            }
+        }
+        function onHoverLeave() {
+            if (!hoverInside) return;
+            hoverInside = false;
+            card.removeAttribute('data-hover');
+            // Also drop any active button-press state — without a
+            // synthetic mouseup (none arrives on non-key windows
+            // either) the ✕ would otherwise stay stuck pressed.
+            dismissBtn.removeAttribute('data-pressed');
+            if (dismissMs > 0) {
+                card.removeAttribute('data-paused');
+                post('resume');
+            }
+        }
+        // The native side calls `__almaHover('enter'|'leave'|'move',
+        // x, y)` against the document's window. 'move' is used to
+        // drive the ✕ button's hover/press visuals: when the cursor
+        // is over the button we mark it pressed-on-hover so the user
+        // gets feedback that it's a click target. (CSS `:hover` on
+        // the button doesn't work for the same reason as on .card.)
+        var dismissBtn = document.getElementById('dismiss-btn');
+        var clearAllBtn = document.getElementById('clear-all-btn');
+        function pointInRect(x, y, r) {
+            return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        }
+        function setHotOnly(target) {
+            // Apply data-hot to one element (or none); strip it from
+            // the others so visual feedback never lingers when the
+            // cursor moves between sibling buttons.
+            var candidates = [dismissBtn, clearAllBtn].concat(actionButtons);
+            for (var j = 0; j < candidates.length; j++) {
+                if (candidates[j] !== target) candidates[j].removeAttribute('data-hot');
+            }
+            if (target) target.setAttribute('data-hot', '1');
+        }
+        window.__almaHover = function (kind, x, y) {
+            if (kind === 'enter') {
+                onHoverEnter();
+            } else if (kind === 'leave') {
+                onHoverLeave();
+                setHotOnly(null);
+            } else if (kind === 'move') {
+                if (!hoverInside) onHoverEnter();
+                var hot = null;
+                // Hit-test the buttons in stacking order: dismiss + clear-all
+                // sit above .body, then action buttons. First match wins.
+                var probes = [dismissBtn, clearAllBtn].concat(actionButtons);
+                for (var k = 0; k < probes.length; k++) {
+                    var probe = probes[k];
+                    // Skip hidden / not-currently-rendered buttons (zero-rect).
+                    var r = probe.getBoundingClientRect();
+                    if (r.width === 0 && r.height === 0) continue;
+                    if (pointInRect(x, y, r)) { hot = probe; break; }
+                }
+                setHotOnly(hot);
+            }
+        };
+
+        // ── Hover dismiss (✕) button ───────────────────────────────────
+        // stopPropagation on click so the .card click listener doesn't
+        // also fire onClick — we want pure dismiss semantics.
+        var dismissBtn = document.getElementById('dismiss-btn');
+        dismissBtn.addEventListener('mousedown', function () {
+            dismissBtn.setAttribute('data-pressed', '1');
+        });
+        dismissBtn.addEventListener('mouseup', function () {
+            dismissBtn.removeAttribute('data-pressed');
+        });
+        dismissBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            post('dismiss');
+        });
+
+        // ── Clear All button: dismiss every visible AND pending toast. ──
+        clearAllBtn.addEventListener('mousedown', function () {
+            clearAllBtn.setAttribute('data-pressed', '1');
+        });
+        clearAllBtn.addEventListener('mouseup', function () {
+            clearAllBtn.removeAttribute('data-pressed');
+        });
+        clearAllBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            post('clear-all');
+        });
+
+        // ── Action button clicks ───────────────────────────────────────
+        // Each button posts `action:<id>` (the id is encoded into the
+        // event-channel `type` string because the bridge only carries
+        // 2 strings — see notifications-native-mac.ts handleNativeEvent).
+        // stopPropagation prevents the .card click listener from also
+        // firing, which would invoke onClick alongside onAction.
+        for (var bi = 0; bi < actionButtons.length; bi++) {
+            (function (btn) {
+                btn.addEventListener('mousedown', function () {
+                    btn.setAttribute('data-pressed', '1');
+                });
+                btn.addEventListener('mouseup', function () {
+                    btn.removeAttribute('data-pressed');
+                });
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    var id = btn.getAttribute('data-action-id') || '';
+                    post('action:' + id);
+                });
+            })(actionButtons[bi]);
+        }
 
         // ── Chime ──────────────────────────────────────────────────────
         // Inlined from src/components/notifications/chime.ts so each
@@ -369,10 +873,17 @@
         // paused while the host window is still at alphaValue=0 / not
         // ordered front. Native side runs the entrance animation on
         // this signal: it animates the NSWindow's `frame.origin` and
-        // `alphaValue` together, so no in-page CSS animation is
-        // needed (CSS animations don't paint reliably while the host
-        // window is invisible).
-        Promise.resolve().then(function () { post('ready'); });
+        // `alphaValue` together. We ALSO toggle `data-entered="1"`
+        // right before the post so the content's CSS micro-spring
+        // (see `.card[data-entered="1"] .body, .cta, .actions`) starts
+        // its clock at the same wall-clock moment as the native
+        // window reveal — they advance in lockstep, the content
+        // settles a hair before the window finishes its 600ms fade,
+        // and the user sees a single unified arrival.
+        Promise.resolve().then(function () {
+            card.setAttribute('data-entered', '1');
+            post('ready');
+        });
     })();
 </script>
 </body>

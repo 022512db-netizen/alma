@@ -45,6 +45,15 @@ interface VisibleToast {
     dismissTimer: ReturnType<typeof setTimeout> | null;
     /** Set after the WKWebView posts 'ready' and we've called reveal. */
     ready: boolean;
+    /**
+     * Hover-pause bookkeeping. `timerArmedAt` is the wall-clock ms at which
+     * `dismissTimer` was last started (initial reveal OR a `resume` event);
+     * `timerRemainingMs` is the budget that timer was given. On `pause` we
+     * cancel the timer and store `timerRemainingMs - (now - timerArmedAt)`
+     * so `resume` can re-arm with the leftover.
+     */
+    timerArmedAt: number | null;
+    timerRemainingMs: number | null;
 }
 
 /**
@@ -100,6 +109,12 @@ interface NativeAddon {
     /** Run arbitrary JS in the toast's WKWebView. Used by the theme bridge to push CSS variable updates. */
     evaluate(id: string, code: string): void;
     setEventCallback(fn: ((id: string, type: string) => void) | null): void;
+    /** Translate window.frame.x by `dx` from the rest position (live drag tracking). */
+    swipeUpdate(id: string, dx: number): void;
+    /** Spring window back to its rest origin after a non-committing swipe. */
+    swipeCancel(id: string): void;
+    /** Update the toast's `data-queue-count` so its Clear All hover button can render conditionally. */
+    setQueueCount(id: string, count: number): void;
     toastTemplatePath: string;
     /** Base64 data URL for the bundled Alma icon, embedded into toasts that don't supply their own. */
     defaultIconDataUrl: string;
@@ -239,9 +254,29 @@ export class NativeNotificationsMac {
                 index: this.visible.length,
                 dismissTimer: null,
                 ready: false,
+                timerArmedAt: null,
+                timerRemainingMs: null,
             };
             this.visible.push(toast);
             this.present(toast);
+        }
+        this.broadcastQueueCount();
+    }
+
+    /**
+     * Push the current pending-queue length into every visible toast so
+     * its Clear All hover pill can render conditionally. Must be called
+     * any time `pending.length` could have changed.
+     */
+    private broadcastQueueCount(): void {
+        const native = loadNative();
+        const count = this.pending.length;
+        for (const v of this.visible) {
+            try {
+                native.setQueueCount(v.notification.id, count);
+            } catch (err) {
+                console.error('[notifications:native] setQueueCount failed', err);
+            }
         }
     }
 
@@ -268,12 +303,31 @@ export class NativeNotificationsMac {
     }
 
     private renderHtml(n: ResolvedNotification): string {
-        const payload: Record<string, string> = {
+        const payload: Record<string, unknown> = {
             title: n.title,
             message: n.message,
         };
         if (n.cta) payload.cta = n.cta;
         if (n.iconDataUrl) payload.icon = n.iconDataUrl;
+        // Pass through the resolved auto-dismiss budget so the in-page
+        // progress bar and the TS dismiss timer animate over the same
+        // duration. `null` (= sticky toast) is encoded as 0 — the JS side
+        // hides the bar when it sees a non-positive duration.
+        const dismissMs = resolveAutoDismissMs(n.autoDismissMs);
+        payload.autoDismissMs = dismissMs ?? 0;
+        // Action buttons: { id, label, variant? }. The HTML renderer only
+        // draws this row when actions[] is non-empty; otherwise the
+        // single-string `cta` slot stays. The action id is encoded in
+        // the event-channel `type` string as `action:<id>` because the
+        // bridge only carries 2 strings (toastId, type) — see
+        // `handleNativeEvent`.
+        if (n.actions && n.actions.length > 0) {
+            payload.actions = n.actions.map(a => ({
+                id: a.id,
+                label: a.label,
+                variant: a.variant === 'destructive' ? 'destructive' : 'default',
+            }));
+        }
         const encoded = JSON.stringify(payload);
         const cssVarsBlock = buildCssVarsBlock(this.themeCssVars);
         return this.template
@@ -308,24 +362,85 @@ export class NativeNotificationsMac {
     }
 
     private handleNativeEvent(id: string, type: string): void {
+        // Compound events with a payload encode the payload after a
+        // colon: `action:<id>` for action button click, `swipe:<dx>`
+        // for live drag updates. Keeps us from having to widen the
+        // addon's N-API callback shape (which is just two strings).
+        if (type.startsWith('action:')) {
+            this.handleAction(id, type.slice('action:'.length));
+            return;
+        }
+        if (type.startsWith('swipe:')) {
+            const dx = parseFloat(type.slice('swipe:'.length));
+            if (Number.isFinite(dx)) loadNative().swipeUpdate(id, dx);
+            return;
+        }
         switch (type) {
             case 'ready':
                 this.handleReady(id);
+                break;
+            case 'presented':
+                // Entrance animation completed — gives callers a hook
+                // for analytics or "actually visible" UX (vs. just
+                // "queued"). No-op for now; the event flows to any
+                // future onPresented callback if added.
                 break;
             case 'click':
                 this.handleClick(id);
                 break;
             case 'close':
-                // Phase 1: native side never emits 'close' on its own, so
-                // this is a no-op. Phase 3 hover-pause/resume will use it.
                 break;
             case 'pause':
+                this.handlePause(id);
+                break;
             case 'resume':
-                // Phase 3 — hover pause/resume of the auto-dismiss timer.
+                this.handleResume(id);
+                break;
+            case 'dismiss':
+                // Hover ✕ button click — same lifecycle as auto-dismiss
+                // (fires onDismiss, NOT onClick).
+                this.handleAutoDismiss(id);
+                break;
+            case 'swipe-cancel':
+                // Drag released without crossing the threshold — animate
+                // the window back to its rest origin.
+                loadNative().swipeCancel(id);
+                // Resume the auto-dismiss timer, since the drag had
+                // paused it.
+                this.handleResume(id);
+                break;
+            case 'swipe-dismiss':
+                // Drag released past threshold — same lifecycle as a
+                // hover ✕ click.
+                this.handleAutoDismiss(id);
+                break;
+            case 'clear-all':
+                // Clear All hover button: dismiss every visible AND
+                // pending notification.
+                this.clearAll();
                 break;
             default:
                 console.warn('[notifications:native] unknown event', { id, type });
         }
+    }
+
+    /**
+     * Action button click: fire onAction(id), then close the toast (same
+     * lifecycle as a body click — the user has resolved this notification).
+     * onDismiss does NOT fire on action clicks, matching the BrowserWindow
+     * path semantics.
+     */
+    private handleAction(toastId: string, actionId: string): void {
+        const toast = this.findVisible(toastId);
+        if (!toast) return;
+        try {
+            toast.notification.onAction?.(actionId);
+        } catch (err) {
+            console.error('[notifications:native] onAction handler threw', err);
+        }
+        // `fromClick=true` → onDismiss is suppressed, matching the
+        // "click consumes dismiss" rule we apply to body clicks.
+        this.finishToast(toastId, /* fromClick */ true);
     }
 
     private handleReady(id: string): void {
@@ -336,8 +451,48 @@ export class NativeNotificationsMac {
         toast.ready = true;
         const dismissMs = resolveAutoDismissMs(toast.notification.autoDismissMs);
         if (dismissMs !== null) {
-            toast.dismissTimer = setTimeout(() => this.handleAutoDismiss(id), dismissMs);
+            this.armDismissTimer(toast, dismissMs);
         }
+    }
+
+    /**
+     * Hover entered the card: freeze the dismiss timer at its current
+     * remaining budget. The CSS progress bar pauses itself locally via
+     * `animation-play-state: paused` so the user gets immediate visual
+     * feedback even before this round-trip lands.
+     */
+    private handlePause(id: string): void {
+        const toast = this.findVisible(id);
+        if (!toast) return;
+        if (toast.dismissTimer === null || toast.timerArmedAt === null || toast.timerRemainingMs === null) {
+            return;
+        }
+        const elapsed = Date.now() - toast.timerArmedAt;
+        const remaining = Math.max(0, toast.timerRemainingMs - elapsed);
+        clearTimeout(toast.dismissTimer);
+        toast.dismissTimer = null;
+        toast.timerArmedAt = null;
+        toast.timerRemainingMs = remaining;
+    }
+
+    /** Hover left the card: re-arm dismiss with whatever budget is left. */
+    private handleResume(id: string): void {
+        const toast = this.findVisible(id);
+        if (!toast) return;
+        if (toast.timerRemainingMs === null) return;
+        // Already running, or already fired and we're mid-cleanup.
+        if (toast.dismissTimer !== null) return;
+        if (toast.timerRemainingMs <= 0) {
+            this.handleAutoDismiss(id);
+            return;
+        }
+        this.armDismissTimer(toast, toast.timerRemainingMs);
+    }
+
+    private armDismissTimer(toast: VisibleToast, ms: number): void {
+        toast.timerArmedAt = Date.now();
+        toast.timerRemainingMs = ms;
+        toast.dismissTimer = setTimeout(() => this.handleAutoDismiss(toast.notification.id), ms);
     }
 
     private handleClick(id: string): void {
@@ -418,6 +573,8 @@ export class NativeNotificationsMac {
             clearTimeout(toast.dismissTimer);
             toast.dismissTimer = null;
         }
+        toast.timerArmedAt = null;
+        toast.timerRemainingMs = null;
     }
 
     private findVisible(id: string): VisibleToast | null {
@@ -491,3 +648,4 @@ export function isNativeNotificationsAvailable(): boolean {
         return false;
     }
 }
+// hover-fix-trigger

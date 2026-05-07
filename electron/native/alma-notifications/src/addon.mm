@@ -67,28 +67,150 @@ static void DispatchEventToJS(const std::string &id, const std::string &type) {
 @end
 
 // ── The window class that does NOT play AppKit's key/main game ──────
-@interface AlmaToastWindow : NSWindow
-@property (strong) WKWebView *webView;
+// Inherits from NSPanel (not NSWindow) specifically so we can use
+// `NSWindowStyleMaskNonactivatingPanel` — without it, clicking the
+// toast (e.g. the ✕ button) brings Alma to the foreground because
+// AppKit's default click-on-window behavior is to activate the
+// owning app. NSPanel's nonactivating style suppresses that.
+@class AlmaToastWebView;
+@interface AlmaToastWindow : NSPanel {
+    NSTimer *_cursorPollTimer;
+    BOOL    _cursorInsideCard;
+}
+@property (strong) AlmaToastWebView *webView;
 @property (strong) NSVisualEffectView *frostView;
 @property (strong) AlmaToastMessageHandler *handler;
 @property (copy) NSString *toastId;
-@end
-
-@implementation AlmaToastWindow
-- (BOOL)canBecomeKeyWindow   { return NO; }
-- (BOOL)canBecomeMainWindow  { return NO; }
+/** The window's rest origin.x — i.e. where it sits when not being dragged.
+    Used by swipe-to-dismiss to translate from the rest position rather
+    than accumulating per-frame drift. Updated by NativeShow / SetBounds
+    (rest-position changes) and read by NativeSwipeUpdate / Cancel. */
+@property (assign) CGFloat restOriginX;
 @end
 
 // Card geometry inside the window (must match CARD_OFFSET_* + width in
 // notifications-native-mac.ts AND `.card` `top` / `left` / `width` in
-// toast.html). The card height is approximate — the frost view is sized
-// once at create; CSS auto-sizes the .card content above it. Mismatches
-// just leave the frost extending slightly past the card or vice versa.
+// toast.html). Hoisted above AlmaToastWindow's implementation so its
+// click-through poll can compute the visible card's screen rect.
 static const CGFloat kCardOffsetLeft = 28.0;
-static const CGFloat kCardOffsetTopFromTop = 36.0; // distance from window TOP to card top
-static const CGFloat kCardWidth  = 360.0;
+static const CGFloat kCardOffsetTopFromTop = 36.0;
+static const CGFloat kCardWidth = 360.0;
 static const CGFloat kCardHeight = 110.0;
 static const CGFloat kCardCornerRadius = 18.0;
+
+@implementation AlmaToastWindow
+- (BOOL)canBecomeKeyWindow   { return NO; }
+- (BOOL)canBecomeMainWindow  { return NO; }
+
+// ── Click-through + hover detection at the window level ────────────
+// The window's frame is LARGER than the visible card (extra width
+// for the slide-out runway, extra height for shadow). Without
+// click-through, those transparent regions still capture clicks —
+// so users couldn't click on background apps near the toast. Fix:
+// keep `ignoresMouseEvents=YES` whenever the cursor is outside the
+// visible card rect, flip to NO only while it's inside. A 30 Hz
+// poll drives the transition and ALSO doubles as the source of
+// truth for hover state (CSS `:hover` and JS `mouseenter` are both
+// gated by WebKit on non-key windows).
+
+- (NSRect)cardScreenRect {
+    NSRect win = self.frame;
+    return NSMakeRect(
+        win.origin.x + kCardOffsetLeft,
+        // AppKit y grows up; the card's bottom edge is
+        // (window top - top inset - card height).
+        win.origin.y + win.size.height - kCardOffsetTopFromTop - kCardHeight,
+        kCardWidth,
+        kCardHeight);
+}
+
+- (void)startCursorPoll {
+    if (_cursorPollTimer) return;
+    // Run on common modes so the timer keeps firing during AppKit
+    // animations (NSAnimationContext puts the run loop into
+    // NSEventTrackingRunLoopMode briefly).
+    NSTimer *t = [NSTimer timerWithTimeInterval:1.0 / 30.0
+                                         target:self
+                                       selector:@selector(updateCursorTracking)
+                                       userInfo:nil
+                                        repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:t forMode:NSRunLoopCommonModes];
+    _cursorPollTimer = t;
+}
+
+- (void)stopCursorPoll {
+    [_cursorPollTimer invalidate];
+    _cursorPollTimer = nil;
+}
+
+- (void)updateCursorTracking {
+    NSPoint screenPt = [NSEvent mouseLocation];
+    BOOL inside = NSPointInRect(screenPt, [self cardScreenRect]);
+    if (inside == _cursorInsideCard) return;
+    _cursorInsideCard = inside;
+    // Order matters: flip ignoresMouseEvents BEFORE evaluating JS so
+    // any imminent click (within the next ~30ms) lands on the right
+    // side of the gate.
+    self.ignoresMouseEvents = !inside;
+    // Use parent type WKWebView here so the compiler doesn't trip on
+    // AlmaToastWebView's forward declaration; all the methods we call
+    // are inherited from WKWebView / NSView.
+    WKWebView *web = (WKWebView *)self.webView;
+    if (!web) return;
+    NSPoint winPt = [self convertPointFromScreen:screenPt];
+    NSPoint viewPt = [web convertPoint:winPt fromView:nil];
+    CGFloat clientY = web.bounds.size.height - viewPt.y;
+    NSString *kind = inside ? @"enter" : @"leave";
+    NSString *js = [NSString stringWithFormat:
+        @"(function(){var fn=window.__almaHover; if(typeof fn==='function') fn('%@',%f,%f);})();",
+        kind, (double)viewPt.x, (double)clientY];
+    [web evaluateJavaScript:js completionHandler:nil];
+}
+
+- (void)dealloc {
+    [self stopCursorPoll];
+}
+@end
+
+// ── WKWebView subclass ───────────────────────────────────────────────
+// Why a subclass at all? In a non-key window, WebKit's hover machinery
+// short-circuits — CSS `:hover` and JS `mouseenter`/`mousemove` never
+// fire. The window-level cursor-poll timer (see AlmaToastWindow
+// startCursorPoll) is the source of truth for hover state; this view
+// only needs to (a) accept first-click events and (b) dispatch
+// per-move JS hover updates while the window's `ignoresMouseEvents`
+// is NO so button hot-state stays responsive.
+@interface AlmaToastWebView : WKWebView
+@end
+
+@implementation AlmaToastWebView
+
+// `acceptsFirstMouse` lets the very first click on a non-key window
+// register as a click instead of just activating the window. Without
+// it, the user has to click twice — once to "wake" the toast, once
+// to actually trigger the action.
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+
+- (void)mouseMoved:(NSEvent *)event {
+    [super mouseMoved:event];
+    // mouseMoved only fires while the host window's
+    // `ignoresMouseEvents` is NO (window-level poll keeps that flipped
+    // ON exactly when cursor is inside the visible card). We use it
+    // for high-frequency hot-state dispatch on the ✕ and action
+    // buttons; entry/leave detection lives at the window level.
+    NSPoint viewPt = [self convertPoint:event.locationInWindow fromView:nil];
+    CGFloat clientY = self.bounds.size.height - viewPt.y;
+    NSString *js = [NSString stringWithFormat:
+        @"(function(){var fn=window.__almaHover; if(typeof fn==='function') fn('move',%f,%f);})();",
+        (double)viewPt.x,
+        (double)clientY];
+    [self evaluateJavaScript:js completionHandler:nil];
+}
+
+@end
+
+// (Card geometry constants are defined above, before AlmaToastWindow's
+// @implementation, so its click-through poll can use them.)
 
 // ── Toast registry (id → window). Touched only on the main queue. ────
 static NSMutableDictionary<NSString *, AlmaToastWindow *> *_toastWindows = nil;
@@ -99,6 +221,7 @@ static void EnsureRegistry(void) {
 
 static void TeardownWindow(AlmaToastWindow *win) {
     if (!win) return;
+    [win stopCursorPoll];
     WKWebView *web = win.webView;
     if (web) {
         WKUserContentController *uc = web.configuration.userContentController;
@@ -140,15 +263,32 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         NSRect frame = NSMakeRect(x, y, width, height);
         AlmaToastWindow *win = [[AlmaToastWindow alloc]
             initWithContentRect:frame
-            styleMask:NSWindowStyleMaskBorderless
+            styleMask:(NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel)
             backing:NSBackingStoreBuffered
             defer:NO];
+        // Belt-and-suspenders: NSPanel's nonactivating semantics
+        // depend on this style mask AND `worksWhenModal` being honored,
+        // and on `becomesKeyOnlyIfNeeded` so that hover-related event
+        // routing doesn't try to make the panel key. We never let it
+        // become key (canBecomeKeyWindow=NO above) but the YES here
+        // tells AppKit not to even attempt the activation handshake
+        // on click.
+        win.becomesKeyOnlyIfNeeded = YES;
+        win.worksWhenModal         = YES;
         win.toastId             = toastId;
+        win.restOriginX         = x;
         win.opaque              = NO;
         win.backgroundColor     = [NSColor clearColor];
         win.hasShadow           = NO;
         win.level               = NSStatusWindowLevel;
-        win.ignoresMouseEvents  = NO;
+        // Start ignoring mouse events — the visible card is much
+        // smaller than the window's frame (the rest is shadow buffer
+        // + slide-out runway). The window-level cursor poll
+        // (startCursorPoll) flips this back to NO when the cursor
+        // enters the card's screen rect, and back to YES on leave.
+        // This makes clicks in the transparent regions pass through
+        // to background apps.
+        win.ignoresMouseEvents  = YES;
         // The four flags that match Yansu — Transient + IgnoresCycle are
         // the ones Electron does not expose, and the reason this whole
         // native module exists. They tell AppKit to keep this window out
@@ -160,6 +300,16 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         win.releasedWhenClosed  = NO;
         win.alphaValue          = 0.0;
         win.movable             = NO;
+        // The cursor-polling timer (startCursorPoll) is the source of
+        // truth for hover state — but while ignoresMouseEvents=NO
+        // (cursor inside card), AppKit ALSO delivers mouseMoved
+        // events to the WKWebView. AlmaToastWebView's mouseMoved:
+        // override uses those for high-frequency hot-state dispatch
+        // on the action / dismiss / clear-all buttons, which is
+        // smoother than only the 30Hz poll. Without this flag,
+        // mouseMoved is suppressed for non-key windows and we'd be
+        // stuck with poll-only hot-state.
+        win.acceptsMouseMovedEvents = YES;
 
         WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
         WKUserContentController *uc    = [[WKUserContentController alloc] init];
@@ -204,12 +354,26 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         frost.wantsLayer    = YES;
         frost.layer.cornerRadius = kCardCornerRadius;
         frost.layer.masksToBounds = YES;
+        // Bump backdrop saturation so the frost picks up more colour
+        // from whatever's behind the toast — matches the original
+        // CSS path's `backdrop-saturate-[1.6]` look. NSVisualEffectView
+        // doesn't expose saturation directly, but its layer accepts
+        // a CIFilter chain. CIColorControls saturation=1.5 (slightly
+        // less than 1.6 since Popover material is already lightly
+        // saturated by AppKit). The filter is applied in the
+        // compositing tree, not as a paint pass, so it stays cheap.
+        CIFilter *saturate = [CIFilter filterWithName:@"CIColorControls"];
+        [saturate setDefaults];
+        [saturate setValue:@(1.5) forKey:@"inputSaturation"];
+        if (saturate) {
+            frost.layer.backgroundFilters = @[saturate];
+        }
         // Don't autoresize — card stays at fixed offset from window top.
         frost.autoresizingMask = NSViewMinYMargin;
         [win.contentView addSubview:frost];
         win.frostView = frost;
 
-        WKWebView *web = [[WKWebView alloc]
+        AlmaToastWebView *web = [[AlmaToastWebView alloc]
             initWithFrame:winBounds
             configuration:config];
         web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -229,7 +393,13 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         // Add WKWebView ABOVE the frost so its content (text, icon, css
         // shadow ring) renders on top of the vibrancy.
         [win.contentView addSubview:web];
+
         [_toastWindows setObject:win forKey:toastId];
+
+        // Begin polling cursor position for click-through + hover. The
+        // window starts ignoring mouse events; the poll flips it on
+        // when the cursor enters the visible card rect.
+        [win startCursorPoll];
 
         [web loadHTMLString:html baseURL:nil];
     });
@@ -255,13 +425,21 @@ static void NativeReveal(NSString *toastId) {
                                   rest.size.height);
         [win setFrame:start display:NO];
         [win orderFrontRegardless];
+        NSString *presentedId = [toastId copy];
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
             ctx.duration = 0.6;
             ctx.timingFunction =
                 [CAMediaTimingFunction functionWithControlPoints:0.16f :1.0f :0.3f :1.0f];
             [win.animator setFrame:rest display:YES];
             win.animator.alphaValue = 1.0;
-        } completionHandler:nil];
+        } completionHandler:^{
+            // Fire the `presented` event AFTER the entrance settles —
+            // mirrors the BrowserWindow path's "presented at 95%"
+            // signal. Used by callers that want to gate analytics or
+            // sound on actual visibility, not just queueing.
+            std::string idStr([presentedId UTF8String]);
+            DispatchEventToJS(idStr, "presented");
+        }];
     });
 }
 
@@ -269,6 +447,7 @@ static void NativeSetBounds(NSString *toastId, CGFloat x, CGFloat y, CGFloat wid
     dispatch_async(dispatch_get_main_queue(), ^{
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
+        win.restOriginX = x;
         NSRect target = NSMakeRect(x, y, width, height);
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
             ctx.duration = 0.20;
@@ -277,10 +456,68 @@ static void NativeSetBounds(NSString *toastId, CGFloat x, CGFloat y, CGFloat wid
     });
 }
 
+// ── Swipe-to-dismiss native helpers ──────────────────────────────────
+// JS captures mousedown/move/up on `.card` (see toast.html) and
+// streams the cumulative `dx` here. We translate the WHOLE window
+// (frame.origin.x = restX + dx) so the frost + content move together.
+// JS decides on release whether to commit (calls beginDismiss with
+// the accumulated dx as starting offset, native then continues the
+// slide further) or cancel (springs back to rest).
+
+static void NativeSwipeUpdate(NSString *toastId, CGFloat dx) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        AlmaToastWindow *win = _toastWindows[toastId];
+        if (!win) return;
+        NSRect cur = win.frame;
+        // No animation — must track the drag finger 1:1.
+        [win setFrame:NSMakeRect(win.restOriginX + dx, cur.origin.y, cur.size.width, cur.size.height) display:YES];
+    });
+}
+
+static void NativeSwipeCancel(NSString *toastId) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        AlmaToastWindow *win = _toastWindows[toastId];
+        if (!win) return;
+        NSRect cur = win.frame;
+        NSRect rest = NSMakeRect(win.restOriginX, cur.origin.y, cur.size.width, cur.size.height);
+        // Spring-back: subtle overshoot at the end so it feels alive.
+        // Control points 0.34, 1.56, 0.64, 1.0 = a mild bouncy curve.
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.30;
+            ctx.timingFunction =
+                [CAMediaTimingFunction functionWithControlPoints:0.34f :1.56f :0.64f :1.0f];
+            [win.animator setFrame:rest display:YES];
+        } completionHandler:nil];
+    });
+}
+
+// ── Per-toast queue-count broadcast (drives the Clear All hover pill) ─
+// The TS layer calls this with `count` = number of pending notifications
+// behind THIS visible toast, so that toast's HTML can decide whether
+// the Clear All button should show (count > 0). The button stays
+// hidden until the cursor is over the card (data-hover="1").
+static void NativeSetQueueCount(NSString *toastId, NSInteger count) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        AlmaToastWindow *win = _toastWindows[toastId];
+        if (!win || !win.webView) return;
+        NSString *js = [NSString stringWithFormat:
+            @"(function(){var c=document.getElementById('card');"
+             "if(c){c.setAttribute('data-queue-count', '%ld');}})();",
+            (long)count];
+        [win.webView evaluateJavaScript:js completionHandler:nil];
+    });
+}
+
 static void NativeBeginDismiss(NSString *toastId) {
     dispatch_async(dispatch_get_main_queue(), ^{
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
+        // Freeze hover state during the exit animation: stop the
+        // cursor poll so it can't flip ignoresMouseEvents back ON
+        // mid-slide (which would let the user click a sliding-away
+        // toast and trigger nested events).
+        [win stopCursorPoll];
+        win.ignoresMouseEvents = YES;
         // Slide-right + fade-out exit. Same reasoning as the entrance
         // — animate the WHOLE window so the frost and the WKWebView
         // content move together. Previously the CSS animated
@@ -423,6 +660,44 @@ static Napi::Value JsBeginDismiss(const Napi::CallbackInfo &info) {
     return env.Undefined();
 }
 
+static Napi::Value JsSwipeUpdate(const Napi::CallbackInfo &info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsString() || !info[1].IsNumber()) {
+        Napi::TypeError::New(env, "swipeUpdate(id, dx) requires (string, number)").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::string id = info[0].As<Napi::String>().Utf8Value();
+    double dx = info[1].As<Napi::Number>().DoubleValue();
+    NSString *nsId = [NSString stringWithUTF8String:id.c_str()];
+    NativeSwipeUpdate(nsId, (CGFloat)dx);
+    return env.Undefined();
+}
+
+static Napi::Value JsSwipeCancel(const Napi::CallbackInfo &info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString()) {
+        Napi::TypeError::New(env, "swipeCancel(id) requires a string id").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::string id = info[0].As<Napi::String>().Utf8Value();
+    NSString *nsId = [NSString stringWithUTF8String:id.c_str()];
+    NativeSwipeCancel(nsId);
+    return env.Undefined();
+}
+
+static Napi::Value JsSetQueueCount(const Napi::CallbackInfo &info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsString() || !info[1].IsNumber()) {
+        Napi::TypeError::New(env, "setQueueCount(id, count) requires (string, number)").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::string id = info[0].As<Napi::String>().Utf8Value();
+    int64_t count = info[1].As<Napi::Number>().Int64Value();
+    NSString *nsId = [NSString stringWithUTF8String:id.c_str()];
+    NativeSetQueueCount(nsId, (NSInteger)count);
+    return env.Undefined();
+}
+
 static Napi::Value JsSetAppearance(const Napi::CallbackInfo &info) {
     Napi::Env env = info.Env();
     if (info.Length() < 2 || !info[0].IsString() || !info[1].IsString()) {
@@ -503,6 +778,9 @@ static Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("evaluate",         Napi::Function::New(env, JsEvaluate));
     exports.Set("close",            Napi::Function::New(env, JsClose));
     exports.Set("setEventCallback", Napi::Function::New(env, JsSetEventCallback));
+    exports.Set("swipeUpdate",      Napi::Function::New(env, JsSwipeUpdate));
+    exports.Set("swipeCancel",      Napi::Function::New(env, JsSwipeCancel));
+    exports.Set("setQueueCount",    Napi::Function::New(env, JsSetQueueCount));
     return exports;
 }
 
