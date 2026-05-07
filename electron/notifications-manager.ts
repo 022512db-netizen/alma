@@ -107,7 +107,9 @@ class NotificationsManager {
         if (shouldUseNativePath() && isNativeNotificationsAvailable()) {
             try {
                 this.nativeImpl = new NativeNotificationsMac();
-                console.log(`[notifications] using native NSWindow path (dev default = on; explicit=${process.env.ALMA_NATIVE_NOTIFICATIONS ?? 'unset'})`);
+                console.log(
+                    `[notifications] using native NSPanel path (default; ALMA_NATIVE_NOTIFICATIONS=${process.env.ALMA_NATIVE_NOTIFICATIONS ?? 'unset'})`
+                );
             } catch (err) {
                 console.warn('[notifications] native init failed, falling back to BrowserWindow', err);
                 this.nativeImpl = null;
