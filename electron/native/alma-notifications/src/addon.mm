@@ -238,18 +238,27 @@ static void NativeReveal(NSString *toastId) {
     dispatch_async(dispatch_get_main_queue(), ^{
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
+        // Slide-down + fade-in entrance, animated entirely on the
+        // native side. We snap the window 18px above its target
+        // (AppKit y grows up; +18 = visually higher), then animate
+        // the frame back down to rest WHILE alphaValue 0 → 1 over
+        // 600ms with easeOutQuint. AppKit composites the
+        // NSVisualEffectView frost AND the WKWebView together as
+        // window-level layers, so they slide + fade in lockstep —
+        // no race with CSS clocks, no "frame appears before text"
+        // gap, no stiff jumps.
+        NSRect rest = win.frame;
+        NSRect start = NSMakeRect(rest.origin.x,
+                                  rest.origin.y + 18.0,
+                                  rest.size.width,
+                                  rest.size.height);
+        [win setFrame:start display:NO];
         [win orderFrontRegardless];
-        // Animate window alpha 0 → 1 over 600ms with easeOutQuint
-        // (control points 0.16, 1, 0.3, 1) — same duration and curve
-        // the CSS uses for `.content.entering`. The CSS class is
-        // added by the toast's inline JS right before it posts the
-        // `'ready'` event, so by the time we get here the CSS clock
-        // and this animation start within microseconds of each
-        // other.
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
             ctx.duration = 0.6;
             ctx.timingFunction =
                 [CAMediaTimingFunction functionWithControlPoints:0.16f :1.0f :0.3f :1.0f];
+            [win.animator setFrame:rest display:YES];
             win.animator.alphaValue = 1.0;
         } completionHandler:nil];
     });
@@ -271,15 +280,25 @@ static void NativeBeginDismiss(NSString *toastId) {
     dispatch_async(dispatch_get_main_queue(), ^{
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
-        // Trigger the CSS slide-right + fade in `toast.html`, AND fade
-        // the window alpha so the underlying NSVisualEffectView frost
-        // exits with the content. Without the native alpha fade, the
-        // text would slide off but the frosted glass would remain at
-        // full opacity until the window snap-closes — visually jarring.
-        [win.webView evaluateJavaScript:@"window.__toastFadeOut && window.__toastFadeOut();"
-                       completionHandler:nil];
+        // Slide-right + fade-out exit. Same reasoning as the entrance
+        // — animate the WHOLE window so the frost and the WKWebView
+        // content move together. Previously the CSS animated
+        // `translateX` on `.card` while the native side faded the
+        // window alpha; the alpha fade made the content's effective
+        // opacity (window_alpha × css_opacity) drop faster than the
+        // frost's, which the user perceived as "text disappears
+        // first, frost lingers". Animating the window itself avoids
+        // that compositing math entirely.
+        NSRect cur = win.frame;
+        NSRect target = NSMakeRect(cur.origin.x + 80.0,
+                                   cur.origin.y,
+                                   cur.size.width,
+                                   cur.size.height);
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = 0.2;
+            ctx.duration = 0.25;
+            ctx.timingFunction =
+                [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseIn];
+            [win.animator setFrame:target display:YES];
             win.animator.alphaValue = 0.0;
         } completionHandler:nil];
     });

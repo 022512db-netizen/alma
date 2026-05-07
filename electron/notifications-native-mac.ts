@@ -81,11 +81,12 @@ const PANEL_STACK_STEP = 100;
 const MAX_VISIBLE = 5;
 const DEFAULT_AUTO_DISMISS_MS = 5_000;
 /**
- * Match the CSS exit animation in `toast.html` — 200ms slide-right + fade.
- * The native side close happens after this so the JS animation finishes
- * before the window is destroyed.
+ * Native side animates window frame.origin.x slide + alphaValue → 0 over
+ * 250ms during dismiss; we wait this long before calling `close` so the
+ * animation completes (or the slot reaches alpha=0 invisible state)
+ * before the slot is reused or torn down.
  */
-const FADE_OUT_MS = 200;
+const FADE_OUT_MS = 250;
 
 interface NativeAddon {
     prewarm(): void;

@@ -129,13 +129,18 @@
        toast materialises smoothly into place as one cohesive
        element. The user described the desired feel as
        「优雅、丝滑、精致」 — elegant, silky, refined. */
-    /* `.content` rests at the `from` keyframe state — invisible,
-       offset down — until the inline JS at the bottom of this file
-       adds the `.entering` class right before posting `'ready'`.
-       The native side starts the window's alpha animation when it
-       receives `'ready'`, which is microseconds after the class is
-       added, so both CSS and native clocks start at effectively the
-       same instant: no "frame appears first, text follows" gap. */
+    /* No CSS entrance / exit animations. Both motions are driven by
+       the native side animating the NSWindow's `frame.origin` +
+       `alphaValue` together (see addon.mm `NativeReveal` /
+       `NativeBeginDismiss`). CSS animations inside a WKWebView whose
+       host window is at `alphaValue=0` don't paint reliably — WebKit
+       short-circuits compositing for invisible windows, so the CSS
+       clock would tick during the invisible-window phase and the
+       page would suddenly appear with the animation already past
+       midpoint. AppKit's `setFrame:display:animate:` operates on the
+       Cocoa-composited layers (NSVisualEffectView frost AND the
+       WKWebView together), moving the toast as one unit with no
+       race or split between frame and content. */
     .content {
         position: relative;
         height: 100%;
@@ -143,18 +148,6 @@
         flex-direction: column;
         padding: 16px;
         box-sizing: border-box;
-        transform-origin: top center;
-        opacity: 0;
-        transform: translateY(-18px) scale(0.96);
-    }
-    .content.entering {
-        animation: alma-content-enter 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-    @keyframes alma-content-enter {
-        to {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-        }
     }
 
     .body {
@@ -162,22 +155,6 @@
         align-items: flex-start;
         gap: 14px;
         flex: 0 0 auto;
-    }
-
-    /* Exit: card opacity fades, content slides right. */
-    .card.fading {
-        animation: alma-card-fade-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
-    }
-    .card.fading .content {
-        animation: alma-content-slide-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
-    }
-    @keyframes alma-card-fade-out {
-        from { opacity: 1; }
-        to   { opacity: 0; }
-    }
-    @keyframes alma-content-slide-out {
-        from { transform: translateX(0); }
-        to   { transform: translateX(440px); }
     }
 
     .icon {
@@ -328,12 +305,6 @@
 
         card.addEventListener('click', function () { post('click'); });
 
-        // Native side calls this during dismiss to play the slide-right
-        // exit instead of a hard pop-out.
-        window.__toastFadeOut = function () {
-            card.classList.add('fading');
-        };
-
         // ── Chime ──────────────────────────────────────────────────────
         // Inlined from src/components/notifications/chime.ts so each
         // toast plays the same "ting → ling" perfect-fifth bell as the
@@ -394,20 +365,13 @@
         // inside NotificationsRoot.tsx.
         setTimeout(playChime, 30);
 
-        // Trigger the CSS entrance animation from this JS — adding
-        // `.entering` to `.content` here, microseconds before posting
-        // `'ready'`, keeps the CSS clock in sync with the native
-        // window's alpha animation (which starts when the addon
-        // receives the `'ready'` event). If the class addition were
-        // deferred to the native side via `evaluateJavaScript`, it'd
-        // arrive a few ms after the JS already finished — opening a
-        // visible gap between the frost fading in and the text
-        // sliding in. Doing it inline removes that gap.
-        var contentEl = document.querySelector('.content');
-        if (contentEl) contentEl.classList.add('entering');
         // Microtask post — robust against `requestAnimationFrame` being
         // paused while the host window is still at alphaValue=0 / not
-        // ordered front. Native side reveals on this signal.
+        // ordered front. Native side runs the entrance animation on
+        // this signal: it animates the NSWindow's `frame.origin` and
+        // `alphaValue` together, so no in-page CSS animation is
+        // needed (CSS animations don't paint reliably while the host
+        // window is invisible).
         Promise.resolve().then(function () { post('ready'); });
     })();
 </script>
