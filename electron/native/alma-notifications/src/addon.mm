@@ -16,6 +16,7 @@
 //   beginDismiss(id)                         → fade alpha to 0 (don't close)
 //   close(id)                                → tear down + remove
 //   setAppearance(id, mode)                  → flip NSVisualEffectView appearance + html data-theme
+//   evaluate(id, code)                       → run arbitrary JS in the toast's WKWebView
 //   setEventCallback(fn)                     → fn(id, type) for ready/click/close/pause/resume
 
 #import <Cocoa/Cocoa.h>
@@ -308,6 +309,17 @@ static void NativeSetAppearance(NSString *toastId, NSString *mode) {
     });
 }
 
+// Inject arbitrary JS into a toast's WKWebView. Used by the TS theme
+// bridge to push CSS custom-property updates (e.g. when Alma switches
+// themes the toast's `--primary` etc. need to update live).
+static void NativeEvaluate(NSString *toastId, NSString *code) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        AlmaToastWindow *win = _toastWindows[toastId];
+        if (!win || !win.webView) return;
+        [win.webView evaluateJavaScript:code completionHandler:nil];
+    });
+}
+
 static void NativeClose(NSString *toastId) {
     dispatch_async(dispatch_get_main_queue(), ^{
         AlmaToastWindow *win = _toastWindows[toastId];
@@ -402,6 +414,20 @@ static Napi::Value JsSetAppearance(const Napi::CallbackInfo &info) {
     return env.Undefined();
 }
 
+static Napi::Value JsEvaluate(const Napi::CallbackInfo &info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsString() || !info[1].IsString()) {
+        Napi::TypeError::New(env, "evaluate(id, code) requires (string, string)").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+    std::string id   = info[0].As<Napi::String>().Utf8Value();
+    std::string code = info[1].As<Napi::String>().Utf8Value();
+    NSString *nsId   = [NSString stringWithUTF8String:id.c_str()];
+    NSString *nsCode = [NSString stringWithUTF8String:code.c_str()];
+    NativeEvaluate(nsId, nsCode);
+    return env.Undefined();
+}
+
 static Napi::Value JsClose(const Napi::CallbackInfo &info) {
     Napi::Env env = info.Env();
     if (info.Length() < 1 || !info[0].IsString()) {
@@ -451,6 +477,7 @@ static Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("setBounds",        Napi::Function::New(env, JsSetBounds));
     exports.Set("beginDismiss",     Napi::Function::New(env, JsBeginDismiss));
     exports.Set("setAppearance",    Napi::Function::New(env, JsSetAppearance));
+    exports.Set("evaluate",         Napi::Function::New(env, JsEvaluate));
     exports.Set("close",            Napi::Function::New(env, JsClose));
     exports.Set("setEventCallback", Napi::Function::New(env, JsSetEventCallback));
     return exports;

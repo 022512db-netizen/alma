@@ -19,9 +19,14 @@
        Light is the default at `:root`. The native side flips the toast to
        dark by setting `data-theme="dark"` on `<html>` (via
        `evaluateJavaScript`) AND swapping the NSVisualEffectView's
-       appearance to NSAppearanceNameDarkAqua. Tokens here only need to
-       drive the WKWebView content (text, ring, shadow) — the frosted bg
-       comes from the visual effect view. */
+       appearance to NSAppearanceNameDarkAqua. The NotificationsManager's
+       theme bridge ALSO pushes Alma's actual design tokens
+       (`--foreground`, `--muted-foreground`, `--primary`, …) so text
+       colors follow whatever theme the user picked — including custom
+       base16 palettes — not just light/dark mode.
+
+       The `--alma-fallback-*` chain below only kicks in for the very
+       first frame, before the theme bridge has run. */
     :root {
         color-scheme: light;
         --alma-card-ring: rgba(0, 0, 0, 0.05);
@@ -29,9 +34,9 @@
             0 12px 32px -4px rgba(0, 0, 0, 0.20),
             0 2px 6px rgba(0, 0, 0, 0.08),
             inset 0 1px 0 rgba(255, 255, 255, 0.45);
-        --alma-text:        rgba(20, 20, 20, 0.92);
-        --alma-text-muted:  rgba(20, 20, 20, 0.60);
-        --alma-text-cta:    #6366f1;
+        --alma-fallback-text:        rgba(20, 20, 20, 0.92);
+        --alma-fallback-text-muted:  rgba(20, 20, 20, 0.60);
+        --alma-fallback-text-cta:    #6366f1;
     }
     [data-theme="dark"]:root,
     :root[data-theme="dark"] {
@@ -41,9 +46,9 @@
             0 12px 32px -4px rgba(0, 0, 0, 0.55),
             0 2px 6px rgba(0, 0, 0, 0.30),
             inset 0 1px 0 rgba(255, 255, 255, 0.06);
-        --alma-text:        rgba(245, 245, 247, 0.95);
-        --alma-text-muted:  rgba(245, 245, 247, 0.65);
-        --alma-text-cta:    #818cf8;
+        --alma-fallback-text:        rgba(245, 245, 247, 0.95);
+        --alma-fallback-text-muted:  rgba(245, 245, 247, 0.65);
+        --alma-fallback-text-cta:    #818cf8;
     }
 
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -171,7 +176,7 @@
         font-size: 13px;
         font-weight: 600;
         line-height: 1.35;
-        color: var(--alma-text);
+        color: var(--foreground, var(--alma-fallback-text));
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -180,7 +185,7 @@
     .message {
         font-size: 12px;
         line-height: 1.55;
-        color: var(--alma-text-muted);
+        color: var(--muted-foreground, var(--alma-fallback-text-muted));
         white-space: pre-wrap;
         display: -webkit-box;
         -webkit-line-clamp: 2;
@@ -190,7 +195,7 @@
     .cta {
         font-size: 11px;
         font-weight: 500;
-        color: var(--alma-text-cta);
+        color: var(--primary, var(--alma-fallback-text-cta));
     }
 
     /* Important: hide the icon container when no icon is supplied. The

@@ -372,10 +372,12 @@ class NotificationsManager {
      */
     setTheme(snapshot: NotificationThemeSnapshot): void {
         this.themeSnapshot = snapshot;
-        // Forward to native path too — the NSVisualEffectView material
-        // and the toast HTML's `data-theme` attribute both follow this.
+        // Forward to native path too — NSVisualEffectView material follows
+        // `mode`, and `cssVars` (--foreground, --primary, …) are pushed
+        // into each toast's WKWebView so text colors honor Alma's active
+        // theme rather than a hard-coded indigo.
         if (this.nativeImpl) {
-            this.nativeImpl.setTheme({ mode: snapshot.mode });
+            this.nativeImpl.setTheme({ mode: snapshot.mode, cssVars: snapshot.cssVars });
         }
         if (this.panel && !this.panel.isDestroyed()) {
             this.panel.webContents.send('alma-notification:theme', snapshot);

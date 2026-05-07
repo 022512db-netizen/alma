@@ -95,6 +95,8 @@ interface NativeAddon {
     beginDismiss(id: string): void;
     close(id: string): void;
     setAppearance(id: string, mode: 'light' | 'dark'): void;
+    /** Run arbitrary JS in the toast's WKWebView. Used by the theme bridge to push CSS variable updates. */
+    evaluate(id: string, code: string): void;
     setEventCallback(fn: ((id: string, type: string) => void) | null): void;
     toastTemplatePath: string;
     /** Base64 data URL for the bundled Alma icon, embedded into toasts that don't supply their own. */
@@ -103,6 +105,13 @@ interface NativeAddon {
 
 export interface ToastThemeSnapshot {
     mode: 'light' | 'dark';
+    /**
+     * Resolved CSS custom properties from Alma's ThemeProvider — `--foreground`,
+     * `--primary`, `--muted-foreground`, etc. The toast template consumes
+     * these for text colors so toasts honor whatever theme (including
+     * custom base16 palettes) the user has active, not just light/dark.
+     */
+    cssVars?: Record<string, string>;
 }
 
 let nativeAddon: NativeAddon | null = null;
@@ -128,6 +137,8 @@ export class NativeNotificationsMac {
     private template: string;
     /** Latest theme pushed by Alma's ThemeProvider. Defaults to light until set. */
     private themeMode: 'light' | 'dark' = 'light';
+    /** Latest CSS variable snapshot from Alma's ThemeProvider (--foreground, --primary, etc). */
+    private themeCssVars: Record<string, string> = {};
 
     constructor() {
         const native = loadNative();
@@ -169,16 +180,21 @@ export class NativeNotificationsMac {
     }
 
     /**
-     * Apply Alma's effective theme (light/dark) to every visible toast and
-     * cache it so future toasts render in the right mode from the first
+     * Apply Alma's effective theme to every visible toast and cache it so
+     * future toasts render in the right mode + colors from the first
      * frame. Called via NotificationsManager from the renderer's
-     * ThemeProvider whenever effectiveTheme / base46 vars change.
+     * ThemeProvider whenever effectiveTheme / base16 vars change.
      */
     setTheme(snapshot: ToastThemeSnapshot): void {
         this.themeMode = snapshot.mode === 'dark' ? 'dark' : 'light';
+        this.themeCssVars = snapshot.cssVars ?? {};
         const native = loadNative();
+        const cssVarsScript = buildCssVarsScript(this.themeCssVars);
         for (const v of this.visible) {
             native.setAppearance(v.notification.id, this.themeMode);
+            if (cssVarsScript) {
+                native.evaluate(v.notification.id, cssVarsScript);
+            }
         }
     }
 
@@ -237,6 +253,12 @@ export class NativeNotificationsMac {
         // matches mode from the first frame. CSS data-theme is already
         // baked into the rendered HTML via the template substitution.
         native.setAppearance(toast.notification.id, this.themeMode);
+        // Push cached CSS variables (--foreground, --primary, etc.) so
+        // text colors honor Alma's active theme, not just light/dark.
+        const cssVarsScript = buildCssVarsScript(this.themeCssVars);
+        if (cssVarsScript) {
+            native.evaluate(toast.notification.id, cssVarsScript);
+        }
     }
 
     private renderHtml(n: ResolvedNotification): string {
@@ -391,6 +413,22 @@ export class NativeNotificationsMac {
     private findVisible(id: string): VisibleToast | null {
         return this.visible.find(v => v.notification.id === id) ?? null;
     }
+}
+
+/**
+ * Build a JS snippet that applies a map of CSS custom properties to the
+ * toast's document root. Returns an empty string when the map is empty,
+ * so callers can `if (script) native.evaluate(id, script)` without a
+ * pointless round-trip.
+ *
+ * The keys/values are JSON-encoded to safely escape any quotes in oklch()
+ * / rgb() values that Alma's tokens may contain.
+ */
+function buildCssVarsScript(cssVars: Record<string, string>): string {
+    const entries = Object.entries(cssVars).filter(([k, v]) => k && v);
+    if (entries.length === 0) return '';
+    const lines = entries.map(([k, v]) => `s.setProperty(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('');
+    return `(function(){var s=document.documentElement.style;${lines}})();`;
 }
 
 /**
