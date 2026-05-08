@@ -215,6 +215,14 @@ export class DatabaseService {
         (async () => {
             try {
                 await memoryService.initialize(sqlite);
+                // Start the sleep scheduler. The service no-ops when the
+                // user hasn't enabled sleep in settings, so this is cheap.
+                try {
+                    const { memorySleepService } = await import('./memory-sleep-service');
+                    memorySleepService.start();
+                } catch (err) {
+                    console.error('Failed to start memory sleep service:', err);
+                }
             } catch (memoryErr) {
                 console.error('Failed to initialize memory service (sqlite-vec). Memory features will be disabled:', memoryErr);
             }

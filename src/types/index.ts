@@ -167,6 +167,22 @@ export interface AppSettings {
         summarizationModel?: string; // Optional model override for summarization
         toolModel?: string; // Optional tool model override for memory operations (format: providerId:modelId)
         embeddingModel?: string; // Optional embedding model override (default: text-embedding-3-small)
+        // Sleep system: once-per-day dedup + archive of stale memories.
+        // Modeled after biological sleep — fires at dailyTime in the local
+        // timezone, missed nights run on the next app start.
+        sleep?: {
+            enabled: boolean; // master toggle for the sleep cycle
+            dailyTime: string; // HH:MM 24h, local time
+            temporaryTtlDays: number; // archive temp memories older than this
+            archiveRetentionDays: number; // drop archive entries older than this
+            similarityMergeThreshold: number; // Layer 2 cosine threshold (0-1)
+            llmMergeLow: number; // Layer 3 lower cosine bound (0-1)
+            llmEnabled: boolean; // run Layer 3 LLM merge
+            llmBatchSize: number; // max cluster size sent to LLM per call
+            // Cross userId namespaces when collapsing exact-content duplicates.
+            // Default true; turn off in shared multi-user setups.
+            dedupAcrossUserIds: boolean;
+        };
     };
 
     // Skill extraction settings

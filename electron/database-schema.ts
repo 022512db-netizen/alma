@@ -696,6 +696,57 @@ export interface MemoryWithScore extends Memory {
     score: number; // Similarity score from vector search
 }
 
+// Archive table for soft-deleted memories produced by the sleep system.
+// Lets users restore consolidations that ate too much.
+export const memoryArchive = sqliteTable('memory_archive', {
+    id: text('id').primaryKey(), // archive entry id (new)
+    originalId: text('original_id').notNull(), // the memory id at delete time
+    content: text('content').notNull(),
+    metadata: text('metadata', { mode: 'json' }).$type<MemoryMetadata>().notNull(),
+    threadId: text('thread_id'),
+    messageId: text('message_id'),
+    userId: text('user_id'),
+    originalCreatedAt: text('original_created_at').notNull(),
+    originalUpdatedAt: text('original_updated_at').notNull(),
+    archivedAt: text('archived_at').notNull(),
+    // Why it was removed: exact_dup | expired | orphan | similarity_merge | llm_merge | manual
+    archivedReason: text('archived_reason').notNull(),
+    // Sleep run id (for grouping / undo of an entire run), or 'manual'
+    archivedBy: text('archived_by').notNull(),
+    // If this memory got folded into another memory, point at the survivor.
+    mergedInto: text('merged_into'),
+});
+
+export type MemoryArchiveEntry = InferSelectModel<typeof memoryArchive>;
+export type NewMemoryArchiveEntry = InferInsertModel<typeof memoryArchive>;
+
+// One row per sleep cycle. Powers the "last run" UI and rate limiting.
+export const memorySleepRuns = sqliteTable('memory_sleep_runs', {
+    id: text('id').primaryKey(), // run id, UUID-ish
+    startedAt: text('started_at').notNull(),
+    endedAt: text('ended_at'),
+    status: text('status', { enum: ['running', 'completed', 'failed', 'cancelled'] }).notNull(),
+    trigger: text('trigger', { enum: ['manual', 'idle', 'count', 'scheduled'] }).notNull(),
+    // Per-layer counts so we can show "deduped X exact, Y near-dup, Z LLM-merged"
+    examined: integer('examined').notNull().default(0),
+    archivedExact: integer('archived_exact').notNull().default(0),
+    archivedExpired: integer('archived_expired').notNull().default(0),
+    archivedOrphan: integer('archived_orphan').notNull().default(0),
+    archivedSimilarity: integer('archived_similarity').notNull().default(0),
+    archivedLlm: integer('archived_llm').notNull().default(0),
+    // LLM cost observability (Layer 3). Summed across all batches in a cycle.
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    // Free-form error string if status='failed'
+    error: text('error'),
+});
+
+export type MemorySleepRun = InferSelectModel<typeof memorySleepRuns>;
+export type NewMemorySleepRun = InferInsertModel<typeof memorySleepRuns>;
+
+// Reasons recorded in memory_archive.archived_reason
+export type MemoryArchiveReason = 'exact_dup' | 'expired' | 'orphan' | 'similarity_merge' | 'llm_merge' | 'manual';
+
 // Model capabilities cache table - stores capabilities fetched from models.dev API
 export const modelCapabilitiesCache = sqliteTable('model_capabilities_cache', {
     id: text('id').primaryKey(), // model ID or provider:modelId

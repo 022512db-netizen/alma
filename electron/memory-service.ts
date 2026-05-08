@@ -2,9 +2,21 @@
 import Database from 'better-sqlite3';
 import { generateText, type LanguageModel } from 'ai';
 import { createRequire } from 'module';
-import { memories, type Memory, type NewMemory, type MemoryMetadata, type MemoryWithScore } from './database-schema';
+import {
+    memories,
+    type Memory,
+    type NewMemory,
+    type MemoryMetadata,
+    type MemoryWithScore,
+    memoryArchive,
+    type MemoryArchiveEntry,
+    type MemoryArchiveReason,
+    memorySleepRuns,
+    type MemorySleepRun,
+} from './database-schema';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { eq, desc, sql } from 'drizzle-orm';
+import { and, eq, desc, sql } from 'drizzle-orm';
+import { normalizeMemoryContent } from './memory-sleep-helpers';
 import { networkFetch } from './network';
 import { app } from 'electron';
 import path from 'node:path';
@@ -227,17 +239,74 @@ export class MemoryService {
             )
         `;
 
+        // Archive of soft-deleted memories (sleep system); kept for restore.
+        const createArchiveTable = `
+            CREATE TABLE IF NOT EXISTS memory_archive (
+                id TEXT PRIMARY KEY,
+                original_id TEXT NOT NULL,
+                content TEXT NOT NULL,
+                metadata TEXT NOT NULL,
+                thread_id TEXT,
+                message_id TEXT,
+                user_id TEXT,
+                original_created_at TEXT NOT NULL,
+                original_updated_at TEXT NOT NULL,
+                archived_at TEXT NOT NULL,
+                archived_reason TEXT NOT NULL,
+                archived_by TEXT NOT NULL,
+                merged_into TEXT
+            )
+        `;
+
+        // History of sleep cycles for status display + rate limiting.
+        const createSleepRunsTable = `
+            CREATE TABLE IF NOT EXISTS memory_sleep_runs (
+                id TEXT PRIMARY KEY,
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                status TEXT NOT NULL,
+                trigger TEXT NOT NULL,
+                examined INTEGER NOT NULL DEFAULT 0,
+                archived_exact INTEGER NOT NULL DEFAULT 0,
+                archived_expired INTEGER NOT NULL DEFAULT 0,
+                archived_orphan INTEGER NOT NULL DEFAULT 0,
+                archived_similarity INTEGER NOT NULL DEFAULT 0,
+                archived_llm INTEGER NOT NULL DEFAULT 0,
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                error TEXT
+            )
+        `;
+
         // Create indexes
         const createIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_memories_thread_id ON memories(thread_id)',
             'CREATE INDEX IF NOT EXISTS idx_memories_created_at ON memories(created_at)',
             'CREATE INDEX IF NOT EXISTS idx_memories_updated_at ON memories(updated_at)',
+            'CREATE INDEX IF NOT EXISTS idx_memory_archive_archived_at ON memory_archive(archived_at DESC)',
+            'CREATE INDEX IF NOT EXISTS idx_memory_archive_archived_by ON memory_archive(archived_by)',
+            'CREATE INDEX IF NOT EXISTS idx_memory_archive_user_id ON memory_archive(user_id)',
+            'CREATE INDEX IF NOT EXISTS idx_memory_sleep_runs_started_at ON memory_sleep_runs(started_at DESC)',
         ];
 
         this.sqlite.exec(createMemoriesTable);
         this.sqlite.exec(createVectorTable);
         this.sqlite.exec(createMetadataTable);
+        this.sqlite.exec(createArchiveTable);
+        this.sqlite.exec(createSleepRunsTable);
         createIndexes.forEach(index => this.sqlite!.exec(index));
+
+        // Migration: add token columns to existing memory_sleep_runs tables.
+        try {
+            const sleepCols = this.sqlite.prepare('PRAGMA table_info(memory_sleep_runs)').all() as Array<{ name: string }>;
+            if (sleepCols.length > 0 && !sleepCols.some(c => c.name === 'input_tokens')) {
+                this.sqlite.exec('ALTER TABLE memory_sleep_runs ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0');
+                this.sqlite.exec('ALTER TABLE memory_sleep_runs ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0');
+                console.log('[MemoryService] Migrated: added token columns to memory_sleep_runs');
+            }
+        } catch (e) {
+            console.error('[MemoryService] memory_sleep_runs migration failed:', e);
+        }
 
         // Migration: add user_id column if missing
         try {
@@ -920,7 +989,297 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
     private generateId(): string {
         return Date.now().toString(36) + Math.random().toString(36).substr(2);
     }
+
+    // ───────────────────────────────────────────────────────────────────
+    // Sleep system: archive + query helpers
+    // ───────────────────────────────────────────────────────────────────
+
+    // Soft-delete a memory: copy into memory_archive, then remove from
+    // memories + vector table. mergedInto points at the survivor in a
+    // similarity/LLM merge so the user can see what swallowed it.
+    archiveMemory(id: string, reason: MemoryArchiveReason, archivedBy: string, mergedInto?: string): MemoryArchiveEntry | undefined {
+        if (!this.db || !this.sqlite) {
+            throw new Error('MemoryService not initialized');
+        }
+
+        const memory = this.getMemoryById(id);
+        if (!memory) return undefined;
+
+        const archiveId = this.generateId();
+        const now = new Date().toISOString();
+        const entry: MemoryArchiveEntry = {
+            id: archiveId,
+            originalId: memory.id,
+            content: memory.content,
+            metadata: memory.metadata as MemoryMetadata,
+            threadId: memory.threadId ?? null,
+            messageId: memory.messageId ?? null,
+            userId: memory.userId ?? null,
+            originalCreatedAt: memory.createdAt,
+            originalUpdatedAt: memory.updatedAt,
+            archivedAt: now,
+            archivedReason: reason,
+            archivedBy,
+            mergedInto: mergedInto ?? null,
+        };
+
+        this.db.insert(memoryArchive).values(entry).run();
+        // Now remove the live memory + its embedding.
+        this.deleteMemory(id);
+        return entry;
+    }
+
+    // Bulk variant. Skips memories that don't exist; returns survivors archived.
+    archiveMemories(ids: string[], reason: MemoryArchiveReason, archivedBy: string, mergedInto?: string): number {
+        let count = 0;
+        for (const id of ids) {
+            if (this.archiveMemory(id, reason, archivedBy, mergedInto)) count++;
+        }
+        return count;
+    }
+
+    // Restore an archived memory back to the live store. Caller must supply
+    // a freshly generated embedding because we don't archive the vector blob.
+    async restoreFromArchive(archiveId: string, embedding: number[]): Promise<Memory | undefined> {
+        if (!this.db || !this.sqlite) {
+            throw new Error('MemoryService not initialized');
+        }
+
+        const entry = this.db.select().from(memoryArchive).where(eq(memoryArchive.id, archiveId)).get();
+        if (!entry) return undefined;
+
+        // Restore using the original id so anything that referenced it (logs,
+        // mergedInto pointers in other archive rows) still resolves.
+        const restored = await this.addMemory(entry.content, embedding, {
+            threadId: entry.threadId ?? undefined,
+            messageId: entry.messageId ?? undefined,
+            userId: entry.userId ?? undefined,
+            metadata: entry.metadata as MemoryMetadata,
+        });
+
+        this.db.delete(memoryArchive).where(eq(memoryArchive.id, archiveId)).run();
+        return restored;
+    }
+
+    listArchive(options?: { limit?: number; offset?: number; runId?: string; userId?: string }): MemoryArchiveEntry[] {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        let query = this.db.select().from(memoryArchive);
+        const conds = [] as ReturnType<typeof eq>[];
+        if (options?.runId) conds.push(eq(memoryArchive.archivedBy, options.runId));
+        if (options?.userId) conds.push(eq(memoryArchive.userId, options.userId));
+        if (conds.length) query = query.where(and(...conds)) as any;
+        return query
+            .orderBy(desc(memoryArchive.archivedAt))
+            .limit(options?.limit ?? 100)
+            .offset(options?.offset ?? 0)
+            .all();
+    }
+
+    countArchive(): number {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        const r = this.db
+            .select({ c: sql<number>`count(*)` })
+            .from(memoryArchive)
+            .get();
+        return r?.c ?? 0;
+    }
+
+    // Drop archive entries older than the cutoff. Used by the sleep service
+    // to bound disk growth (default 30 days).
+    purgeArchiveBefore(cutoffISO: string): number {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        const r = this.db
+            .delete(memoryArchive)
+            .where(sql`${memoryArchive.archivedAt} < ${cutoffISO}`)
+            .run();
+        return r.changes;
+    }
+
+    // Layer 1 helper: exact content duplicates.
+    // Buckets by *normalized* content (NFC + collapsed whitespace + trim) so
+    // trivial differences like trailing newlines or unicode forms don't
+    // prevent dedup. By default also crosses userId namespaces — the same
+    // fact landing twice via different channel bridges is still redundant —
+    // and `pickSurvivorScore` keeps the namespaced version as survivor.
+    // Pass crossNamespace=false to keep namespaces strictly separate (e.g.
+    // a multi-user shared assistant where each userId really represents a
+    // different person).
+    findExactDuplicateGroups(opts?: { crossNamespace?: boolean }): Array<{ survivor: Memory; duplicates: Memory[] }> {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        const crossNamespace = opts?.crossNamespace ?? true;
+        const all = this.db.select().from(memories).all();
+        const buckets = new Map<string, Memory[]>();
+        for (const m of all) {
+            const normalized = normalizeMemoryContent(m.content);
+            if (!normalized) continue;
+            const key = crossNamespace ? normalized : `${m.userId ?? '__null__'}\x00${normalized}`;
+            const arr = buckets.get(key);
+            if (arr) arr.push(m);
+            else buckets.set(key, [m]);
+        }
+        const groups: Array<{ survivor: Memory; duplicates: Memory[] }> = [];
+        for (const arr of buckets.values()) {
+            if (arr.length < 2) continue;
+            arr.sort((a, b) => pickSurvivorScore(b) - pickSurvivorScore(a));
+            groups.push({ survivor: arr[0], duplicates: arr.slice(1) });
+        }
+        return groups;
+    }
+
+    // Layer 1 helper: temporary memories that have either passed expiresAt
+    // or aged past ttlDays without ever being accessed.
+    findExpiredTemporary(ttlDays: number): Memory[] {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        const now = Date.now();
+        const ttlMs = ttlDays * 24 * 60 * 60 * 1000;
+        const all = this.db.select().from(memories).all();
+        return all.filter(m => {
+            const meta = m.metadata as MemoryMetadata;
+            if (meta.durability !== 'temporary') return false;
+            // Honor explicit expiresAt first.
+            if (meta.expiresAt) {
+                const t = Date.parse(meta.expiresAt);
+                if (!Number.isNaN(t) && t < now) return true;
+            }
+            // Fallback: created beyond TTL and never accessed.
+            const created = Date.parse(m.createdAt);
+            if (Number.isNaN(created)) return false;
+            const age = now - created;
+            const accessCount = meta.accessCount ?? 0;
+            return age > ttlMs && accessCount === 0;
+        });
+    }
+
+    // Get embedding rows so we can do CPU-side cosine clustering without
+    // hammering the LLM. Returns parsed Float32Array per memory.
+    getAllEmbeddings(options?: { userId?: string }): Array<{ memoryId: string; embedding: Float32Array }> {
+        if (!this.sqlite || !this.db) throw new Error('MemoryService not initialized');
+        // sqlite-vec stores embeddings as the FLOAT[N] type which we serialize
+        // as JSON arrays on insert. Read them back here.
+        let memoryRows: Memory[];
+        if (options?.userId) {
+            memoryRows = this.db.select().from(memories).where(eq(memories.userId, options.userId)).all();
+        } else {
+            memoryRows = this.db.select().from(memories).all();
+        }
+        const ids = memoryRows.map(m => m.id);
+        if (ids.length === 0) return [];
+        const placeholders = ids.map(() => '?').join(',');
+        const rows = this.sqlite.prepare(`SELECT memory_id, embedding FROM memory_embeddings WHERE memory_id IN (${placeholders})`).all(...ids) as Array<{
+            memory_id: string;
+            embedding: Buffer | string | number[];
+        }>;
+        const out: Array<{ memoryId: string; embedding: Float32Array }> = [];
+        for (const r of rows) {
+            const vec = parseEmbedding(r.embedding);
+            if (vec) out.push({ memoryId: r.memory_id, embedding: vec });
+        }
+        return out;
+    }
+
+    // Records of distinct user namespaces present in the memories table.
+    // Used by the sleep cycle to dedupe per-user without crossing namespaces.
+    listUserIdNamespaces(): Array<string | null> {
+        if (!this.sqlite) throw new Error('MemoryService not initialized');
+        const rows = this.sqlite.prepare('SELECT DISTINCT user_id FROM memories').all() as Array<{ user_id: string | null }>;
+        return rows.map(r => r.user_id);
+    }
+
+    // ───────────────────────────────────────────────────────────────────
+    // Sleep run history
+    // ───────────────────────────────────────────────────────────────────
+
+    createSleepRun(trigger: MemorySleepRun['trigger']): MemorySleepRun {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        const run: MemorySleepRun = {
+            id: this.generateId(),
+            startedAt: new Date().toISOString(),
+            endedAt: null,
+            status: 'running',
+            trigger,
+            examined: 0,
+            archivedExact: 0,
+            archivedExpired: 0,
+            archivedOrphan: 0,
+            archivedSimilarity: 0,
+            archivedLlm: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            error: null,
+        };
+        this.db.insert(memorySleepRuns).values(run).run();
+        return run;
+    }
+
+    updateSleepRun(id: string, patch: Partial<Omit<MemorySleepRun, 'id'>>): void {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        this.db.update(memorySleepRuns).set(patch).where(eq(memorySleepRuns.id, id)).run();
+    }
+
+    getRecentSleepRuns(limit = 10): MemorySleepRun[] {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        return this.db.select().from(memorySleepRuns).orderBy(desc(memorySleepRuns.startedAt)).limit(limit).all();
+    }
+
+    getLatestSleepRun(): MemorySleepRun | undefined {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        return this.db.select().from(memorySleepRuns).orderBy(desc(memorySleepRuns.startedAt)).limit(1).get();
+    }
+
+    // Mark every run still flagged 'running' as failed/interrupted. Called at
+    // service startup so a process that crashed mid-cycle doesn't leave a
+    // permanent zombie row hanging around in the UI.
+    healInterruptedSleepRuns(): number {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        const now = new Date().toISOString();
+        const r = this.db
+            .update(memorySleepRuns)
+            .set({ status: 'failed', endedAt: now, error: 'interrupted' })
+            .where(eq(memorySleepRuns.status, 'running'))
+            .run();
+        return r.changes;
+    }
 }
+
+// Pick the survivor in a duplicate group: prefer permanent over temporary,
+// then namespaced over global, then higher importance, then more accesses,
+// then newer updates. The userId tiebreak preserves provenance when an
+// identical fact landed under a channel-bridge userId and a global record.
+function pickSurvivorScore(m: Memory): number {
+    const meta = m.metadata as MemoryMetadata;
+    const permanentBonus = meta.durability === 'permanent' ? 1_000_000 : 0;
+    const namespacedBonus = m.userId ? 100_000 : 0;
+    const importance = (meta.importance ?? 0) * 1000;
+    const access = Math.min(meta.accessCount ?? 0, 10_000);
+    const recency = Math.floor(Date.parse(m.updatedAt) / 1000);
+    return permanentBonus + namespacedBonus + importance + access + recency / 1e9;
+}
+
+function parseEmbedding(value: Buffer | string | number[] | unknown): Float32Array | null {
+    // sqlite-vec returns embeddings as a binary blob (little-endian float32).
+    // We also accept a JSON string fallback in case the row was inserted via
+    // the JSON path (older code does this and the legacy rebuild flow too).
+    if (value instanceof Float32Array) return value;
+    if (Array.isArray(value)) return new Float32Array(value as number[]);
+    if (typeof value === 'string') {
+        try {
+            const parsed = JSON.parse(value);
+            if (Array.isArray(parsed)) return new Float32Array(parsed);
+        } catch {
+            return null;
+        }
+    }
+    if (value && typeof value === 'object' && value instanceof Buffer) {
+        // Float32 little-endian. Length must be divisible by 4.
+        if (value.byteLength % 4 !== 0) return null;
+        return new Float32Array(value.buffer, value.byteOffset, value.byteLength / 4).slice();
+    }
+    return null;
+}
+
+// Re-export the pure cosine helper from memory-sleep-helpers so existing
+// imports of `cosineSimilarity` from './memory-service' keep working.
+export { cosineSimilarity } from './memory-sleep-helpers';
 
 // Format ISO date string to user's local timezone (YYYY-MM-DD HH:MM:SS format)
 function formatToLocalTime(isoString: string): string {

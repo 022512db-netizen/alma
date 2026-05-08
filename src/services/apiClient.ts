@@ -263,10 +263,54 @@ class APIClient {
         });
     }
 
+    // Memory Sleep System
+    async getMemorySleepStatus(): Promise<MemorySleepStatusResponse> {
+        return this.request<MemorySleepStatusResponse>('/api/memories/sleep/status');
+    }
+
+    async getMemorySleepRuns(limit = 20): Promise<{ runs: MemorySleepRun[] }> {
+        return this.request<{ runs: MemorySleepRun[] }>(`/api/memories/sleep/runs?limit=${limit}`);
+    }
+
+    async runMemorySleepCycle(): Promise<{ success: boolean; run: MemorySleepRun; error?: string }> {
+        return this.request('/api/memories/sleep/run', { method: 'POST' });
+    }
+
+    async previewMemorySleepCycle(): Promise<{ success: boolean; report?: MemorySleepDryRunReport; error?: string }> {
+        return this.request('/api/memories/sleep/preview', { method: 'POST' });
+    }
+
+    async cancelMemorySleepCycle(): Promise<{ success: boolean }> {
+        return this.request('/api/memories/sleep/cancel', { method: 'POST' });
+    }
+
+    async listMemoryArchive(opts?: { limit?: number; offset?: number; runId?: string }): Promise<{ items: MemoryArchiveEntry[]; total: number }> {
+        const params = new URLSearchParams();
+        if (opts?.limit != null) params.set('limit', String(opts.limit));
+        if (opts?.offset != null) params.set('offset', String(opts.offset));
+        if (opts?.runId) params.set('runId', opts.runId);
+        const qs = params.toString();
+        return this.request(`/api/memories/archive${qs ? `?${qs}` : ''}`);
+    }
+
+    async restoreMemoryArchive(
+        id: string
+    ): Promise<{ success: boolean; memory?: unknown; mergedTarget?: { id: string; content: string } | null; error?: string }> {
+        return this.request(`/api/memories/archive/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+    }
+
     // WebSocket URL helper
     getWebSocketURL(path: string): string | null {
         if (!this.baseURL) return null;
         return this.baseURL.replace(/^http/, 'ws') + path;
+    }
+
+    // Returns the resolved HTTP base URL (e.g. http://127.0.0.1:23001)
+    // once the client has been initialized. Use this when you need to
+    // build a fetch URL for an endpoint that the typed methods don't
+    // wrap (e.g. blob downloads). Returns null pre-init.
+    getBaseURL(): string | null {
+        return this.baseURL;
     }
 
     async ensureInitialized(): Promise<void> {
@@ -333,6 +377,88 @@ export interface LocalEmbeddingProgress {
     totalBytes?: number;
     /** Download speed in bytes per second */
     speed?: number;
+}
+
+// ── Memory Sleep System ───────────────────────────────────────────────
+
+export interface MemorySleepRun {
+    id: string;
+    startedAt: string;
+    endedAt: string | null;
+    status: 'running' | 'completed' | 'failed' | 'cancelled';
+    trigger: 'manual' | 'idle' | 'count' | 'scheduled';
+    examined: number;
+    archivedExact: number;
+    archivedExpired: number;
+    archivedOrphan: number;
+    archivedSimilarity: number;
+    archivedLlm: number;
+    inputTokens: number;
+    outputTokens: number;
+    error: string | null;
+}
+
+export interface MemorySleepSettings {
+    enabled: boolean;
+    dailyTime: string;
+    temporaryTtlDays: number;
+    archiveRetentionDays: number;
+    similarityMergeThreshold: number;
+    llmMergeLow: number;
+    llmEnabled: boolean;
+    llmBatchSize: number;
+    dedupAcrossUserIds: boolean;
+}
+
+export interface MemorySleepStatusResponse {
+    sleeping: boolean;
+    currentRunId: string | null;
+    lastRun: MemorySleepRun | null;
+    /** Local-time YYYY-MM-DD of the next expected cycle. */
+    nextRunDate: string;
+    settings: MemorySleepSettings;
+    archiveCount: number;
+}
+
+export interface MemorySleepDryRunReport {
+    archiveProposed: Array<{
+        id: string;
+        content: string;
+        reason: 'exact_dup' | 'expired' | 'orphan' | 'similarity_merge' | 'llm_merge';
+        mergedInto?: string;
+    }>;
+    synthesisProposed: Array<{
+        content: string;
+        durability: 'permanent' | 'temporary';
+        sourceIds: string[];
+    }>;
+    examined: number;
+    inputTokens: number;
+    outputTokens: number;
+    skipped?: string;
+}
+
+export interface MemoryArchiveEntry {
+    id: string;
+    originalId: string;
+    content: string;
+    metadata: {
+        source?: string;
+        tags?: string[];
+        importance?: number;
+        durability?: 'permanent' | 'temporary';
+        accessCount?: number;
+        [k: string]: unknown;
+    };
+    threadId: string | null;
+    messageId: string | null;
+    userId: string | null;
+    originalCreatedAt: string;
+    originalUpdatedAt: string;
+    archivedAt: string;
+    archivedReason: 'exact_dup' | 'expired' | 'orphan' | 'similarity_merge' | 'llm_merge' | 'manual';
+    archivedBy: string;
+    mergedInto: string | null;
 }
 
 // Standalone helper for non-class API calls

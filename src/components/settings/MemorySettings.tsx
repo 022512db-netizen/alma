@@ -22,6 +22,7 @@ import type { AppSettings, ChatThread } from '@/types';
 import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity, AlertTriangle, Loader2, Download } from 'lucide-react';
 import { ToolModelSelector } from './ToolModelSelector';
 import { EmbeddingModelSelector } from './EmbeddingModelSelector';
+import { MemorySleepCard } from './MemorySleepCard';
 import { apiClient, type RebuildProgress, type LocalEmbeddingProgress } from '@/services';
 
 function formatBytes(bytes: number): string {
@@ -594,6 +595,9 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                             <p className="text-xs text-muted-foreground ml-7">{t('settings.memory.autoSummarizeDesc')}</p>
                         </div>
                     </Card>
+
+                    {/* Sleep / consolidation system */}
+                    <MemorySleepCard settings={settings} onUpdate={onUpdate} />
 
                     {/* Memory Tool Model */}
                     <Card className="p-6">

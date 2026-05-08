@@ -63,6 +63,7 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
+import { memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
@@ -1879,6 +1880,11 @@ export class APIServer {
         cloudSyncService.start();
         this.setupACPToolCallUpdateHandler();
         this.setupThreadToolBroadcasts();
+        // Bridge sleep cycle progress to memory WS clients so the Settings UI
+        // can render live status. Reuses the existing memorySyncClients pool.
+        memorySleepService.setProgressCallback(({ type, data }) => {
+            this.broadcastToClients(type, data);
+        });
     }
 
     /** Get the underlying Express app (for mounting on an external HTTP server). */
@@ -3834,6 +3840,15 @@ export class APIServer {
         this.app.post('/api/memories/search', this.searchMemories.bind(this));
         this.app.post('/api/memories/rebuild', this.rebuildMemoryEmbeddings.bind(this));
         this.app.post('/api/memories/cancel-rebuild', this.cancelRebuild.bind(this));
+        // Sleep system routes — define before /api/memories/:id so that
+        // 'sleep' / 'archive' aren't captured as a memory id.
+        this.app.get('/api/memories/sleep/status', this.getMemorySleepStatus.bind(this));
+        this.app.get('/api/memories/sleep/runs', this.getMemorySleepRuns.bind(this));
+        this.app.post('/api/memories/sleep/run', this.runMemorySleepCycle.bind(this));
+        this.app.post('/api/memories/sleep/preview', this.previewMemorySleepCycle.bind(this));
+        this.app.post('/api/memories/sleep/cancel', this.cancelMemorySleepCycle.bind(this));
+        this.app.get('/api/memories/archive', this.listMemoryArchive.bind(this));
+        this.app.post('/api/memories/archive/:id/restore', this.restoreMemoryArchiveEntry.bind(this));
         this.app.put('/api/memories/:id', this.updateMemory.bind(this));
         this.app.delete('/api/memories/:id', this.deleteMemory_.bind(this));
         this.app.delete('/api/memories', this.clearMemories.bind(this));
@@ -17514,6 +17529,107 @@ Never:
         } catch (error: any) {
             console.error('Error cancelling rebuild:', error);
             res.status(500).json({ error: `Failed to cancel rebuild: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // ── Memory Sleep System ──────────────────────────────────────────────
+
+    private getMemorySleepStatus(_req: express.Request, res: express.Response) {
+        try {
+            res.json({
+                ...memorySleepService.getStatus(),
+                settings: memorySleepService.getSettings(),
+                archiveCount: memoryService.countArchive(),
+            });
+        } catch (error: any) {
+            res.status(500).json({ error: `Failed to get sleep status: ${error?.message ?? String(error)}` });
+        }
+    }
+
+    private getMemorySleepRuns(req: express.Request, res: express.Response) {
+        try {
+            const limit = Math.min(parseInt((req.query.limit as string) ?? '20', 10) || 20, 100);
+            res.json({ runs: memoryService.getRecentSleepRuns(limit) });
+        } catch (error: any) {
+            res.status(500).json({ error: `Failed to list sleep runs: ${error?.message ?? String(error)}` });
+        }
+    }
+
+    private async runMemorySleepCycle(_req: express.Request, res: express.Response) {
+        try {
+            // Manual triggers bypass the cooldown but still serialize against
+            // an in-flight run inside the service.
+            const run = await memorySleepService.runSleepCycle('manual');
+            res.json({ success: true, run });
+        } catch (error: any) {
+            console.error('Error running memory sleep cycle:', error);
+            res.status(500).json({ error: `Failed to run sleep cycle: ${error?.message ?? String(error)}` });
+        }
+    }
+
+    private async previewMemorySleepCycle(_req: express.Request, res: express.Response) {
+        try {
+            const report = await memorySleepService.previewSleepCycle();
+            res.json({ success: true, report });
+        } catch (error: any) {
+            console.error('Error previewing sleep cycle:', error);
+            res.status(500).json({ success: false, error: `Failed to preview: ${error?.message ?? String(error)}` });
+        }
+    }
+
+    private cancelMemorySleepCycle(_req: express.Request, res: express.Response) {
+        try {
+            memorySleepService.cancelCurrent();
+            res.json({ success: true });
+        } catch (error: any) {
+            res.status(500).json({ error: `Failed to cancel sleep cycle: ${error?.message ?? String(error)}` });
+        }
+    }
+
+    private listMemoryArchive(req: express.Request, res: express.Response) {
+        try {
+            const limit = Math.min(parseInt((req.query.limit as string) ?? '50', 10) || 50, 200);
+            const offset = parseInt((req.query.offset as string) ?? '0', 10) || 0;
+            const runId = (req.query.runId as string) || undefined;
+            const items = memoryService.listArchive({ limit, offset, runId });
+            res.json({ items, total: memoryService.countArchive() });
+        } catch (error: any) {
+            res.status(500).json({ error: `Failed to list archive: ${error?.message ?? String(error)}` });
+        }
+    }
+
+    private async restoreMemoryArchiveEntry(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const embeddingProvider = this.getEmbeddingProvider();
+            if (!embeddingProvider) {
+                return res.status(400).json({ error: 'No embedding provider configured. Restore needs to recompute the embedding.' });
+            }
+            // Look up the entry first to know its content for embedding.
+            const entries = memoryService.listArchive({ limit: 200_000 });
+            const entry = entries.find(e => e.id === id);
+            if (!entry) return res.status(404).json({ error: 'Archive entry not found' });
+
+            const embedding = await memoryService.generateEmbedding(entry.content, embeddingProvider);
+            const restored = await memoryService.restoreFromArchive(id, embedding);
+            if (!restored) return res.status(404).json({ error: 'Archive entry not found' });
+
+            // If this entry was folded into an LLM-synthesized memory that's
+            // still live, surface that to the caller so the UI can warn the
+            // user — bringing back the original means the merged version is
+            // probably stale and worth removing manually.
+            let mergedTarget: { id: string; content: string } | null = null;
+            if (entry.archivedReason === 'llm_merge' && entry.mergedInto) {
+                const target = memoryService.getMemoryById(entry.mergedInto);
+                if (target) {
+                    mergedTarget = { id: target.id, content: target.content };
+                }
+            }
+
+            res.json({ success: true, memory: restored, mergedTarget });
+        } catch (error: any) {
+            console.error('Error restoring archive entry:', error);
+            res.status(500).json({ error: `Failed to restore: ${error?.message ?? String(error)}` });
         }
     }
 
