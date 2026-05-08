@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
 import { motion, useMotionValue, animate } from 'framer-motion';
@@ -257,6 +257,10 @@ export function Main() {
             if ((!trimmed && attachments.length === 0) || isSubmitting) return;
             setIsSubmitting(true);
             setWillLeave(true);
+            // Clear the textarea immediately so the typed text vanishes at
+            // the moment of submit — the preview bubble already carries it
+            // up to chat. Restored in the catch block if the submit fails.
+            setInput('');
 
             const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
@@ -425,6 +429,7 @@ export function Main() {
                 setIsSubmitting(false);
                 setWillLeave(false);
                 setSubmittedPreview(null);
+                setInput(text);
                 composerY.set(0);
                 composerWidth.set('100%');
             }
@@ -512,6 +517,37 @@ export function Main() {
     );
 
     const showSuggestionsRow = suggestions.length > 0 || isLoadingSuggestions;
+
+    // Track the natural height of the suggestions row's content so the
+    // wrapper can interpolate to it via framer-motion. The parent of the
+    // composer column is `flex h-full items-center justify-center`, so any
+    // height change in the column re-centers it on the next frame; if the
+    // height jumps in one paint, the hero + composer snap upward. By driving
+    // the wrapper's height via an animated motion value that follows a
+    // measured contentRef, three classes of layout change all become smooth:
+    //   1) Row first appears (showSuggestionsRow false → true) — content
+    //      mounts, ResizeObserver reports its natural height, motion tweens
+    //      from 0 to that height.
+    //   2) Skeleton swaps for pills (height differs because pills wrap
+    //      differently than 4 fixed-width skeletons) — observer fires
+    //      again, motion tweens between the two heights.
+    //   3) Row hides (rare) — motion tweens back to 0.
+    // Without this, even the previous AnimatePresence + height:'auto'
+    // version snapped on (1) because SWR returns isLoading=true on the very
+    // first sync render (initial={false} suppressed the entry), and snapped
+    // on (2) because CSS height:auto reflows instantly when content size
+    // changes mid-animate-state.
+    const suggestionsContentRef = useRef<HTMLDivElement>(null);
+    const [suggestionsContentHeight, setSuggestionsContentHeight] = useState(0);
+    useLayoutEffect(() => {
+        const node = suggestionsContentRef.current;
+        if (!node) return;
+        const measure = () => setSuggestionsContentHeight(node.offsetHeight);
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, []);
 
     return (
         <div ref={pageContainerRef} className="flex h-full items-center justify-center overflow-y-auto">
@@ -609,41 +645,55 @@ export function Main() {
                     />
                 </motion.div>
 
-                {showSuggestionsRow && (
-                    <div className={cn('mt-6 w-full transition-opacity duration-200 ease-out', willLeave && 'pointer-events-none opacity-0')}>
-                        {isLoadingSuggestions && suggestions.length === 0 ? (
-                            <div className="flex flex-wrap justify-center gap-1.5">
-                                {[0, 1, 2, 3].map(i => (
-                                    <div
-                                        key={i}
-                                        className="hero-pop"
-                                        style={{
-                                            ['--hero-delay' as string]: `${heroDelays.pillsBase + i * heroDelays.pillsStep}ms`,
-                                        }}
-                                    >
-                                        <div className="h-7 w-28 animate-pulse rounded-full bg-muted/50" />
-                                    </div>
-                                ))}
-                            </div>
-                        ) : (
-                            <div className="flex flex-wrap items-center justify-center gap-1.5">
-                                {suggestions.map((s, i) => (
-                                    <button
-                                        key={`${i}-${s}`}
-                                        type="button"
-                                        onClick={() => handlePillClick(s)}
-                                        disabled={isSubmitting}
-                                        className="hero-pop inline-flex max-w-full items-center justify-center truncate whitespace-nowrap rounded-full border border-border/40 bg-muted/40 px-3 py-1 text-xs font-medium text-foreground/80 transition-all duration-200 ease-out hover:-translate-y-px hover:border-border/70 hover:bg-muted hover:text-foreground hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
-                                        style={{ ['--hero-delay' as string]: `${heroDelays.pillsBase + i * heroDelays.pillsStep}ms` }}
-                                        title={s}
-                                    >
-                                        {s}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
+                <motion.div
+                    animate={{ height: showSuggestionsRow ? suggestionsContentHeight : 0, opacity: willLeave ? 0 : 1 }}
+                    initial={false}
+                    transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
+                    style={{ overflow: 'hidden' }}
+                    className={cn('w-full', willLeave && 'pointer-events-none')}
+                >
+                    {/* Always rendered so ResizeObserver has a stable target;
+                        its measured offsetHeight (which includes the pt-6
+                        padding when the row is on) becomes the wrapper's
+                        animated target height. pt-6 lives inside the
+                        measured node so the gap above the row is part of
+                        the same animation as the row body — no separate
+                        margin that would jump in/out. */}
+                    <div ref={suggestionsContentRef} className={showSuggestionsRow ? 'w-full pt-6' : 'w-full'}>
+                        {showSuggestionsRow &&
+                            (isLoadingSuggestions && suggestions.length === 0 ? (
+                                <div className="flex flex-wrap justify-center gap-1.5">
+                                    {[0, 1, 2, 3].map(i => (
+                                        <div
+                                            key={i}
+                                            className="hero-pop"
+                                            style={{
+                                                ['--hero-delay' as string]: `${heroDelays.pillsBase + i * heroDelays.pillsStep}ms`,
+                                            }}
+                                        >
+                                            <div className="h-7 w-28 animate-pulse rounded-full bg-muted/50" />
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                                    {suggestions.map((s, i) => (
+                                        <button
+                                            key={`${i}-${s}`}
+                                            type="button"
+                                            onClick={() => handlePillClick(s)}
+                                            disabled={isSubmitting}
+                                            className="hero-pop inline-flex max-w-full items-center justify-center truncate whitespace-nowrap rounded-full border border-border/40 bg-muted/40 px-3 py-1 text-xs font-medium text-foreground/80 transition-all duration-200 ease-out hover:-translate-y-px hover:border-border/70 hover:bg-muted hover:text-foreground hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
+                                            style={{ ['--hero-delay' as string]: `${heroDelays.pillsBase + i * heroDelays.pillsStep}ms` }}
+                                            title={s}
+                                        >
+                                            {s}
+                                        </button>
+                                    ))}
+                                </div>
+                            ))}
                     </div>
-                )}
+                </motion.div>
 
                 {hasNoProviders && (
                     <div
