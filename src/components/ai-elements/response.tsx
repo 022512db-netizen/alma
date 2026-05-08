@@ -12,8 +12,10 @@ import { StreamingContext } from './streaming-context';
 import { visit } from 'unist-util-visit';
 import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
+import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { updateStreamDebug } from '@/lib/streamDebugStore';
+import { fadeComponents } from './fadeText';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -213,11 +215,14 @@ export const Response = memo(
         const charCounterRef = useRef(0);
         const { settings } = useSettings();
 
-        // Smooth streaming: render at 75% of arrival rate so buffer always stays healthy.
-        // When turn ends, flush remaining at high speed.
+        // Smoother: feeds chars at controlled rate to mask raw chunk arrivals
+        // (LobeHub achieves smoothness purely via per-word CSS fade; we do BOTH
+        // because Streamdown's useTransition can defer commits, leaving raw
+        // chunks visible as pops when chunks contain many chars).
         const rawContent = typeof props.children === 'string' ? props.children : '';
         const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
-        const showStreamingEffects = isStreaming || isAnimating;
+        const animatedFlag = isStreaming || isAnimating;
+        const showStreamingEffects = useDelayedAnimated(animatedFlag);
 
         // Initialize synth with settings
         useEffect(() => {
@@ -279,6 +284,11 @@ export const Response = memo(
                 a: ExternalLink,
                 code: AsyncCode,
                 img: LocalImage,
+                // Always include word-fade overrides so the components map
+                // reference stays stable. CSS only animates spans inside
+                // .streaming-response, so old/completed messages render the
+                // spans inert (no animation, no perceptible cost).
+                ...fadeComponents,
                 ...components,
             }),
             [components]
@@ -301,12 +311,12 @@ export const Response = memo(
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 
-        // Build rehypePlugins with our local file handler before rehype-harden
-        const rehypePlugins = useMemo(() => {
-            // Insert our plugin at the beginning so it runs before rehype-harden
-            // This converts file:// URLs to our special format that won't be blocked
-            return [rehypeLocalFileImages, ...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'];
-        }, []);
+        // Build rehypePlugins ONCE — array reference must stay stable to avoid
+        // Streamdown's Block memo re-rendering every block on each render.
+        const rehypePlugins = useMemo(
+            () => [rehypeLocalFileImages, ...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'],
+            []
+        );
 
         // Manually remove streaming-response class when display animation ends
         // This avoids the flicker caused by key change while ensuring cursor is removed
@@ -333,7 +343,6 @@ export const Response = memo(
             }
         }, []);
 
-        // Publish stream debug info to global store for the unified debug panel
         useEffect(() => {
             updateStreamDebug(streamDebug);
         }, [streamDebug]);

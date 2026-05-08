@@ -1152,26 +1152,6 @@
     position: relative;
 }
 
-/* Streaming cursor when response content is empty (no child elements to attach cursor to) */
-.streaming-response:not(:has(> *))::after {
-    content: '▎';
-    display: block;
-    color: var(--primary);
-    font-weight: 400;
-    animation: streamingCursorPulse 1.2s ease-in-out infinite;
-}
-
-/* Animated typing cursor at the end of streaming content */
-/* Exclude strudel blocks as they have their own cursor inside the code area */
-.streaming-response > *:last-child:not([data-strudel-block])::after {
-    content: '▎';
-    display: inline;
-    margin-left: 2px;
-    color: var(--primary);
-    font-weight: 400;
-    animation: streamingCursorPulse 1.2s ease-in-out infinite;
-}
-
 /* Strudel block streaming cursor - placed inside the code area */
 .streaming-response > [data-strudel-block]:last-child [data-strudel-code]::after {
     content: '▎';
@@ -1194,7 +1174,8 @@
 
 /* Smooth text appearance for child elements */
 /* Exclude ol/ul to avoid DOM reconciliation issues with nested li elements during streaming */
-.streaming-response > *:not(ol):not(ul) {
+/* Skip when per-word fade-in is active (rehypeStreamAnimated) — words handle their own animation */
+.streaming-response > *:not(ol):not(ul):not(:has(.alma-fade-word)) {
     animation: streamingTextReveal var(--streaming-fade-duration) var(--streaming-fade-curve) backwards;
 }
 
@@ -1235,6 +1216,38 @@
 
 .streaming-response > *:nth-last-child(4) {
     animation-delay: 0.2s;
+}
+
+/* LobeHub-style word-level fade-in for streaming text. Combined with the
+   block-level skip above, this gives a per-word "ink-bleed" feel: each new
+   word fades over 1s independently, masking chunk-arrival irregularity. */
+@keyframes almaWordFadeIn {
+    0% {
+        opacity: 0;
+    }
+    100% {
+        opacity: 1;
+    }
+}
+
+/* Scope strictly to .streaming-response so completed messages, code blocks,
+   and KaTeX in chat history don't all re-animate on mount. Only words/tokens
+   inside an actively-streaming response fade in. */
+.streaming-response .alma-fade-word {
+    opacity: 1;
+    animation: almaWordFadeIn 0.6s ease-out;
+}
+
+/* Pre-mounted blocks (e.g. when switching back to a thread mid-generation)
+   should not re-fade their words. */
+.streaming-response > [data-pre-mounted] .alma-fade-word {
+    animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .streaming-response .alma-fade-word {
+        animation: none;
+    }
 }
 
 /* Audio bars animation for live coding music player */

@@ -2,7 +2,7 @@
 
 import { cn } from '@/lib/utils';
 import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Streamdown, defaultRemarkPlugins } from 'streamdown';
+import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
 import remarkMath from 'remark-math';
@@ -13,8 +13,10 @@ import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
 import { createPortal } from 'react-dom';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
+import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { updateStreamDebug } from '@/lib/streamDebugStore';
+import { fadeComponents } from './fadeText';
 
 type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -178,7 +180,8 @@ export const ResponseWithCitations = memo(
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
         const rawContent = typeof children === 'string' ? children : '';
         const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
-        const showStreamingEffects = isStreaming || isAnimating;
+        const animatedFlag = isStreaming || isAnimating;
+        const showStreamingEffects = useDelayedAnimated(animatedFlag);
         const renderedChildren = typeof children === 'string' ? displayContent : children;
 
         // Create citation map from search results
@@ -282,6 +285,9 @@ export const ResponseWithCitations = memo(
             () => ({
                 a: ExternalLink,
                 code: AsyncCode,
+                // Always include word-fade overrides for stable components
+                // map; CSS only animates inside .streaming-response.
+                ...fadeComponents,
                 ...components,
             }),
             [components]
@@ -326,6 +332,8 @@ export const ResponseWithCitations = memo(
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 
+        const rehypePlugins = useMemo(() => [...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'], []);
+
         useEffect(() => {
             updateStreamDebug(streamDebug);
         }, [streamDebug]);
@@ -339,6 +347,7 @@ export const ResponseWithCitations = memo(
                             className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', showStreamingEffects && 'streaming-response', className)}
                             components={mergedComponents}
                             remarkPlugins={remarkPlugins}
+                            rehypePlugins={rehypePlugins}
                             {...props}
                         >
                             {renderedChildren}

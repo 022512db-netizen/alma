@@ -1,0 +1,100 @@
+import { Children, cloneElement, Fragment, isValidElement, type ReactNode, type FC } from 'react';
+
+// Word-level fade-in via Streamdown `components` overrides. Walks the React
+// children tree and wraps each word in a <span class="alma-fade-word">. CSS
+// (.streaming-response .alma-fade-word) handles the fade animation.
+//
+// We use the components-prop path instead of a rehype plugin because:
+//  - Streamdown caches its unified pipeline by plugin function NAME (see
+//    fe.generateCacheKey in node_modules/streamdown), so anonymous factory-
+//    returned plugins are unreliable cache keys.
+//  - Our spans here can never be stripped by rehype-harden — they're React
+//    children, not hast nodes.
+
+type WordSegmenter = { segment(input: string): Iterable<{ segment: string; isWordLike?: boolean }> };
+const SegmenterCtor = (Intl as unknown as { Segmenter?: new (locale: string, opts: { granularity: string }) => WordSegmenter }).Segmenter;
+const segmenter: WordSegmenter | null = SegmenterCtor ? new SegmenterCtor('zh', { granularity: 'word' }) : null;
+
+// "fade" = anything that's visible and worth animating: words AND punctuation.
+// Pure whitespace stays as plain text (invisible — no point animating it,
+// and skipping spaces halves the DOM-node count).
+const isWhitespace = (s: string) => /^\s+$/.test(s);
+
+const splitText = (value: string): Array<{ value: string; fade: boolean }> => {
+    if (!value) return [];
+    if (!segmenter) {
+        return value
+            .split(/(\s+)/)
+            .filter(Boolean)
+            .map(v => ({ value: v, fade: !isWhitespace(v) }));
+    }
+    const out: Array<{ value: string; fade: boolean }> = [];
+    for (const seg of segmenter.segment(value)) {
+        if (!seg.segment) continue;
+        out.push({ value: seg.segment, fade: !isWhitespace(seg.segment) });
+    }
+    return out;
+};
+
+// Position-based keys: when the parent re-renders with grown text (e.g.
+// "hello worl" → "hello world"), React reconciles by key first. Stable keys
+// per position keep existing DOM nodes (and avoid replaying their fade-in)
+// while only newly appearing positions get fresh mounts.
+const renderTextAsSpans = (text: string): ReactNode => {
+    const parts = splitText(text);
+    if (parts.length === 0) return text;
+    return parts.map((p, i) => {
+        if (!p.fade) return <Fragment key={`t${i}`}>{p.value}</Fragment>;
+        return (
+            <span key={`w${i}`} className="alma-fade-word">
+                {p.value}
+            </span>
+        );
+    });
+};
+
+// Recursively walk a React subtree, wrapping text nodes in fading spans.
+// Skips known leaf elements that shouldn't be split (code, pre, math, img).
+const SKIP_TAGS = new Set(['code', 'pre', 'math', 'mjx-container', 'svg']);
+
+export const fadeWalk = (node: ReactNode): ReactNode => {
+    if (node === null || node === undefined || typeof node === 'boolean') return node;
+    if (typeof node === 'string') return renderTextAsSpans(node);
+    if (typeof node === 'number') return node;
+    if (Array.isArray(node)) {
+        return Children.map(node, (child, i) => <Fragment key={i}>{fadeWalk(child)}</Fragment>);
+    }
+    if (isValidElement(node)) {
+        const props = node.props as { children?: ReactNode } | undefined;
+        // Skip elements whose children we shouldn't tokenize (code blocks etc).
+        // Element type can be a string ('code') or a React component — only check string types.
+        if (typeof node.type === 'string' && SKIP_TAGS.has(node.type)) return node;
+        if (props?.children !== undefined) {
+            return cloneElement(node, undefined, fadeWalk(props.children));
+        }
+    }
+    return node;
+};
+
+// Build component overrides for Streamdown that fade words inside the given
+// block-level text containers. Pass through other props/children unchanged.
+const FADE_TAGS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'strong', 'em', 'blockquote'] as const;
+type FadeTag = (typeof FADE_TAGS)[number];
+
+// Use `any` props because Streamdown/react-markdown types each tag override
+// with that tag's exact intrinsic-element props, but we want one helper that
+// works for all of them. Runtime is fine — we just spread props through.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const makeFader = (Tag: FadeTag): FC<any> => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const Component: FC<any> = ({ children, ...rest }) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const TagAny = Tag as any;
+        return <TagAny {...rest}>{fadeWalk(children)}</TagAny>;
+    };
+    Component.displayName = `Fade(${Tag})`;
+    return Component;
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const fadeComponents: Record<FadeTag, FC<any>> = Object.fromEntries(FADE_TAGS.map(t => [t, makeFader(t)])) as Record<FadeTag, FC<any>>;
