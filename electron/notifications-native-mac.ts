@@ -648,4 +648,3 @@ export function isNativeNotificationsAvailable(): boolean {
         return false;
     }
 }
-// hover-fix-trigger

@@ -354,20 +354,12 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         frost.wantsLayer    = YES;
         frost.layer.cornerRadius = kCardCornerRadius;
         frost.layer.masksToBounds = YES;
-        // Bump backdrop saturation so the frost picks up more colour
-        // from whatever's behind the toast — matches the original
-        // CSS path's `backdrop-saturate-[1.6]` look. NSVisualEffectView
-        // doesn't expose saturation directly, but its layer accepts
-        // a CIFilter chain. CIColorControls saturation=1.5 (slightly
-        // less than 1.6 since Popover material is already lightly
-        // saturated by AppKit). The filter is applied in the
-        // compositing tree, not as a paint pass, so it stays cheap.
-        CIFilter *saturate = [CIFilter filterWithName:@"CIColorControls"];
-        [saturate setDefaults];
-        [saturate setValue:@(1.5) forKey:@"inputSaturation"];
-        if (saturate) {
-            frost.layer.backgroundFilters = @[saturate];
-        }
+        // (No saturation boost: NSVisualEffectView's render path
+        // bypasses `layer.backgroundFilters`, so the CIColorControls
+        // approach used by web `backdrop-saturate` doesn't translate.
+        // The Popover material's built-in vibrancy is the next-best
+        // approximation — and on a small toast card the difference
+        // from saturate(1.6) is visually marginal.)
         // Don't autoresize — card stays at fixed offset from window top.
         frost.autoresizingMask = NSViewMinYMargin;
         [win.contentView addSubview:frost];
@@ -518,17 +510,19 @@ static void NativeBeginDismiss(NSString *toastId) {
         // toast and trigger nested events).
         [win stopCursorPoll];
         win.ignoresMouseEvents = YES;
-        // Slide-right + fade-out exit. Same reasoning as the entrance
-        // — animate the WHOLE window so the frost and the WKWebView
-        // content move together. Previously the CSS animated
-        // `translateX` on `.card` while the native side faded the
-        // window alpha; the alpha fade made the content's effective
-        // opacity (window_alpha × css_opacity) drop faster than the
-        // frost's, which the user perceived as "text disappears
-        // first, frost lingers". Animating the window itself avoids
-        // that compositing math entirely.
+        // Slide + fade-out exit. Animate the WHOLE window so the frost
+        // and the WKWebView content move together. The slide direction
+        // continues whatever direction the swipe-to-dismiss had
+        // already established: if the window currently sits to the
+        // LEFT of its rest origin (a left-swipe drag committed),
+        // continue sliding LEFT; otherwise default to right (the
+        // pre-swipe behavior, used for ✕ click and auto-dismiss).
+        // Without this, a left-swipe dismissal would visibly snap the
+        // card back rightward then continue past rest.
         NSRect cur = win.frame;
-        NSRect target = NSMakeRect(cur.origin.x + 80.0,
+        CGFloat swipeOffset = cur.origin.x - win.restOriginX;
+        CGFloat slideAmount = (swipeOffset < -1.0) ? -80.0 : 80.0;
+        NSRect target = NSMakeRect(cur.origin.x + slideAmount,
                                    cur.origin.y,
                                    cur.size.width,
                                    cur.size.height);

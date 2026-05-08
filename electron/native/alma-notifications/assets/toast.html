@@ -150,6 +150,14 @@
     }
     .card[data-paused="1"] .progress { animation-play-state: paused; }
     .card[data-no-progress="1"] .progress { display: none; }
+
+    /* Swipe-past-threshold cue: progress bar pulses to a stronger
+       tone so the user knows another nudge will commit dismissal.
+       JS sets `data-swipe-armed` on .card when |dx| > threshold. */
+    .card[data-swipe-armed="1"] .progress {
+        opacity: 0.36;
+        background: var(--destructive, #d4423a);
+    }
     @keyframes alma-progress {
         from { transform: scaleX(1); }
         to   { transform: scaleX(0); }
@@ -627,12 +635,20 @@
             var dx = e.clientX - swipeStartX;
             swipeLastDx = dx;
             if (Math.abs(dx) > 5) swipeDidDrag = true;
+            // Visual threshold cue: progress bar tints destructive
+            // once we've crossed the commit distance.
+            if (Math.abs(dx) > SWIPE_COMMIT_PX) {
+                card.setAttribute('data-swipe-armed', '1');
+            } else {
+                card.removeAttribute('data-swipe-armed');
+            }
             // Round to integer to keep the bridge string short.
             post('swipe:' + Math.round(dx));
         }
         function onSwipeEnd() {
             if (swipeStartX === null) return;
             swipeStartX = null;
+            card.removeAttribute('data-swipe-armed');
             if (swipeDidDrag) {
                 if (Math.abs(swipeLastDx) > SWIPE_COMMIT_PX) {
                     post('swipe-dismiss');
