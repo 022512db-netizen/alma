@@ -35,6 +35,8 @@ interface ResolvedNotification extends AlmaNotification {
     onClick?: () => void;
     onAction?: (actionId: string) => void;
     onDismiss?: () => void;
+    /** Fires after the entrance animation completes (presented at 100% alpha). */
+    onPresented?: () => void;
 }
 
 interface VisibleToast {
@@ -176,6 +178,7 @@ export class NativeNotificationsMac {
             onClick?: () => void;
             onAction?: (actionId: string) => void;
             onDismiss?: () => void;
+            onPresented?: () => void;
         }
     ): string {
         const id = input.id ?? randomUUID();
@@ -190,6 +193,7 @@ export class NativeNotificationsMac {
             onClick: input.onClick,
             onAction: input.onAction,
             onDismiss: input.onDismiss,
+            onPresented: input.onPresented,
         };
         this.pending.push(resolved);
         this.drain();
@@ -379,12 +383,21 @@ export class NativeNotificationsMac {
             case 'ready':
                 this.handleReady(id);
                 break;
-            case 'presented':
-                // Entrance animation completed — gives callers a hook
-                // for analytics or "actually visible" UX (vs. just
-                // "queued"). No-op for now; the event flows to any
-                // future onPresented callback if added.
+            case 'presented': {
+                // Entrance animation completed (window at 100% alpha).
+                // Fire the caller's onPresented hook — used for
+                // analytics or anything that wants to gate on actual
+                // visibility (vs. mere queueing).
+                const t = this.findVisible(id);
+                if (t?.notification.onPresented) {
+                    try {
+                        t.notification.onPresented();
+                    } catch (err) {
+                        console.error('[notifications:native] onPresented handler threw', err);
+                    }
+                }
                 break;
+            }
             case 'click':
                 this.handleClick(id);
                 break;

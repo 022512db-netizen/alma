@@ -418,6 +418,17 @@ static void NativeReveal(NSString *toastId) {
         [win setFrame:start display:NO];
         [win orderFrontRegardless];
         NSString *presentedId = [toastId copy];
+        // Honor the macOS Reduce Motion accessibility setting — skip
+        // the slide-in + fade and snap to the final state. (CSS in
+        // toast.html honors the same setting via @media for the
+        // content micro-spring.)
+        if ([[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]) {
+            [win setFrame:rest display:YES];
+            win.alphaValue = 1.0;
+            std::string idStr([presentedId UTF8String]);
+            DispatchEventToJS(idStr, "presented");
+            return;
+        }
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
             ctx.duration = 0.6;
             ctx.timingFunction =
@@ -526,6 +537,16 @@ static void NativeBeginDismiss(NSString *toastId) {
                                    cur.origin.y,
                                    cur.size.width,
                                    cur.size.height);
+        if ([[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]) {
+            // Skip the slide; just fade. Even with Reduce Motion on,
+            // an instant disappear feels jarring, so we keep a fast
+            // alpha fade.
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+                ctx.duration = 0.18;
+                win.animator.alphaValue = 0.0;
+            } completionHandler:nil];
+            return;
+        }
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
             ctx.duration = 0.25;
             ctx.timingFunction =

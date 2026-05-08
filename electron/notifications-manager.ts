@@ -56,6 +56,8 @@ interface ResolvedNotification extends AlmaNotification {
     onClick?: () => void;
     onAction?: (actionId: string) => void;
     onDismiss?: () => void;
+    /** Fires after the entrance animation completes. Native path only — the BrowserWindow fallback never wires this. */
+    onPresented?: () => void;
 }
 
 /**
@@ -188,6 +190,7 @@ class NotificationsManager {
             onClick?: () => void;
             onAction?: (actionId: string) => void;
             onDismiss?: () => void;
+            onPresented?: () => void;
         }
     ): string {
         if (this.nativeImpl) {
@@ -205,6 +208,7 @@ class NotificationsManager {
             onClick: input.onClick,
             onAction: input.onAction,
             onDismiss: input.onDismiss,
+            onPresented: input.onPresented,
         };
         this.queue.push(resolved);
         this.cancelIdleDestroy();

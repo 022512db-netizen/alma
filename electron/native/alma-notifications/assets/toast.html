@@ -492,6 +492,29 @@
         animation: alma-content-entrance 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
         will-change: transform, filter;
     }
+
+    /* Honor the system's "Reduce motion" accessibility setting: skip
+       the content micro-spring (it's blur/scale/translate, all
+       motion-coded) and disable button transitions. Native side
+       checks `accessibilityDisplayShouldReduceMotion` and skips the
+       window-level slide too — see NativeReveal / NativeBeginDismiss. */
+    @media (prefers-reduced-motion: reduce) {
+        .card[data-entered="1"] .body,
+        .card[data-entered="1"] .cta,
+        .card[data-entered="1"] .actions {
+            animation: none;
+        }
+        .dismiss-btn,
+        .clear-all-btn,
+        .action-btn,
+        .progress {
+            transition: none;
+        }
+        .card[data-swipe-armed="1"] .progress {
+            /* Keep the destructive tint as a static cue, just no fade. */
+            transition: none;
+        }
+    }
 </style>
 <style id="alma-theme-vars">
     /* Alma's resolved theme tokens (--foreground, --primary, …) are
