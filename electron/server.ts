@@ -12371,84 +12371,25 @@ Be precise - only select memories that truly match what the user wants to delete
                     console.log(`[Memory] Processing ADD: "${op.content.substring(0, 50)}..."`);
                     const embedding = await memoryService.generateEmbedding(op.content.trim(), embeddingProvider);
 
-                    // Stage 1: Vector search to find potentially similar memories
-                    const candidates = await memoryService.searchMemories(embedding, {
-                        limit: 5,
-                        threshold: 0.3, // Lower threshold to catch potential duplicates
-                        userIds: memoryLinkedIds,
-                    });
-
-                    let isDuplicate = false;
-
-                    if (candidates.length > 0) {
-                        console.log(`[Memory] Found ${candidates.length} similar memories for deduplication check`);
-                        candidates.forEach((m, i) => {
-                            console.log(`[Memory]   ${i + 1}. score=${m.score.toFixed(3)}: "${m.content.substring(0, 60)}..."`);
-                        });
-
-                        // Stage 2: Use LLM to determine if the new memory is a duplicate
-                        const candidateList = candidates
-                            .map((m, i) => {
-                                const meta = m.metadata as MemoryMetadata;
-                                const durability = meta.durability === 'temporary' ? '[temporary]' : '[permanent]';
-                                return `${i + 1}. ${durability} ${m.content}`;
-                            })
-                            .join('\n');
-
-                        const dedupPrompt = `New memory to add: "${op.content}"
-
-Existing memories in the database:
-${candidateList}
-
-Is the new memory essentially a duplicate of any existing memory? Consider it a duplicate if:
-- It contains the same core information (even if worded differently)
-- It would be redundant to store both
-
-Respond with ONLY a JSON object:
-- If duplicate: {"isDuplicate": true, "reason": "brief explanation", "duplicateOf": <number>}
-- If not duplicate: {"isDuplicate": false}
-
-Be strict - only mark as duplicate if the information is truly redundant.`;
-
-                        console.log(
-                            `[ToolModel] Starting deduplication check with model: ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`
-                        );
-                        const dedupResult = await generateText({
-                            model: aiModel,
-                            messages: [{ role: 'user', content: dedupPrompt }],
-                        });
-
-                        console.log(`[Memory] Dedup LLM response: ${dedupResult.text}`);
-
-                        // Parse the LLM response
-                        const jsonMatch = dedupResult.text.match(/\{[\s\S]*\}/);
-                        if (jsonMatch) {
-                            try {
-                                const result = JSON.parse(jsonMatch[0]);
-                                isDuplicate = result.isDuplicate === true;
-                                if (isDuplicate) {
-                                    console.log(`[Memory] Skipping duplicate - ${result.reason || 'duplicate of #' + result.duplicateOf}`);
-                                }
-                            } catch {
-                                console.log('[Memory] Failed to parse dedup response, proceeding with add');
-                            }
-                        }
-                    }
-
-                    if (isDuplicate) {
-                        continue;
-                    }
-
-                    const memory = await memoryService.addMemory(op.content.trim(), embedding, {
+                    console.log(
+                        `[ToolModel] Starting deduplication check with model: ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`
+                    );
+                    const { memory, skipped } = await memoryService.addMemoryWithLLMDedup(op.content.trim(), embedding, aiModel, {
                         threadId,
                         messageId: assistantMessageId,
                         userId: memoryUserId,
+                        userIds: memoryLinkedIds,
                         metadata: {
                             source: 'auto',
                             tags: ['conversation-summary'],
                             durability: op.durability,
                         },
                     });
+
+                    if (skipped || !memory) {
+                        continue;
+                    }
+
                     createdMemories.push({ id: memory.id, content: memory.content });
                     const durabilityLabel = op.durability === 'temporary' ? '[temporary]' : '[permanent]';
                     console.log(`[Memory] Stored new memory ${durabilityLabel}: ${op.content.substring(0, 50)}...`);

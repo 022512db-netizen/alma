@@ -8,7 +8,7 @@
  * Gated by thresholds so trivial / empty sessions don't waste tokens.
  */
 
-import { generateText } from 'ai';
+import { generateText, type LanguageModel } from 'ai';
 import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
@@ -41,17 +41,25 @@ export const DEFAULT_ANALYZER_CONFIG: AnalyzerConfig = {
     mergeGapMs: 5 * 60 * 1000,
 };
 
+type MemoryCandidateType = 'project' | 'feedback' | 'reference' | 'user';
+
+interface MemoryCandidate {
+    type: MemoryCandidateType;
+    content: string;
+    why?: string;
+}
+
 interface AnalysisResult {
     worth: boolean;
     title: string;
     description: string;
-    worthMemory?: boolean;
     worthKnowledge?: boolean;
     isMeeting?: boolean;
     project?: string | null;
     topics?: string[];
     highlights?: string[];
     entities?: ExtractedEntities;
+    memoryCandidates?: MemoryCandidate[];
 }
 
 export class ActivityAnalyzer {
@@ -118,47 +126,42 @@ export class ActivityAnalyzer {
         return { processed, skipped, analyzed, failed, merged };
     }
 
-    private async pushToMemory(session: ActivitySessionRow, analysis: AnalysisResult): Promise<void> {
+    private async pushToMemory(session: ActivitySessionRow, candidates: MemoryCandidate[], llmModel: LanguageModel): Promise<void> {
         if (!memoryService.isReady()) return;
-        const dur = Math.round((session.durationMs ?? 0) / 60000);
-        const apps = session.appNames.join(', ') || '(unknown)';
-        const whenISO = new Date(session.startedAt).toISOString();
-        const ent = analysis.entities ?? {};
-        const extras: string[] = [];
-        if (analysis.project) extras.push(`Project: ${analysis.project}`);
-        if (analysis.topics?.length) extras.push(`Topics: ${analysis.topics.join(', ')}`);
-        if (analysis.highlights?.length) extras.push(`Highlights:\n- ${analysis.highlights.join('\n- ')}`);
-        if (ent.prs?.length) extras.push(`PRs: ${ent.prs.map(p => p.label).join(', ')}`);
-        if (ent.issues?.length) extras.push(`Issues: ${ent.issues.map(i => i.label).join(', ')}`);
-        if (ent.people?.length) extras.push(`People: ${ent.people.map(p => p.handle).join(', ')}`);
-        if (ent.decisions?.length) extras.push(`Decisions:\n- ${ent.decisions.join('\n- ')}`);
-        if (ent.versions?.length) extras.push(`Versions: ${ent.versions.join(', ')}`);
-        const content = `Activity session — ${whenISO}
-Title: ${analysis.title}
-Description: ${analysis.description}
-Apps: ${apps}
-Duration: ${dur} min${extras.length ? `\n${extras.join('\n')}` : ''}`;
+        if (!candidates.length) return;
 
-        let embedding: number[] = [];
-        try {
-            embedding = await localEmbeddingService.generateEmbedding(content);
-        } catch (err) {
-            console.error('[ActivityAnalyzer] local embedding unavailable, skipping memory push:', err);
-            return;
-        }
-        try {
-            await memoryService.addMemory(content, embedding, {
-                metadata: {
-                    source: 'auto',
-                    tags: ['activity', ...(analysis.isMeeting ? ['meeting'] : [])],
-                    importance: analysis.worthKnowledge ? 0.8 : 0.6,
-                    // Provenance markers (MemoryMetadata allows arbitrary string keys)
-                    activitySource: 'activity_session',
-                    activitySessionId: session.id,
-                },
-            });
-        } catch (err) {
-            console.error('[ActivityAnalyzer] memoryService.addMemory failed:', err);
+        const importanceByType: Record<MemoryCandidateType, number> = {
+            feedback: 0.8,
+            user: 0.8,
+            project: 0.7,
+            reference: 0.7,
+        };
+
+        for (const cand of candidates) {
+            const body = cand.why ? `${cand.content}\nWhy: ${cand.why}` : cand.content;
+            let embedding: number[] = [];
+            try {
+                embedding = await localEmbeddingService.generateEmbedding(body);
+            } catch (err) {
+                console.error('[ActivityAnalyzer] local embedding unavailable, skipping memory push:', err);
+                return;
+            }
+            try {
+                const { skipped, reason } = await memoryService.addMemoryWithLLMDedup(body, embedding, llmModel, {
+                    metadata: {
+                        source: 'auto',
+                        tags: [cand.type],
+                        importance: importanceByType[cand.type] ?? 0.7,
+                        activitySource: 'activity_session',
+                        activitySessionId: session.id,
+                    },
+                });
+                if (skipped) {
+                    console.log(`[ActivityAnalyzer] dedup skipped candidate (${cand.type}): ${reason ?? 'duplicate'}`);
+                }
+            } catch (err) {
+                console.error('[ActivityAnalyzer] addMemoryWithLLMDedup failed:', err);
+            }
         }
     }
 
@@ -259,7 +262,13 @@ Schema:
     "decisions":   string[],           // short phrases describing decisions reached
     "urls":        string[]            // full URLs visible in this session (browser or OCR)
   },
-  "worthMemory": boolean,              // durable context / preferences / decisions worth keeping
+  "memoryCandidates": [                // ZERO OR MORE durable facts worth long-term recall. Default is []. See rules below.
+    {
+      "type": "project" | "feedback" | "reference" | "user",
+      "content": string,               // ONE self-contained sentence (<= 240 chars). Names things concretely. Reads as a standalone fact 6 months later.
+      "why": string                    // <= 200 chars. The reason this should persist (constraint / decision rationale / surprising fact).
+    }
+  ],
   "worthKnowledge": boolean,           // reusable knowledge (docs, APIs, code techniques)
   "isMeeting": boolean                 // true if this session was a sync meeting (Zoom/Meet/Teams/Feishu call)
 }
@@ -270,7 +279,26 @@ Rules:
 - Every entity you list MUST appear verbatim in the OCR/events/visits. Never invent a PR number, person, version, or URL.
 - Identifiers: only things a technical reader would recognize as named code/config (e.g. "spec_verify_ct", "tokenspeed-grpc-proto"). Skip common English words.
 - If you can't attribute a project, set "project" to null. Do not guess.
-- Return arrays even when empty — never omit keys in "entities".`;
+- Return arrays even when empty — never omit keys in "entities".
+
+memoryCandidates rules (CRITICAL — most sessions should produce []):
+- Default is the empty array. Only emit a candidate when something in the session is truly worth recalling 6+ months from now WITHOUT replaying the timeline.
+- Each candidate must be a SINGLE durable fact / preference / decision / reference. Not a summary of what happened.
+- Types:
+  - "project"   = facts/decisions about ongoing work, motivations, deadlines, stakeholder asks. (e.g. "Alma will default to disabling MCPHub because users hit confusion with auto-loaded MCP servers.")
+  - "feedback"  = the user's stated preference/rule about how they want to work or be helped. (e.g. "User prefers Linode over Hetzner for EU regions because of past billing reliability.")
+  - "reference" = a pointer to an external system / dashboard / doc the user uses repeatedly. (e.g. "Zeabur billing dashboard: https://zeabur.com/billing — used to inspect invoice history.")
+  - "user"      = stable info about the user's role/expertise/responsibilities.
+- DO NOT emit candidates for any of the following — emit [] instead:
+  - "User browsed/checked/looked-at/triaged X" — timeline facts. The activity log already captures this.
+  - One-time operational tasks: a failed payment retry, a single PR review pass, an email triage round.
+  - Code patterns, file paths, function names, architecture details — those are derivable from the code.
+  - Commit/PR summaries, who-changed-what — git history is authoritative.
+  - Debugging steps or fix recipes — the fix lives in the diff/commit message.
+  - Anything that would feel embarrassing or noisy to find in a curated memory list 6 months later.
+- "content" must be a fact, not a narration. ❌ "User opened Zeabur to investigate $6 payment failure." ✅ "Zeabur billing dashboard at zeabur.com/billing is the place to inspect saved cards and invoice history."
+- "why" must explain durability, not summarize the session. ❌ "User did this for 7 minutes." ✅ "Recurring reference; saves the next lookup."
+- If in doubt, emit []. A noisy memory store is worse than a sparse one.`;
 
         const userPrompt = `Session ${session.id}
 Started: ${new Date(session.startedAt).toISOString()}
@@ -319,12 +347,14 @@ ${ocrBody || '(no OCR text)'}`;
                 return 'analyzed';
             }
 
+            const candidates = analysis.memoryCandidates ?? [];
+
             this.store.setSessionAnalysis(session.id, {
                 status: 'analyzed',
                 title: analysis.title,
                 description: analysis.description,
                 model: toolModel.model,
-                worthMemory: !!analysis.worthMemory,
+                worthMemory: candidates.length > 0,
                 worthKnowledge: !!analysis.worthKnowledge,
                 isMeeting: !!analysis.isMeeting,
                 entities: analysis.entities ?? {},
@@ -333,10 +363,8 @@ ${ocrBody || '(no OCR text)'}`;
                 highlights: analysis.highlights ?? [],
             });
 
-            // If the LLM thought this is worth long-term memory, push into the
-            // Alma memory service so Chat can retrieve it via semantic recall.
-            if (analysis.worthMemory) {
-                this.pushToMemory(session, analysis).catch(err => console.error('[ActivityAnalyzer] memory push failed:', err));
+            if (candidates.length) {
+                this.pushToMemory(session, candidates, ai).catch(err => console.error('[ActivityAnalyzer] memory push failed:', err));
             }
 
             return 'analyzed';
@@ -369,13 +397,13 @@ function parseAnalysis(text: string): AnalysisResult | null {
             worth: !!obj.worth,
             title: typeof obj.title === 'string' ? obj.title.slice(0, 160) : '',
             description: typeof obj.description === 'string' ? obj.description.slice(0, 800) : '',
-            worthMemory: !!obj.worthMemory,
             worthKnowledge: !!obj.worthKnowledge,
             isMeeting: !!obj.isMeeting,
             project: typeof obj.project === 'string' ? obj.project.slice(0, 120) : null,
             topics: sanitizeStringArray(obj.topics, 5, 40),
             highlights: sanitizeStringArray(obj.highlights, 3, 200),
             entities: sanitizeEntities(obj.entities),
+            memoryCandidates: sanitizeMemoryCandidates(obj.memoryCandidates),
         };
     } catch {
         return null;
@@ -444,6 +472,26 @@ function sanitizeEntities(v: unknown): ExtractedEntities {
         decisions: sanitizeStringArray(o.decisions, 10, 200),
         urls: sanitizeStringArray(o.urls, 30, 500).filter(u => /^https?:\/\//.test(u)),
     };
+}
+
+const ALLOWED_CANDIDATE_TYPES: ReadonlySet<MemoryCandidateType> = new Set(['project', 'feedback', 'reference', 'user']);
+
+function sanitizeMemoryCandidates(v: unknown): MemoryCandidate[] {
+    if (!Array.isArray(v)) return [];
+    const out: MemoryCandidate[] = [];
+    for (const x of v) {
+        if (!x || typeof x !== 'object') continue;
+        const o = x as Record<string, unknown>;
+        const type = typeof o.type === 'string' ? (o.type.trim().toLowerCase() as MemoryCandidateType) : null;
+        if (!type || !ALLOWED_CANDIDATE_TYPES.has(type)) continue;
+        const content = typeof o.content === 'string' ? o.content.trim().slice(0, 240) : '';
+        if (!content) continue;
+        const cand: MemoryCandidate = { type, content };
+        if (typeof o.why === 'string' && o.why.trim()) cand.why = o.why.trim().slice(0, 200);
+        out.push(cand);
+        if (out.length >= 5) break; // hard cap per session
+    }
+    return out;
 }
 
 function truncateTo(s: string, maxChars: number): string {

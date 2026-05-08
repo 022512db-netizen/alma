@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Database from 'better-sqlite3';
+import { generateText, type LanguageModel } from 'ai';
 import { createRequire } from 'module';
 import { memories, type Memory, type NewMemory, type MemoryMetadata, type MemoryWithScore } from './database-schema';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -103,6 +104,19 @@ export interface AddMemoryOptions {
     messageId?: string;
     userId?: string; // Per-user namespace to prevent cross-user memory contamination
     metadata?: Partial<MemoryMetadata>;
+}
+
+export interface AddMemoryWithDedupOptions extends AddMemoryOptions {
+    candidateLimit?: number; // top-K vector search (default 5)
+    candidateThreshold?: number; // minimum cosine score to consider (default 0.3)
+    userIds?: string[]; // namespace scope for the candidate search
+}
+
+export interface AddMemoryWithDedupResult {
+    memory: Memory | null;
+    skipped: boolean;
+    reason?: string;
+    duplicateOf?: { id: string; content: string; score: number };
 }
 
 export interface RebuildProgress {
@@ -556,6 +570,95 @@ export class MemoryService {
         `);
 
         return result;
+    }
+
+    // Two-stage dedup-aware insert. Stage 1 vector-searches for similar memories;
+    // Stage 2 asks an LLM whether the new content is genuinely redundant. Falls
+    // through to a normal insert if no candidates exist or the LLM call fails.
+    // Returns { skipped: true } when the new memory is dropped as a duplicate.
+    async addMemoryWithLLMDedup(
+        content: string,
+        embedding: number[],
+        llmModel: LanguageModel,
+        options?: AddMemoryWithDedupOptions
+    ): Promise<AddMemoryWithDedupResult> {
+        if (!this.db || !this.sqlite) {
+            throw new Error('MemoryService not initialized');
+        }
+        const trimmed = content.trim();
+        if (!trimmed) {
+            return { memory: null, skipped: true, reason: 'empty content' };
+        }
+
+        const candidates = await this.searchMemories(embedding, {
+            limit: options?.candidateLimit ?? 5,
+            threshold: options?.candidateThreshold ?? 0.3,
+            userIds: options?.userIds,
+        });
+
+        if (candidates.length > 0) {
+            console.log(`[Memory] Dedup: ${candidates.length} similar candidate(s)`);
+            candidates.forEach((m, i) => {
+                console.log(`[Memory]   ${i + 1}. score=${m.score.toFixed(3)}: "${m.content.substring(0, 60)}..."`);
+            });
+
+            const candidateList = candidates
+                .map((m, i) => {
+                    const meta = m.metadata as MemoryMetadata;
+                    const durability = meta.durability === 'temporary' ? '[temporary]' : '[permanent]';
+                    return `${i + 1}. ${durability} ${m.content}`;
+                })
+                .join('\n');
+
+            const dedupPrompt = `New memory to add: "${trimmed}"
+
+Existing memories in the database:
+${candidateList}
+
+Is the new memory essentially a duplicate of any existing memory? Consider it a duplicate if:
+- It contains the same core information (even if worded differently)
+- It would be redundant to store both
+
+Respond with ONLY a JSON object:
+- If duplicate: {"isDuplicate": true, "reason": "brief explanation", "duplicateOf": <number>}
+- If not duplicate: {"isDuplicate": false}
+
+Be strict - only mark as duplicate if the information is truly redundant.`;
+
+            try {
+                const dedupResult = await generateText({
+                    model: llmModel,
+                    messages: [{ role: 'user', content: dedupPrompt }],
+                });
+                console.log(`[Memory] Dedup LLM response: ${dedupResult.text}`);
+
+                const jsonMatch = dedupResult.text.match(/\{[\s\S]*\}/);
+                if (jsonMatch) {
+                    try {
+                        const parsed = JSON.parse(jsonMatch[0]) as { isDuplicate?: boolean; reason?: string; duplicateOf?: number };
+                        if (parsed.isDuplicate === true) {
+                            const idx = typeof parsed.duplicateOf === 'number' ? parsed.duplicateOf - 1 : -1;
+                            const dup = idx >= 0 ? candidates[idx] : undefined;
+                            const reason = parsed.reason || (dup ? `duplicate of #${idx + 1}` : 'LLM marked as duplicate');
+                            console.log(`[Memory] Skipping duplicate — ${reason}`);
+                            return {
+                                memory: null,
+                                skipped: true,
+                                reason,
+                                duplicateOf: dup ? { id: dup.id, content: dup.content, score: dup.score } : undefined,
+                            };
+                        }
+                    } catch {
+                        console.log('[Memory] Failed to parse dedup response, proceeding with add');
+                    }
+                }
+            } catch (err) {
+                console.error('[Memory] Dedup LLM call failed, proceeding with add:', err);
+            }
+        }
+
+        const memory = await this.addMemory(trimmed, embedding, options);
+        return { memory, skipped: false };
     }
 
     // Search memories by semantic similarity
