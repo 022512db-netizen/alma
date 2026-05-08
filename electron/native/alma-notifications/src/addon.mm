@@ -241,18 +241,67 @@ static void TeardownWindow(AlmaToastWindow *win) {
 
 // ── Native operations (called from JS via N-API) ─────────────────────
 
+// Shared NPN data store across all toast WKWebViews. Without this,
+// every webview gets a fresh `nonPersistentDataStore` which forces
+// WebKit to re-spawn its content/network/GPU processes — that's the
+// dominant cost of "first toast appears slowly". With a shared store,
+// only the prewarm pays the spawn cost; subsequent toasts reuse the
+// same processes + cached resources.
+static WKWebsiteDataStore *_sharedToastDataStore = nil;
+
+// Prewarm webview is held for the lifetime of the app so its
+// already-parsed CSS/JS/font cache stays resident.
+static WKWebView *_prewarmWebView = nil;
+
+static WKWebsiteDataStore *EnsureSharedDataStore(void) {
+    if (!_sharedToastDataStore) {
+        _sharedToastDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+    }
+    return _sharedToastDataStore;
+}
+
+// Stub HTML used by the prewarm pass — same overall shape as the
+// real toast template (font stack, layout, JS engine warmup) so when
+// the first real toast loads, WebKit's parser + JIT have already
+// digested most of the actual code paths. We deliberately don't
+// load the real template here because the real template runs the
+// chime audio at parse time; a silent stub avoids that.
+static NSString *PrewarmHTML(void) {
+    return @"<!doctype html><html><head><meta charset=utf-8><style>"
+            "body{margin:0;background:transparent;"
+            "font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','SF Pro',system-ui,sans-serif;"
+            "-webkit-font-smoothing:antialiased;}"
+            ".card{position:absolute;top:36px;left:28px;width:360px;height:110px;"
+            "border-radius:18px;background:rgba(255,255,255,0.5);}"
+            "</style></head><body><div class='card'></div>"
+            "<script>(function(){var s=document.createElement('div');"
+            "s.style.cssText='display:flex;flex-direction:column;'; document.body.appendChild(s);"
+            "}());</script></body></html>";
+}
+
 static void NativePrewarm(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (_prewarmWebView) return;  // idempotent
         WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
-        cfg.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
-        WKWebView *w = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 1, 1) configuration:cfg];
-        [w loadHTMLString:@"<!doctype html><meta charset=utf-8>" baseURL:nil];
-        // Hold briefly so the load can kick off, then release. This is
-        // process warmup — not view reuse.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+        cfg.websiteDataStore = EnsureSharedDataStore();
+        _prewarmWebView = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 1, 1) configuration:cfg];
+        [_prewarmWebView loadHTMLString:PrewarmHTML() baseURL:nil];
+        // Take a snapshot ~600ms in to force the compositor pipeline
+        // to commit its first paint. Snapshot completion is the
+        // signal that GPU process is up and the layer tree has been
+        // realised; subsequent webview creations skip that cost.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-                           [w stopLoading];
-                       });
+            if (!_prewarmWebView) return;
+            WKSnapshotConfiguration *snapCfg = [[WKSnapshotConfiguration alloc] init];
+            [_prewarmWebView takeSnapshotWithConfiguration:snapCfg
+                                          completionHandler:^(NSImage *img, NSError *err) {
+                // Discard the image — we just wanted the side effect
+                // of forcing a paint. The webview itself stays alive
+                // so the cache + processes stay warm.
+                (void)img; (void)err;
+            }];
+        });
     });
 }
 
@@ -318,7 +367,12 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
         h.toastId = toastId;
         [uc addScriptMessageHandler:h name:@"toast"];
         config.userContentController = uc;
-        config.websiteDataStore      = [WKWebsiteDataStore nonPersistentDataStore];
+        // SHARED data store — same instance for every toast and the
+        // prewarm webview. Reuses the WebContent / GPU / Networking
+        // processes so the first toast doesn't pay process-spawn
+        // cost (which manifested as "empty window appears, text
+        // pops in 1-2 sec later" on first launch).
+        config.websiteDataStore      = EnsureSharedDataStore();
         // Allow the toast's Web Audio chime to play without a prior user
         // gesture. WKWebView's default policy
         // (`WKAudiovisualMediaTypeAll`) blocks AudioContext until the
@@ -397,53 +451,76 @@ static void NativeShow(NSString *toastId, NSString *html, CGFloat x, CGFloat y, 
     });
 }
 
+static void PerformRevealAnimation(AlmaToastWindow *win, NSString *presentedId);
+
 static void NativeReveal(NSString *toastId) {
     dispatch_async(dispatch_get_main_queue(), ^{
         AlmaToastWindow *win = _toastWindows[toastId];
         if (!win) return;
-        // Slide-down + fade-in entrance, animated entirely on the
-        // native side. We snap the window 18px above its target
-        // (AppKit y grows up; +18 = visually higher), then animate
-        // the frame back down to rest WHILE alphaValue 0 → 1 over
-        // 600ms with easeOutQuint. AppKit composites the
-        // NSVisualEffectView frost AND the WKWebView together as
-        // window-level layers, so they slide + fade in lockstep —
-        // no race with CSS clocks, no "frame appears before text"
-        // gap, no stiff jumps.
-        NSRect rest = win.frame;
-        NSRect start = NSMakeRect(rest.origin.x,
-                                  rest.origin.y + 18.0,
-                                  rest.size.width,
-                                  rest.size.height);
-        [win setFrame:start display:NO];
-        [win orderFrontRegardless];
         NSString *presentedId = [toastId copy];
-        // Honor the macOS Reduce Motion accessibility setting — skip
-        // the slide-in + fade and snap to the final state. (CSS in
-        // toast.html honors the same setting via @media for the
-        // content micro-spring.)
-        if ([[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]) {
-            [win setFrame:rest display:YES];
-            win.alphaValue = 1.0;
-            std::string idStr([presentedId UTF8String]);
-            DispatchEventToJS(idStr, "presented");
+        // CRITICAL fix for "first toast appears empty, then text 1-2
+        // sec later": before ordering the window front, force WebKit
+        // to commit its first paint via a synchronous snapshot.
+        // Snapshot completion is the WebKit signal that the layer
+        // tree is realised on the GPU side; without this, JS posts
+        // 'ready' immediately after a microtask but before the
+        // compositor has rendered, so when the window fades in
+        // there's nothing on its surface yet. The snapshot adds
+        // ~10-30ms but eliminates the "empty card" flash entirely.
+        WKWebView *web = win.webView;
+        if (!web) {
+            PerformRevealAnimation(win, presentedId);
             return;
         }
-        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = 0.6;
-            ctx.timingFunction =
-                [CAMediaTimingFunction functionWithControlPoints:0.16f :1.0f :0.3f :1.0f];
-            [win.animator setFrame:rest display:YES];
-            win.animator.alphaValue = 1.0;
-        } completionHandler:^{
-            // Fire the `presented` event AFTER the entrance settles —
-            // mirrors the BrowserWindow path's "presented at 95%"
-            // signal. Used by callers that want to gate analytics or
-            // sound on actual visibility, not just queueing.
-            std::string idStr([presentedId UTF8String]);
-            DispatchEventToJS(idStr, "presented");
+        WKSnapshotConfiguration *snapCfg = [[WKSnapshotConfiguration alloc] init];
+        [web takeSnapshotWithConfiguration:snapCfg
+                          completionHandler:^(NSImage *img, NSError *err) {
+            (void)img; (void)err;
+            // Snapshot complete → safe to reveal. Make sure the window
+            // wasn't torn down meanwhile (e.g. clearAll in flight).
+            if (_toastWindows[[presentedId copy]] != win) return;
+            PerformRevealAnimation(win, presentedId);
         }];
     });
+}
+
+static void PerformRevealAnimation(AlmaToastWindow *win, NSString *presentedId) {
+    if (!win) return;
+    // Slide-down + fade-in entrance, animated entirely on the native
+    // side. Window starts 18px above its target then animates back
+    // down WHILE alphaValue 0 → 1 over 600ms with easeOutQuint.
+    NSRect rest = win.frame;
+    NSRect start = NSMakeRect(rest.origin.x,
+                              rest.origin.y + 18.0,
+                              rest.size.width,
+                              rest.size.height);
+    [win setFrame:start display:NO];
+    [win orderFrontRegardless];
+    // Honor the macOS Reduce Motion accessibility setting — skip
+    // the slide-in + fade and snap to the final state. (CSS in
+    // toast.html honors the same setting via @media for the
+    // content micro-spring.)
+    if ([[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion]) {
+        [win setFrame:rest display:YES];
+        win.alphaValue = 1.0;
+        std::string idStr([presentedId UTF8String]);
+        DispatchEventToJS(idStr, "presented");
+        return;
+    }
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+        ctx.duration = 0.6;
+        ctx.timingFunction =
+            [CAMediaTimingFunction functionWithControlPoints:0.16f :1.0f :0.3f :1.0f];
+        [win.animator setFrame:rest display:YES];
+        win.animator.alphaValue = 1.0;
+    } completionHandler:^{
+        // Fire the `presented` event AFTER the entrance settles —
+        // mirrors the BrowserWindow path's "presented at 95%"
+        // signal. Used by callers that want to gate analytics or
+        // sound on actual visibility, not just queueing.
+        std::string idStr([presentedId UTF8String]);
+        DispatchEventToJS(idStr, "presented");
+    }];
 }
 
 static void NativeSetBounds(NSString *toastId, CGFloat x, CGFloat y, CGFloat width, CGFloat height) {

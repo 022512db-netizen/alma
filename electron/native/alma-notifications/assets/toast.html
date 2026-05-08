@@ -54,12 +54,23 @@
         --alma-fallback-text-cta:    #818cf8;
     }
 
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    * {
+        margin: 0; padding: 0; box-sizing: border-box;
+        /* Belt-and-suspenders: WebKit honors `user-select: none` only
+           when its prefixed sibling is also set, AND child nodes can
+           inherit `text` from defaults — so we apply both globally.
+           This is critical for swipe-to-dismiss: without it, dragging
+           inside the title/message text starts a text selection
+           instead of routing through our `.card` mousedown handler. */
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-user-drag: none;
+    }
     html, body {
         background: transparent;
         height: 100%;
         overflow: hidden;
-        user-select: none;
         cursor: default;
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, sans-serif;
         -webkit-font-smoothing: antialiased;
@@ -643,6 +654,11 @@
             // walks up the DOM to find a <button>, returns null if not
             // inside one.
             if (e.target.closest && e.target.closest('button')) return;
+            // Suppress the default mousedown behavior (text selection,
+            // image drag-start) so the drag belongs to us. CSS already
+            // sets user-select:none, but Safari/WKWebView can still
+            // initiate a selection without preventDefault.
+            e.preventDefault();
             swipeStartX = e.clientX;
             swipeLastDx = 0;
             swipeDidDrag = false;
