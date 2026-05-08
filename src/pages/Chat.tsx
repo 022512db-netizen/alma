@@ -29,6 +29,7 @@ import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpI
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
+import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer } from '@/components/ChatComposer';
 import { ModelWithProvider } from '@/services';
@@ -777,6 +778,21 @@ export function Chat({
         getDefaultToolSelection,
         syncSlashSelectedSkillsFromInput,
     ]);
+
+    // Composer prefill from `alma://compose?...` deep links. The atom carries
+    // a monotonic token so a fresh signal always re-fires even when the text
+    // payload happens to repeat. Declared after the thread-switch effect so
+    // it wins the setInput race when both fire in the same commit (e.g. user
+    // clicks a link that targets a different thread).
+    const [composerPrefill, setComposerPrefill] = useAtom(composerPrefillAtom);
+    const consumedPrefillTokenRef = useRef<number | null>(null);
+    useEffect(() => {
+        if (!composerPrefill) return;
+        if (consumedPrefillTokenRef.current === composerPrefill.token) return;
+        consumedPrefillTokenRef.current = composerPrefill.token;
+        setInput(composerPrefill.text);
+        setComposerPrefill(null);
+    }, [composerPrefill, setComposerPrefill]);
 
     // Track if we've already applied persisted reasoning effort / tools for this thread
     const appliedPersistedReasoningForThreadRef = useRef<string | null>(null);

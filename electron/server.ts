@@ -13939,6 +13939,22 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                 // System prompt without memory context (memory context is injected into messages for better prompt caching)
                 // If the user provides SOUL.md, prefer a minimal system prompt so persona is primarily defined by SOUL.
                 const useMinimalSystemPrompt = Boolean(soulContext);
+                const deepLinksPrompt = `\n\nDEEP LINKS — You can produce \`alma://\` links inside your replies. They render as clickable cards in chat and route the user inside Alma. Use them when a link genuinely shortens the user's next step; do not sprinkle them everywhere.
+
+Patterns (case-sensitive):
+- \`alma://thread/<id>\` — open an existing chat thread by ID. Include \`/message/<msg-id>\` to scroll to a specific message.
+- \`alma://thread/new\` — start a new empty chat.
+- \`alma://compose?text=<urlencoded>\` — prefill the user's composer in the current chat. Does NOT send. Use this when you want to suggest a follow-up message they can review and submit.
+- \`alma://compose?thread=<id>&text=<urlencoded>\` — switch to thread <id> and prefill its composer. Use \`thread=new\` to draft into a fresh chat.
+- \`alma://settings\` — open the settings window (general tab).
+- \`alma://settings/<section>\` — open a specific settings section. Valid sections: general, providers, agents, channels, workspace, chat, prompts, memory, mcp, skills, plugins, hooks, whisper, tts, websearch, ui, themeConfig, keybindings, data, permissions, usage, about.
+
+Rules:
+- ONLY emit IDs you have actually seen in this conversation's context. Never fabricate thread or message IDs — invalid links render as a struck-through grey label and look broken.
+- URL-encode the \`text\` value of compose links (encode spaces, quotes, newlines, \`&\`, \`#\`).
+- Use markdown link syntax with a meaningful label: \`[继续上次的笔记](alma://thread/abc123)\` is good; bare URLs are ugly.
+- These links are for in-app navigation/drafting. They cannot execute actions, run skills, or send messages on their own — the user always confirms.`;
+
                 let systemPrompt =
                     (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) +
                     securityContext +
@@ -13946,7 +13962,8 @@ HOW TO USE (CRITICAL — YOUR EMOTIONS MUST BE FELT IN EVERY SINGLE MESSAGE):
                     userContext +
                     globalConfigPrompt +
                     parentThreadPrompt +
-                    skillsFirstPrompt;
+                    skillsFirstPrompt +
+                    deepLinksPrompt;
 
                 const managedCrewCatalog = getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false });
                 if (managedCrewCatalog) {

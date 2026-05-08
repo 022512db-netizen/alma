@@ -16,6 +16,8 @@ import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { updateStreamDebug } from '@/lib/streamDebugStore';
 import { fadeComponents } from './fadeText';
+import { AlmaLink } from '@/components/AlmaLink';
+import { isAlmaUri } from '@/lib/almaUri';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -190,6 +192,16 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
         },
         [href]
     );
+
+    // Internal alma:// deep links render as inline cards that route inside
+    // the app instead of opening a new tab.
+    if (isAlmaUri(href)) {
+        return (
+            <AlmaLink href={href!} className={className}>
+                {children}
+            </AlmaLink>
+        );
+    }
 
     const isIncomplete = href === 'streamdown:incomplete-link';
 
