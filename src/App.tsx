@@ -88,9 +88,22 @@ function MainLayoutWithSidebar() {
     );
 }
 
+// Secondary windows (more-menu, settings, quick-chat, permission-overlay)
+// load the same React bundle. They must NOT run the onboarding /
+// permissions flows — otherwise the welcome cinematic or PermissionsScreen
+// paints on top of e.g. the sidebar more popover.
+const SUB_WINDOW_HASH_PREFIXES = ['#/more-menu', '#/settings', '#/quick-chat', '#/permission-overlay'];
+
+function detectSubWindow(): boolean {
+    if (typeof window === 'undefined') return false;
+    const hash = window.location.hash;
+    return SUB_WINDOW_HASH_PREFIXES.some(prefix => hash.startsWith(prefix));
+}
+
 function AppContent() {
-    const [isLoading, setIsLoading] = useState(true);
-    const [isMainVisible, setIsMainVisible] = useState(false);
+    const [isSubWindow] = useState(detectSubWindow);
+    const [isLoading, setIsLoading] = useState(!isSubWindow);
+    const [isMainVisible, setIsMainVisible] = useState(isSubWindow);
     const [isOnboardingVisible, setIsOnboardingVisible] = useState(false);
     // Separate gate from the cinematic intro so existing users (who have
     // already dismissed `onboarding.dismissed`) still see the Permissions
@@ -99,6 +112,7 @@ function AppContent() {
     const { startReveal, hideAllImmediately } = useReveal();
 
     useEffect(() => {
+        if (isSubWindow) return;
         // Load onboarding state from database
         const loadOnboardingState = async () => {
             try {
@@ -144,7 +158,7 @@ function AppContent() {
         };
 
         loadOnboardingState();
-    }, [hideAllImmediately, startReveal]);
+    }, [hideAllImmediately, startReveal, isSubWindow]);
 
     const handleRevealMain = () => {
         setIsMainVisible(true);
@@ -196,7 +210,7 @@ function AppContent() {
     }, [startReveal]);
 
     useEffect(() => {
-        if (typeof window === 'undefined') {
+        if (typeof window === 'undefined' || isSubWindow) {
             return;
         }
 
@@ -257,7 +271,7 @@ function AppContent() {
                 window.clearTimeout(resetTimer);
             }
         };
-    }, [isOnboardingVisible, isPermissionsVisible, hideAllImmediately]);
+    }, [isOnboardingVisible, isPermissionsVisible, hideAllImmediately, isSubWindow]);
 
     if (isLoading) {
         return <div className="h-screen bg-background" />;
@@ -275,9 +289,9 @@ function AppContent() {
                 <PromptAppsModals />
             </HashRouter>
 
-            {isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}
+            {!isSubWindow && isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}
 
-            {isPermissionsVisible && (
+            {!isSubWindow && isPermissionsVisible && (
                 <div className="absolute inset-0 z-40 flex animate-in fade-in duration-300 motion-reduce:animate-none flex-col bg-background px-8 py-10">
                     <PermissionsScreen onContinue={handlePermissionsComplete} />
                 </div>
