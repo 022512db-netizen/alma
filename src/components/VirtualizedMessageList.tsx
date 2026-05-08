@@ -59,6 +59,20 @@ const AT_BOTTOM_LEAVE_THRESHOLD = 200; // Distance to leave "at bottom" state
 const AUTO_FOLLOW_SCROLL_GUARD_MS = 250;
 const USER_SCROLL_INPUT_GUARD_MS = 500;
 const USER_SCROLL_PAUSE_MS = 1200;
+// Spring-damper physics for follow-bottom auto-scroll, copied from
+// `use-stick-to-bottom` (StackBlitz, MIT) — verified by reverse-engineering
+// Haye.app's bundle. Per RAF tick:
+//
+//   velocity     = (damping * velocity + stiffness * distance) / mass
+//   scrollTop   += velocity * dt
+//
+// vs. the naive `step = distance * 0.22` (ease-out only): the spring carries
+// momentum across frames so it eases IN as well as OUT. Multiple successive
+// content jumps blend into one continuous glide instead of restarting every
+// time. Defaults match the library's "smooth" preset.
+const STREAM_FOLLOW_DAMPING = 0.7;
+const STREAM_FOLLOW_STIFFNESS = 0.05;
+const STREAM_FOLLOW_MASS = 1.25;
 
 /**
  * AutoScroll component — handles auto-scrolling logic during AI generation.
@@ -328,19 +342,48 @@ export const VirtualizedMessageList = memo(
                 return len;
             })();
 
-            // Scroll to the absolute bottom of the list (instant jump).
-            // Uses scrollTo(scrollSize) instead of scrollToIndex because Alma renders
-            // AutoScroll + footer as separate VList children after messages.
-            // scrollToIndex(messages.length-1) would only reach the last message,
-            // leaving footer content (typing indicator) below the viewport.
-            const autoScrollToBottom = useCallback(() => {
+            // Persistent spring state across RAF frames. Velocity decays via
+            // damping; resetting it (when user takes over, or we're at rest)
+            // clears momentum so the next engagement starts fresh.
+            const followVelocityRef = useRef(0);
+            const followLastTickRef = useRef(0);
+
+            const stepTowardBottom = useCallback(() => {
                 const vlist = virtuaRef.current;
-                if (!vlist) return;
+                if (!vlist) return false;
                 const now = performance.now();
-                if (now < userAutoFollowPauseUntilRef.current) return;
+                if (now < userAutoFollowPauseUntilRef.current) {
+                    followVelocityRef.current = 0;
+                    followLastTickRef.current = 0;
+                    return false;
+                }
+                const targetOffset = Math.max(0, vlist.scrollSize - vlist.viewportSize);
+                const currentOffset = vlist.scrollOffset;
+                const distance = targetOffset - currentOffset;
+                if (distance <= 0.5) {
+                    followVelocityRef.current = 0;
+                    followLastTickRef.current = 0;
+                    return false;
+                }
+                // dt normalized to 60Hz frames. Clamp to avoid catastrophic
+                // jumps if the tab was backgrounded or a frame stalled.
+                const lastTick = followLastTickRef.current;
+                followLastTickRef.current = now;
+                const dt = lastTick === 0 ? 1 : Math.min(2.5, (now - lastTick) / 16.667);
+
+                // Spring integration (use-stick-to-bottom physics).
+                followVelocityRef.current = (STREAM_FOLLOW_DAMPING * followVelocityRef.current + STREAM_FOLLOW_STIFFNESS * distance) / STREAM_FOLLOW_MASS;
+                const step = followVelocityRef.current * dt;
+                const next = Math.min(currentOffset + step, targetOffset);
+
                 autoFollowScrollUntilRef.current = now + AUTO_FOLLOW_SCROLL_GUARD_MS;
-                vlist.scrollTo(vlist.scrollSize);
+                vlist.scrollTo(next);
+                return true;
             }, []);
+
+            // Kept name `autoScrollToBottom` for backwards compat with the
+            // AutoScroll child component's prop wiring.
+            const autoScrollToBottom = stepTowardBottom;
 
             // Follow scrollSize during streaming and for a short settling period after.
             // During streaming we catch CSS height transitions on tool/subagent cards
@@ -385,14 +428,19 @@ export const VirtualizedMessageList = memo(
                                     generating: isFollowingGeneratedContent,
                                 }
                             );
-                            autoFollowScrollUntilRef.current = now + AUTO_FOLLOW_SCROLL_GUARD_MS;
-                            vlist.scrollTo(currentScrollSize);
                         }
                         lastScrollSize = currentScrollSize;
+                        // Always step toward bottom — eased, not jumped. Even on
+                        // frames where scrollSize didn't change, we may still be
+                        // catching up from a previous larger jump.
+                        stepTowardBottom();
                     } else if (vlist) {
                         // Not at bottom — just track the size so we don't
-                        // trigger a stale jump when user scrolls back down
+                        // trigger a stale jump when user scrolls back down.
+                        // Reset spring state so re-engagement starts fresh.
                         lastScrollSize = vlist.scrollSize;
+                        followVelocityRef.current = 0;
+                        followLastTickRef.current = 0;
                     }
                     rafId = requestAnimationFrame(tick);
                 };
@@ -401,7 +449,7 @@ export const VirtualizedMessageList = memo(
                 return () => {
                     if (rafId !== null) cancelAnimationFrame(rafId);
                 };
-            }, [isFollowingGeneratedContent]);
+            }, [isFollowingGeneratedContent, stepTowardBottom]);
 
             // Cleanup timers on unmount
             useEffect(() => {
