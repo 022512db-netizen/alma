@@ -352,6 +352,12 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();
 
+    // Track the latest requested tab regardless of whether the window is
+    // already up — the renderer's StrictMode double-fires its initial-tab
+    // effect, and HMR can cause remounts; both rely on this surviving past
+    // the first read.
+    if (initialTab) pendingSettingsTab = initialTab;
+
     if (settingsWin && !settingsWin.isDestroyed()) {
         // Restore if minimized, then show and focus
         if (settingsWin.isMinimized()) {
@@ -364,8 +370,6 @@ async function openSettingsWindow(initialTab?: string): Promise<string> {
         }
         return 'focused';
     }
-
-    pendingSettingsTab = initialTab || null;
 
     const settingsWidth = 980;
     const settingsHeight = 740;
@@ -980,11 +984,12 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     return openSettingsWindow(initialTab);
 });
 
-// Allow renderer to fetch the initial tab when React is ready
+// Allow renderer to fetch the initial tab when React is ready. Do NOT
+// clear here: StrictMode double-invokes the renderer's effect, and the
+// second read otherwise gets null. The settings window's `closed` listener
+// nulls this, which is the right lifetime.
 ipcMain.handle('settings-window-get-initial-tab', () => {
-    const tab = pendingSettingsTab;
-    pendingSettingsTab = null; // Clear after fetching
-    return tab;
+    return pendingSettingsTab;
 });
 
 ipcMain.handle('settings-window-close', () => {
