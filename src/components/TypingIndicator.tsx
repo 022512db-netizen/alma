@@ -109,7 +109,7 @@ export function TypingIndicator({
 
     return (
         <div className={cn('flex items-start justify-start', className)}>
-            <div className="flex flex-col gap-1 max-w-[80%] px-4 py-4">
+            <div className="flex flex-col gap-1 max-w-[80%] px-4 pb-4">
                 <div className="flex items-center gap-2">
                     <span className="text-sm text-muted-foreground flex items-center gap-2 whitespace-nowrap overflow-hidden">
                         <span className="shimmer-text shimmer-text-active truncate">{displayMessage}</span>

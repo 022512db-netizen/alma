@@ -155,7 +155,7 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
     return (
         <CollapsibleTrigger
             className={cn(
-                'group flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg -ml-2.5 px-2.5 py-2 text-muted-foreground text-sm transition-colors duration-150 hover:bg-muted/50',
+                'group flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground/70 text-sm transition-colors duration-150 hover:text-muted-foreground',
                 className
             )}
             {...props}
@@ -170,7 +170,7 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                     ) : (
                         <p className="whitespace-nowrap">{t('reasoning.thought')}</p>
                     )}
-                    <ChevronDownIcon className={cn('size-4 text-muted-foreground transition-transform', isOpen ? 'rotate-180' : 'rotate-0')} />
+                    <ChevronDownIcon className={cn('size-4 transition-transform', isOpen ? 'rotate-180' : 'rotate-0')} />
                     {showMemories && memories && (
                         <Tooltip>
                             <TooltipTrigger asChild>
