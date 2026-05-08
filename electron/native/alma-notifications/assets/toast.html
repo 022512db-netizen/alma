@@ -29,14 +29,35 @@
        first frame, before the theme bridge has run. */
     :root {
         color-scheme: light;
-        /* "Refined glass card": soft drop shadow + barely-there
-           contact + inner top highlight. Designed to fit within the
-           window's bottom buffer with margin to spare. */
-        --alma-card-ring: rgba(0, 0, 0, 0.06);
+        /* "Crystal" — three crisp layers, no washes. Earlier
+           iterations stacked 5+ semi-transparent shadows + a top
+           gradient overlay, which collectively painted muddy
+           transition colors over the otherwise clean
+           NSVisualEffectMaterialPopover behind us. The result felt
+           "脏" (dirty) — like the glass had a thin film on it.
+           A real crystal has exactly:
+             1. ONE clean drop shadow (so it floats),
+             2. ONE crisp edge (so it's defined),
+             3. ONE bright top rim (so light reads as wrapping the
+                upper curve).
+           Anything more is decoration that competes with the
+           material and reads as paint, not glass. */
         --alma-card-shadow:
-            0 6px 16px -6px rgba(0, 0, 0, 0.14),
-            0 1px 2px rgba(0, 0, 0, 0.05),
-            inset 0 1px 0 rgba(255, 255, 255, 0.50);
+            /* (1) Soft ambient lift — single layer, mid-distance. */
+            0 6px 18px -4px rgba(0, 0, 0, 0.10),
+            /* (2) Crisp outer hairline — defines the edge cleanly,
+               like the sharp boundary of a polished gem. Stronger
+               alpha than before (0.08 vs 0.05) because it's the ONLY
+               edge stroke now — no inner companion line to share
+               the work. */
+            0 0 0 0.5px rgba(0, 0, 0, 0.08),
+            /* (3) Bright top rim highlight — the lit upper edge of
+               the crystal. 0.55 alpha is brighter than the previous
+               restrained 0.45, but with no competing top-gradient
+               wash it reads as a clean rim of light, not a sticker
+               stripe. This is what makes glass look 晶莹 — a
+               single bright line catches the eye as "lit edge". */
+            inset 0 0.5px 0 rgba(255, 255, 255, 0.55);
         --alma-fallback-text:        rgba(20, 20, 20, 0.92);
         --alma-fallback-text-muted:  rgba(20, 20, 20, 0.60);
         --alma-fallback-text-cta:    #6366f1;
@@ -44,11 +65,10 @@
     [data-theme="dark"]:root,
     :root[data-theme="dark"] {
         color-scheme: dark;
-        --alma-card-ring: rgba(255, 255, 255, 0.10);
         --alma-card-shadow:
-            0 6px 16px -6px rgba(0, 0, 0, 0.40),
-            0 1px 2px rgba(0, 0, 0, 0.18),
-            inset 0 1px 0 rgba(255, 255, 255, 0.07);
+            0 6px 18px -4px rgba(0, 0, 0, 0.40),
+            0 0 0 0.5px rgba(255, 255, 255, 0.10),
+            inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
         --alma-fallback-text:        rgba(245, 245, 247, 0.95);
         --alma-fallback-text-muted:  rgba(245, 245, 247, 0.65);
         --alma-fallback-text-cta:    #818cf8;
@@ -113,10 +133,16 @@
            layer aligns with the visible card. */
         height: 110px;
         border-radius: 18px;
-        /* No background, no backdrop-filter — see comment above. */
+        /* No background, no backdrop-filter — see comment above. The
+           rim is drawn entirely by the layered box-shadow stack
+           (see `--alma-card-shadow`): the inner bright hairline +
+           outer dark hairline together form a soft "double-stroke"
+           edge that reads as glass, not a hard outline. We
+           DELIBERATELY do not use `outline: 1px solid` — a solid
+           1px line at every edge of a frosted card reads as a
+           cookie-cut sticker, not as an actual translucent surface.
+           The inset/0-spread sub-pixel hairlines fix that. */
         box-shadow: var(--alma-card-shadow);
-        outline: 1px solid var(--alma-card-ring);
-        outline-offset: -1px;
         /* Clip the bottom progress bar to the card's rounded bottom
            corners. box-shadow paints OUTSIDE the box so it's
            unaffected by overflow clipping — the lifted-glass shadow
@@ -324,8 +350,11 @@
         justify-content: center;
         /* No corner-clipping: the bundled Alma icon ships with its own
            macOS-style squircle alpha. Custom iconDataUrl follows the
-           same convention (see NotificationsRoot.tsx). */
-        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.18));
+           same convention (see NotificationsRoot.tsx). One single
+           crisp contact shadow — like the icon is resting on clean
+           crystal. No layered ambient/contact stack; that adds
+           transition tones that muddy the icon's edge. */
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.12));
     }
     .icon img {
         width: 100%;
@@ -351,7 +380,11 @@
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        letter-spacing: -0.01em;
+        /* Slightly tighter than -0.01em — at 13px/600 weight this
+           reads as more polished, like SF Pro's natural optical
+           tightening at display sizes. Anything beyond -0.015em
+           starts to crunch; -0.014em is the sweet spot. */
+        letter-spacing: -0.014em;
     }
     .message {
         font-size: 12px;

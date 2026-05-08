@@ -154,6 +154,15 @@ export class NativeNotificationsMac {
     private visible: VisibleToast[] = [];
     private pending: ResolvedNotification[] = [];
     private template: string;
+    /**
+     * Mtime (ms) of the template file as of the last read. We re-`stat`
+     * on every render and re-read when mtime advances, so iterating on
+     * `toast.html` during dev hot-reloads the next notification —
+     * no Electron restart needed. The cost is one `stat()` syscall per
+     * `notify()` call (sub-millisecond), which is well below the
+     * threshold worth gating behind a dev-mode flag.
+     */
+    private templateMtimeMs = 0;
     /** Latest theme pushed by Alma's ThemeProvider. Defaults to light until set. */
     private themeMode: 'light' | 'dark' = 'light';
     /** Latest CSS variable snapshot from Alma's ThemeProvider (--foreground, --primary, etc). */
@@ -161,15 +170,41 @@ export class NativeNotificationsMac {
 
     constructor() {
         const native = loadNative();
-        // Read the template once and bake the bundled Alma icon's data URL
-        // into the `__ALMA_ICON_DATA_URL__` placeholder so every toast
-        // without its own iconDataUrl shows the proper badge instead of
-        // an empty placeholder.
-        const raw = fs.readFileSync(native.toastTemplatePath, 'utf8');
-        this.template = raw.replace('/*__ALMA_ICON_DATA_URL__*/', native.defaultIconDataUrl || '');
+        // Initial template read — populates `this.template` so the
+        // first notification doesn't pay the read cost in `getTemplate`.
+        // Subsequent calls re-read only when the file's mtime advances.
+        this.template = '';
+        this.template = this.getTemplate();
         native.setEventCallback((id, type) => this.handleNativeEvent(id, type));
         // Warm WebKit so the first toast paints quickly. Cheap, idempotent.
         native.prewarm();
+    }
+
+    /**
+     * Return the (possibly hot-reloaded) toast HTML template with the
+     * default Alma icon data URL already baked in. Cheap-stat-then-read:
+     * a single `fs.statSync` runs per call, but the file is only
+     * re-read + re-baked when its mtime has advanced past the last
+     * cached value. So edits to `toast.html` while Alma is running
+     * propagate to the very next `notify()` — no Electron restart.
+     */
+    private getTemplate(): string {
+        const native = loadNative();
+        try {
+            const stat = fs.statSync(native.toastTemplatePath);
+            if (stat.mtimeMs !== this.templateMtimeMs) {
+                const raw = fs.readFileSync(native.toastTemplatePath, 'utf8');
+                this.template = raw.replace('/*__ALMA_ICON_DATA_URL__*/', native.defaultIconDataUrl || '');
+                this.templateMtimeMs = stat.mtimeMs;
+            }
+        } catch (err) {
+            // Stat / read failed (file moved, perms, etc) — fall back
+            // to whatever's currently cached. Better to render a slightly
+            // stale toast than to crash the main process or render an
+            // empty card.
+            console.error('[notifications:native] template re-read failed', err);
+        }
+        return this.template;
     }
 
     notify(
@@ -334,7 +369,11 @@ export class NativeNotificationsMac {
         }
         const encoded = JSON.stringify(payload);
         const cssVarsBlock = buildCssVarsBlock(this.themeCssVars);
-        return this.template
+        // Use `getTemplate()` (not the raw field) so edits to
+        // `toast.html` hot-reload into the next notification without
+        // an Electron restart — see the method's docstring for the
+        // mtime-based re-read protocol.
+        return this.getTemplate()
             .replace('/*__TOAST_DATA__*/ null', encoded)
             .replace("/*__ALMA_THEME__*/'light'", `/*__ALMA_THEME__*/'${this.themeMode}'`)
             .replace('/*__ALMA_THEME_VARS__*/', cssVarsBlock);
