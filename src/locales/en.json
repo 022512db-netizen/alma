@@ -395,6 +395,21 @@
             "updated": "Updated",
             "viewSkill": "View Skill"
         },
+        "endResource": {
+            "open": "Open",
+            "openMenuLabel": "Open menu",
+            "openResource": "Open {{filename}}",
+            "revealInFolder": "Show in Finder",
+            "copyPath": "Copy path",
+            "pathCopied": "Path copied",
+            "copyLink": "Copy link",
+            "websiteSubtitle": "Website",
+            "documentFileType": "Document · {{extension}}",
+            "spreadsheetFileType": "Spreadsheet · {{extension}}",
+            "presentationFileType": "Slides · {{extension}}",
+            "imageFileType": "Image · {{extension}}",
+            "archiveFileType": "Archive · {{extension}}"
+        },
         "incognito": {
             "button": "Incognito Mode",
             "enabled": "Incognito mode is ON - Memory features are disabled for this chat",

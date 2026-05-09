@@ -129,6 +129,7 @@ import {
     type SkillExtractionProgress,
 } from './skill-extraction';
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
+import { extractEndResources } from './end-resource-extractor';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -13512,6 +13513,11 @@ ${memoryList}`;
                         // Ensure ToolSearch is always available (needed for tool discovery)
                         const activeToolsSet = new Set(effectiveToolKeys);
                         activeToolsSet.add('ToolSearch');
+                        // Generative UI tools are always available — the AI decides when to use them
+                        activeToolsSet.add('widgetReadme');
+                        activeToolsSet.add('widgetRenderer');
+                        activeToolsSet.add('pieChart');
+                        activeToolsSet.add('barChart');
                         initialActiveTools = Array.from(activeToolsSet);
                         console.log('[Tools] Using activeTools for initial filtering:', initialActiveTools);
                     }
@@ -16808,6 +16814,39 @@ Never:
                                 })
                                 .catch(err => {
                                     console.error('[Suggestions] Failed to generate suggestions:', err);
+                                });
+                        }
+                    }
+
+                    // === END RESOURCES: Tool-model semantic extraction of final artifacts ===
+                    // Reads the assistant text + tool calls to identify which file paths are the
+                    // user-facing deliverable this turn (vs intermediate scripts/temp files).
+                    // Results are written to metadata.endResources and broadcast for the cards.
+                    const endResourcesEnabled = suggestionsParsedSettings?.chat?.endResources?.enabled ?? true;
+                    if (endResourcesEnabled) {
+                        const assistantMessageForResources = databaseService.getMessageById(messageStorageId);
+                        if (assistantMessageForResources) {
+                            // Resolve workspace path for this thread (matches the resolution used during tool execution)
+                            const threadForWorkspace = databaseService.getThreadById(threadId);
+                            let resourceWorkspacePath: string | null = null;
+                            if (threadForWorkspace?.enableArtifacts && threadForWorkspace?.artifactWorkspaceId) {
+                                resourceWorkspacePath = databaseService.getWorkspaceById(threadForWorkspace.artifactWorkspaceId)?.path ?? null;
+                            } else if (threadForWorkspace?.workspaceId) {
+                                resourceWorkspacePath = databaseService.getWorkspaceById(threadForWorkspace.workspaceId)?.path ?? null;
+                            }
+
+                            extractEndResources(assistantMessageForResources.message, resourceWorkspacePath)
+                                .then(resources => {
+                                    if (resources.length === 0) return;
+                                    const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, { endResources: resources });
+                                    if (updatedMsg) {
+                                        const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
+                                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
+                                        console.log(`[EndResources] Stored ${resources.length} resource(s) for message ${messageStorageId}`);
+                                    }
+                                })
+                                .catch(err => {
+                                    console.error('[EndResources] Background extraction failed:', err);
                                 });
                         }
                     }

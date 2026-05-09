@@ -1,0 +1,234 @@
+import { memo, useCallback, useMemo, useState } from 'react';
+import { ChevronDown, Check, FolderOpen, Copy } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useI18n } from '@/hooks';
+import { cn } from '@/lib/utils';
+import type { AssistantEndResource } from '../../../electron/database-schema';
+import { fileBasename, fileExtensionLabel, getFileResourceKind } from './fileResourceKind';
+import { FileIcon, FILE_TYPE_ICONS, GlobeIcon } from './fileTypeIcons';
+
+interface EndResourceCardProps {
+    resource: AssistantEndResource;
+}
+
+function copyToClipboard(text: string) {
+    if (window.electronClipboard?.writeText) {
+        window.electronClipboard.writeText(text).catch(() => {});
+        return;
+    }
+    if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+    }
+}
+
+function FileResourceCard({ resource }: { resource: AssistantEndResource & { type: 'file' } }) {
+    const { t } = useI18n();
+    const [open, setOpen] = useState(false);
+    const [copied, setCopied] = useState(false);
+
+    const path = resource.path ?? '';
+    const filename = resource.title ?? fileBasename(path);
+    const ext = fileExtensionLabel(path);
+    const kind = useMemo(() => getFileResourceKind(path), [path]);
+    const Icon = FILE_TYPE_ICONS[kind] ?? FileIcon;
+
+    const subtitle = useMemo(() => {
+        // Documents get a typed subtitle ("Document · DOCX"); everything else
+        // falls back to the parent directory — that's more useful for code/configs
+        // than just the bare extension.
+        if (ext) {
+            switch (kind) {
+                case 'artifactDocument':
+                case 'document':
+                case 'pdf':
+                    return t('chat.endResource.documentFileType', { extension: ext });
+                case 'spreadsheet':
+                    return t('chat.endResource.spreadsheetFileType', { extension: ext });
+                case 'presentation':
+                    return t('chat.endResource.presentationFileType', { extension: ext });
+                case 'image':
+                    return t('chat.endResource.imageFileType', { extension: ext });
+                case 'folder':
+                    return t('chat.endResource.archiveFileType', { extension: ext });
+                default:
+                    break;
+            }
+        }
+        // Fallback: parent directory of the file
+        if (path) {
+            const idx = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+            if (idx > 0) return path.slice(0, idx);
+        }
+        return null;
+    }, [ext, kind, path, t]);
+
+    const openDefault = useCallback(() => {
+        if (!path) return;
+        window.systemFile?.openInPreview?.(path).catch(() => {});
+    }, [path]);
+
+    const revealInFolder = useCallback(() => {
+        if (!path) return;
+        window.systemFile?.showItemInFolder?.(path).catch(() => {});
+        setOpen(false);
+    }, [path]);
+
+    const handleCopyPath = useCallback(() => {
+        if (!path) return;
+        copyToClipboard(path);
+        setCopied(true);
+        // Don't close immediately — give visual confirmation, then close.
+        window.setTimeout(() => {
+            setCopied(false);
+            setOpen(false);
+        }, 800);
+    }, [path]);
+
+    const ariaLabel = t('chat.endResource.openResource', { filename });
+
+    return (
+        <div className="group/end-resource relative overflow-hidden rounded-xl border border-border bg-card/50 shadow-sm">
+            {/* Whole-card overlay button — click anywhere = open default */}
+            <button
+                type="button"
+                aria-label={ariaLabel}
+                onClick={openDefault}
+                className="absolute inset-0 cursor-pointer bg-transparent transition-colors group-hover/end-resource:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+            />
+
+            {/* Card content — pointer-events-none so clicks fall through to overlay */}
+            <div className="pointer-events-none relative z-10 flex min-w-0 items-center gap-3 px-3 py-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    <Icon className="size-6" />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col text-left">
+                    <span className="truncate text-sm font-medium text-foreground" title={path || filename}>
+                        {filename}
+                    </span>
+                    {subtitle && <span className="truncate text-xs text-muted-foreground">{subtitle}</span>}
+                </div>
+
+                {/* Trailing split-button — pointer-events-auto re-enables clicks */}
+                <div className="pointer-events-auto flex shrink-0 items-stretch self-center overflow-hidden rounded-md border border-border bg-card text-xs">
+                    <button
+                        type="button"
+                        onClick={openDefault}
+                        className="px-3 py-1.5 font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:bg-muted/60"
+                    >
+                        {t('chat.endResource.open')}
+                    </button>
+                    <Popover open={open} onOpenChange={setOpen}>
+                        <PopoverTrigger asChild>
+                            <button
+                                type="button"
+                                aria-label={t('chat.endResource.openMenuLabel')}
+                                className="flex items-center border-l border-border px-1.5 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:bg-muted/60 data-[state=open]:bg-muted/60"
+                            >
+                                <ChevronDown className="size-3.5 text-muted-foreground" />
+                            </button>
+                        </PopoverTrigger>
+                        <PopoverContent
+                            align="end"
+                            sideOffset={6}
+                            className="z-50 w-52 overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+                        >
+                            <button
+                                type="button"
+                                onClick={revealInFolder}
+                                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus:bg-muted focus:outline-none"
+                            >
+                                <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
+                                <span>{t('chat.endResource.revealInFolder')}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleCopyPath}
+                                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus:bg-muted focus:outline-none"
+                            >
+                                {copied ? (
+                                    <Check className="size-4 shrink-0 text-muted-foreground" />
+                                ) : (
+                                    <Copy className="size-4 shrink-0 text-muted-foreground" />
+                                )}
+                                <span>{copied ? t('chat.endResource.pathCopied') : t('chat.endResource.copyPath')}</span>
+                            </button>
+                        </PopoverContent>
+                    </Popover>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function WebsiteResourceCard({ resource }: { resource: AssistantEndResource & { type: 'website' } }) {
+    const { t } = useI18n();
+    const url = resource.target ?? '';
+    const title = resource.title ?? url;
+
+    const openDefault = useCallback(() => {
+        if (!url) return;
+        if (url.startsWith('http://') || url.startsWith('https://')) {
+            window.systemFile?.openExternal?.(url).catch(() => {});
+        } else {
+            // Local file path masquerading as website (e.g. preview HTML)
+            window.systemFile?.openInPreview?.(url).catch(() => {});
+        }
+    }, [url]);
+
+    const handleCopy = useCallback(() => {
+        if (!url) return;
+        copyToClipboard(url);
+    }, [url]);
+
+    const ariaLabel = t('chat.endResource.openResource', { filename: title });
+
+    return (
+        <div className="group/end-resource relative overflow-hidden rounded-xl border border-border bg-card/50 shadow-sm">
+            <button
+                type="button"
+                aria-label={ariaLabel}
+                onClick={openDefault}
+                className="absolute inset-0 cursor-pointer bg-transparent transition-colors group-hover/end-resource:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+            />
+            <div className="pointer-events-none relative z-10 flex min-w-0 items-center gap-3 px-3 py-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    <GlobeIcon className="size-6" />
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col text-left">
+                    <span className="truncate text-sm font-medium text-foreground" title={url}>
+                        {title}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">{t('chat.endResource.websiteSubtitle')}</span>
+                </div>
+                <div className="pointer-events-auto flex shrink-0 items-stretch self-center overflow-hidden rounded-md border border-border bg-card text-xs">
+                    <button
+                        type="button"
+                        onClick={openDefault}
+                        className="px-3 py-1.5 font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:bg-muted/60"
+                    >
+                        {t('chat.endResource.open')}
+                    </button>
+                    <button
+                        type="button"
+                        aria-label={t('chat.endResource.copyLink')}
+                        onClick={handleCopy}
+                        className={cn(
+                            'flex items-center border-l border-border px-2 transition-colors hover:bg-muted/60',
+                            'focus-visible:outline-none focus-visible:bg-muted/60'
+                        )}
+                    >
+                        <Copy className="size-3.5 text-muted-foreground" />
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export const EndResourceCard = memo(function EndResourceCard({ resource }: EndResourceCardProps) {
+    if (resource.type === 'website') {
+        return <WebsiteResourceCard resource={resource as AssistantEndResource & { type: 'website' }} />;
+    }
+    if (!resource.path) return null;
+    return <FileResourceCard resource={resource as AssistantEndResource & { type: 'file' }} />;
+});

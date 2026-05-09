@@ -365,6 +365,21 @@
             "updated": "更新",
             "viewSkill": "スキルを表示"
         },
+        "endResource": {
+            "open": "開く",
+            "openMenuLabel": "メニューを開く",
+            "openResource": "{{filename}} を開く",
+            "revealInFolder": "Finder で表示",
+            "copyPath": "パスをコピー",
+            "pathCopied": "パスをコピーしました",
+            "copyLink": "リンクをコピー",
+            "websiteSubtitle": "ウェブサイト",
+            "documentFileType": "ドキュメント · {{extension}}",
+            "spreadsheetFileType": "スプレッドシート · {{extension}}",
+            "presentationFileType": "スライド · {{extension}}",
+            "imageFileType": "画像 · {{extension}}",
+            "archiveFileType": "アーカイブ · {{extension}}"
+        },
         "incognito": {
             "button": "シークレットモード",
             "enabled": "シークレットモードがON - このチャットのメモリ機能は無効です",

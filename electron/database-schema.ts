@@ -146,6 +146,22 @@ export interface ChatMessageMemoryInfo {
     type: 'created' | 'updated' | 'used';
 }
 
+/**
+ * A resource produced/touched during an assistant turn that should be surfaced
+ * as a card at the bottom of the message (mirrors Codex's "endResources").
+ * Populated by skills/tools/server logic; the renderer never inspects
+ * markdown content to derive these.
+ */
+export interface AssistantEndResource {
+    type: 'file' | 'website';
+    /** Absolute filesystem path (file) */
+    path?: string;
+    /** URL or local path target (website) */
+    target?: string;
+    /** Optional human title (overrides derived basename / website title) */
+    title?: string;
+}
+
 export interface ChatMessageMetadata {
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;
@@ -197,6 +213,9 @@ export interface ChatMessageMetadata {
     // Subagent message metadata
     subagentTaskId?: string;
     subagentParentMessageId?: string;
+    // Files/websites the assistant turn produced — rendered as cards under the message.
+    // Populated explicitly by skills/tools; not auto-derived from markdown.
+    endResources?: AssistantEndResource[];
 }
 
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh';

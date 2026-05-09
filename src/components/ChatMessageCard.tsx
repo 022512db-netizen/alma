@@ -11,6 +11,8 @@ import { TaskOutputToolBlock, TaskToolBlock } from '@/components/ai-elements/tas
 import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
 import type { SubagentMessage } from '@/types/streaming';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
+import { EndResourceCards, deriveEndResourcesFromMessage, mergeEndResources } from '@/components/ChatMessageEndResources';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import type { WebSearchResultItem } from '@/types/chat';
 import { collectWebSearchResults } from '@/lib/webSearchUtils';
 import { Button } from '@/components/ui/button';
@@ -56,7 +58,7 @@ import {
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -1611,6 +1613,17 @@ const ChatMessageContent = memo(function ChatMessageContent({
         return collectWebSearchResults(parts as Array<ToolUIPart | DynamicToolUIPart | { type: string; [key: string]: unknown }>);
     }, [message.message.parts, message.message.role]);
 
+    // End-resources: cards under assistant messages for files written/edited this turn,
+    // plus any explicit resources skills have stuffed into metadata.endResources.
+    // Workspace context may be unavailable in non-main render sites (export, prompt-app); null falls back to absolute-only paths.
+    const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const workspacePath = workspaceCtx?.workspacePath ?? null;
+    const allEndResources = useMemo(() => {
+        if (message.message.role !== 'assistant') return [];
+        const derived = deriveEndResourcesFromMessage(message.message, workspacePath);
+        return mergeEndResources(message.metadata?.endResources, derived);
+    }, [message.message, message.metadata?.endResources, workspacePath]);
+
     // Memoize grouped parts to avoid recalculating on every render
     // Use cleaned text parts when artifacts are present to avoid duplicate rendering
     const groupedParts = useMemo(() => {
@@ -2038,6 +2051,8 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             <WebSearchSources results={allSearchResults} />
                         </div>
                     )}
+                    {/* Files/websites this assistant turn touched — derived from tool-Write/Edit parts plus any explicit metadata.endResources. */}
+                    {message.message.role === 'assistant' && allEndResources.length > 0 && !isStreaming && <EndResourceCards resources={allEndResources} />}
                 </MessageContent>
             </Message>
             {imageMenuPortal}

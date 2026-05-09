@@ -395,6 +395,21 @@
             "updated": "更新",
             "viewSkill": "查看技能"
         },
+        "endResource": {
+            "open": "打开",
+            "openMenuLabel": "打开菜单",
+            "openResource": "打开 {{filename}}",
+            "revealInFolder": "在访达中显示",
+            "copyPath": "复制路径",
+            "pathCopied": "路径已复制",
+            "copyLink": "复制链接",
+            "websiteSubtitle": "网页",
+            "documentFileType": "文档 · {{extension}}",
+            "spreadsheetFileType": "电子表格 · {{extension}}",
+            "presentationFileType": "幻灯片 · {{extension}}",
+            "imageFileType": "图片 · {{extension}}",
+            "archiveFileType": "压缩包 · {{extension}}"
+        },
         "incognito": {
             "button": "隐身模式",
             "enabled": "隐身模式已开启 - 此对话的记忆功能已禁用",
