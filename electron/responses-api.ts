@@ -209,6 +209,7 @@ export const createResponseParamsSchema = z.object({
             effort: z.enum(['low', 'medium', 'high']).default('medium'),
             summary: z.enum(['auto', 'concise', 'detailed']).nullable().default(null),
         })
+        .nullable()
         .optional(),
     stream: z.boolean().default(false),
     temperature: z.number().min(0).max(2).default(1),
