@@ -9,7 +9,7 @@
 | **影响范围** | 所有依赖 AI 主动调用 widgetRenderer / pieChart / barChart / widgetReadme 的对话 |
 | **引入时间** | 2026-03-20 06:05 (`2b128f8a`) |
 | **发现时间** | 2026-05-09（约 50 天后） |
-| **修复 Commit** | (本次提交) `electron/server.ts:13518-13522` |
+| **修复 Commit** | (首次) `electron/server.ts:13513-13521`；(补丁) `80659b5e` `electron/server.ts:14361-14373` |
 
 ## 事故描述
 
@@ -108,6 +108,51 @@ if (effectiveToolKeys.length > 0) {
 ```
 
 修复的本质是把**隐式依赖显式化** —— 跟 `ToolSearch` 用同样的「无条件加进 active 列表」模式，而不是寄希望于其他机制顺便带出来。
+
+## 补丁修复（2026-05-09 当天）
+
+第一次修复推上去后用户回报「还是不行」。重新追代码发现 **`initialActiveTools` 在主聊天路径上有两处构造点**，第一次只修了第一处：
+
+| 位置 | 触发条件 | 行为 |
+|------|---------|------|
+| `server.ts:13513-13521` | 进入 `resolveAllAvailableTools` 分支（非 ACP / 非 noTools） | 用 `effectiveToolKeys + ToolSearch + widget×4` 初始化 `initialActiveTools`（**首次修复点**） |
+| `server.ts:14361-14365` | `effectiveSkillIds.length > 0` 之后的 skill auto-inject 收尾 | 用 `effectiveToolKeys + ToolSearch` **完全重建** `initialActiveTools`（**漏修点**） |
+
+由于 always-inject skills（`fd41c826`）让 `effectiveSkillIds.length > 0` 在每次会话都成立，第二处必跑、且**晚于**第一处执行 —— 它把第一处刚加的 4 个 widget 工具又抹掉了。结果是首次修复对用户**完全没生效**。
+
+补丁（`80659b5e`）：在第二处也加上同样 4 行，并在注释里明确点名 PM-126：
+
+```ts
+// electron/server.ts:14361-14373
+if (initialActiveTools) {
+    const activeToolsSet = new Set(effectiveToolKeys);
+    activeToolsSet.add('ToolSearch');
+    // Generative UI tools are always available — keep parity with the
+    // initial activeTools build at the resolveAllAvailableTools site.
+    // PM-126: this branch ran AFTER that site and silently dropped them.
+    activeToolsSet.add('widgetReadme');
+    activeToolsSet.add('widgetRenderer');
+    activeToolsSet.add('pieChart');
+    activeToolsSet.add('barChart');
+    initialActiveTools = Array.from(activeToolsSet);
+    ...
+}
+```
+
+### 这次漏修的元教训
+
+这恰好印证了下文「经验教训 §1（隐式依赖显式化）」和「预防措施（长期）§2（always-active 工具列表单一来源）」的必要性：
+
+- **同一个 invariant 被散落在多处用 `activeToolsSet.add(...)` 维护，加新成员时极易漏掉某一处。** 4 个 widget 工具加了第一处没加第二处，且没有任何机制能在 CI 阶段告警。
+- **重写型赋值（`initialActiveTools = Array.from(...)`）比增量型（`.push(...)` / `.add(...)`）危险得多。** 第二处是 reset 而不是 amend —— 它不是漏加，而是主动抹掉。code review 时如果只看「加了什么」会完全错过这种"减法"。
+- **首次修复时没穷举 `initialActiveTools` 的所有写入点。** 只 grep 修改点周围、只看「widget 在不在 active 列表」，没问"这个变量后面还会不会被改"。
+
+### 立即行动项（由本次漏修触发）
+
+- [x] 补丁修第二处（`80659b5e`）
+- [ ] **建立 `ALWAYS_ACTIVE_TOOLS` 常量**作为 single source of truth，所有 `activeToolsSet` 构造点都从同一个数组展开（替代散落 4 处的 `add('widgetReadme'/...)`）。这是预防措施长期项目 §2 的具体落地形式，现在已经从「nice to have」升级为「必须做」。
+- [ ] 在 `initialActiveTools` 写入处加 grep 注释 `// SOURCE-OF-TRUTH: see ALWAYS_ACTIVE_TOOLS` 或类似标记，未来加新 always-active 工具时能被搜到。
+- [ ] e2e 测试断言「主聊天路径上 widget 工具在 LLM 看到的 toolset 里」必须覆盖 **always-inject skills 启用的真实场景**（不能只测 `effectiveSkillIds.length === 0` 的退化路径）。
 
 ## 用户影响
 
