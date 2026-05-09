@@ -14361,6 +14361,13 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         if (initialActiveTools) {
                             const activeToolsSet = new Set(effectiveToolKeys);
                             activeToolsSet.add('ToolSearch');
+                            // Generative UI tools are always available — keep parity with the
+                            // initial activeTools build at the resolveAllAvailableTools site.
+                            // PM-126: this branch ran AFTER that site and silently dropped them.
+                            activeToolsSet.add('widgetReadme');
+                            activeToolsSet.add('widgetRenderer');
+                            activeToolsSet.add('pieChart');
+                            activeToolsSet.add('barChart');
                             initialActiveTools = Array.from(activeToolsSet);
                             console.log('[Skills] Updated initialActiveTools:', initialActiveTools.length, 'tools');
                         } else {
