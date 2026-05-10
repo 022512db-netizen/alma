@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -12,10 +12,6 @@ import { StreamingContext } from './streaming-context';
 import { visit } from 'unist-util-visit';
 import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
-import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
-import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
-import { updateStreamDebug } from '@/lib/streamDebugStore';
-import { fadeComponents } from './fadeText';
 import { AlmaLink } from '@/components/AlmaLink';
 import { isAlmaUri } from '@/lib/almaUri';
 
@@ -227,14 +223,7 @@ export const Response = memo(
         const charCounterRef = useRef(0);
         const { settings } = useSettings();
 
-        // Smoother: feeds chars at controlled rate to mask raw chunk arrivals
-        // (LobeHub achieves smoothness purely via per-word CSS fade; we do BOTH
-        // because Streamdown's useTransition can defer commits, leaving raw
-        // chunks visible as pops when chunks contain many chars).
         const rawContent = typeof props.children === 'string' ? props.children : '';
-        const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
-        const animatedFlag = isStreaming || isAnimating;
-        const showStreamingEffects = useDelayedAnimated(animatedFlag);
 
         // Initialize synth with settings
         useEffect(() => {
@@ -247,8 +236,7 @@ export const Response = memo(
         }, [settings?.chat.soundEffects]);
 
         // Track content changes for sound effects.
-        // IMPORTANT: This effect must NOT depend on displayContent (which changes every frame
-        // from the smoother). Instead it depends on props.children (raw delta arrivals, ~10-20/sec).
+        // IMPORTANT: This effect depends on raw delta arrivals, not markdown renderer commits.
         const previousRawContentRef = useRef(rawContent);
         useEffect(() => {
             const currentContent = rawContent;
@@ -296,11 +284,6 @@ export const Response = memo(
                 a: ExternalLink,
                 code: AsyncCode,
                 img: LocalImage,
-                // Always include word-fade overrides so the components map
-                // reference stays stable. CSS only animates spans inside
-                // .streaming-response, so old/completed messages render the
-                // spans inert (no animation, no perceptible cost).
-                ...fadeComponents,
                 ...components,
             }),
             [components]
@@ -330,54 +313,21 @@ export const Response = memo(
             []
         );
 
-        // Manually remove streaming-response class when display animation ends
-        // This avoids the flicker caused by key change while ensuring cursor is removed
-        useEffect(() => {
-            if (!showStreamingEffects && containerRef.current) {
-                const streamingEl = containerRef.current.querySelector('.streaming-response');
-                if (streamingEl) {
-                    streamingEl.classList.remove('streaming-response');
-                }
-            }
-        }, [showStreamingEffects]);
-
-        // Mark blocks that were already rendered at mount time so they skip the
-        // streaming fade-in. Without this, switching away from a thread mid-
-        // generation and back triggers a full remount: every existing markdown
-        // block is a fresh DOM node and the streamingTextReveal animation
-        // replays from start. Blocks added later (during ongoing streaming)
-        // don't carry the marker and still fade in normally.
-        useLayoutEffect(() => {
-            const streamingEl = containerRef.current?.querySelector('.streaming-response');
-            if (!streamingEl) return;
-            for (const child of Array.from(streamingEl.children)) {
-                (child as HTMLElement).dataset.preMounted = '';
-            }
-        }, []);
-
-        useEffect(() => {
-            updateStreamDebug(streamDebug);
-        }, [streamDebug]);
-
         return (
-            <StreamingContext.Provider value={showStreamingEffects}>
+            <StreamingContext.Provider value={isStreaming}>
                 <ImageContextMenuProvider>
                     <div ref={containerRef} className="relative">
                         <StreamingErrorBoundary>
                             <Streamdown
                                 key={`streamdown-${singleDollarTextMath}`}
-                                className={cn(
-                                    'size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
-                                    showStreamingEffects && 'streaming-response',
-                                    className
-                                )}
+                                className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', className)}
                                 components={mergedComponents}
                                 remarkPlugins={remarkPlugins}
                                 rehypePlugins={rehypePlugins}
                                 // streaming mode: block-level memoization (only last block re-renders)
                                 // static mode was causing full reparse on every char — that was the real jank source
                                 {...props}
-                                children={displayContent}
+                                children={rawContent}
                             />
                         </StreamingErrorBoundary>
                     </div>

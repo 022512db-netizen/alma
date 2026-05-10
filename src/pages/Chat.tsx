@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
 import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -54,6 +54,7 @@ import { useChristmas } from '@/contexts/ChristmasContext';
 import { CHRISTMAS_MARKER, SnowAccumulation } from '@/components/ChristmasEffects';
 import { threadStates } from '@/lib/threadState';
 import { cn } from '@/lib/utils';
+import { clearTargetThreadScrollDebugLog, logTargetThreadScrollDebug, THREAD_SCROLL_DEBUG_LOG_PATH } from '@/lib/threadScrollDebugFile';
 import { PromptsPicker, type PickerSelectResult, type BuiltInCommand } from '@/components/PromptsPicker';
 import { WorkspaceFilesPicker } from '@/components/WorkspaceFilesPicker';
 import { useACPCommands, usePluginCommands } from '@/hooks';
@@ -358,12 +359,14 @@ export function Chat({
     // expects to immediately see the user message slide leftward as the floating artifact bar
     // appears. A fade-in opacity transition would mask that slide.
     const [threadContentReady, setThreadContentReady] = useState<boolean>(isNewChatArrival);
+    const [threadContentReadyThreadId, setThreadContentReadyThreadId] = useState<string | undefined>(() => (isNewChatArrival ? threadId : undefined));
 
     // Stable callback for VirtualizedMessageList — its useLayoutEffect treats this as a
     // dependency, so an inline arrow re-fires the effect on every Chat render.
     const handleInitialScrollComplete = useCallback(() => {
         setThreadContentReady(true);
-    }, []);
+        setThreadContentReadyThreadId(threadId);
+    }, [threadId]);
 
     // Track whether initial scroll has been done for the current thread
     const hasScrolledRef = useRef(false);
@@ -384,18 +387,27 @@ export function Chat({
     // re-fire would flip threadContentReady back to false — making the just-
     // added user message disappear under the opacity-0 state.
     const lastResetThreadIdRef = useRef<string | undefined>(undefined);
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (lastResetThreadIdRef.current === threadId) return;
         lastResetThreadIdRef.current = threadId;
 
+        clearTargetThreadScrollDebugLog(threadId, `Chat thread switch reset; logPath=${THREAD_SCROLL_DEBUG_LOG_PATH}`);
+        logTargetThreadScrollDebug(threadId, 'chat-thread-switch-reset', {
+            currentThreadId: currentThread?.id,
+            isNewChatArrival,
+            localIsLoading,
+            uiMessagesLength: uiMessages?.length ?? null,
+        });
         console.log('[Chat] Thread switch effect triggered, new threadId:', threadId);
         // Don't hide content when arriving via the new-chat handshake — the
         // preview already showed the user message and we want the leftward
         // slide animation triggered by the floating artifact bar to be
         // visible (not masked by a fade-in).
         setThreadContentReady(isNewChatArrival);
+        setThreadContentReadyThreadId(isNewChatArrival ? threadId : undefined);
         hasScrolledRef.current = isNewChatArrival;
         lastVirtualizedScrollTopRef.current = 0;
+        updateFollowBottom(true);
         // Clear tool/skill analysis and memory retrieval state
         setToolAnalysisStage(null);
         setToolAnalysisMessage(null);
@@ -415,7 +427,7 @@ export function Chat({
         // and is stable for the lifetime of this component — intentionally not
         // a dep, so this reset effect runs only on actual threadId changes.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [threadId, clearRealtimeTodos]);
+    }, [threadId, clearRealtimeTodos, updateFollowBottom]);
 
     // Listen for plugin settings changes and reload the plugin
     useEffect(() => {
@@ -534,6 +546,7 @@ export function Chat({
             // Empty thread - show content immediately (VirtualizedMessageList will handle scroll for non-empty)
             if (currentThread.messages.length === 0) {
                 setThreadContentReady(true);
+                setThreadContentReadyThreadId(threadId);
             }
             // For non-empty threads, VirtualizedMessageList will call onInitialScrollComplete
         }
@@ -643,6 +656,7 @@ export function Chat({
 
     // Track previous threadId to detect actual thread switches
     const prevThreadIdForStateRef = useRef<string | undefined>(undefined);
+    const pendingServerLoadingSyncThreadRef = useRef<string | null>(null);
 
     // Load thread state when threadId changes
     useEffect(() => {
@@ -660,6 +674,15 @@ export function Chat({
             // Check if currentThread has been updated to match the new threadId
             // This is important because currentThread updates asynchronously
             const isCurrentThreadSynced = currentThread?.id === threadId;
+            logTargetThreadScrollDebug(threadId, 'chat-state-load', {
+                previousThreadId: prevThreadId,
+                isThreadSwitch,
+                currentThreadId: currentThread?.id,
+                isCurrentThreadSynced,
+                currentThreadMessagesLength: currentThread?.messages?.length,
+                currentThreadIsGenerating: currentThread?.isGenerating,
+                savedStateIsLoading: state.isLoading,
+            });
 
             // Check for pending state from QuickChat expand
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -684,6 +707,13 @@ export function Chat({
                 // Use server-side isGenerating state only if currentThread matches the new threadId
                 // Otherwise use cached state (defaults to false for new threads)
                 const serverIsGenerating = isCurrentThreadSynced ? currentThread?.isGenerating : undefined;
+                pendingServerLoadingSyncThreadRef.current = isCurrentThreadSynced ? null : threadId;
+                logTargetThreadScrollDebug(threadId, 'chat-state-apply-loading', {
+                    serverIsGenerating,
+                    fallbackStateIsLoading: state.isLoading,
+                    appliedIsLoading: serverIsGenerating ?? state.isLoading,
+                    pendingServerLoadingSyncThread: pendingServerLoadingSyncThreadRef.current,
+                });
                 setLocalIsLoading(serverIsGenerating ?? state.isLoading);
                 setAttachedFiles(state.attachedFiles);
 
@@ -740,18 +770,35 @@ export function Chat({
             userHasModifiedToolsRef.current = false;
             setReasoningEffort('medium');
             setQueuedMessages([]);
+            pendingServerLoadingSyncThreadRef.current = null;
         }
     }, [
         threadId,
         getThreadState,
         saveThreadState,
         currentThread?.id,
+        currentThread?.messages?.length,
         currentThread?.tools,
         currentThread?.toolsCompactView,
         currentThread?.isGenerating,
         getDefaultToolSelection,
         syncSlashSelectedSkillsFromInput,
     ]);
+
+    useEffect(() => {
+        if (!threadId || currentThread?.id !== threadId) return;
+        if (pendingServerLoadingSyncThreadRef.current !== threadId) return;
+
+        pendingServerLoadingSyncThreadRef.current = null;
+        const serverIsGenerating = currentThread.isGenerating ?? false;
+        logTargetThreadScrollDebug(threadId, 'chat-server-loading-sync', {
+            currentThreadId: currentThread.id,
+            serverIsGenerating,
+        });
+        setLocalIsLoading(serverIsGenerating);
+        setIsLoading(serverIsGenerating);
+        saveThreadState(threadId, { isLoading: serverIsGenerating });
+    }, [threadId, currentThread?.id, currentThread?.isGenerating, setIsLoading, saveThreadState]);
 
     // Composer prefill from `alma://compose?...` deep links. The atom carries
     // a monotonic token so a fresh signal always re-fires even when the text
@@ -2346,9 +2393,11 @@ export function Chat({
         );
     }
 
+    const isThreadContentVisible = messagesVisible && threadContentReady && threadContentReadyThreadId === threadId;
+
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
-            {(currentThread.messages.length > 0 || currentThread.isGenerating) && (
+            {isThreadContentVisible && (currentThread.messages.length > 0 || currentThread.isGenerating) && (
                 <div className="relative z-20 flex shrink-0 justify-end pb-2 pt-3 pr-16">
                     <AgentCrewPanel threadId={currentThread.id} />
                 </div>
@@ -2359,12 +2408,13 @@ export function Chat({
                 ref={messagesContainerRef}
                 className="flex-1 min-w-0 min-h-0 pr-16"
                 style={{
-                    opacity: messagesVisible && threadContentReady ? 1 : 0,
+                    opacity: isThreadContentVisible ? 1 : 0,
+                    visibility: isThreadContentVisible ? 'visible' : 'hidden',
                     // Floating artifact bar is always rendered, so pr-16 is fixed
                     // and never animates — preventing the rightward "jump" the
                     // user-message entry would otherwise show when the sidebar
                     // auto-opens on new-chat arrival.
-                    transition: 'opacity 500ms cubic-bezier(0.25, 0.1, 0.25, 1)',
+                    transition: isThreadContentVisible ? 'opacity 120ms cubic-bezier(0.25, 0.1, 0.25, 1)' : 'none',
                 }}
             >
                 <VirtualizedMessageList
