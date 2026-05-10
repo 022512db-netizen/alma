@@ -54,7 +54,6 @@ import { useChristmas } from '@/contexts/ChristmasContext';
 import { CHRISTMAS_MARKER, SnowAccumulation } from '@/components/ChristmasEffects';
 import { threadStates } from '@/lib/threadState';
 import { cn } from '@/lib/utils';
-import { clearTargetThreadScrollDebugLog, logTargetThreadScrollDebug, THREAD_SCROLL_DEBUG_LOG_PATH } from '@/lib/threadScrollDebugFile';
 import { PromptsPicker, type PickerSelectResult, type BuiltInCommand } from '@/components/PromptsPicker';
 import { WorkspaceFilesPicker } from '@/components/WorkspaceFilesPicker';
 import { useACPCommands, usePluginCommands } from '@/hooks';
@@ -391,14 +390,6 @@ export function Chat({
         if (lastResetThreadIdRef.current === threadId) return;
         lastResetThreadIdRef.current = threadId;
 
-        clearTargetThreadScrollDebugLog(threadId, `Chat thread switch reset; logPath=${THREAD_SCROLL_DEBUG_LOG_PATH}`);
-        logTargetThreadScrollDebug(threadId, 'chat-thread-switch-reset', {
-            currentThreadId: currentThread?.id,
-            isNewChatArrival,
-            localIsLoading,
-            uiMessagesLength: uiMessages?.length ?? null,
-        });
-        console.log('[Chat] Thread switch effect triggered, new threadId:', threadId);
         // Don't hide content when arriving via the new-chat handshake — the
         // preview already showed the user message and we want the leftward
         // slide animation triggered by the floating artifact bar to be
@@ -434,7 +425,6 @@ export function Chat({
         const unsubscribe = settingsSyncClient.addSettingsListener(async message => {
             if (message.type === 'plugin_settings_updated') {
                 const { id } = message.data;
-                console.log(`[Chat] Plugin settings updated: ${id}, reloading plugin...`);
                 try {
                     // Get plugin info to check if it's enabled
                     const plugin = await pluginsApiClient.getPlugin(id);
@@ -442,12 +432,9 @@ export function Chat({
                         // Reload plugin by disabling and re-enabling
                         await pluginsApiClient.disablePlugin(id);
                         await pluginsApiClient.enablePlugin(id);
-                        console.log(`[Chat] Plugin ${id} reloaded successfully`);
-
                         // Re-trigger thread.activated hook to update plugin UI (e.g., status bar)
                         if (threadId) {
                             await chatApiClient.activateThread(threadId);
-                            console.log(`[Chat] Re-activated thread ${threadId} to refresh plugin state`);
                         }
                     }
                 } catch (err) {
@@ -674,15 +661,6 @@ export function Chat({
             // Check if currentThread has been updated to match the new threadId
             // This is important because currentThread updates asynchronously
             const isCurrentThreadSynced = currentThread?.id === threadId;
-            logTargetThreadScrollDebug(threadId, 'chat-state-load', {
-                previousThreadId: prevThreadId,
-                isThreadSwitch,
-                currentThreadId: currentThread?.id,
-                isCurrentThreadSynced,
-                currentThreadMessagesLength: currentThread?.messages?.length,
-                currentThreadIsGenerating: currentThread?.isGenerating,
-                savedStateIsLoading: state.isLoading,
-            });
 
             // Check for pending state from QuickChat expand
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -708,12 +686,6 @@ export function Chat({
                 // Otherwise use cached state (defaults to false for new threads)
                 const serverIsGenerating = isCurrentThreadSynced ? currentThread?.isGenerating : undefined;
                 pendingServerLoadingSyncThreadRef.current = isCurrentThreadSynced ? null : threadId;
-                logTargetThreadScrollDebug(threadId, 'chat-state-apply-loading', {
-                    serverIsGenerating,
-                    fallbackStateIsLoading: state.isLoading,
-                    appliedIsLoading: serverIsGenerating ?? state.isLoading,
-                    pendingServerLoadingSyncThread: pendingServerLoadingSyncThreadRef.current,
-                });
                 setLocalIsLoading(serverIsGenerating ?? state.isLoading);
                 setAttachedFiles(state.attachedFiles);
 
@@ -791,10 +763,6 @@ export function Chat({
 
         pendingServerLoadingSyncThreadRef.current = null;
         const serverIsGenerating = currentThread.isGenerating ?? false;
-        logTargetThreadScrollDebug(threadId, 'chat-server-loading-sync', {
-            currentThreadId: currentThread.id,
-            serverIsGenerating,
-        });
         setLocalIsLoading(serverIsGenerating);
         setIsLoading(serverIsGenerating);
         saveThreadState(threadId, { isLoading: serverIsGenerating });
@@ -1553,7 +1521,6 @@ export function Chat({
                 // Handle context compaction started
                 const startData = message.data as { threadId: string; messageCount: number };
                 if (startData.threadId !== threadId) return;
-                console.log(`[Chat] Context compaction started for ${startData.messageCount} messages`);
                 setIsCompacting(true);
                 setCompactionInfo(null);
             } else if (message.type === 'context_compacted') {
@@ -1566,10 +1533,6 @@ export function Chat({
                     success: boolean;
                 };
                 if (compactionData.threadId !== threadId) return;
-                console.log(
-                    `[Chat] Context compacted: ${compactionData.compactedMessageCount} messages, ` +
-                        `${compactionData.originalTokens} -> ${compactionData.compactedTokens} tokens`
-                );
                 setIsCompacting(false);
                 if (compactionData.success && compactionData.compactedMessageCount > 0) {
                     setCompactionInfo({
@@ -2000,8 +1963,6 @@ export function Chat({
 
     const sendMessage = async () => {
         if (!currentThread) return;
-        const _sendStart = performance.now();
-
         setGenerationError(null);
 
         // Use pending prompt content if available (from prompt picker), otherwise use input state
@@ -2024,7 +1985,6 @@ export function Chat({
             }
             // Set compacting state immediately for responsive UI
             // WebSocket events will also update the state, and handle the completion
-            console.log('[Chat] Starting manual compact for thread:', threadId);
             setIsCompacting(true);
             updateFollowBottom(true);
             // Delay scroll to ensure compacting UI is rendered first
@@ -2036,7 +1996,6 @@ export function Chat({
             chatApiClient
                 .compactThread(threadId)
                 .then(result => {
-                    console.log('[Chat] /compact result:', result);
                     if (!result.success) {
                         setIsCompacting(false);
                         toast.error(result.error || t('chat.compact.error'));
@@ -2263,12 +2222,6 @@ export function Chat({
         };
 
         let shouldRollbackOptimistic = true;
-
-        console.log(`[PERF] sendMessage: setup + optimistic update took ${(performance.now() - _sendStart).toFixed(1)}ms`);
-        // Schedule a check after React renders to measure total render time
-        requestAnimationFrame(() => {
-            console.log(`[PERF] sendMessage: first frame after send at +${(performance.now() - _sendStart).toFixed(1)}ms`);
-        });
 
         try {
             // Ensure we follow bottom when sending and streaming

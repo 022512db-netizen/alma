@@ -7,7 +7,6 @@ import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { logScrollEvent, updateScrollMetrics } from '@/lib/scrollDebugLog';
-import { logTargetThreadScrollDebug } from '@/lib/threadScrollDebugFile';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
@@ -65,21 +64,6 @@ const INITIAL_BOTTOM_DISTANCE_TOLERANCE_PX = 4;
 const INITIAL_BOTTOM_STABLE_FRAMES = 5;
 const INITIAL_BOTTOM_MIN_MEASURE_MS = 500;
 const INITIAL_BOTTOM_QUIET_MS = 120;
-
-const getTextLength = (message?: ChatMessage) => {
-    if (!message?.message.parts) return 0;
-    return message.message.parts.reduce((total, part) => total + (part.type === 'text' ? part.text.length : 0), 0);
-};
-
-const getVListMetrics = (vlist?: VListHandle | null) => {
-    if (!vlist) return null;
-    return {
-        offset: Math.round(vlist.scrollOffset),
-        size: Math.round(vlist.scrollSize),
-        viewport: Math.round(vlist.viewportSize),
-        bottom: Math.round(vlist.scrollSize - vlist.scrollOffset - vlist.viewportSize),
-    };
-};
 
 // Spring-damper physics for follow-bottom auto-scroll, copied from
 // `use-stick-to-bottom` (StackBlitz, MIT) — verified by reverse-engineering
@@ -225,45 +209,16 @@ export const VirtualizedMessageList = memo(
             const recentUserScrollInputUntilRef = useRef(0);
             const userAutoFollowPauseUntilRef = useRef(0);
             const isFollowingGeneratedContent = isLoading;
-            const hasFooterContent = Boolean(footerContent);
             const getBottomTargetIndex = useCallback(() => Math.max(0, messages.length - 1), [messages.length]);
             const initialKeepMountedIndexes = useMemo(() => {
                 if (!initialKeepMounted || messages.length === 0) return undefined;
                 return Array.from({ length: getBottomTargetIndex() + 1 }, (_, index) => index);
             }, [getBottomTargetIndex, initialKeepMounted, messages.length]);
-            const lastMessage = messages.length > 0 ? messages[messages.length - 1] : undefined;
-            const lastMessageId = lastMessage?.id;
-            const lastMessageRole = lastMessage?.message.role;
-            const lastMessageTextLength = getTextLength(lastMessage);
-            const logThreadScroll = useCallback(
-                (event: string, data: Record<string, unknown> = {}) => {
-                    logTargetThreadScrollDebug(threadId, event, {
-                        scrollKey,
-                        messagesLength: messages.length,
-                        bottomTargetIndex: messages.length > 0 ? getBottomTargetIndex() : null,
-                        hasFooterContent,
-                        isLoading,
-                        initialKeepMounted,
-                        ...data,
-                    });
-                },
-                [getBottomTargetIndex, hasFooterContent, initialKeepMounted, isLoading, messages.length, scrollKey, threadId]
-            );
 
             // Keep ref in sync with state
             useEffect(() => {
                 isAtBottomRef.current = isAtBottom;
             }, [isAtBottom]);
-
-            useEffect(() => {
-                logThreadScroll('message-snapshot', {
-                    keepMountedIndexes: initialKeepMountedIndexes,
-                    lastMessageId,
-                    lastRole: lastMessageRole,
-                    lastTextLength: lastMessageTextLength,
-                    metrics: getVListMetrics(virtuaRef.current),
-                });
-            }, [initialKeepMountedIndexes, lastMessageId, lastMessageRole, lastMessageTextLength, logThreadScroll]);
 
             const clearInitialScrollWork = useCallback(() => {
                 if (initialScrollRafRef.current !== null) {
@@ -280,12 +235,6 @@ export const VirtualizedMessageList = memo(
 
                 // Reset hasInitialScrolledRef when scrollKey changes
                 if (scrollKey !== lastScrollKeyRef.current) {
-                    logThreadScroll('initial-scroll-key-change', {
-                        previousScrollKey: lastScrollKeyRef.current,
-                        nextScrollKey: scrollKey,
-                        lastMessageId,
-                        lastTextLength: lastMessageTextLength,
-                    });
                     lastScrollKeyRef.current = scrollKey;
                     hasInitialScrolledRef.current = false;
                     setInitialKeepMounted(messages.length > 0);
@@ -298,17 +247,10 @@ export const VirtualizedMessageList = memo(
                 }
 
                 if (!hasInitialScrolledRef.current && messages.length > 0 && !initialKeepMounted) {
-                    logThreadScroll('initial-keep-mounted-enable-after-data', {
-                        metrics: getVListMetrics(virtuaRef.current),
-                    });
                     setInitialKeepMounted(true);
                 }
 
                 if (hasInitialScrolledRef.current || messages.length === 0) {
-                    logThreadScroll('initial-scroll-skipped', {
-                        reason: hasInitialScrolledRef.current ? 'already-scrolled' : 'empty-messages',
-                        metrics: getVListMetrics(virtuaRef.current),
-                    });
                     return;
                 }
 
@@ -321,23 +263,17 @@ export const VirtualizedMessageList = memo(
                 const isCurrentRun = () => initialScrollRunRef.current === runId;
                 const startedAt = performance.now();
 
-                const revealOnce = (reason: string, data: Record<string, unknown> = {}) => {
+                const revealOnce = () => {
                     if (hasInitialScrolledRef.current) return;
                     hasInitialScrolledRef.current = true;
                     initialLayoutFollowUntilRef.current = performance.now() + INITIAL_LAYOUT_FOLLOW_AFTER_REVEAL_MS;
-                    logThreadScroll('initial-reveal', {
-                        reason,
-                        metrics: getVListMetrics(virtuaRef.current),
-                        ...data,
-                    });
                     setInitialKeepMounted(false);
                     onInitialScrollComplete?.();
                 };
 
-                const scrollLastItemIntoView = (logDetails = true) => {
+                const scrollLastItemIntoView = () => {
                     const vlist = virtuaRef.current;
                     if (!vlist) {
-                        logThreadScroll('scroll-last-item-missing-vlist');
                         return false;
                     }
                     autoFollowScrollUntilRef.current = performance.now() + AUTO_FOLLOW_SCROLL_GUARD_MS;
@@ -345,15 +281,7 @@ export const VirtualizedMessageList = memo(
                     // converge through estimated -> measured item heights.
                     // Directly chasing scrollSize during initial mount fights
                     // that convergence and can park long threads in the middle.
-                    const before = getVListMetrics(vlist);
                     vlist.scrollToIndex(getBottomTargetIndex(), { align: 'end' });
-                    if (logDetails) {
-                        logThreadScroll('scroll-to-bottom-target', {
-                            targetIndex: getBottomTargetIndex(),
-                            before,
-                            after: getVListMetrics(vlist),
-                        });
-                    }
                     prevOffsetRef.current = Math.max(0, vlist.scrollSize - vlist.viewportSize);
                     prevScrollSizeRef.current = vlist.scrollSize;
                     return true;
@@ -362,26 +290,21 @@ export const VirtualizedMessageList = memo(
                 const waitForMeasuredBottom = (settleUntil: number, lastSize: number, lastOffset: number, stableFrames: number, lastChangedAt: number) => {
                     if (!isCurrentRun()) return;
                     if (performance.now() >= settleUntil) {
-                        revealOnce('settle-timeout-before-frame');
+                        revealOnce();
                         return;
                     }
                     schedule(() => {
                         if (!isCurrentRun()) return;
                         const vlist = virtuaRef.current;
                         if (!vlist) {
-                            logThreadScroll('settle-frame-missing-vlist');
                             return;
                         }
                         if (!isAtBottomRef.current || isPointerDownRef.current || isWheelScrollingRef.current) {
-                            revealOnce('user-or-state-interrupt', {
-                                isAtBottom: isAtBottomRef.current,
-                                pointerDown: isPointerDownRef.current,
-                                wheelScrolling: isWheelScrollingRef.current,
-                            });
+                            revealOnce();
                             return;
                         }
 
-                        scrollLastItemIntoView(false);
+                        scrollLastItemIntoView();
 
                         const nextSize = vlist.scrollSize;
                         const nextOffset = vlist.scrollOffset;
@@ -393,37 +316,13 @@ export const VirtualizedMessageList = memo(
                         const nextStableFrames = sizeStable && offsetStable && atBottom ? stableFrames + 1 : 0;
                         const minMeasured = performance.now() - startedAt >= INITIAL_BOTTOM_MIN_MEASURE_MS;
                         const quietMeasured = performance.now() - changedAt >= INITIAL_BOTTOM_QUIET_MS;
-                        const shouldLogSettleFrame =
-                            !sizeStable ||
-                            !offsetStable ||
-                            !atBottom ||
-                            nextStableFrames === 1 ||
-                            nextStableFrames === INITIAL_BOTTOM_STABLE_FRAMES ||
-                            (nextStableFrames >= INITIAL_BOTTOM_STABLE_FRAMES && minMeasured && quietMeasured);
-                        if (shouldLogSettleFrame) {
-                            logThreadScroll('settle-frame', {
-                                lastSize: Math.round(lastSize),
-                                nextSize: Math.round(nextSize),
-                                lastOffset: Math.round(lastOffset),
-                                nextOffset: Math.round(nextOffset),
-                                distanceFromBottom: Math.round(distanceFromBottom),
-                                sizeStable,
-                                offsetStable,
-                                atBottom,
-                                stableFrames: nextStableFrames,
-                                minMeasured,
-                                quietMeasured,
-                                metrics: getVListMetrics(vlist),
-                            });
-                        }
-
                         if (nextStableFrames >= INITIAL_BOTTOM_STABLE_FRAMES && minMeasured && quietMeasured) {
-                            revealOnce('stable-bottom', { stableFrames: nextStableFrames });
+                            revealOnce();
                             return;
                         }
 
                         if (performance.now() >= settleUntil) {
-                            revealOnce('settle-timeout-after-frame', { stableFrames: nextStableFrames });
+                            revealOnce();
                             return;
                         }
 
@@ -437,11 +336,6 @@ export const VirtualizedMessageList = memo(
                     const vlist = virtuaRef.current;
                     const scrollSize = vlist?.scrollSize ?? 0;
                     const viewportSize = vlist?.viewportSize ?? 0;
-                    logThreadScroll('initial-attempt', {
-                        attempts,
-                        hasVList: Boolean(vlist),
-                        metrics: getVListMetrics(vlist),
-                    });
 
                     if (vlist && (scrollSize > 0 || viewportSize > 0)) {
                         logScrollEvent(`Initial scroll to bottom (attempts=${attempts}, scrollSize=${scrollSize})`, 'initial', {
@@ -461,23 +355,13 @@ export const VirtualizedMessageList = memo(
                         schedule(attemptScroll);
                     } else {
                         scrollLastItemIntoView();
-                        revealOnce('max-attempts-without-vlist');
+                        revealOnce();
                     }
                 };
 
                 schedule(attemptScroll);
                 return clearInitialScrollWork;
-            }, [
-                scrollKey,
-                messages.length,
-                lastMessageId,
-                lastMessageTextLength,
-                onInitialScrollComplete,
-                clearInitialScrollWork,
-                getBottomTargetIndex,
-                initialKeepMounted,
-                logThreadScroll,
-            ]);
+            }, [scrollKey, messages.length, onInitialScrollComplete, clearInitialScrollWork, getBottomTargetIndex, initialKeepMounted]);
 
             // Build message index map for quick lookup
             useEffect(() => {
@@ -650,11 +534,6 @@ export const VirtualizedMessageList = memo(
                                 smooth: true,
                             });
                         }
-                        logThreadScroll('imperative-scroll-to-bottom-issued', {
-                            immediate,
-                            targetIndex: getBottomTargetIndex(),
-                            metrics: getVListMetrics(vlist),
-                        });
                         isAtBottomRef.current = true;
                         setIsAtBottom(true);
                     },
@@ -675,7 +554,7 @@ export const VirtualizedMessageList = memo(
                     },
                     isAtBottom: () => isAtBottomRef.current,
                 }),
-                [getBottomTargetIndex, logThreadScroll, messages.length, onVisibleMessageChange]
+                [getBottomTargetIndex, messages.length, onVisibleMessageChange]
             );
 
             // Handle scroll events
@@ -775,21 +654,6 @@ export const VirtualizedMessageList = memo(
                             'state-change',
                             { offset, size: scrollSize, viewport: viewportSize, bottom: scrollSize - offset - viewportSize, atBottom: nearBottom }
                         );
-                        logThreadScroll('scroll-at-bottom-change', {
-                            previousAtBottom: prevAtBottom,
-                            nextAtBottom: nearBottom,
-                            userScrolledUp,
-                            userScrolledDown,
-                            isAutoFollowScroll,
-                            autoFollowPaused,
-                            userActivelyScrolling,
-                            metrics: {
-                                offset: Math.round(offset),
-                                size: Math.round(scrollSize),
-                                viewport: Math.round(viewportSize),
-                                bottom: Math.round(distanceFromBottom),
-                            },
-                        });
                     }
 
                     // Update scroll debug metrics
@@ -836,22 +700,18 @@ export const VirtualizedMessageList = memo(
                         }
                     }
                 },
-                [onScroll, onVisibleMessageChange, messages, isLoading, logThreadScroll, getBottomTargetIndex]
+                [onScroll, onVisibleMessageChange, messages, isLoading, getBottomTargetIndex]
             );
 
             // Clear scrolling state when scroll animation/momentum ends (matches LobeHub's handleScrollEnd)
             const handleScrollEnd = useCallback(() => {
                 logScrollEvent('Scroll momentum/animation ended', 'scroll-end');
-                logThreadScroll('scroll-end', {
-                    metrics: getVListMetrics(virtuaRef.current),
-                    isAtBottom: isAtBottomRef.current,
-                });
                 setIsScrolling(false);
                 if (scrollEndTimerRef.current) {
                     clearTimeout(scrollEndTimerRef.current);
                     scrollEndTimerRef.current = null;
                 }
-            }, [logThreadScroll]);
+            }, []);
 
             // Force-disengage auto-scroll — used by input-intent handlers (wheel up, pointer
             // drag on scrollbar, keyboard up). We can't rely on handleScroll's offset-decrease
@@ -866,27 +726,21 @@ export const VirtualizedMessageList = memo(
                 initialScrollSettleUntilRef.current = 0;
                 initialLayoutFollowUntilRef.current = 0;
                 autoFollowScrollUntilRef.current = 0;
-                logThreadScroll('user-disengage-requested', {
-                    metrics: getVListMetrics(virtuaRef.current),
-                    wasAtBottom: isAtBottomRef.current,
-                });
                 if (isAtBottomRef.current) {
                     logScrollEvent('User input — disengaging auto-scroll', 'user-disengage');
                     isAtBottomRef.current = false;
                     setIsAtBottom(false);
                 }
-            }, [logThreadScroll]);
+            }, []);
 
             // Suspend auto-scroll while user is pointer-dragging (fixes #208).
             // Also disengage on pointer-down so scrollbar drag immediately releases follow-bottom.
             const handlePointerDown = useCallback(() => {
                 isPointerDownRef.current = true;
-                logThreadScroll('pointer-down', { metrics: getVListMetrics(virtuaRef.current) });
-            }, [logThreadScroll]);
+            }, []);
             const handlePointerUp = useCallback(() => {
                 isPointerDownRef.current = false;
-                logThreadScroll('pointer-up', { metrics: getVListMetrics(virtuaRef.current) });
-            }, [logThreadScroll]);
+            }, []);
 
             // Suspend auto-scroll while user is wheel-scrolling upward.
             // Wheel fires before the scroll lands, so flipping atBottom here wins the race
@@ -897,10 +751,6 @@ export const VirtualizedMessageList = memo(
             const handleWheel = useCallback(
                 (e: React.WheelEvent) => {
                     if (Math.abs(e.deltaY) < 0.5) return;
-                    logThreadScroll('wheel', {
-                        deltaY: Math.round(e.deltaY),
-                        metrics: getVListMetrics(virtuaRef.current),
-                    });
                     recentUserScrollInputUntilRef.current = performance.now() + USER_SCROLL_INPUT_GUARD_MS;
                     isWheelScrollingRef.current = true;
                     if (wheelScrollTimerRef.current) {
@@ -917,7 +767,7 @@ export const VirtualizedMessageList = memo(
                         disengageAutoScroll();
                     }
                 },
-                [disengageAutoScroll, logThreadScroll]
+                [disengageAutoScroll]
             );
 
             // Keyboard scroll-up intents. ArrowUp / PageUp / Home all mean "I want to read

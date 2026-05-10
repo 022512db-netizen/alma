@@ -204,13 +204,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
     const applyThreadUpdate = useCallback(
         (mutator: (thread: ChatThreadWithMessages) => ChatThreadWithMessages) => {
-            const _t0 = performance.now();
             startTransition(() => {
                 setCurrentThread(prevThread => {
                     if (!prevThread) return prevThread;
                     const nextThread = mutator(prevThread);
                     if (!nextThread || nextThread === prevThread) return prevThread;
-                    console.log(`[PERF] applyThreadUpdate: mutator ran in ${(performance.now() - _t0).toFixed(1)}ms`);
                     return applyPendingDeletions(nextThread);
                 });
             });
@@ -246,7 +244,6 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
         // Only cleanup workspace when threadId actually changes, not on callback reference changes
         if (prevThreadIdRef.current !== threadId) {
-            console.log('[ChatLayout] Thread changed from', prevThreadIdRef.current, 'to', threadId, '- cleaning up workspace');
             cleanupWorkspace();
             setCurrentThread(prev => (prev?.id === threadId ? prev : null));
             setActivePath([]);
@@ -276,19 +273,6 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                             }
                             return isValid;
                         });
-                        console.log(
-                            '[ChatLayout] Restoring',
-                            validSubagents.length,
-                            'of',
-                            accumulatorSubagents.length,
-                            'streaming subagents from accumulator (filtered)'
-                        );
-                    } else {
-                        console.log(
-                            '[ChatLayout] Restoring',
-                            accumulatorSubagents.length,
-                            'streaming subagents from accumulator (messages not loaded yet, skipping filter)'
-                        );
                     }
 
                     const restoredMap = new Map<string, SubagentMessage>();
@@ -388,10 +372,6 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Ensure currentThread matches the URL threadId to avoid race conditions
             // during thread transitions with animation delays
             if (currentThread?.id !== threadId) {
-                console.log('[ChatLayout] Skipping workspace init - thread ID mismatch:', {
-                    currentThreadId: currentThread?.id,
-                    urlThreadId: threadId,
-                });
                 return;
             }
 
@@ -401,23 +381,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             const targetWorkspaceId =
                 currentThread?.enableArtifacts && currentThread?.artifactWorkspaceId ? currentThread.artifactWorkspaceId : currentThread?.workspaceId;
 
-            console.log('[ChatLayout] Checking workspace:', {
-                enableArtifacts: currentThread?.enableArtifacts,
-                artifactWorkspaceId: currentThread?.artifactWorkspaceId,
-                workspaceId: currentThread?.workspaceId,
-                targetWorkspaceId,
-            });
-
             // No workspace to initialize
             if (!targetWorkspaceId) {
-                console.log('[ChatLayout] No workspace to initialize');
                 return;
             }
 
             try {
-                console.log('[ChatLayout] Fetching workspace:', targetWorkspaceId);
                 const workspace = await workspaceApiClient.getWorkspace(targetWorkspaceId);
-                console.log('[ChatLayout] Workspace fetched:', workspace);
                 if (workspace) {
                     initWorkspace(
                         targetWorkspaceId,
@@ -433,10 +403,8 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 const isNotFound = errorMessage.includes('404') || errorMessage.includes('not found') || errorMessage.includes('Not found');
                 if (isNotFound && currentThread?.enableArtifacts) {
-                    console.log('[ChatLayout] Artifact workspace not found, refreshing thread to get new workspace ID');
                     const refreshedThread = await chatThreadManager.getThread(currentThread.id);
                     if (refreshedThread && refreshedThread.artifactWorkspaceId !== currentThread.artifactWorkspaceId) {
-                        console.log('[ChatLayout] Got new workspace ID:', refreshedThread.artifactWorkspaceId);
                         setCurrentThread(refreshedThread);
                     }
                 }
@@ -606,7 +574,6 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
             // Handle message_added: preserve slotId from optimistic message at same position
             if (message.type === 'message_added') {
-                console.log(`[PERF] message_added received at ${performance.now().toFixed(1)}ms`);
                 const newMessage = message.data as ChatMessage;
 
                 // Always initialize delta accumulator (keeps state when user switches away and back)

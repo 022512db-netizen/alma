@@ -963,22 +963,6 @@ ipcMain.handle('app-get-info', () => {
     return getAppInfo();
 });
 
-ipcMain.handle('thread-scroll-debug-log', (_event, payload: { op?: 'append' | 'clear'; entry?: unknown }) => {
-    const logFile = path.join('/tmp', 'alma-thread-scroll-debug.log');
-    const line = JSON.stringify({
-        wallTime: new Date().toISOString(),
-        ...(typeof payload.entry === 'object' && payload.entry !== null ? payload.entry : { entry: payload.entry }),
-    });
-
-    if (payload.op === 'clear') {
-        fs.writeFileSync(logFile, `${line}\n`, 'utf-8');
-    } else {
-        fs.appendFileSync(logFile, `${line}\n`, 'utf-8');
-    }
-
-    return { path: logFile };
-});
-
 ipcMain.handle('app-check-for-updates', async () => {
     return checkForUpdatesManually();
 });
