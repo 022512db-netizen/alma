@@ -1033,40 +1033,6 @@
     }
 }
 
-/* Streaming response text fade-in animation */
-:root {
-    --streaming-fade-duration: 0.5s;
-    --streaming-fade-curve: cubic-bezier(0.22, 1, 0.36, 1);
-    --streaming-glow-color: color-mix(in srgb, var(--primary) 15%, transparent);
-}
-
-@keyframes streamingTextReveal {
-    0% {
-        opacity: 0;
-        transform: translateY(4px);
-        filter: blur(2px);
-    }
-    50% {
-        opacity: 0.7;
-        filter: blur(0.5px);
-    }
-    100% {
-        opacity: 1;
-        transform: translateY(0);
-        filter: blur(0);
-    }
-}
-
-/* Simpler animation for lists to avoid DOM reconciliation issues */
-@keyframes streamingListReveal {
-    0% {
-        opacity: 0;
-    }
-    100% {
-        opacity: 1;
-    }
-}
-
 @keyframes streamingCursorPulse {
     0%,
     100% {
@@ -1137,16 +1103,6 @@
     }
 }
 
-@keyframes streamingGlow {
-    0%,
-    100% {
-        box-shadow: 0 0 0 0 var(--streaming-glow-color);
-    }
-    50% {
-        box-shadow: 0 0 12px 2px var(--streaming-glow-color);
-    }
-}
-
 /* Streaming response container */
 .streaming-response {
     position: relative;
@@ -1172,55 +1128,15 @@
     animation: streamingCursorPulse 1.2s ease-in-out infinite;
 }
 
-/* Smooth text appearance for child elements */
-/* Exclude ol/ul to avoid DOM reconciliation issues with nested li elements during streaming */
-/* Skip when per-word fade-in is active (rehypeStreamAnimated) — words handle their own animation */
-.streaming-response > *:not(ol):not(ul):not(:has(.alma-fade-word)) {
-    animation: streamingTextReveal var(--streaming-fade-duration) var(--streaming-fade-curve) backwards;
-}
-
-/* For lists, only apply opacity animation without transform to avoid DOM issues */
-.streaming-response > ol,
-.streaming-response > ul {
-    animation: streamingListReveal var(--streaming-fade-duration) var(--streaming-fade-curve) backwards;
-}
-
 /* Disable streaming animation for infographic blocks — they re-render
    incrementally during streaming, and repeated fade-in is distracting */
 .streaming-response > *:has([data-streamdown='infographic-block']) {
     animation: none;
 }
 
-/* Skip the fade-in for blocks that were already on screen when the Response
-   component mounted. Set by a useLayoutEffect in response.tsx /
-   response-with-citations.tsx so that switching away from a thread mid-
-   generation and back doesn't re-fade content the user has already read.
-   New blocks added after mount don't have this attribute and animate
-   normally. */
-.streaming-response > [data-pre-mounted] {
-    animation: none !important;
-}
-
-/* Staggered animation delays for recent elements - creates wave effect */
-.streaming-response > *:nth-last-child(1) {
-    animation-delay: 0s;
-}
-
-.streaming-response > *:nth-last-child(2) {
-    animation-delay: 0.08s;
-}
-
-.streaming-response > *:nth-last-child(3) {
-    animation-delay: 0.15s;
-}
-
-.streaming-response > *:nth-last-child(4) {
-    animation-delay: 0.2s;
-}
-
-/* LobeHub-style word-level fade-in for streaming text. Combined with the
-   block-level skip above, this gives a per-word "ink-bleed" feel: each new
-   word fades over 1s independently, masking chunk-arrival irregularity. */
+/* LobeHub-style word-level fade-in for streaming markdown. Keep this as the
+   only streaming text fade path; block-level DOM mount fades conflict with
+   Markdown reparse/remount boundaries and can replay whole paragraphs. */
 @keyframes almaWordFadeIn {
     0% {
         opacity: 0;
@@ -1230,23 +1146,21 @@
     }
 }
 
-/* Scope strictly to .streaming-response so completed messages, code blocks,
-   and KaTeX in chat history don't all re-animate on mount. Only words/tokens
-   inside an actively-streaming response fade in. */
-.streaming-response .alma-fade-word {
+/* Mirrors @lobehub/ui's animated markdown selector, scoped to active streams so
+   completed messages in history don't animate on thread mount. */
+.streaming-response .animate-fade-in,
+.streaming-response .katex-html span,
+.streaming-response span.line > span,
+.streaming-response code:not(:has(span.line)) {
     opacity: 1;
-    animation: almaWordFadeIn 0.6s ease-out;
-}
-
-/* Pre-mounted blocks (e.g. when switching back to a thread mid-generation)
-   should not replay their word fade animations. Unmarked blocks still get the
-   live fade-in as Streamdown mounts them. */
-.streaming-response > [data-pre-mounted] .alma-fade-word {
-    animation: none;
+    animation: almaWordFadeIn 1s ease-in-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .streaming-response .alma-fade-word {
+    .streaming-response .animate-fade-in,
+    .streaming-response .katex-html span,
+    .streaming-response span.line > span,
+    .streaming-response code:not(:has(span.line)) {
         animation: none;
     }
 }

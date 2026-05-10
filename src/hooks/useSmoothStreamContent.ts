@@ -69,6 +69,9 @@ const FLUSH_MAX_SECONDS = 4;
 const FLUSH_SPEEDUP = 1.25;
 const MIN_FLUSH_CPS = 18;
 const MAX_FLUSH_CPS = 90;
+const INITIAL_BUFFER_MIN_CHARS = 16;
+const INITIAL_BUFFER_MAX_CHARS = 36;
+const INITIAL_BUFFER_MAX_WAIT_SECONDS = 0.85;
 const SMOOTHER_DEBUG = false;
 
 const alignSliceEnd = (text: string, end: number): number => {
@@ -377,14 +380,16 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
                 return;
             }
 
-            // Initial accumulation: wait until buffer can survive the worst gap seen.
-            // minBuffer = renderCps × maxGap × safety. At start, renderCps ≈ MIN_CPS.
+            // Initial accumulation: collect a short runway, then start rendering.
+            // Waiting for a large buffer avoids stalls, but visually reads as a
+            // stall itself. Keep the startup gate brief and let the buffer-aware
+            // CPS below slow down if the upstream stream is sparse.
             const nowMs = performance.now();
             const elapsedSinceStart = streamStartTsRef.current > 0 ? (nowMs - streamStartTsRef.current) / 1000 : 0;
             const neverRenderedYet = cur <= streamStartCountRef.current;
-            // Wait for enough buffer to survive 2× the worst gap at MIN_CPS, at least 50 chars
-            const minInitialBuffer = Math.max(50, Math.round(MIN_CPS * 2 * Math.max(1.0, (maxGapMsRef.current * 2) / 1000)));
-            if (isStreaming && neverRenderedYet && elapsedSinceStart < 5 && backlog < minInitialBuffer) {
+            const initialBufferByGap = Math.round(MIN_CPS * Math.max(0.45, (maxGapMsRef.current * 1.25) / 1000));
+            const minInitialBuffer = clamp(initialBufferByGap, INITIAL_BUFFER_MIN_CHARS, INITIAL_BUFFER_MAX_CHARS);
+            if (isStreaming && neverRenderedYet && elapsedSinceStart < INITIAL_BUFFER_MAX_WAIT_SECONDS && backlog < minInitialBuffer) {
                 phaseRef.current = 'waiting';
                 currentCpsRef.current = 0;
                 rafRef.current = requestAnimationFrame(tick);
@@ -450,7 +455,8 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
             // Use the smaller of instantaneous arrival and long-window effective rate
             // so we match current pace but don't overshoot during a warmup burst.
             const arrivalCap = Math.min(arrivalCps, effectiveCps);
-            const cps = clamp(Math.min(safeCps, arrivalCap), MIN_CPS, MAX_CPS);
+            const sustainableCps = Math.min(safeCps, arrivalCap);
+            const cps = sustainableCps >= MIN_CPS ? clamp(sustainableCps, MIN_CPS, MAX_CPS) : clamp(sustainableCps, 1, MIN_CPS);
 
             // Debug: log every 60 frames (~1/sec)
             if (SMOOTHER_DEBUG && debugFrameRef.current % 60 === 0) {

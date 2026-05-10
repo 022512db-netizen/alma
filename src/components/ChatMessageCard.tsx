@@ -2113,6 +2113,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
 
     // Determine if this message is currently streaming
     const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
+    const showHoverToolbar = !messageIsStreaming;
     const isUser = message.message.role === 'user';
     const { t } = useI18n();
     const { track } = useAnalytics();
@@ -2198,6 +2199,15 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const createdMemories = message.metadata?.createdMemories || [];
     const deletedMemories = message.metadata?.deletedMemories || [];
     const hasMemories = usedMemories.length > 0 || createdMemories.length > 0 || deletedMemories.length > 0;
+
+    useEffect(() => {
+        if (!messageIsStreaming) return;
+        setMenuOpen(false);
+        setUsagePopoverPosition(null);
+        setMemoryPopoverPosition(null);
+        setMemoryPopoverVisible(false);
+        setMemoryPopoverClosing(false);
+    }, [messageIsStreaming]);
 
     // Check for compaction messages
     const isCompactionIndicator = message.metadata?.isCompactionIndicator === true;
@@ -2777,10 +2787,20 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             {/* Hover toolbar below the bubble */}
             <div
                 className={`px-2 ${isUser ? 'flex items-end justify-end' : ''} transition-opacity duration-150 ${
-                    menuOpen || memoryPopoverVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover/message:opacity-100'
+                    !showHoverToolbar
+                        ? 'opacity-0 pointer-events-none'
+                        : menuOpen || memoryPopoverVisible
+                          ? 'opacity-100 pointer-events-auto'
+                          : 'opacity-0 pointer-events-none group-hover/message:opacity-100'
                 }`}
             >
-                <div className={cn('pointer-events-auto flex items-center gap-1 text-muted-foreground', memoryPopoverVisible && 'memory-popover-open')}>
+                <div
+                    className={cn(
+                        showHoverToolbar && 'pointer-events-auto',
+                        'flex items-center gap-1 text-muted-foreground',
+                        memoryPopoverVisible && 'memory-popover-open'
+                    )}
+                >
                     {hasMemories && (
                         <Button
                             ref={memoryButtonRef}
@@ -3150,8 +3170,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                     </div>
                 </div>
             </div>
-            {usageDetailPortal}
-            {memoryDetailPortal}
+            {showHoverToolbar && usageDetailPortal}
+            {showHoverToolbar && memoryDetailPortal}
             {/* Rollback Dialog */}
             <AlertDialog open={rollbackDialogOpen} onOpenChange={setRollbackDialogOpen}>
                 <AlertDialogContent>

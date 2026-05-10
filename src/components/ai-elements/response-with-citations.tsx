@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -13,7 +13,7 @@ import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
 import { createPortal } from 'react-dom';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
-import { fadeComponents } from './fadeText';
+import { rehypeStreamAnimated } from './fadeText';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { updateStreamDebug } from '@/lib/streamDebugStore';
 import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
@@ -178,8 +178,8 @@ export const ResponseWithCitations = memo(
         const charCounterRef = useRef(0);
         const wasStreamingRef = useRef(false);
         const smootherEnabledRef = useRef(isStreaming);
-        const preMountedMarkedRef = useRef(false);
         if (isStreaming) smootherEnabledRef.current = true;
+        const shouldUseFadePlugin = smootherEnabledRef.current;
         const { settings } = useSettings();
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
         const rawContent = typeof children === 'string' ? children : '';
@@ -296,9 +296,6 @@ export const ResponseWithCitations = memo(
             () => ({
                 a: ExternalLink,
                 code: AsyncCode,
-                // Word-level fade wrappers are inert unless `.streaming-response`
-                // is present, so completed/static messages do not animate.
-                ...fadeComponents,
                 ...components,
             }),
             [components]
@@ -318,17 +315,13 @@ export const ResponseWithCitations = memo(
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 
-        const rehypePlugins = useMemo(() => [...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'], []);
-
-        useLayoutEffect(() => {
-            if (!showStreamingEffects || preMountedMarkedRef.current) return;
-            const streamingEl = containerRef.current?.querySelector('.streaming-response');
-            if (!streamingEl) return;
-            for (const child of Array.from(streamingEl.children)) {
-                (child as HTMLElement).dataset.preMounted = '';
-            }
-            preMountedMarkedRef.current = true;
-        }, [showStreamingEffects]);
+        const rehypePlugins = useMemo(
+            () =>
+                [...Object.values(defaultRehypePlugins), ...(shouldUseFadePlugin ? [rehypeStreamAnimated] : [])] as Parameters<
+                    typeof Streamdown
+                >[0]['rehypePlugins'],
+            [shouldUseFadePlugin]
+        );
 
         useEffect(() => {
             if (showStreamingEffects || wasStreamingRef.current) {
