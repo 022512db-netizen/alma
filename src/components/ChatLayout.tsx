@@ -108,13 +108,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // src/pages/Main.tsx mutates this cache key with an optimistic user
     // message before navigate, a background refetch (the default) would
     // return the DB's view of the thread (without the optimistic message,
-    // since auto-submit hasn't run yet) and OVERWRITE the optimistic. The
-    // overwrite then leaves Chat's auto-submit's sendMessage to add its own
-    // optimistic with a slotId NOT in window.__skipUserMessageEntryForSlots,
-    // which re-triggers the floatIn + sheen animations on top of Main.tsx's
-    // already-played preview animations. WebSocket events (message_added,
-    // thread_updated, message_delta) keep this cache fresh in lieu of
-    // periodic revalidation.
+    // since auto-submit hasn't run yet) and OVERWRITE the optimistic. That
+    // overwrite would erase the `optimistic-` id prefix that ChatMessageCard
+    // and Chat.tsx's isNewChatArrival rely on to detect the handshake, so
+    // the chat-side card would replay floatIn on top of Main.tsx's preview
+    // slide-up. WebSocket events (message_added, thread_updated,
+    // message_delta) keep this cache fresh in lieu of periodic revalidation.
     const { data: swrThread } = useSWR(threadId ? `thread-${threadId}` : null, () => fetchThread(threadId!), {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,

@@ -173,6 +173,16 @@ export interface ChatMessageMetadata {
     depth?: number;
     versionIndex?: number;
     versionCount?: number;
+    // Set on the optimistic user-message that src/pages/Main.tsx creates
+    // before navigating to /chat/:id during the new-chat handshake. The
+    // preview bubble in Main.tsx has already animated the bubble into place,
+    // so ChatMessageCard reads this flag at first mount to skip its floatIn
+    // and only sweep the sheen. Never set on real (server-produced) messages,
+    // so it doesn't survive optimistic→real swap — but VirtualizedMessageList
+    // keys user messages by `user-d${depth}` to preserve React identity, so
+    // ChatMessageCard's lazy init runs once with the optimistic data and the
+    // resulting animation choice sticks for the lifetime of the card.
+    fromNewChatPreview?: boolean;
     // Memory associations
     createdMemories?: ChatMessageMemoryInfo[];
     usedMemories?: ChatMessageMemoryInfo[];

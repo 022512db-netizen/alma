@@ -30,16 +30,6 @@ declare global {
             selectedMCPServers?: string[];
             selectedTools?: ExtendedToolSelectionMode;
         };
-        // Set of slotIds whose user-message ChatMessageCard should skip its
-        // entry animation (floatIn + sheen). Populated by Main.tsx's new-chat
-        // handshake with the optimistic user-message's slotId. We track by
-        // slotId rather than threadId+single-consume because the optimistic
-        // message can remount after the WebSocket message_added swap (key
-        // changes during the optimistic→real reconciliation), and a one-time
-        // consume would wrongly let the remount re-trigger the animation.
-        // slotId is preserved by ChatLayout.tsx's message_added handler, so
-        // the same slotId identifies the same logical message across the swap.
-        __skipUserMessageEntryForSlots?: Set<string>;
     }
 }
 
@@ -163,11 +153,10 @@ export function Main() {
         text: string;
         finalTop: number;
         slideUpDistance: number;
-        // Mirrors Chat.tsx's messagesContainer INITIAL right padding (pr-3 = 12px)
-        // so the preview-to-real handoff doesn't snap horizontally. Chat then
-        // animates pr-3 → pr-16 simultaneously with the floating bar's entry,
-        // producing a coordinated leftward slide of the user message as the
-        // bar appears.
+        // Matches Chat.tsx's messagesContainer right padding (pr-16 = 64px)
+        // so the preview-to-real handoff doesn't snap horizontally. The
+        // floating artifact bar is always rendered, so Chat reserves pr-16
+        // on first paint regardless of workspace state.
         rightOffset: number;
     } | null>(null);
 
@@ -212,13 +201,12 @@ export function Main() {
                         // real handoff doesn't jump vertically.
                         const previewFinalTop = pageRect.top + 20;
                         const previewSlideUpDistance = composerRect.top - previewFinalTop;
-                        // Match Chat.tsx's messagesContainer INITIAL right padding (pr-3 =
-                        // 12px). Chat starts at pr-3 and animates to pr-16 once the
-                        // workspace context initializes and the floating bar mounts; the
-                        // preview lands at pr-3 so the hand-off doesn't snap horizontally,
-                        // and the user sees the real user message slide leftward as part
-                        // of the floating-bar entry animation.
-                        const previewRightOffset = 12;
+                        // Match Chat.tsx's messagesContainer right padding. The floating
+                        // artifact bar is now always rendered (regardless of workspace),
+                        // so Chat always uses pr-16 (64px) on first paint. Landing the
+                        // preview at the same offset means the preview→real handoff
+                        // doesn't snap horizontally.
+                        const previewRightOffset = 64;
                         setSubmittedPreview({
                             text: previewText,
                             finalTop: previewFinalTop,
@@ -332,18 +320,17 @@ export function Main() {
                 }
 
                 // Build an optimistic user message and inject it into the
-                // per-thread cache BEFORE navigate. The point: Chat.tsx
-                // renders this message at pr-3 on first paint, then ~50–200ms
-                // later the workspace context initializes and the messages
-                // container animates pr-3 → pr-16 — the user actually sees
-                // the leftward slide because the message DOM exists during
-                // the transition. Without this, the message is added later
-                // (after auto-submit fires `generateResponse`), by which time
-                // the pr transition has already finished. The optimistic
-                // message uses the same `optimistic-` id prefix and depth=0
-                // metadata that Chat.tsx's sendMessage uses, so it's
-                // reconcilable by the existing `message_added` WebSocket
-                // handler in ChatLayout.tsx (line ~589).
+                // per-thread cache BEFORE navigate, so Chat.tsx renders the
+                // message on first paint (right where the preview lands) and
+                // the preview→real handoff is seamless. Without this, the
+                // message is added later (after auto-submit fires
+                // `generateResponse`), and the user briefly sees an empty
+                // chat between the preview fading and the real message
+                // appearing. The optimistic message uses the same
+                // `optimistic-` id prefix and depth=0 metadata that
+                // Chat.tsx's sendMessage uses, so it's reconcilable by the
+                // existing `message_added` WebSocket handler in
+                // ChatLayout.tsx (line ~589).
                 const optimisticParts: Array<TextUIPart | FileUIPart> = [];
                 if (trimmed) {
                     optimisticParts.push({ type: 'text', text: trimmed });
@@ -383,6 +370,7 @@ export function Main() {
                         slotId: optimisticId,
                         versionIndex: 0,
                         versionCount: 1,
+                        fromNewChatPreview: true,
                     },
                 };
                 await mutate(
@@ -401,23 +389,13 @@ export function Main() {
                     { revalidate: false }
                 );
 
-                // Tell ChatMessageCard that this specific user message
-                // (identified by its slotId, preserved across the optimistic→
-                // real swap) should never play its entry animation — the
-                // preview bubble in Main.tsx already played the slide+sheen.
-                // Auto-removed after 10s so the Set doesn't grow unbounded
-                // across long sessions: by then the message is well past the
-                // 4s "fresh" window in animateUserEntry's diff check, so any
-                // future mount of a card with this slotId would skip the
-                // entry animation anyway.
-                if (!window.__skipUserMessageEntryForSlots) {
-                    window.__skipUserMessageEntryForSlots = new Set();
-                }
-                window.__skipUserMessageEntryForSlots.add(optimisticId);
-                setTimeout(() => {
-                    window.__skipUserMessageEntryForSlots?.delete(optimisticId);
-                }, 10000);
-
+                // The `fromNewChatPreview` flag on metadata signals to
+                // ChatMessageCard that the preview bubble already animated
+                // this user message into place — the chat-side card should
+                // sweep the sheen and skip floatIn.
+                // VirtualizedMessageList's user-d{depth} keying preserves
+                // React identity across the optimistic→real swap, so that
+                // first-mount decision sticks for the lifetime of the card.
                 navigate(`/chat/${finalThread.id}`);
                 setTimeout(() => {
                     chatThreadManager.focusThread(finalThread.id);

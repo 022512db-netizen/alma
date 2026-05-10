@@ -209,31 +209,6 @@ export function Chat({
         setIsGenerating,
     } = useArtifactWorkspaceContext();
 
-    // Show floating-bar offset only when the bar is actually visible. We
-    // defer the false→true transition by 100ms so:
-    // (a) pr-3 is applied on Chat's first paint (the user message renders
-    //     at the wider position), then (b) ~100ms later we flip to pr-16
-    //     and the CSS padding-right transition (350ms cubic-bezier) actually
-    //     plays — visibly sliding the user message leftward.
-    // Without the delay, when workspaceId is already truthy in the
-    // ArtifactWorkspaceContext at mount (App-level provider that persists
-    // across thread switches — e.g. user came from a previous workspace
-    // chat), pr-16 would apply on the first paint and there'd be no
-    // transition to observe; the user perceives a "snap" rather than a slide.
-    const targetShowFloatingArtifactBar = !!workspaceId && !isArtifactSidebarOpen;
-    const [showFloatingArtifactBar, setShowFloatingArtifactBar] = useState<boolean>(false);
-    useEffect(() => {
-        if (targetShowFloatingArtifactBar) {
-            // Don't re-schedule if we're already showing — preserves the
-            // already-rendered pr-16 state when sidebar toggles back closed
-            // after being briefly open.
-            if (showFloatingArtifactBar) return;
-            const timer = setTimeout(() => setShowFloatingArtifactBar(true), 100);
-            return () => clearTimeout(timer);
-        }
-        setShowFloatingArtifactBar(false);
-    }, [targetShowFloatingArtifactBar, showFloatingArtifactBar]);
-
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
     const [input, setInput] = useState('');
@@ -361,21 +336,20 @@ export function Chat({
     const [currentVisibleMessageId, setCurrentVisibleMessageId] = useState<string | null>(null);
 
     // True when this Chat mount is the destination of Main.tsx's new-chat
-    // handshake. We detect by checking the SWR-cached thread for a user
-    // message whose slotId is in window.__skipUserMessageEntryForSlots —
-    // Main.tsx pre-warms both before navigate. Captured once via lazy init so
-    // the value is stable for the lifetime of Chat (the threadId-change
-    // useEffect below also reuses this captured value rather than
-    // re-deriving, which would be racy because cache contents and the slot-
-    // set both evolve).
+    // handshake. Detected by looking at the SWR-cached thread for a user
+    // message with the `fromNewChatPreview` metadata flag — Main.tsx pre-
+    // warms the cache with that flagged optimistic message before navigate.
+    // Captured once via lazy init so the value is stable for the lifetime
+    // of Chat (the threadId-change useEffect below reuses this captured
+    // value rather than re-deriving — re-deriving would be racy since the
+    // cache flips to the real message after the swap, and the real message
+    // does not carry the flag).
     const { cache: swrCacheForInit } = useSWRConfig();
     const [isNewChatArrival] = useState<boolean>(() => {
-        if (typeof window === 'undefined' || !window.__skipUserMessageEntryForSlots) return false;
         const entry = swrCacheForInit.get(`thread-${threadId}`);
         const cached = (entry as { data?: ChatThreadWithMessages } | undefined)?.data;
         const firstUserMessage = cached?.messages?.find(m => m.message.role === 'user');
-        const slotId = firstUserMessage?.metadata?.slotId;
-        return Boolean(slotId && window.__skipUserMessageEntryForSlots.has(slotId));
+        return Boolean(firstUserMessage?.metadata?.fromNewChatPreview);
     });
 
     // Thread content visibility state - used to hide content during thread switch to prevent flicker.
@@ -2375,12 +2349,7 @@ export function Chat({
     return (
         <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
             {(currentThread.messages.length > 0 || currentThread.isGenerating) && (
-                <div
-                    className={cn('relative z-20 flex shrink-0 justify-end pb-2 pt-3', showFloatingArtifactBar ? 'pr-16' : 'pr-3')}
-                    style={{
-                        transition: 'padding-right 350ms cubic-bezier(0.32, 0.72, 0, 1)',
-                    }}
-                >
+                <div className="relative z-20 flex shrink-0 justify-end pb-2 pt-3 pr-16">
                     <AgentCrewPanel threadId={currentThread.id} />
                 </div>
             )}
@@ -2388,18 +2357,14 @@ export function Chat({
             {/* Virtualized message list */}
             <div
                 ref={messagesContainerRef}
-                className={cn('flex-1 min-w-0 min-h-0', showFloatingArtifactBar ? 'pr-16' : 'pr-3')}
+                className="flex-1 min-w-0 min-h-0 pr-16"
                 style={{
                     opacity: messagesVisible && threadContentReady ? 1 : 0,
-                    // Stable multi-property transition: opacity for thread-switch reveal,
-                    // padding-right for the leftward slide of the user message when the
-                    // floating artifact bar appears. We pin to `padding-right` (longhand)
-                    // rather than `padding` (shorthand) because Tailwind's `pr-*` classes
-                    // set padding-right specifically; the longhand match is what makes the
-                    // animation reliably engage. The string is identical across renders so
-                    // an in-flight padding transition never gets interrupted by the
-                    // opacity-transition portion appearing/disappearing.
-                    transition: 'opacity 500ms cubic-bezier(0.25, 0.1, 0.25, 1), padding-right 350ms cubic-bezier(0.32, 0.72, 0, 1)',
+                    // Floating artifact bar is always rendered, so pr-16 is fixed
+                    // and never animates — preventing the rightward "jump" the
+                    // user-message entry would otherwise show when the sidebar
+                    // auto-opens on new-chat arrival.
+                    transition: 'opacity 500ms cubic-bezier(0.25, 0.1, 0.25, 1)',
                 }}
             >
                 <VirtualizedMessageList
@@ -2769,14 +2734,24 @@ export function Chat({
                 </ChatComposer>
             </div>
 
-            {/* Conversation Timeline - absolutely positioned on the right, vertically centered in messages area */}
-            {showTimeline && (
+            {/* Conversation Timeline - pinned to viewport right, vertically
+                centered in the space between the floating artifact bar's
+                actual rendered bottom and the composer's top. The bar
+                publishes its viewport-bottom into --floating-artifact-bar-
+                bottom via a ResizeObserver in ArtifactSidebar, so this
+                positioning auto-adjusts to badge changes, theme tweaks,
+                future tabs, etc. — no magic numbers. Hidden when the
+                sidebar is open since right-3 in viewport falls inside the
+                sidebar's territory there. */}
+            {showTimeline && !isArtifactSidebarOpen && (
                 <ConversationTimeline
                     messages={visibleMessages}
                     currentMessageId={currentVisibleMessageId ?? undefined}
                     onMessageClick={scrollToMessage}
-                    className="absolute right-3 -translate-y-1/2"
-                    style={{ top: `calc(50% - ${inputHeight / 2}px)` }}
+                    className="fixed right-3 -translate-y-1/2 z-30"
+                    style={{
+                        top: `calc((var(--floating-artifact-bar-bottom, 256px) + 16px + 100vh - ${inputHeight}px - 12px) / 2)`,
+                    }}
                 />
             )}
 

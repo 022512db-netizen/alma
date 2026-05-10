@@ -2123,14 +2123,9 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     // entry animation on/off as time passes.
     //   'full'        → floatIn + sheen (default for fresh user messages)
     //   'sheen-only'  → sheen only (no floatIn movement); used when the
-    //                   message arrived via Main.tsx's new-chat handshake —
-    //                   the preview already played the slide-up, but we still
-    //                   want the sheen sweep to be visible during the
-    //                   subsequent leftward slide (when the floating artifact
-    //                   bar appears). Without this, the preview's sheen gets
-    //                   cut off when the route swaps and there's no sheen
-    //                   on the chat-side message → user perceives the sheen
-    //                   as "stopped".
+    //                   message arrived via Main.tsx's new-chat handshake.
+    //                   The preview already played the slide-up; the sheen
+    //                   sweeps the bubble once on the chat side and then ends.
     //   'none'        → no animation (old messages, non-user messages, etc.).
     const [animateUserEntry] = useState<'full' | 'sheen-only' | 'none'>(() => {
         if (!isUser) return 'none';
@@ -2140,11 +2135,15 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         if (Number.isNaN(createdAtMs)) return 'none';
         const diff = Date.now() - createdAtMs;
         if (diff > 4000 && diff >= 0) return 'none';
-        // Slot-keyed (preserved across optimistic→real swap by ChatLayout's
-        // message_added handler) so even a transient remount during the swap
-        // continues to read the same value rather than starting fresh.
-        const slotId = message.metadata?.slotId;
-        if (typeof window !== 'undefined' && slotId && window.__skipUserMessageEntryForSlots?.has(slotId)) {
+        // `fromNewChatPreview` is set by Main.tsx on the optimistic user
+        // message during the new-chat handshake — the preview bubble already
+        // played the slide-up, so replaying floatIn here would push the
+        // bubble down and bounce it back up after the user already saw it
+        // land. Just sweep the sheen.
+        // VirtualizedMessageList keys user messages by `user-d${depth}` so
+        // optimistic and real share the same React identity — this lazy
+        // init runs once with the optimistic data, even after the swap.
+        if (message.metadata?.fromNewChatPreview) {
             return 'sheen-only';
         }
         return 'full';

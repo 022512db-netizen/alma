@@ -69,8 +69,32 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
 
     const resizeRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const floatingBarRef = useRef<HTMLDivElement>(null);
     const rafRef = useRef<number | null>(null);
     const pendingWidthRef = useRef<number | null>(null);
+
+    // Publish the floating bar's actual viewport-bottom into a CSS custom
+    // property on :root so other UI (e.g. ConversationTimeline in Chat.tsx)
+    // can position itself below the bar without hard-coding magic offsets.
+    // Keeps layout responsive: badge changes, theme padding tweaks, future
+    // extra tabs all flow through automatically.
+    useEffect(() => {
+        const el = floatingBarRef.current;
+        if (!el || typeof window === 'undefined') return;
+        const update = () => {
+            const rect = el.getBoundingClientRect();
+            document.documentElement.style.setProperty('--floating-artifact-bar-bottom', `${rect.bottom}px`);
+        };
+        update();
+        const ro = new ResizeObserver(update);
+        ro.observe(el);
+        window.addEventListener('resize', update);
+        return () => {
+            ro.disconnect();
+            window.removeEventListener('resize', update);
+            document.documentElement.style.removeProperty('--floating-artifact-bar-bottom');
+        };
+    }, []);
 
     // Explorer panel resize state
     const [explorerWidth, setExplorerWidth] = useState(EXPLORER_DEFAULT_WIDTH);
@@ -233,17 +257,17 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         };
     }, [isExplorerResizing]);
 
-    // Show sidebar when workspace is available AND it's bound to the thread
-    // we're currently viewing. The ArtifactWorkspaceContext is App-level and
-    // persists across ChatLayout mounts, so a fresh /chat/<workspaceless-id>
-    // would otherwise inherit the previous chat's workspaceId and render a
-    // bar (with file tree, git status, etc.) bound to a thread the user is no
-    // longer on. Comparing the context's threadId (set by initWorkspace) to
-    // the URL threadId catches that staleness without depending on the
-    // App-level provider running its full cleanup path.
-    if (!workspaceId || (urlThreadId && threadId && threadId !== urlThreadId)) {
-        return null;
-    }
+    // The floating bar is always rendered — its visual presence stays
+    // constant across thread entry/switch and across threads with or without
+    // a workspace, eliminating the horizontal width shifts that came from
+    // gating its render on workspaceId.
+    //
+    // The open sidebar still requires a workspace to show meaningful content,
+    // and is suppressed during the brief gap when the URL threadId has
+    // updated but context.threadId hasn't (initWorkspace's async fetch in
+    // flight), to avoid showing the previous workspace's file tree.
+    const isThreadStale = !!urlThreadId && !!threadId && threadId !== urlThreadId;
+    const effectiveIsOpen = isOpen && !isThreadStale && !!workspaceId;
 
     // Clamp the rendered width to the available area so the close button at the
     // header's right edge can never be pushed off-screen by a stale/persisted width.
@@ -257,33 +281,25 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     return (
         <>
             {/* Floating icon bar - shows when sidebar is closed.
-                motion.div drives a graceful entry animation on mount (so when
-                a fresh chat with workspaceId loads, the bar fades + slides in
-                from the right instead of popping in instantly), and continues
-                to animate opacity/scale when isOpen toggles. */}
+                Mount animation: a refined fade with a slight scale and a
+                small drift in from the right edge. Single ease curve
+                (expo-out, [0.16, 1, 0.3, 1]) gives a fast start that decays
+                slowly into place — reads as "arriving" rather than "popping
+                in". Plays only on first mount (e.g. Main → Chat); Chat-to-
+                Chat keeps ChatLayout mounted so no animation re-runs on
+                thread switch. Toggle (sidebar open) collapses via a shorter
+                tween so it feels responsive rather than ceremonial. */}
             <motion.div
-                // Entry: emerge from past the right edge sliding leftward into
-                // place, while fading + scaling in. Final state is the natural
-                // resting position (right-3) so on toggles the bar animates
-                // back to normal x:0 without any drift.
-                initial={{ opacity: 0, scale: 0.92, x: 24 }}
+                ref={floatingBarRef}
+                initial={{ opacity: 0, scale: 0.96, x: 12 }}
                 animate={{
-                    opacity: isOpen ? 0 : 1,
-                    scale: isOpen ? 0.9 : 1,
+                    opacity: effectiveIsOpen ? 0 : 1,
+                    scale: effectiveIsOpen ? 0.94 : 1,
                     x: 0,
                 }}
-                // Delay the bar's entry by 180ms — past the point where the
-                // messages container's pr-3 → pr-16 transition (350ms total
-                // duration with cubic-bezier(0.32, 0.72, 0, 1)) has moved
-                // padding-right past 50px, which is the bar's left edge at
-                // right-3. By the time the bar starts becoming visible, the
-                // user message has already cleared the bar's footprint, so
-                // the bar can never overlap it. Same ease curve as Chat.tsx's
-                // padding-right transition for a coherent feel.
                 transition={{
-                    duration: 0.35,
-                    ease: [0.32, 0.72, 0, 1],
-                    delay: 0.18,
+                    duration: effectiveIsOpen ? 0.22 : 0.6,
+                    ease: [0.16, 1, 0.3, 1],
                 }}
                 className={cn(
                     'fixed right-3 top-14 z-40',
@@ -291,7 +307,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     'bg-background/95 backdrop-blur-sm',
                     'border border-border/60 rounded-xl shadow-lg'
                 )}
-                style={{ pointerEvents: isOpen ? 'none' : 'auto' }}
+                style={{
+                    pointerEvents: effectiveIsOpen ? 'none' : 'auto',
+                    transformOrigin: 'top right',
+                    willChange: 'transform, opacity',
+                }}
             >
                 {tabs.map(tab => {
                     const Icon = tab.icon;
@@ -343,9 +363,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     isResizing && 'select-none'
                 )}
                 style={{
-                    width: isOpen ? effectiveWidth : 0,
-                    minWidth: isOpen ? effectiveMinWidth : 0,
-                    opacity: isOpen ? 1 : 0,
+                    width: effectiveIsOpen ? effectiveWidth : 0,
+                    minWidth: effectiveIsOpen ? effectiveMinWidth : 0,
+                    opacity: effectiveIsOpen ? 1 : 0,
                     transitionDuration: isResizing ? '0ms' : `${ANIMATION_DURATION}ms`,
                 }}
             >
@@ -356,7 +376,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         'absolute left-0 top-0 bottom-0 w-1 cursor-col-resize z-10',
                         'hover:bg-primary/20',
                         isResizing && 'bg-primary/30',
-                        !isOpen && 'pointer-events-none'
+                        !effectiveIsOpen && 'pointer-events-none'
                     )}
                     onMouseDown={handleMouseDown}
                 >
