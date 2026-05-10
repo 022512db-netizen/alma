@@ -224,6 +224,7 @@ export const Response = memo(
         const { settings } = useSettings();
 
         const rawContent = typeof props.children === 'string' ? props.children : '';
+        const streamdownMode = isStreaming ? 'streaming' : 'static';
 
         // Initialize synth with settings
         useEffect(() => {
@@ -327,6 +328,7 @@ export const Response = memo(
                                 // streaming mode: block-level memoization (only last block re-renders)
                                 // static mode was causing full reparse on every char — that was the real jank source
                                 {...props}
+                                mode={streamdownMode}
                                 children={rawContent}
                             />
                         </StreamingErrorBoundary>

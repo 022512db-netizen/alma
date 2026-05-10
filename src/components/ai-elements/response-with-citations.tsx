@@ -176,6 +176,7 @@ export const ResponseWithCitations = memo(
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
         const rawContent = typeof children === 'string' ? children : '';
         const renderedChildren = typeof children === 'string' ? rawContent : children;
+        const streamdownMode = isStreaming ? 'streaming' : 'static';
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);
@@ -310,6 +311,7 @@ export const ResponseWithCitations = memo(
                             remarkPlugins={remarkPlugins}
                             rehypePlugins={rehypePlugins}
                             {...props}
+                            mode={streamdownMode}
                         >
                             {renderedChildren}
                         </Streamdown>
