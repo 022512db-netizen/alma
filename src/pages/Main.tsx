@@ -158,6 +158,7 @@ export function Main() {
         // floating artifact bar is always rendered, so Chat reserves pr-16
         // on first paint regardless of workspace state.
         rightOffset: number;
+        maxWidth: number;
     } | null>(null);
 
     const animateComposerToBottom = useCallback(
@@ -201,17 +202,20 @@ export function Main() {
                         // real handoff doesn't jump vertically.
                         const previewFinalTop = pageRect.top + 20;
                         const previewSlideUpDistance = composerRect.top - previewFinalTop;
-                        // Match Chat.tsx's messagesContainer right padding. The floating
-                        // artifact bar is now always rendered (regardless of workspace),
-                        // so Chat always uses pr-16 (64px) on first paint. Landing the
-                        // preview at the same offset means the preview→real handoff
-                        // doesn't snap horizontally.
-                        const previewRightOffset = 64;
+                        // Match Chat.tsx's content constraints, not the full viewport.
+                        // The persistent sidebar lives outside pageRect; sizing the
+                        // preview as `80vw` lets long prompts cover the sidebar for a
+                        // frame before Chat.tsx renders the real constrained bubble.
+                        const chatLeftPadding = 12;
+                        const chatRightPadding = 64;
+                        const previewRightOffset = Math.max(0, window.innerWidth - pageRect.right) + chatRightPadding;
+                        const previewMaxWidth = Math.max(0, (pageRect.width - chatLeftPadding - chatRightPadding) * 0.8);
                         setSubmittedPreview({
                             text: previewText,
                             finalTop: previewFinalTop,
                             slideUpDistance: previewSlideUpDistance,
                             rightOffset: previewRightOffset,
+                            maxWidth: previewMaxWidth,
                         });
                     }
                     // Pin width to the current pixel value before animating
@@ -543,10 +547,11 @@ export function Main() {
                         position: 'fixed',
                         top: submittedPreview.finalTop,
                         right: submittedPreview.rightOffset,
-                        maxWidth: 'min(80%, 720px)',
+                        maxWidth: submittedPreview.maxWidth,
+                        overflowWrap: 'anywhere',
                         zIndex: 40,
                     }}
-                    className="overflow-hidden rounded-[24px_4px_24px_24px] bg-[var(--chat-user-bg)] px-4 py-3 text-ui-base whitespace-pre-wrap text-[var(--chat-user-foreground)] shadow-sm"
+                    className="min-w-0 overflow-hidden rounded-[24px_4px_24px_24px] bg-[var(--chat-user-bg)] px-4 py-3 text-ui-base whitespace-pre-wrap break-words text-[var(--chat-user-foreground)] shadow-sm"
                 >
                     {submittedPreview.text}
                 </motion.div>
