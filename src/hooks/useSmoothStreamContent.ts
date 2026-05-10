@@ -73,7 +73,6 @@ const INITIAL_BUFFER_MIN_CHARS = 16;
 const INITIAL_BUFFER_MAX_CHARS = 36;
 const INITIAL_BUFFER_MAX_WAIT_SECONDS = 0.85;
 const WORD_CHUNK_LOOKAHEAD_CHARS = 18;
-const SMOOTHER_DEBUG = false;
 
 const alignSliceEnd = (text: string, end: number): number => {
     if (end <= 0 || end >= text.length) return end;
@@ -255,7 +254,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
         tpsHistory: [],
         bufferHistory: [],
     });
-    const debugFrameRef = useRef(0);
+    const metricsFrameRef = useRef(0);
     const cpsHistoryRef = useRef<number[]>([]);
     const tpsHistoryRef = useRef<number[]>([]);
     const bufferHistoryRef = useRef<number[]>([]);
@@ -356,9 +355,9 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
             const backlog = total - cur;
             const isStreaming = streamingRef.current;
 
-            // Debug update (~10Hz)
-            debugFrameRef.current++;
-            if (debugFrameRef.current % 6 === 0) {
+            // Metrics update (~10Hz)
+            metricsFrameRef.current++;
+            if (metricsFrameRef.current % 6 === 0) {
                 const renderCps = Math.round(currentCpsRef.current);
                 // Instantaneous TPS from sliding window (last 3 seconds)
                 const nowDebug = performance.now();
@@ -420,11 +419,6 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
                 } else if (bufferEmptySinceRef.current > 0 && nowStall - bufferEmptySinceRef.current > 100) {
                     // Been empty for >100ms — count once, then stop counting until buffer refills
                     renderStallCountRef.current++;
-                    if (SMOOTHER_DEBUG) {
-                        console.log(
-                            `[Smoother] RENDER_STALL #${renderStallCountRef.current}: empty for ${Math.round(nowStall - bufferEmptySinceRef.current)}ms, total=${total} displayed=${cur}`
-                        );
-                    }
                     bufferEmptySinceRef.current = -1; // sentinel: already counted for this empty period
                 }
                 wasRenderingRef.current = false;
@@ -559,13 +553,6 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
             const sustainableCps = Math.min(safeCps, arrivalCap);
             const cps = sustainableCps >= MIN_CPS ? clamp(sustainableCps, MIN_CPS, MAX_CPS) : clamp(sustainableCps, 1, MIN_CPS);
 
-            // Debug: log every 60 frames (~1/sec)
-            if (SMOOTHER_DEBUG && debugFrameRef.current % 60 === 0) {
-                console.log(
-                    `[Smoother] backlog=${backlog} maxGap=${Math.round(maxGapS * 1000)}ms SAFETY=${SAFETY.toFixed(1)} safeCps=${safeCps.toFixed(1)} arrCps=${arrivalCps.toFixed(1)} effCps=${effectiveCps.toFixed(1)} → cps=${cps.toFixed(1)} stalls=${stallCountRef.current}`
-                );
-            }
-
             phaseRef.current = 'rendering';
             currentCpsRef.current = cps;
             wasRenderingRef.current = true;
@@ -627,27 +614,16 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
         }
 
         if (!content.startsWith(prev)) {
-            if (SMOOTHER_DEBUG) {
-                console.log(`[Smoother] SYNC_IMMEDIATE(not-append): prevLen=${prev.length} newLen=${content.length}`);
-            }
             syncImmediate(content);
             return;
         }
 
         const appendedLength = content.length - prev.length;
         if (appendedLength > LARGE_APPEND) {
-            if (SMOOTHER_DEBUG) {
-                console.log(`[Smoother] SYNC_IMMEDIATE(large-append): ${appendedLength} chars`);
-            }
             syncImmediate(content);
             return;
         }
 
-        if (SMOOTHER_DEBUG) {
-            console.log(
-                `[Smoother] APPEND: +${appendedLength} chars, newTotal=${targetCountRef.current + appendedLength}, displayed=${displayedCountRef.current}, backlog=${targetCountRef.current + appendedLength - displayedCountRef.current}`
-            );
-        }
         targetRef.current = content;
         targetCountRef.current = content.length;
 

@@ -43,11 +43,7 @@ function splitCodeSegments(line: string): string[] {
 
 function renderStreamingCodeLine(rawLine: string, keyPrefix: string | number) {
     if (rawLine.length === 0) {
-        return (
-            <span className="animate-fade-in" data-streaming-code-token={`${keyPrefix}:empty`}>
-                {'\u00A0'}
-            </span>
-        );
+        return <span className="animate-fade-in">{'\u00A0'}</span>;
     }
 
     return splitCodeSegments(rawLine).map((segment, segmentIndex) => {
@@ -56,7 +52,7 @@ function renderStreamingCodeLine(rawLine: string, keyPrefix: string | number) {
             return <span key={key}>{segment}</span>;
         }
         return (
-            <span key={key} className="animate-fade-in" data-streaming-code-token={key}>
+            <span key={key} className="animate-fade-in">
                 {segment}
             </span>
         );
@@ -76,16 +72,12 @@ function renderStreamingHighlightedLine(lineHtml: string, keyPrefix: string | nu
     const tokens = innerHtml.match(SHIKI_TOKEN_PATTERN) ?? [];
 
     if (tokens.length === 0) {
-        return (
-            <span className="animate-fade-in" data-streaming-code-token={`${keyPrefix}:highlight-empty`}>
-                {'\u00A0'}
-            </span>
-        );
+        return <span className="animate-fade-in">{'\u00A0'}</span>;
     }
 
     return tokens.map((tokenHtml, tokenIndex) => {
         const key = `${keyPrefix}:highlight:${tokenIndex}`;
-        return <span key={key} className="animate-fade-in" data-streaming-code-token={key} dangerouslySetInnerHTML={{ __html: tokenHtml }} />;
+        return <span key={key} className="animate-fade-in" dangerouslySetInnerHTML={{ __html: tokenHtml }} />;
     });
 }
 
