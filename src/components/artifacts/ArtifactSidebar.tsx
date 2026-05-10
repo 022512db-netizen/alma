@@ -281,25 +281,61 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     return (
         <>
             {/* Floating icon bar - shows when sidebar is closed.
-                Mount animation: a refined fade with a slight scale and a
-                small drift in from the right edge. Single ease curve
-                (expo-out, [0.16, 1, 0.3, 1]) gives a fast start that decays
-                slowly into place — reads as "arriving" rather than "popping
-                in". Plays only on first mount (e.g. Main → Chat); Chat-to-
-                Chat keeps ChatLayout mounted so no animation re-runs on
-                thread switch. Toggle (sidebar open) collapses via a shorter
-                tween so it feels responsive rather than ceremonial. */}
+                Pure right-to-left slide-in, tuned for refinement.
+                Three carefully synchronized properties form the glide:
+                  • x: 88 → 0 — generous travel distance so the long
+                    decelerating tail is actually visible. Short distances
+                    collapse the curve into a twitch; this lets the
+                    deceleration breathe.
+                  • ease: [0.22, 1, 0.36, 1] (ease-out-quart) — softer
+                    initial velocity than expo-out, then a long graceful
+                    settle. Avoids the snappy "shot from a gun" feel; the
+                    bar appears to float into place under its own
+                    momentum.
+                  • duration 0.78s — leisurely enough to read as
+                    intentional motion, fast enough to never feel
+                    sluggish.
+                  • A subtle motion blur (filter: blur 5 → 0) tracks the
+                    slide. While moving fast, the bar is softly blurred —
+                    mimicking real-world motion blur. As it decelerates,
+                    it crisps into focus. This is the Apple-grade detail
+                    that turns "smooth slide" into "beautiful arrival".
+                  • Opacity completes earlier (0.36s) than the slide so
+                    the user sees a fully-formed bar gliding to rest, not
+                    a half-faded ghost still materializing.
+                Exit (sidebar opens): slides back out with a shorter
+                curve and the blur returns — same vocabulary, faster
+                tempo — so dismissal stays crisp.
+                Plays only on first mount (Main → Chat); Chat-to-Chat
+                keeps ChatLayout mounted so no animation re-runs on
+                thread switch. */}
             <motion.div
                 ref={floatingBarRef}
-                initial={{ opacity: 0, scale: 0.96, x: 12 }}
-                animate={{
-                    opacity: effectiveIsOpen ? 0 : 1,
-                    scale: effectiveIsOpen ? 0.94 : 1,
-                    x: 0,
-                }}
-                transition={{
-                    duration: effectiveIsOpen ? 0.22 : 0.6,
-                    ease: [0.16, 1, 0.3, 1],
+                initial="hidden"
+                animate={effectiveIsOpen ? 'hidden' : 'visible'}
+                variants={{
+                    hidden: {
+                        opacity: 0,
+                        x: 88,
+                        filter: 'blur(5px)',
+                        transition: {
+                            duration: 0.3,
+                            ease: [0.4, 0, 1, 1],
+                            opacity: { duration: 0.22, ease: [0.4, 0, 1, 1] },
+                            filter: { duration: 0.22, ease: [0.4, 0, 1, 1] },
+                        },
+                    },
+                    visible: {
+                        opacity: 1,
+                        x: 0,
+                        filter: 'blur(0px)',
+                        transition: {
+                            duration: 0.78,
+                            ease: [0.22, 1, 0.36, 1],
+                            opacity: { duration: 0.36, ease: [0.16, 1, 0.3, 1] },
+                            filter: { duration: 0.52, ease: [0.16, 1, 0.3, 1] },
+                        },
+                    },
                 }}
                 className={cn(
                     'fixed right-3 top-14 z-40',
@@ -309,8 +345,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 )}
                 style={{
                     pointerEvents: effectiveIsOpen ? 'none' : 'auto',
-                    transformOrigin: 'top right',
-                    willChange: 'transform, opacity',
+                    willChange: 'transform, opacity, filter',
                 }}
             >
                 {tabs.map(tab => {
