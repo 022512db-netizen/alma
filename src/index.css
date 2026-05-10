@@ -1146,21 +1146,19 @@
     }
 }
 
-/* Mirrors @lobehub/ui's animated markdown selector, scoped to active streams so
-   completed messages in history don't animate on thread mount. */
+/* LobeHub-style animated markdown, scoped to active streams so completed
+   messages in history don't animate on thread mount. Code blocks are excluded:
+   Alma swaps their plain text for async Shiki markup after render, and animating
+   Shiki spans makes completed code blocks fade again. */
 .streaming-response .animate-fade-in,
-.streaming-response .katex-html span,
-.streaming-response span.line > span,
-.streaming-response code:not(:has(span.line)) {
+.streaming-response .katex-html span {
     opacity: 1;
     animation: almaWordFadeIn 1s ease-in-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
     .streaming-response .animate-fade-in,
-    .streaming-response .katex-html span,
-    .streaming-response span.line > span,
-    .streaming-response code:not(:has(span.line)) {
+    .streaming-response .katex-html span {
         animation: none;
     }
 }

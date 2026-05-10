@@ -1,6 +1,6 @@
 import type { Element, Root } from 'hast';
 
-const FADE_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'strong']);
+const SKIP_TAGS = new Set(['code', 'pre', 'script', 'style', 'svg', 'math', 'mjx-container']);
 
 type WordSegmenter = { segment(input: string): Iterable<{ segment: string }> };
 const SegmenterCtor = (Intl as unknown as { Segmenter?: new (locale: string, opts: { granularity: string }) => WordSegmenter }).Segmenter;
@@ -28,8 +28,16 @@ const createFadeSpan = (value: string): Element => ({
     ],
 });
 
+const hasClassName = (node: Element, className: string): boolean => {
+    const raw = node.properties?.className;
+    if (Array.isArray(raw)) return raw.includes(className);
+    return typeof raw === 'string' && raw.split(/\s+/).includes(className);
+};
+
+const shouldSkipElement = (node: Element): boolean => SKIP_TAGS.has(node.tagName) || hasClassName(node, 'animate-fade-in');
+
 const transformElement = (node: Element) => {
-    if (!FADE_TAGS.has(node.tagName) || !node.children) return;
+    if (!node.children || shouldSkipElement(node)) return;
 
     const children: Element['children'] = [];
     for (const child of node.children) {
@@ -49,15 +57,15 @@ const walkElements = (node: Root | Element) => {
     if (node.type === 'element') transformElement(node);
 
     for (const child of node.children) {
-        if (child.type === 'element') {
+        if (child.type === 'element' && !shouldSkipElement(child)) {
             walkElements(child);
         }
     }
 };
 
-// LobeHub-compatible word fade: split direct text children in markdown text
-// containers into span.animate-fade-in nodes during rehype. Streamdown then
-// memoizes markdown blocks, so completed blocks keep stable DOM.
+// LobeHub-compatible word fade, with Alma-specific exclusions for code/math
+// renderers that do their own async DOM replacement. We recurse through inline
+// markdown elements instead of enumerating every tag, so links/emphasis fade too.
 export function rehypeStreamAnimated() {
     return (tree: Root) => {
         walkElements(tree);

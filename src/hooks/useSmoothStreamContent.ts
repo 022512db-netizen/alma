@@ -72,6 +72,7 @@ const MAX_FLUSH_CPS = 90;
 const INITIAL_BUFFER_MIN_CHARS = 16;
 const INITIAL_BUFFER_MAX_CHARS = 36;
 const INITIAL_BUFFER_MAX_WAIT_SECONDS = 0.85;
+const WORD_CHUNK_LOOKAHEAD_CHARS = 18;
 const SMOOTHER_DEBUG = false;
 
 const alignSliceEnd = (text: string, end: number): number => {
@@ -82,6 +83,106 @@ const alignSliceEnd = (text: string, end: number): number => {
     if (prev >= 0xd800 && prev <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
         return end + 1;
     }
+    return end;
+};
+
+const isSoftWordBoundaryCode = (code: number): boolean => {
+    // Whitespace and common punctuation. CJK punctuation is expressed as code
+    // points so the source stays ASCII while still treating Chinese text well.
+    return (
+        code <= 0x20 ||
+        code === 0x22 ||
+        code === 0x27 ||
+        code === 0x29 ||
+        code === 0x2c ||
+        code === 0x2e ||
+        code === 0x3a ||
+        code === 0x3b ||
+        code === 0x3f ||
+        code === 0x5d ||
+        code === 0x7d ||
+        code === 0x3001 ||
+        code === 0x3002 ||
+        code === 0xff0c ||
+        code === 0xff1a ||
+        code === 0xff1b ||
+        code === 0xff1f ||
+        code === 0xff01
+    );
+};
+
+const alignWordChunkEnd = (text: string, start: number, end: number, total: number): number => {
+    const alignedEnd = alignSliceEnd(text, end);
+    if (alignedEnd <= start || alignedEnd >= total) return alignedEnd;
+
+    const maxLookahead = Math.min(total, alignedEnd + WORD_CHUNK_LOOKAHEAD_CHARS);
+    for (let i = alignedEnd; i < maxLookahead; i++) {
+        const code = text.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff) {
+            i++;
+            continue;
+        }
+        if (isSoftWordBoundaryCode(code)) {
+            return alignSliceEnd(text, i + 1);
+        }
+    }
+
+    return alignedEnd;
+};
+
+const isEscaped = (text: string, index: number): boolean => {
+    let slashCount = 0;
+    for (let i = index - 1; i >= 0 && text.charCodeAt(i) === 0x5c; i--) {
+        slashCount++;
+    }
+    return slashCount % 2 === 1;
+};
+
+const findUnescaped = (text: string, char: string, from: number): number => {
+    for (let i = from; i < text.length; i++) {
+        if (text[i] === char && !isEscaped(text, i)) return i;
+    }
+    return -1;
+};
+
+const findMarkdownLinkEnd = (text: string, bracketIndex: number): number | null => {
+    const closeBracket = findUnescaped(text, ']', bracketIndex + 1);
+    if (closeBracket === -1) return null;
+
+    const next = text[closeBracket + 1];
+    if (next === '(') {
+        const closeParen = findUnescaped(text, ')', closeBracket + 2);
+        return closeParen === -1 ? null : closeParen + 1;
+    }
+
+    if (next === '[') {
+        const closeRef = findUnescaped(text, ']', closeBracket + 2);
+        return closeRef === -1 ? null : closeRef + 1;
+    }
+
+    return closeBracket + 1;
+};
+
+const alignStreamingMarkdownLinkEnd = (text: string, start: number, end: number, total: number): number => {
+    const scanStart = Math.max(start, end - 600);
+
+    for (let i = scanStart; i < Math.min(end, total); i++) {
+        if (text[i] !== '[' || isEscaped(text, i)) continue;
+
+        const linkStart = i > 0 && text[i - 1] === '!' && !isEscaped(text, i - 1) ? i - 1 : i;
+        const linkEnd = findMarkdownLinkEnd(text, i);
+        if (linkEnd === null) {
+            return Math.max(start, linkStart);
+        }
+
+        const closeBracket = findUnescaped(text, ']', i + 1);
+        const maybeLink = closeBracket !== -1 && (text[closeBracket + 1] === '(' || text[closeBracket + 1] === '[');
+        if (!maybeLink) continue;
+        if (linkEnd > end) {
+            return linkEnd <= total ? linkEnd : Math.max(start, linkStart);
+        }
+    }
+
     return end;
 };
 
@@ -356,9 +457,9 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
                     rafRef.current = requestAnimationFrame(tick);
                     return;
                 }
-                charAccumRef.current -= chars;
 
-                const nextCount = alignSliceEnd(targetRef.current, Math.min(cur + chars, total));
+                const nextCount = alignWordChunkEnd(targetRef.current, cur, Math.min(cur + chars, total), total);
+                charAccumRef.current = Math.max(0, charAccumRef.current - (nextCount - cur));
                 const segment = targetRef.current.slice(cur, nextCount);
                 if (segment) {
                     const next = displayedRef.current + segment;
@@ -478,9 +579,16 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
                 rafRef.current = requestAnimationFrame(tick);
                 return;
             }
-            charAccumRef.current -= chars;
 
-            const nextCount = alignSliceEnd(targetRef.current, Math.min(cur + chars, total));
+            const wordEnd = alignWordChunkEnd(targetRef.current, cur, Math.min(cur + chars, total), total);
+            const nextCount = alignStreamingMarkdownLinkEnd(targetRef.current, cur, wordEnd, total);
+            if (nextCount <= cur) {
+                phaseRef.current = 'waiting';
+                currentCpsRef.current = 0;
+                rafRef.current = requestAnimationFrame(tick);
+                return;
+            }
+            charAccumRef.current = Math.max(0, charAccumRef.current - (nextCount - cur));
             const segment = targetRef.current.slice(cur, nextCount);
 
             if (segment) {
