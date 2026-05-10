@@ -193,7 +193,7 @@ export const ResponseWithCitations = memo(
         });
         const renderedChildren = typeof children === 'string' ? displayContent : children;
         const showStreamingEffects = useDelayedAnimated(isStreaming || isAnimating);
-        const streamdownMode = showStreamingEffects ? 'streaming' : 'static';
+        const streamdownMode = smootherEnabledRef.current ? 'streaming' : 'static';
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);

@@ -241,7 +241,7 @@ export const Response = memo(
             flushOnStop: 'smooth',
         });
         const showStreamingEffects = useDelayedAnimated(isStreaming || isAnimating);
-        const streamdownMode = showStreamingEffects ? 'streaming' : 'static';
+        const streamdownMode = smootherEnabledRef.current ? 'streaming' : 'static';
 
         // Initialize synth with settings
         useEffect(() => {
@@ -366,9 +366,12 @@ export const Response = memo(
                                 components={mergedComponents}
                                 remarkPlugins={remarkPlugins}
                                 rehypePlugins={rehypePlugins}
-                                // Keep Streamdown's transition-based streaming path only for live output.
-                                // Completed messages render synchronously so thread-open height restore sees
-                                // the real content height immediately.
+                                // Keep Streamdown's transition-based streaming path for messages that
+                                // streamed in this mounted session. Switching a live message to static
+                                // after completion replaces Streamdown's block tree with a full-document
+                                // tree, which can visibly replay a paragraph. History messages that
+                                // mount already completed still use static so thread-open height restore
+                                // sees the real content height immediately.
                                 {...props}
                                 mode={streamdownMode}
                                 children={displayContent}
