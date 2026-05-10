@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -14,6 +14,10 @@ import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { AlmaLink } from '@/components/AlmaLink';
 import { isAlmaUri } from '@/lib/almaUri';
+import { fadeComponents } from './fadeText';
+import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
+import { updateStreamDebug } from '@/lib/streamDebugStore';
+import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -221,10 +225,23 @@ export const Response = memo(
     ({ className, isStreaming = false, components, ...props }: ResponseProps) => {
         const containerRef = useRef<HTMLDivElement>(null);
         const charCounterRef = useRef(0);
+        const wasStreamingRef = useRef(false);
+        const smootherEnabledRef = useRef(isStreaming);
+        const preMountedMarkedRef = useRef(false);
+        if (isStreaming) smootherEnabledRef.current = true;
         const { settings } = useSettings();
 
         const rawContent = typeof props.children === 'string' ? props.children : '';
-        const streamdownMode = isStreaming ? 'streaming' : 'static';
+        const {
+            content: displayContent,
+            debug: streamDebug,
+            isAnimating,
+        } = useSmoothStreamContent(rawContent, isStreaming, {
+            enabled: smootherEnabledRef.current,
+            flushOnStop: 'smooth',
+        });
+        const showStreamingEffects = useDelayedAnimated(isStreaming || isAnimating);
+        const streamdownMode = showStreamingEffects ? 'streaming' : 'static';
 
         // Initialize synth with settings
         useEffect(() => {
@@ -285,6 +302,9 @@ export const Response = memo(
                 a: ExternalLink,
                 code: AsyncCode,
                 img: LocalImage,
+                // Word-level fade wrappers are inert unless `.streaming-response`
+                // is present, so completed/static messages do not animate.
+                ...fadeComponents,
                 ...components,
             }),
             [components]
@@ -314,22 +334,44 @@ export const Response = memo(
             []
         );
 
+        useLayoutEffect(() => {
+            if (!showStreamingEffects || preMountedMarkedRef.current) return;
+            const streamingEl = containerRef.current?.querySelector('.streaming-response');
+            if (!streamingEl) return;
+            for (const child of Array.from(streamingEl.children)) {
+                (child as HTMLElement).dataset.preMounted = '';
+            }
+            preMountedMarkedRef.current = true;
+        }, [showStreamingEffects]);
+
+        useEffect(() => {
+            if (showStreamingEffects || wasStreamingRef.current) {
+                updateStreamDebug(streamDebug);
+            }
+            wasStreamingRef.current = showStreamingEffects;
+        }, [showStreamingEffects, streamDebug]);
+
         return (
-            <StreamingContext.Provider value={isStreaming}>
+            <StreamingContext.Provider value={showStreamingEffects}>
                 <ImageContextMenuProvider>
                     <div ref={containerRef} className="relative">
                         <StreamingErrorBoundary>
                             <Streamdown
                                 key={`streamdown-${singleDollarTextMath}`}
-                                className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', className)}
+                                className={cn(
+                                    'size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
+                                    showStreamingEffects && 'streaming-response',
+                                    className
+                                )}
                                 components={mergedComponents}
                                 remarkPlugins={remarkPlugins}
                                 rehypePlugins={rehypePlugins}
-                                // streaming mode: block-level memoization (only last block re-renders)
-                                // static mode was causing full reparse on every char — that was the real jank source
+                                // Keep Streamdown's transition-based streaming path only for live output.
+                                // Completed messages render synchronously so thread-open height restore sees
+                                // the real content height immediately.
                                 {...props}
                                 mode={streamdownMode}
-                                children={rawContent}
+                                children={displayContent}
                             />
                         </StreamingErrorBoundary>
                     </div>

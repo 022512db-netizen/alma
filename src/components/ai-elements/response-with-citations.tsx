@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -13,6 +13,10 @@ import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
 import { createPortal } from 'react-dom';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
+import { fadeComponents } from './fadeText';
+import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
+import { updateStreamDebug } from '@/lib/streamDebugStore';
+import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 
 type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -172,11 +176,24 @@ export const ResponseWithCitations = memo(
         const containerRef = useRef<HTMLDivElement>(null);
         const previousContentRef = useRef(children);
         const charCounterRef = useRef(0);
+        const wasStreamingRef = useRef(false);
+        const smootherEnabledRef = useRef(isStreaming);
+        const preMountedMarkedRef = useRef(false);
+        if (isStreaming) smootherEnabledRef.current = true;
         const { settings } = useSettings();
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
         const rawContent = typeof children === 'string' ? children : '';
-        const renderedChildren = typeof children === 'string' ? rawContent : children;
-        const streamdownMode = isStreaming ? 'streaming' : 'static';
+        const {
+            content: displayContent,
+            debug: streamDebug,
+            isAnimating,
+        } = useSmoothStreamContent(rawContent, isStreaming, {
+            enabled: smootherEnabledRef.current,
+            flushOnStop: 'smooth',
+        });
+        const renderedChildren = typeof children === 'string' ? displayContent : children;
+        const showStreamingEffects = useDelayedAnimated(isStreaming || isAnimating);
+        const streamdownMode = showStreamingEffects ? 'streaming' : 'static';
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);
@@ -279,6 +296,9 @@ export const ResponseWithCitations = memo(
             () => ({
                 a: ExternalLink,
                 code: AsyncCode,
+                // Word-level fade wrappers are inert unless `.streaming-response`
+                // is present, so completed/static messages do not animate.
+                ...fadeComponents,
                 ...components,
             }),
             [components]
@@ -300,13 +320,30 @@ export const ResponseWithCitations = memo(
 
         const rehypePlugins = useMemo(() => [...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'], []);
 
+        useLayoutEffect(() => {
+            if (!showStreamingEffects || preMountedMarkedRef.current) return;
+            const streamingEl = containerRef.current?.querySelector('.streaming-response');
+            if (!streamingEl) return;
+            for (const child of Array.from(streamingEl.children)) {
+                (child as HTMLElement).dataset.preMounted = '';
+            }
+            preMountedMarkedRef.current = true;
+        }, [showStreamingEffects]);
+
+        useEffect(() => {
+            if (showStreamingEffects || wasStreamingRef.current) {
+                updateStreamDebug(streamDebug);
+            }
+            wasStreamingRef.current = showStreamingEffects;
+        }, [showStreamingEffects, streamDebug]);
+
         return (
-            <StreamingContext.Provider value={isStreaming}>
+            <StreamingContext.Provider value={showStreamingEffects}>
                 <div ref={containerRef} className="relative">
                     <StreamingErrorBoundary>
                         <Streamdown
                             key={`streamdown-${singleDollarTextMath}`}
-                            className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', className)}
+                            className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', showStreamingEffects && 'streaming-response', className)}
                             components={mergedComponents}
                             remarkPlugins={remarkPlugins}
                             rehypePlugins={rehypePlugins}

@@ -2,11 +2,12 @@
  * useSmoothStreamContent — smooth streaming by rendering slower than arrival.
  *
  * Core idea: render at ~75% of the token arrival rate so buffer always stays
- * healthy. When the turn ends, drain remaining buffer at high speed.
+ * healthy. By default the turn tail drains at high speed; callers that need
+ * exact post-stream layout can choose an immediate final reveal.
  * No line-gating, no commit points — just a simple speed ratio.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export interface StreamDebugInfo {
     targetText: string;
@@ -34,6 +35,20 @@ export interface SmoothStreamResult {
     content: string;
     debug: StreamDebugInfo;
     isAnimating: boolean;
+}
+
+export interface SmoothStreamOptions {
+    /**
+     * When disabled, the hook returns `content` directly and syncs internal
+     * state back to it. Use this for completed/history messages so scroll
+     * restoration always sees the real rendered height.
+     */
+    enabled?: boolean;
+    /**
+     * `smooth` preserves the old short tail animation after streaming ends.
+     * `immediate` reveals the final content synchronously when streaming stops.
+     */
+    flushOnStop?: 'smooth' | 'immediate';
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -67,7 +82,12 @@ const alignSliceEnd = (text: string, end: number): number => {
     return end;
 };
 
-export function useSmoothStreamContent(content: string, streaming: boolean): SmoothStreamResult {
+export function useSmoothStreamContent(content: string, streaming: boolean, options: SmoothStreamOptions = {}): SmoothStreamResult {
+    const enabled = options.enabled ?? true;
+    const flushOnStop = options.flushOnStop ?? 'smooth';
+    const shouldBufferContent = enabled && (streaming || flushOnStop === 'smooth');
+    const effectiveStreaming = enabled && streaming;
+
     // Always start displaying at whatever content we mount with. Previously we
     // forced a replay-from-empty for short streams (<=500 chars), but that's
     // wrong on remounts: switching away from a thread mid-generation and back
@@ -136,8 +156,8 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
     const tpsHistoryRef = useRef<number[]>([]);
     const bufferHistoryRef = useRef<number[]>([]);
 
-    const streamingRef = useRef(streaming);
-    streamingRef.current = streaming;
+    const streamingRef = useRef(effectiveStreaming);
+    streamingRef.current = effectiveStreaming;
 
     const rafRef = useRef<number | null>(null);
     const lastFrameTsRef = useRef<number | null>(null);
@@ -472,8 +492,20 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
 
     // React to content changes
     useEffect(() => {
+        if (!enabled) {
+            if (targetRef.current !== content || displayedRef.current !== content || rafRef.current !== null) {
+                syncImmediate(content);
+            }
+            return;
+        }
+
         const prev = targetRef.current;
         if (content === prev) return;
+
+        if (!streaming && flushOnStop === 'immediate') {
+            syncImmediate(content);
+            return;
+        }
 
         if (!streaming && targetCountRef.current <= displayedCountRef.current) {
             syncImmediate(content);
@@ -540,7 +572,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         lastInputCountRef.current = targetCountRef.current;
 
         startLoop();
-    }, [content, startLoop, streaming, syncImmediate]);
+    }, [content, enabled, flushOnStop, startLoop, streaming, syncImmediate]);
 
     // When streaming ends, finish any buffered tail with a short visible flush.
     //
@@ -548,11 +580,16 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
     // generation completion. This flush is capped to stay brief while preserving
     // the streaming affordance.
     useEffect(() => {
+        if (!enabled) return;
         if (!streaming && targetCountRef.current > displayedCountRef.current) {
+            if (flushOnStop === 'immediate') {
+                syncImmediate(targetRef.current);
+                return;
+            }
             charAccumRef.current = 0;
             startLoop();
         }
-    }, [streaming, startLoop]);
+    }, [enabled, flushOnStop, streaming, startLoop, syncImmediate]);
 
     useEffect(() => () => stopLoop(), [stopLoop]);
 
@@ -567,6 +604,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
     // the current point with no replay of the bits they couldn't have watched
     // anyway.
     useEffect(() => {
+        if (!enabled) return;
         const handleVisibilityChange = () => {
             if (document.visibilityState !== 'visible') return;
             if (targetCountRef.current > displayedCountRef.current) {
@@ -575,7 +613,29 @@ export function useSmoothStreamContent(content: string, streaming: boolean): Smo
         };
         document.addEventListener('visibilitychange', handleVisibilityChange);
         return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-    }, [syncImmediate]);
+    }, [enabled, syncImmediate]);
 
-    return { content: displayed, debug: debugInfo, isAnimating };
+    const visibleDebug: StreamDebugInfo = useMemo(
+        () =>
+            shouldBufferContent
+                ? debugInfo
+                : {
+                      ...debugInfo,
+                      targetText: content,
+                      displayedText: content,
+                      displayedPoint: content.length,
+                      totalChars: content.length,
+                      bufferChars: 0,
+                      currentCps: 0,
+                      streaming: false,
+                      phase: 'idle',
+                  },
+        [content, debugInfo, shouldBufferContent]
+    );
+
+    return {
+        content: shouldBufferContent ? displayed : content,
+        debug: visibleDebug,
+        isAnimating: shouldBufferContent ? isAnimating : false,
+    };
 }

@@ -1239,7 +1239,8 @@
 }
 
 /* Pre-mounted blocks (e.g. when switching back to a thread mid-generation)
-   should not re-fade their words. */
+   should not replay their word fade animations. Unmarked blocks still get the
+   live fade-in as Streamdown mounts them. */
 .streaming-response > [data-pre-mounted] .alma-fade-word {
     animation: none;
 }

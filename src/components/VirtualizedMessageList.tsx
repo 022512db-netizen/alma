@@ -559,7 +559,10 @@ export const VirtualizedMessageList = memo(
             // the viewport jump UP. The settling period keeps the loop alive briefly
             // after streaming ends so the cursor-removal layout commit is caught
             // even if it lands a frame after isFollowingGeneratedContent flipped.
-            const SETTLE_AFTER_FOLLOW_MS = 600;
+            // Keep following after isLoading flips false long enough for the
+            // streaming text smoother's short tail flush and word fade to finish.
+            // User input still disengages immediately via the guards below.
+            const SETTLE_AFTER_FOLLOW_MS = 4500;
             useEffect(() => {
                 let lastScrollSize = virtuaRef.current?.scrollSize ?? 0;
                 let rafId: number | null = null;
