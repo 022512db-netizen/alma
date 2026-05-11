@@ -69,10 +69,9 @@ const FLUSH_MAX_SECONDS = 4;
 const FLUSH_SPEEDUP = 1.25;
 const MIN_FLUSH_CPS = 18;
 const MAX_FLUSH_CPS = 90;
-const INITIAL_BUFFER_MIN_CHARS = 16;
-const INITIAL_BUFFER_MAX_CHARS = 36;
-const INITIAL_BUFFER_MAX_WAIT_SECONDS = 0.85;
-const WORD_CHUNK_LOOKAHEAD_CHARS = 18;
+const INITIAL_BUFFER_MIN_CHARS = 3;
+const INITIAL_BUFFER_MAX_CHARS = 8;
+const INITIAL_BUFFER_MAX_WAIT_SECONDS = 0.18;
 
 const alignSliceEnd = (text: string, end: number): number => {
     if (end <= 0 || end >= text.length) return end;
@@ -83,50 +82,6 @@ const alignSliceEnd = (text: string, end: number): number => {
         return end + 1;
     }
     return end;
-};
-
-const isSoftWordBoundaryCode = (code: number): boolean => {
-    // Whitespace and common punctuation. CJK punctuation is expressed as code
-    // points so the source stays ASCII while still treating Chinese text well.
-    return (
-        code <= 0x20 ||
-        code === 0x22 ||
-        code === 0x27 ||
-        code === 0x29 ||
-        code === 0x2c ||
-        code === 0x2e ||
-        code === 0x3a ||
-        code === 0x3b ||
-        code === 0x3f ||
-        code === 0x5d ||
-        code === 0x7d ||
-        code === 0x3001 ||
-        code === 0x3002 ||
-        code === 0xff0c ||
-        code === 0xff1a ||
-        code === 0xff1b ||
-        code === 0xff1f ||
-        code === 0xff01
-    );
-};
-
-const alignWordChunkEnd = (text: string, start: number, end: number, total: number): number => {
-    const alignedEnd = alignSliceEnd(text, end);
-    if (alignedEnd <= start || alignedEnd >= total) return alignedEnd;
-
-    const maxLookahead = Math.min(total, alignedEnd + WORD_CHUNK_LOOKAHEAD_CHARS);
-    for (let i = alignedEnd; i < maxLookahead; i++) {
-        const code = text.charCodeAt(i);
-        if (code >= 0xd800 && code <= 0xdbff) {
-            i++;
-            continue;
-        }
-        if (isSoftWordBoundaryCode(code)) {
-            return alignSliceEnd(text, i + 1);
-        }
-    }
-
-    return alignedEnd;
 };
 
 const isEscaped = (text: string, index: number): boolean => {
@@ -452,7 +407,7 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
                     return;
                 }
 
-                const nextCount = alignWordChunkEnd(targetRef.current, cur, Math.min(cur + chars, total), total);
+                const nextCount = alignSliceEnd(targetRef.current, Math.min(cur + chars, total));
                 charAccumRef.current = Math.max(0, charAccumRef.current - (nextCount - cur));
                 const segment = targetRef.current.slice(cur, nextCount);
                 if (segment) {
@@ -530,28 +485,22 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
             const charsReceived = total - streamStartCountRef.current;
             const effectiveCps = streamElapsedS > 1 && charsReceived > 10 ? charsReceived / streamElapsedS : arrivalCps;
 
-            // Default to 500ms gap when no data yet — conservative assumption
-            // that prevents draining the buffer before we know the API's behavior
-            const maxGapS = Math.max(0.5, maxGapMsRef.current / 1000);
-
-            // Safety margin scales with stall frequency:
-            // 0 stalls → 1.5× (minimal margin)
-            // 10 stalls → 3.1×
-            // 30 stalls → 4.2× (Claude Opus territory)
-            // 60 stalls → 5.4×
-            // Now that the charAccum fix makes CPS actually work, we don't need
-            // extreme SAFETY. The accumulator was the real fix all along.
-            const SAFETY = 1.5 + stallCountRef.current * 0.2;
-
-            // Max CPS the buffer can sustain through the worst gap
-            const safeCps = backlog / (maxGapS * SAFETY);
-
-            // Don't exceed arrival rate (no point rendering faster than tokens arrive).
-            // Use the smaller of instantaneous arrival and long-window effective rate
-            // so we match current pace but don't overshoot during a warmup burst.
+            // Use the smaller of instantaneous arrival and long-window effective
+            // rate so we match current pace but don't overshoot during a warmup burst.
             const arrivalCap = Math.min(arrivalCps, effectiveCps);
-            const sustainableCps = Math.min(safeCps, arrivalCap);
-            const cps = sustainableCps >= MIN_CPS ? clamp(sustainableCps, MIN_CPS, MAX_CPS) : clamp(sustainableCps, 1, MIN_CPS);
+            const targetLagChars = clamp(Math.round(arrivalCap * 0.12), 2, 24);
+            const backlogPressure = targetLagChars > 0 ? backlog / targetLagChars : 1;
+            const pressure = clamp(backlogPressure * 0.7 + (stallCountRef.current > 0 ? 0.2 : 0), 0.85, 4);
+            const cps = clamp(arrivalCap * pressure, MIN_CPS, MAX_CPS);
+            const desiredDisplayed = Math.max(0, total - targetLagChars);
+            const maxReveal = Math.max(0, desiredDisplayed - cur);
+
+            if (maxReveal < 1) {
+                phaseRef.current = 'waiting';
+                currentCpsRef.current = 0;
+                rafRef.current = requestAnimationFrame(tick);
+                return;
+            }
 
             phaseRef.current = 'rendering';
             currentCpsRef.current = cps;
@@ -560,15 +509,15 @@ export function useSmoothStreamContent(content: string, streaming: boolean, opti
             // Accumulate fractional characters instead of forcing Math.max(1) per frame.
             // At 5 CPS and 60fps: 5/60 = 0.083 chars/frame. Accumulate until >= 1.
             charAccumRef.current += cps * dt;
-            const chars = Math.min(Math.floor(charAccumRef.current), backlog);
+            const chars = Math.min(Math.floor(charAccumRef.current), backlog, maxReveal);
             if (chars < 1) {
                 // Not enough accumulated yet — skip this frame, keep looping
                 rafRef.current = requestAnimationFrame(tick);
                 return;
             }
 
-            const wordEnd = alignWordChunkEnd(targetRef.current, cur, Math.min(cur + chars, total), total);
-            const nextCount = alignStreamingMarkdownLinkEnd(targetRef.current, cur, wordEnd, total);
+            const sliceEnd = alignSliceEnd(targetRef.current, Math.min(cur + chars, total));
+            const nextCount = alignStreamingMarkdownLinkEnd(targetRef.current, cur, sliceEnd, total);
             if (nextCount <= cur) {
                 phaseRef.current = 'waiting';
                 currentCpsRef.current = 0;

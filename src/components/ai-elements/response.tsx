@@ -324,8 +324,6 @@ export const Response = memo(
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 
-        // Build rehypePlugins ONCE — array reference must stay stable to avoid
-        // Streamdown's Block memo re-rendering every block on each render.
         const rehypePlugins = useMemo(
             () =>
                 [rehypeLocalFileImages, ...Object.values(defaultRehypePlugins), ...(shouldUseFadePlugin ? [rehypeStreamAnimated] : [])] as Parameters<
