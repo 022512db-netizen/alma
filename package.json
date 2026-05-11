@@ -1,7 +1,7 @@
 {
   "name": "alma",
   "private": true,
-  "version": "0.0.790",
+  "version": "0.0.791",
   "type": "module",
   "description": "AI Provider Management Desktop App",
   "author": {
