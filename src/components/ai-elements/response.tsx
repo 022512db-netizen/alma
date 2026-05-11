@@ -12,12 +12,12 @@ import { StreamingContext } from './streaming-context';
 import { visit } from 'unist-util-visit';
 import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
-import { AlmaLink } from '@/components/AlmaLink';
-import { isAlmaUri } from '@/lib/almaUri';
-import { fadeComponents } from './fadeText';
+import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { updateStreamDebug } from '@/lib/streamDebugStore';
-import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
+import { fadeComponents } from './fadeText';
+import { AlmaLink } from '@/components/AlmaLink';
+import { isAlmaUri } from '@/lib/almaUri';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -225,22 +225,16 @@ export const Response = memo(
     ({ className, isStreaming = false, components, ...props }: ResponseProps) => {
         const containerRef = useRef<HTMLDivElement>(null);
         const charCounterRef = useRef(0);
-        const wasStreamingRef = useRef(false);
-        const smootherEnabledRef = useRef(isStreaming);
-        if (isStreaming) smootherEnabledRef.current = true;
         const { settings } = useSettings();
 
+        // Smoother: feeds chars at controlled rate to mask raw chunk arrivals
+        // (LobeHub achieves smoothness purely via per-word CSS fade; we do BOTH
+        // because Streamdown's useTransition can defer commits, leaving raw
+        // chunks visible as pops when chunks contain many chars).
         const rawContent = typeof props.children === 'string' ? props.children : '';
-        const {
-            content: displayContent,
-            debug: streamDebug,
-            isAnimating,
-        } = useSmoothStreamContent(rawContent, isStreaming, {
-            enabled: smootherEnabledRef.current,
-            flushOnStop: 'smooth',
-        });
-        const showStreamingEffects = useDelayedAnimated(isStreaming || isAnimating);
-        const streamdownMode = smootherEnabledRef.current ? 'streaming' : 'static';
+        const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
+        const animatedFlag = isStreaming || isAnimating;
+        const showStreamingEffects = useDelayedAnimated(animatedFlag);
 
         // Initialize synth with settings
         useEffect(() => {
@@ -253,7 +247,8 @@ export const Response = memo(
         }, [settings?.chat.soundEffects]);
 
         // Track content changes for sound effects.
-        // IMPORTANT: This effect depends on raw delta arrivals, not markdown renderer commits.
+        // IMPORTANT: This effect must NOT depend on displayContent (which changes every frame
+        // from the smoother). Instead it depends on props.children (raw delta arrivals, ~10-20/sec).
         const previousRawContentRef = useRef(rawContent);
         useEffect(() => {
             const currentContent = rawContent;
@@ -301,6 +296,10 @@ export const Response = memo(
                 a: ExternalLink,
                 code: AsyncCode,
                 img: LocalImage,
+                // Always include word-fade overrides so the components map
+                // reference stays stable. CSS only animates spans inside
+                // .streaming-response, so old/completed messages render the
+                // spans inert (no animation, no perceptible cost).
                 ...fadeComponents,
                 ...components,
             }),
@@ -324,11 +323,30 @@ export const Response = memo(
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 
+        // Build rehypePlugins ONCE — array reference must stay stable to avoid
+        // Streamdown's Block memo re-rendering every block on each render.
         const rehypePlugins = useMemo(
             () => [rehypeLocalFileImages, ...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'],
             []
         );
 
+        // Manually remove streaming-response class when display animation ends
+        // This avoids the flicker caused by key change while ensuring cursor is removed
+        useEffect(() => {
+            if (!showStreamingEffects && containerRef.current) {
+                const streamingEl = containerRef.current.querySelector('.streaming-response');
+                if (streamingEl) {
+                    streamingEl.classList.remove('streaming-response');
+                }
+            }
+        }, [showStreamingEffects]);
+
+        // Mark blocks that were already rendered at mount time so they skip the
+        // streaming fade-in. Without this, switching away from a thread mid-
+        // generation and back triggers a full remount: every existing markdown
+        // block is a fresh DOM node and the streamingTextReveal animation
+        // replays from start. Blocks added later (during ongoing streaming)
+        // don't carry the marker and still fade in normally.
         useLayoutEffect(() => {
             const streamingEl = containerRef.current?.querySelector('.streaming-response');
             if (!streamingEl) return;
@@ -338,11 +356,8 @@ export const Response = memo(
         }, []);
 
         useEffect(() => {
-            if (showStreamingEffects || wasStreamingRef.current) {
-                updateStreamDebug(streamDebug);
-            }
-            wasStreamingRef.current = showStreamingEffects;
-        }, [showStreamingEffects, streamDebug]);
+            updateStreamDebug(streamDebug);
+        }, [streamDebug]);
 
         return (
             <StreamingContext.Provider value={showStreamingEffects}>
@@ -359,14 +374,9 @@ export const Response = memo(
                                 components={mergedComponents}
                                 remarkPlugins={remarkPlugins}
                                 rehypePlugins={rehypePlugins}
-                                // Keep Streamdown's transition-based streaming path for messages that
-                                // streamed in this mounted session. Switching a live message to static
-                                // after completion replaces Streamdown's block tree with a full-document
-                                // tree, which can visibly replay a paragraph. History messages that
-                                // mount already completed still use static so thread-open height restore
-                                // sees the real content height immediately.
+                                // streaming mode: block-level memoization (only last block re-renders)
+                                // static mode was causing full reparse on every char — that was the real jank source
                                 {...props}
-                                mode={streamdownMode}
                                 children={displayContent}
                             />
                         </StreamingErrorBoundary>

@@ -7,6 +7,7 @@ import type { SubagentMessage } from '@/types/streaming';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { logScrollEvent, updateScrollMetrics } from '@/lib/scrollDebugLog';
+import { useStreamDebugInfo } from '@/lib/streamDebugStore';
 
 export interface VirtualizedMessageListProps {
     messages: ChatMessage[];
@@ -208,7 +209,8 @@ export const VirtualizedMessageList = memo(
             const autoFollowScrollUntilRef = useRef(0);
             const recentUserScrollInputUntilRef = useRef(0);
             const userAutoFollowPauseUntilRef = useRef(0);
-            const isFollowingGeneratedContent = isLoading;
+            const streamDebug = useStreamDebugInfo();
+            const isFollowingGeneratedContent = isLoading || streamDebug.phase === 'flushing';
             const getBottomTargetIndex = useCallback(() => Math.max(0, messages.length - 1), [messages.length]);
             const initialKeepMountedIndexes = useMemo(() => {
                 if (!initialKeepMounted || messages.length === 0) return undefined;

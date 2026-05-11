@@ -1619,10 +1619,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
     const workspaceCtx = useContext(ArtifactWorkspaceContext);
     const workspacePath = workspaceCtx?.workspacePath ?? null;
     const allEndResources = useMemo(() => {
-        if (message.message.role !== 'assistant') return [];
+        if (isStreaming || message.message.role !== 'assistant') return [];
         const derived = deriveEndResourcesFromMessage(message.message, workspacePath);
         return mergeEndResources(message.metadata?.endResources, derived);
-    }, [message.message, message.metadata?.endResources, workspacePath]);
+    }, [isStreaming, message.message, message.metadata?.endResources, workspacePath]);
 
     // Memoize grouped parts to avoid recalculating on every render
     // Use cleaned text parts when artifacts are present to avoid duplicate rendering

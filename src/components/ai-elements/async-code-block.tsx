@@ -34,52 +34,6 @@ interface AsyncCodeBlockProps {
 }
 
 const STREAMING_HIGHLIGHT_THROTTLE_MS = 250;
-const CODE_SEGMENT_PATTERN = /\s+|[A-Za-z0-9_$]+|./g;
-const SHIKI_TOKEN_PATTERN = /<span\b[^>]*>[\s\S]*?<\/span>|[^<]+/g;
-
-function splitCodeSegments(line: string): string[] {
-    return line.match(CODE_SEGMENT_PATTERN) ?? [];
-}
-
-function renderStreamingCodeLine(rawLine: string, keyPrefix: string | number) {
-    if (rawLine.length === 0) {
-        return <span className="animate-fade-in">{'\u00A0'}</span>;
-    }
-
-    return splitCodeSegments(rawLine).map((segment, segmentIndex) => {
-        const key = `${keyPrefix}:${segmentIndex}`;
-        if (/^\s+$/.test(segment)) {
-            return <span key={key}>{segment}</span>;
-        }
-        return (
-            <span key={key} className="animate-fade-in">
-                {segment}
-            </span>
-        );
-    });
-}
-
-function getShikiLineInnerHtml(lineHtml: string): string {
-    if (!lineHtml) return '';
-    const firstClose = lineHtml.indexOf('>');
-    const lastClose = lineHtml.lastIndexOf('</span>');
-    if (firstClose === -1 || lastClose === -1 || lastClose <= firstClose) return lineHtml;
-    return lineHtml.slice(firstClose + 1, lastClose);
-}
-
-function renderStreamingHighlightedLine(lineHtml: string, keyPrefix: string | number) {
-    const innerHtml = getShikiLineInnerHtml(lineHtml);
-    const tokens = innerHtml.match(SHIKI_TOKEN_PATTERN) ?? [];
-
-    if (tokens.length === 0) {
-        return <span className="animate-fade-in">{'\u00A0'}</span>;
-    }
-
-    return tokens.map((tokenHtml, tokenIndex) => {
-        const key = `${keyPrefix}:highlight:${tokenIndex}`;
-        return <span key={key} className="animate-fade-in" dangerouslySetInnerHTML={{ __html: tokenHtml }} />;
-    });
-}
 
 function parseShikiLines(highlightedHtml: string): string[] {
     const codeMatch = highlightedHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/);
@@ -309,7 +263,6 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className,
     const isHighlightValid = isStreaming
         ? highlightedContent.length > 0 && code.startsWith(highlightedContent.slice(0, Math.min(100, highlightedContent.length)))
         : highlightedContent === code;
-    const highlightedRawLines = useMemo(() => highlightedContent.split('\n'), [highlightedContent]);
 
     const plainTextStyle = useMemo(
         () => ({
@@ -366,20 +319,10 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className,
             <pre className="p-4 text-sm overflow-x-auto" style={plainTextStyle} data-streamdown="code-block-body">
                 {rawLines.map((rawLine, lineIndex) => {
                     const hasHighlight = isHighlightValid && lineIndex < highlightedLines.length;
-                    const highlightedRawLine = highlightedRawLines[lineIndex] ?? '';
-                    const unhighlightedTail =
-                        isStreaming && hasHighlight && rawLine.startsWith(highlightedRawLine) ? rawLine.slice(highlightedRawLine.length) : '';
                     return (
                         <div key={lineIndex} className="font-mono leading-[1.5] whitespace-pre">
-                            {hasHighlight && isStreaming ? (
-                                <>
-                                    {renderStreamingHighlightedLine(highlightedLines[lineIndex] || '', lineIndex)}
-                                    {unhighlightedTail ? renderStreamingCodeLine(unhighlightedTail, `${lineIndex}:tail`) : null}
-                                </>
-                            ) : hasHighlight ? (
+                            {hasHighlight ? (
                                 <span dangerouslySetInnerHTML={{ __html: highlightedLines[lineIndex] || '' }} />
-                            ) : isStreaming ? (
-                                renderStreamingCodeLine(rawLine, lineIndex)
                             ) : (
                                 <span>{rawLine.length > 0 ? rawLine : '\u00A0'}</span>
                             )}

@@ -13,10 +13,10 @@ import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
 import { createPortal } from 'react-dom';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
-import { fadeComponents } from './fadeText';
+import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { updateStreamDebug } from '@/lib/streamDebugStore';
-import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
+import { fadeComponents } from './fadeText';
 
 type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -176,23 +176,13 @@ export const ResponseWithCitations = memo(
         const containerRef = useRef<HTMLDivElement>(null);
         const previousContentRef = useRef(children);
         const charCounterRef = useRef(0);
-        const wasStreamingRef = useRef(false);
-        const smootherEnabledRef = useRef(isStreaming);
-        if (isStreaming) smootherEnabledRef.current = true;
         const { settings } = useSettings();
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
         const rawContent = typeof children === 'string' ? children : '';
-        const {
-            content: displayContent,
-            debug: streamDebug,
-            isAnimating,
-        } = useSmoothStreamContent(rawContent, isStreaming, {
-            enabled: smootherEnabledRef.current,
-            flushOnStop: 'smooth',
-        });
+        const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
+        const animatedFlag = isStreaming || isAnimating;
+        const showStreamingEffects = useDelayedAnimated(animatedFlag);
         const renderedChildren = typeof children === 'string' ? displayContent : children;
-        const showStreamingEffects = useDelayedAnimated(isStreaming || isAnimating);
-        const streamdownMode = smootherEnabledRef.current ? 'streaming' : 'static';
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);
@@ -295,6 +285,8 @@ export const ResponseWithCitations = memo(
             () => ({
                 a: ExternalLink,
                 code: AsyncCode,
+                // Always include word-fade overrides for stable components
+                // map; CSS only animates inside .streaming-response.
                 ...fadeComponents,
                 ...components,
             }),
@@ -305,6 +297,31 @@ export const ResponseWithCitations = memo(
         useEffect(() => {
             setSingleDollarTextMath(settings?.chat.singleDollarTextMath ?? false);
         }, [settings?.chat.singleDollarTextMath]);
+
+        // Manually remove streaming-response class when display animation ends
+        // This avoids the flicker caused by key change while ensuring cursor is removed
+        useEffect(() => {
+            if (!showStreamingEffects && containerRef.current) {
+                const streamingEl = containerRef.current.querySelector('.streaming-response');
+                if (streamingEl) {
+                    streamingEl.classList.remove('streaming-response');
+                }
+            }
+        }, [showStreamingEffects]);
+
+        // Mark blocks that were already rendered at mount time so they skip the
+        // streaming fade-in. Without this, switching away from a thread mid-
+        // generation and back triggers a full remount: every existing markdown
+        // block is a fresh DOM node and the streamingTextReveal animation
+        // replays from start. Blocks added later (during ongoing streaming)
+        // don't carry the marker and still fade in normally.
+        useLayoutEffect(() => {
+            const streamingEl = containerRef.current?.querySelector('.streaming-response');
+            if (!streamingEl) return;
+            for (const child of Array.from(streamingEl.children)) {
+                (child as HTMLElement).dataset.preMounted = '';
+            }
+        }, []);
 
         const remarkPlugins = useMemo(() => {
             return Object.entries(defaultRemarkPlugins).map(([key, plugin]) => {
@@ -317,20 +334,9 @@ export const ResponseWithCitations = memo(
 
         const rehypePlugins = useMemo(() => [...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'], []);
 
-        useLayoutEffect(() => {
-            const streamingEl = containerRef.current?.querySelector('.streaming-response');
-            if (!streamingEl) return;
-            for (const child of Array.from(streamingEl.children)) {
-                (child as HTMLElement).dataset.preMounted = '';
-            }
-        }, []);
-
         useEffect(() => {
-            if (showStreamingEffects || wasStreamingRef.current) {
-                updateStreamDebug(streamDebug);
-            }
-            wasStreamingRef.current = showStreamingEffects;
-        }, [showStreamingEffects, streamDebug]);
+            updateStreamDebug(streamDebug);
+        }, [streamDebug]);
 
         return (
             <StreamingContext.Provider value={showStreamingEffects}>
@@ -343,7 +349,6 @@ export const ResponseWithCitations = memo(
                             remarkPlugins={remarkPlugins}
                             rehypePlugins={rehypePlugins}
                             {...props}
-                            mode={streamdownMode}
                         >
                             {renderedChildren}
                         </Streamdown>
