@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -14,7 +14,7 @@ import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { AlmaLink } from '@/components/AlmaLink';
 import { isAlmaUri } from '@/lib/almaUri';
-import { rehypeStreamAnimated } from './fadeText';
+import { fadeComponents } from './fadeText';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { updateStreamDebug } from '@/lib/streamDebugStore';
 import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
@@ -228,7 +228,6 @@ export const Response = memo(
         const wasStreamingRef = useRef(false);
         const smootherEnabledRef = useRef(isStreaming);
         if (isStreaming) smootherEnabledRef.current = true;
-        const shouldUseFadePlugin = smootherEnabledRef.current;
         const { settings } = useSettings();
 
         const rawContent = typeof props.children === 'string' ? props.children : '';
@@ -302,6 +301,7 @@ export const Response = memo(
                 a: ExternalLink,
                 code: AsyncCode,
                 img: LocalImage,
+                ...fadeComponents,
                 ...components,
             }),
             [components]
@@ -325,12 +325,17 @@ export const Response = memo(
         }, [singleDollarTextMath]);
 
         const rehypePlugins = useMemo(
-            () =>
-                [rehypeLocalFileImages, ...Object.values(defaultRehypePlugins), ...(shouldUseFadePlugin ? [rehypeStreamAnimated] : [])] as Parameters<
-                    typeof Streamdown
-                >[0]['rehypePlugins'],
-            [shouldUseFadePlugin]
+            () => [rehypeLocalFileImages, ...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'],
+            []
         );
+
+        useLayoutEffect(() => {
+            const streamingEl = containerRef.current?.querySelector('.streaming-response');
+            if (!streamingEl) return;
+            for (const child of Array.from(streamingEl.children)) {
+                (child as HTMLElement).dataset.preMounted = '';
+            }
+        }, []);
 
         useEffect(() => {
             if (showStreamingEffects || wasStreamingRef.current) {

@@ -1146,19 +1146,20 @@
     }
 }
 
-/* LobeHub-style animated markdown, scoped to active streams so completed
-   messages in history don't animate on thread mount. Code blocks are excluded:
-   Alma swaps their plain text for async Shiki markup after render, and animating
-   Shiki spans makes completed code blocks fade again. */
-.streaming-response .animate-fade-in,
-.streaming-response .katex-html span {
+/* Scoped to active streams so completed messages in history don't animate on
+   thread mount. Word spans are created at the React component layer with stable
+   keys, so already rendered words keep their DOM and only new words fade. */
+.streaming-response .alma-fade-word {
     opacity: 1;
-    animation: almaWordFadeIn 280ms cubic-bezier(0.33, 0, 0.67, 1) forwards;
+    animation: almaWordFadeIn 0.6s ease-out;
+}
+
+.streaming-response > [data-pre-mounted] .alma-fade-word {
+    animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .streaming-response .animate-fade-in,
-    .streaming-response .katex-html span {
+    .streaming-response .alma-fade-word {
         animation: none;
     }
 }

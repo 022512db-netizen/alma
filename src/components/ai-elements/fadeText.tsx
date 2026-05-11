@@ -1,79 +1,86 @@
-import type { Element, Root } from 'hast';
+import { Children, cloneElement, Fragment, isValidElement, type FC, type ReactNode } from 'react';
 
-const SKIP_TAGS = new Set(['code', 'pre', 'script', 'style', 'svg', 'table', 'math', 'mjx-container']);
+// Word-level fade-in via Streamdown `components` overrides. Walking the React
+// children tree gives React stable per-position keys, so existing words keep
+// their DOM nodes while only newly appearing words animate.
 
-const segmentText = (value: string): string[] => {
+type WordSegmenter = { segment(input: string): Iterable<{ segment: string; isWordLike?: boolean }> };
+const SegmenterCtor = (Intl as unknown as { Segmenter?: new (locale: string, opts: { granularity: string }) => WordSegmenter }).Segmenter;
+const segmenter: WordSegmenter | null = SegmenterCtor ? new SegmenterCtor('zh', { granularity: 'word' }) : null;
+
+const isWhitespace = (s: string) => /^\s+$/.test(s);
+
+const splitText = (value: string): Array<{ value: string; fade: boolean }> => {
     if (!value) return [];
-    return Array.from(value);
-};
-
-const createFadeSpan = (value: string): Element => ({
-    type: 'element',
-    tagName: 'span',
-    properties: {
-        className: 'animate-fade-in',
-    },
-    children: [
-        {
-            type: 'text',
-            value,
-        },
-    ],
-});
-
-const hasClassName = (node: Element, className: string, exact = true): boolean => {
-    const raw = node.properties?.className;
-    if (Array.isArray(raw)) return raw.some(value => (exact ? value === className : String(value).includes(className)));
-    return typeof raw === 'string' && (exact ? raw.split(/\s+/).includes(className) : raw.includes(className));
-};
-
-const shouldSkipElement = (node: Element): boolean =>
-    SKIP_TAGS.has(node.tagName) || hasClassName(node, 'katex', false) || hasClassName(node, 'animate-fade-in');
-
-const transformElement = (node: Element) => {
-    if (!node.children || shouldSkipElement(node)) return;
-
-    const children: Element['children'] = [];
-    for (const child of node.children) {
-        if (child.type === 'element') {
-            if (!shouldSkipElement(child)) {
-                transformElement(child);
-            }
-            children.push(child);
-            continue;
-        }
-
-        if (child.type !== 'text') {
-            children.push(child);
-            continue;
-        }
-
-        for (const segment of segmentText(child.value)) {
-            children.push(createFadeSpan(segment));
-        }
-    }
-    node.children = children;
-};
-
-const walkElements = (node: Root | Element) => {
-    if (node.type === 'element') {
-        transformElement(node);
-        return;
+    if (!segmenter) {
+        return value
+            .split(/(\s+)/)
+            .filter(Boolean)
+            .map(v => ({ value: v, fade: !isWhitespace(v) }));
     }
 
-    for (const child of node.children) {
-        if (child.type === 'element' && !shouldSkipElement(child)) {
-            transformElement(child);
-        }
+    const out: Array<{ value: string; fade: boolean }> = [];
+    for (const seg of segmenter.segment(value)) {
+        if (!seg.segment) continue;
+        out.push({ value: seg.segment, fade: !isWhitespace(seg.segment) });
     }
+    return out;
 };
 
-// LobeHub-compatible character fade, with Alma-specific exclusions for code/math
-// renderers that do their own async DOM replacement. Splitting text into
-// characters keeps adjacent tokens visually connected when the smoother commits
-// one or two characters per frame.
-export function rehypeStreamAnimated() {
-    return (tree: Root) => {
-        walkElements(tree);
+const renderTextAsSpans = (text: string): ReactNode => {
+    const parts = splitText(text);
+    if (parts.length === 0) return text;
+
+    return parts.map((part, i) => {
+        if (!part.fade) return <Fragment key={`t${i}`}>{part.value}</Fragment>;
+        return (
+            <span key={`w${i}`} className="alma-fade-word">
+                {part.value}
+            </span>
+        );
+    });
+};
+
+const SKIP_TAGS = new Set(['code', 'pre', 'math', 'mjx-container', 'svg']);
+
+export const fadeWalk = (node: ReactNode): ReactNode => {
+    if (node === null || node === undefined || typeof node === 'boolean') return node;
+    if (typeof node === 'string') return renderTextAsSpans(node);
+    if (typeof node === 'number') return node;
+
+    if (Array.isArray(node)) {
+        return Children.map(node, (child, i) => <Fragment key={i}>{fadeWalk(child)}</Fragment>);
+    }
+
+    if (isValidElement(node)) {
+        const props = node.props as { children?: ReactNode } | undefined;
+        if (typeof node.type === 'string' && SKIP_TAGS.has(node.type)) return node;
+        if (props?.children !== undefined) {
+            return cloneElement(node, undefined, fadeWalk(props.children));
+        }
+    }
+
+    return node;
+};
+
+const FADE_TAGS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'strong', 'em', 'blockquote'] as const;
+type FadeTag = (typeof FADE_TAGS)[number];
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const makeFader = (Tag: FadeTag): FC<any> => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const Component: FC<any> = ({ children, ...rest }) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const TagAny = Tag as any;
+        return <TagAny {...rest}>{fadeWalk(children)}</TagAny>;
     };
-}
+    Component.displayName = `Fade(${Tag})`;
+    return Component;
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const fadeComponents: Record<FadeTag, FC<any>> = Object.fromEntries(FADE_TAGS.map(tag => [tag, makeFader(tag)])) as Record<
+    FadeTag,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    FC<any>
+>;

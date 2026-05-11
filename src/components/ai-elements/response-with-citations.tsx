@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -13,7 +13,7 @@ import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
 import { createPortal } from 'react-dom';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
-import { rehypeStreamAnimated } from './fadeText';
+import { fadeComponents } from './fadeText';
 import { useSmoothStreamContent } from '@/hooks/useSmoothStreamContent';
 import { updateStreamDebug } from '@/lib/streamDebugStore';
 import { useDelayedAnimated } from '@/hooks/useDelayedAnimated';
@@ -179,7 +179,6 @@ export const ResponseWithCitations = memo(
         const wasStreamingRef = useRef(false);
         const smootherEnabledRef = useRef(isStreaming);
         if (isStreaming) smootherEnabledRef.current = true;
-        const shouldUseFadePlugin = smootherEnabledRef.current;
         const { settings } = useSettings();
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
         const rawContent = typeof children === 'string' ? children : '';
@@ -296,6 +295,7 @@ export const ResponseWithCitations = memo(
             () => ({
                 a: ExternalLink,
                 code: AsyncCode,
+                ...fadeComponents,
                 ...components,
             }),
             [components]
@@ -315,13 +315,15 @@ export const ResponseWithCitations = memo(
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 
-        const rehypePlugins = useMemo(
-            () =>
-                [...Object.values(defaultRehypePlugins), ...(shouldUseFadePlugin ? [rehypeStreamAnimated] : [])] as Parameters<
-                    typeof Streamdown
-                >[0]['rehypePlugins'],
-            [shouldUseFadePlugin]
-        );
+        const rehypePlugins = useMemo(() => [...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'], []);
+
+        useLayoutEffect(() => {
+            const streamingEl = containerRef.current?.querySelector('.streaming-response');
+            if (!streamingEl) return;
+            for (const child of Array.from(streamingEl.children)) {
+                (child as HTMLElement).dataset.preMounted = '';
+            }
+        }, []);
 
         useEffect(() => {
             if (showStreamingEffects || wasStreamingRef.current) {
