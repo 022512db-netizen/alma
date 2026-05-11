@@ -37,7 +37,7 @@ export function Main() {
     const { t } = useI18n();
     const navigate = useNavigate();
     const { mutate } = useSWRConfig();
-    const { settings } = useSettings();
+    const { settings, updateSettings } = useSettings();
     const { providers, isLoading: isLoadingProviders } = useProviders();
     const { suggestions, isLoading: isLoadingSuggestions } = useActivitySuggestions();
     const { models } = useModelsWithSync();
@@ -254,6 +254,14 @@ export function Main() {
             // up to chat. Restored in the catch block if the submit fails.
             setInput('');
 
+            // Persist the chosen model as the default for the next New Chat,
+            // fire-and-forget so it doesn't block submit. Skip when unchanged.
+            if (selectedModel && settings && settings.chat?.defaultModel !== selectedModel) {
+                updateSettings({
+                    chat: { ...settings.chat, defaultModel: selectedModel },
+                }).catch(err => console.error('Failed to persist default model:', err));
+            }
+
             const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
             // Run network work in parallel with the spring so total time is
@@ -431,7 +439,9 @@ export function Main() {
             selectedModel,
             selectedSkillIds,
             selectedTools,
+            settings,
             toolsCompactView,
+            updateSettings,
             workspaceId,
         ]
     );
