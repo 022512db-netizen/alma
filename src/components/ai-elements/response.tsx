@@ -225,6 +225,9 @@ export const Response = memo(
     ({ className, isStreaming = false, components, ...props }: ResponseProps) => {
         const containerRef = useRef<HTMLDivElement>(null);
         const charCounterRef = useRef(0);
+        const wasStreamingRef = useRef(false);
+        const smootherEnabledRef = useRef(isStreaming);
+        if (isStreaming) smootherEnabledRef.current = true;
         const { settings } = useSettings();
 
         // Smoother: feeds chars at controlled rate to mask raw chunk arrivals
@@ -235,6 +238,7 @@ export const Response = memo(
         const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
         const animatedFlag = isStreaming || isAnimating;
         const showStreamingEffects = useDelayedAnimated(animatedFlag);
+        const streamdownMode = smootherEnabledRef.current ? 'streaming' : 'static';
 
         // Initialize synth with settings
         useEffect(() => {
@@ -344,9 +348,9 @@ export const Response = memo(
         // Mark blocks that were already rendered at mount time so they skip the
         // streaming fade-in. Without this, switching away from a thread mid-
         // generation and back triggers a full remount: every existing markdown
-        // block is a fresh DOM node and the streamingTextReveal animation
-        // replays from start. Blocks added later (during ongoing streaming)
-        // don't carry the marker and still fade in normally.
+        // block is a fresh DOM node and word spans would fade in again.
+        // Blocks added later during ongoing streaming don't carry the marker
+        // and still fade in normally.
         useLayoutEffect(() => {
             const streamingEl = containerRef.current?.querySelector('.streaming-response');
             if (!streamingEl) return;
@@ -356,8 +360,11 @@ export const Response = memo(
         }, []);
 
         useEffect(() => {
-            updateStreamDebug(streamDebug);
-        }, [streamDebug]);
+            if (showStreamingEffects || wasStreamingRef.current) {
+                updateStreamDebug(streamDebug);
+            }
+            wasStreamingRef.current = showStreamingEffects;
+        }, [showStreamingEffects, streamDebug]);
 
         return (
             <StreamingContext.Provider value={showStreamingEffects}>
@@ -374,9 +381,12 @@ export const Response = memo(
                                 components={mergedComponents}
                                 remarkPlugins={remarkPlugins}
                                 rehypePlugins={rehypePlugins}
-                                // streaming mode: block-level memoization (only last block re-renders)
-                                // static mode was causing full reparse on every char — that was the real jank source
+                                // Keep Streamdown's streaming path for messages that
+                                // streamed in this mounted session. History messages
+                                // that mount already completed use static mode so
+                                // thread-open height restore sees real content height.
                                 {...props}
+                                mode={streamdownMode}
                                 children={displayContent}
                             />
                         </StreamingErrorBoundary>

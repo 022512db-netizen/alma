@@ -176,6 +176,9 @@ export const ResponseWithCitations = memo(
         const containerRef = useRef<HTMLDivElement>(null);
         const previousContentRef = useRef(children);
         const charCounterRef = useRef(0);
+        const wasStreamingRef = useRef(false);
+        const smootherEnabledRef = useRef(isStreaming);
+        if (isStreaming) smootherEnabledRef.current = true;
         const { settings } = useSettings();
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
         const rawContent = typeof children === 'string' ? children : '';
@@ -183,6 +186,7 @@ export const ResponseWithCitations = memo(
         const animatedFlag = isStreaming || isAnimating;
         const showStreamingEffects = useDelayedAnimated(animatedFlag);
         const renderedChildren = typeof children === 'string' ? displayContent : children;
+        const streamdownMode = smootherEnabledRef.current ? 'streaming' : 'static';
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);
@@ -312,9 +316,9 @@ export const ResponseWithCitations = memo(
         // Mark blocks that were already rendered at mount time so they skip the
         // streaming fade-in. Without this, switching away from a thread mid-
         // generation and back triggers a full remount: every existing markdown
-        // block is a fresh DOM node and the streamingTextReveal animation
-        // replays from start. Blocks added later (during ongoing streaming)
-        // don't carry the marker and still fade in normally.
+        // block is a fresh DOM node and word spans would fade in again.
+        // Blocks added later during ongoing streaming don't carry the marker
+        // and still fade in normally.
         useLayoutEffect(() => {
             const streamingEl = containerRef.current?.querySelector('.streaming-response');
             if (!streamingEl) return;
@@ -335,8 +339,11 @@ export const ResponseWithCitations = memo(
         const rehypePlugins = useMemo(() => [...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'], []);
 
         useEffect(() => {
-            updateStreamDebug(streamDebug);
-        }, [streamDebug]);
+            if (showStreamingEffects || wasStreamingRef.current) {
+                updateStreamDebug(streamDebug);
+            }
+            wasStreamingRef.current = showStreamingEffects;
+        }, [showStreamingEffects, streamDebug]);
 
         return (
             <StreamingContext.Provider value={showStreamingEffects}>
@@ -349,6 +356,7 @@ export const ResponseWithCitations = memo(
                             remarkPlugins={remarkPlugins}
                             rehypePlugins={rehypePlugins}
                             {...props}
+                            mode={streamdownMode}
                         >
                             {renderedChildren}
                         </Streamdown>
