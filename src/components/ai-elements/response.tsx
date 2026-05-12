@@ -235,6 +235,7 @@ export const Response = memo(
         const { content: displayContent, debug: streamDebug, isAnimating } = useSmoothStreamContent(rawContent, isStreaming);
         const animatedFlag = isStreaming || isAnimating;
         const showStreamingEffects = useDelayedAnimated(animatedFlag);
+        const streamdownMode = animatedFlag || showStreamingEffects ? 'streaming' : 'static';
 
         // Initialize synth with settings
         useEffect(() => {
@@ -375,8 +376,10 @@ export const Response = memo(
                                 remarkPlugins={remarkPlugins}
                                 rehypePlugins={rehypePlugins}
                                 // streaming mode: block-level memoization (only last block re-renders)
-                                // static mode was causing full reparse on every char — that was the real jank source
+                                // static mode only for completed history so thread-open
+                                // height restore sees real content on the first layout.
                                 {...props}
+                                mode={streamdownMode}
                                 children={displayContent}
                             />
                         </StreamingErrorBoundary>

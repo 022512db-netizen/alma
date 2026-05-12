@@ -183,6 +183,7 @@ export const ResponseWithCitations = memo(
         const animatedFlag = isStreaming || isAnimating;
         const showStreamingEffects = useDelayedAnimated(animatedFlag);
         const renderedChildren = typeof children === 'string' ? displayContent : children;
+        const streamdownMode = animatedFlag || showStreamingEffects ? 'streaming' : 'static';
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);
@@ -349,6 +350,7 @@ export const ResponseWithCitations = memo(
                             remarkPlugins={remarkPlugins}
                             rehypePlugins={rehypePlugins}
                             {...props}
+                            mode={streamdownMode}
                         >
                             {renderedChildren}
                         </Streamdown>
