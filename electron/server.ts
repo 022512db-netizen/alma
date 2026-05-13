@@ -13079,6 +13079,7 @@ ${memoryList}`;
 
         // Execute the generation within the workspace context
         const executeGeneration = async () => {
+            capturedStreamError = null;
             // Declare messageStorageId before try so it's accessible in catch for stuck tool cleanup
             let messageStorageId: string | undefined;
             try {
@@ -14504,7 +14505,7 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         forApiResponse: false,
                         autoCapabilities: hasStoredAutoCaps ? storedAutoCaps : undefined,
                     });
-                    contextWindow = modelCapabilities.contextWindow;
+                    contextWindow = modelCapabilities.contextWindow || 128000;
 
                     // Pre-initialize summary model for potential use in prepareStep
                     if (contextWindow && contextWindow > 0) {
@@ -14568,19 +14569,37 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             }
                         }
 
-                        // Only check overflow if the last assistant message is not already a summary
-                        // This prevents infinite compaction loops (matching opencode's lastFinished.summary !== true check)
+                        const threshold = autoCompactSettings.threshold || 80;
+                        const estimatedCurrentCount = estimateTotalContextTokens(systemPrompt, messagesWithMemory);
+
+                        // Avoid repeating the previous usage-based compaction immediately after a summary,
+                        // but still honor the current request estimate. A large new user message or injected
+                        // context can exceed the threshold even when the last assistant message is a summary.
                         if (lastAssistantIsSummary) {
-                            console.log('[AutoCompact] Skipping pre-request check: last assistant message is already a compaction summary');
+                            const usagePercent = (estimatedCurrentCount / contextWindow) * 100;
+                            shouldDoCompact = usagePercent >= threshold;
+
+                            if (shouldDoCompact) {
+                                console.log(
+                                    `[AutoCompact] Current request exceeds threshold after summary: ${usagePercent.toFixed(1)}% >= ${threshold}%, ` +
+                                        `estimatedCurrentTokens=${estimatedCurrentCount}, contextWindow=${contextWindow}`
+                                );
+                            } else {
+                                console.log('[AutoCompact] Skipping pre-request check: last assistant message is already a compaction summary');
+                            }
                         } else if (lastAssistantUsage) {
                             // Use actual API token count with threshold check
-                            const threshold = autoCompactSettings.threshold || 80;
                             const count = computeTotalContextTokens(
                                 lastAssistantUsage.inputTokens,
                                 lastAssistantUsage.outputTokens,
                                 lastAssistantUsage.cacheReadTokens
                             );
-                            const usagePercent = (count / contextWindow) * 100;
+                            // The previous assistant usage is accurate, but it does not include
+                            // the current user message, dynamic context, memory injection, or
+                            // prompt growth for this turn. Use the higher of the API usage and
+                            // current request estimate so threshold checks match what will be sent.
+                            const effectiveCount = Math.max(count, estimatedCurrentCount);
+                            const usagePercent = (effectiveCount / contextWindow) * 100;
 
                             // Trigger compaction if usage exceeds threshold
                             shouldDoCompact = usagePercent >= threshold;
@@ -14588,12 +14607,11 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                             if (shouldDoCompact) {
                                 console.log(
                                     `[AutoCompact] Threshold exceeded: ${usagePercent.toFixed(1)}% >= ${threshold}%, ` +
-                                        `tokens=${count}, contextWindow=${contextWindow}`
+                                        `tokens=${effectiveCount}, previousTokens=${count}, estimatedCurrentTokens=${estimatedCurrentCount}, contextWindow=${contextWindow}`
                                 );
                             }
                         } else {
                             // No previous usage data, fall back to character-based estimation with threshold
-                            const threshold = autoCompactSettings.threshold || 80;
                             shouldDoCompact = shouldCompact(systemPrompt, messagesWithMemory, contextWindow, threshold);
                         }
 
@@ -14685,11 +14703,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                     if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
                                         // Use accurate API value instead of estimate
                                         // Must include cached tokens to get the true total context size
-                                        compactionResult.originalTokenCount = computeTotalContextTokens(
+                                        const accuratePreviousTokenCount = computeTotalContextTokens(
                                             usage.inputTokens,
                                             usage.outputTokens ?? 0,
                                             usage.cachedInputTokens ?? 0
                                         );
+                                        compactionResult.originalTokenCount = Math.max(compactionResult.originalTokenCount, accuratePreviousTokenCount);
                                         break;
                                     }
                                 }
@@ -17101,7 +17120,7 @@ Never:
                             const unifiedProvider = await getUnifiedProvider(parsedModel.providerId);
                             const providerType = unifiedProvider?.type ?? 'openai';
                             const modelCapabilities = await getModelCapabilities(parsedModel.modelId, providerType);
-                            const contextWindow = modelCapabilities.contextWindow;
+                            const contextWindow = modelCapabilities.contextWindow || 128000;
 
                             if (!contextWindow || contextWindow <= 0) {
                                 console.log('[TokenLimit] Cannot determine context window, cannot compact');
@@ -17208,6 +17227,7 @@ Never:
 
                                 // Use compacted messages for retry (don't reload from DB since we only marked messages, not deleted)
                                 messages = compactionResult.compactedMessages;
+                                capturedStreamError = null;
                                 console.log(`[TokenLimit] Compaction successful, retrying with ${messages.length} messages`);
 
                                 // Small delay before retry

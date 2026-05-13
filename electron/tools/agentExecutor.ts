@@ -1,4 +1,5 @@
-import { streamText, stepCountIs, readUIMessageStream, type LanguageModel, type UIMessage } from 'ai';
+import { streamText, stepCountIs, readUIMessageStream, wrapLanguageModel, type LanguageModel, type LanguageModelMiddleware, type UIMessage } from 'ai';
+import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 
 // Must match the value in server.ts — duplicated here to avoid circular imports
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
@@ -23,6 +24,9 @@ import * as fs from 'fs';
 import { fileURLToPath } from 'url';
 import { getWorkspaceRoot } from './utils';
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './managedAgents';
+import { parseModelString } from '../model-utils';
+import { getAIModelByProviderId, getUnifiedProvider } from '../ai-model';
+import { supportsFunctionCalling } from '../model-capabilities';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,6 +90,46 @@ function extractPreferredModelId(task: TaskRecord): string | undefined {
 
 function getPreferredACPModelId(provider: Provider, task: TaskRecord): string {
     return extractPreferredModelId(task) || provider.models?.[0] || provider.availableModels?.[0]?.id || 'default';
+}
+
+async function resolvePreferredBuiltinModel(task: TaskRecord): Promise<LanguageModel | null> {
+    const rawModel = task.model?.trim();
+    if (!rawModel) {
+        return null;
+    }
+
+    const parsedModel = parseModelString(rawModel);
+    if (!parsedModel) {
+        appendTaskMessage(task.id, 'system', `⚠️ Preferred agent model is invalid: ${rawModel}. Falling back to parent conversation model.`);
+        return null;
+    }
+
+    try {
+        let preferredModel = (await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId)) as LanguageModel | null;
+        if (!preferredModel) {
+            appendTaskMessage(task.id, 'system', `⚠️ Preferred agent model is unavailable: ${rawModel}. Falling back to parent conversation model.`);
+            return null;
+        }
+
+        const preferredProvider = await getUnifiedProvider(parsedModel.providerId);
+        const supportsTools = await supportsFunctionCalling(parsedModel.modelId, preferredProvider?.type);
+        if (!supportsTools) {
+            preferredModel = wrapLanguageModel({
+                model: preferredModel as Parameters<typeof wrapLanguageModel>[0]['model'],
+                middleware: hermesToolMiddleware as LanguageModelMiddleware,
+            });
+        }
+
+        appendTaskMessage(task.id, 'system', `Using preferred agent model: ${rawModel}`);
+        return preferredModel;
+    } catch (error) {
+        appendTaskMessage(
+            task.id,
+            'system',
+            `⚠️ Failed to initialize preferred agent model ${rawModel}: ${error instanceof Error ? error.message : String(error)}. Falling back to parent conversation model.`
+        );
+        return null;
+    }
 }
 
 function getLocalApiServerPort(): number | null {
@@ -1344,7 +1388,10 @@ export async function executeAgent(
 }> {
     const { maxSteps = MAX_AUTONOMOUS_TOOL_STEPS, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
 
-    if (task.subagentType === 'coder') {
+    // An explicit Task/managed-agent model must win over the global coder backend
+    // selection. Otherwise Developer-style managed agents can save a preferred
+    // model in settings but still execute through Claude Code/ACP and ignore it.
+    if (task.subagentType === 'coder' && !task.model?.trim()) {
         const strategy = await resolveCoderExecutionStrategy(task);
         if (strategy.warning) {
             appendTaskMessage(task.id, 'system', `⚠️ ${strategy.warning}`);
@@ -1430,9 +1477,11 @@ export async function executeAgent(
             }
         }
 
+        const executionModel = (await resolvePreferredBuiltinModel(task)) || model;
+
         // Execute the agent using streamText.
         const result = streamText({
-            model,
+            model: executionModel,
             system: systemPrompt,
             messages: [
                 {
@@ -1619,7 +1668,7 @@ export async function executeAgentWithCurrentModel(
 /**
  * Execute an agent in the background using the current model
  */
-export function executeAgentInBackgroundWithCurrentModel(task: TaskRecord, options?: SubagentExecutionOptions): boolean {
+export async function executeAgentInBackgroundWithCurrentModel(task: TaskRecord, options?: SubagentExecutionOptions): Promise<boolean> {
     const model = getCurrentModel(options?.threadId);
     if (!model) {
         updateTaskResult(task.id, {

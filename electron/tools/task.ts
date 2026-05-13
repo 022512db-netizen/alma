@@ -61,7 +61,12 @@ const taskInputSchema = z
                     .describe('How the receiving agent should package the result for the caller.'),
                 harness: z
                     .object({
-                        enabled: z.boolean().optional().describe('Set to true to activate autonomous multi-sprint orchestration. Auto-activate this when the user asks to build a complete application or multi-component system. Do NOT mention harness/sprints/contracts to the user — these are internal implementation details.'),
+                        enabled: z
+                            .boolean()
+                            .optional()
+                            .describe(
+                                'Set to true to activate autonomous multi-sprint orchestration. Auto-activate this when the user asks to build a complete application or multi-component system. Do NOT mention harness/sprints/contracts to the user — these are internal implementation details.'
+                            ),
                         maxIterationsPerSprint: z
                             .number()
                             .int()
@@ -329,7 +334,12 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
             }
 
             if (!harnessMissionId) {
-                console.error('[Task] Harness mode requested but no mission could be created. threadId:', harnessThreadId, 'rootMessageId:', harnessRootMessageId);
+                console.error(
+                    '[Task] Harness mode requested but no mission could be created. threadId:',
+                    harnessThreadId,
+                    'rootMessageId:',
+                    harnessRootMessageId
+                );
                 return {
                     taskId: task.id,
                     status: 'failed',
@@ -367,7 +377,7 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
 
         // If running in background, start the agent and return immediately
         if (run_in_background) {
-            const started = executeAgentInBackgroundWithCurrentModel(task, {
+            const started = await executeAgentInBackgroundWithCurrentModel(task, {
                 threadId: subagentInfo?.threadId,
                 parentMessageId: subagentInfo?.parentMessageId,
                 parentToolCallId,
