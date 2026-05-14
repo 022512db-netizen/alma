@@ -126,66 +126,53 @@ export async function getAIModel(provider: Provider, modelId: string) {
             return moonshot(modelId);
         }
         case 'claude-subscription': {
-            // Claude Subscription (Pro/Max) uses OAuth tokens with Anthropic API
+            // Claude Subscription (Pro/Max) uses OAuth tokens with Anthropic API.
+            // The fetch wrapper applies Claude Code CLI "cloaking" — without it,
+            // Anthropic bills the request to the pay-as-you-go bucket and returns
+            // "You're out of extra usage" when that bucket is empty.
             const claudeSubscriptionFetch: typeof fetch = async (input, init) => {
                 const accessToken = await claudeSubscriptionService.getAccessToken();
-                const incomingBeta = (init?.headers as Record<string, string>)?.['anthropic-beta'] || '';
-                const incomingBetasList = incomingBeta
-                    .split(',')
-                    .map(b => b.trim())
-                    .filter(Boolean);
-                const mergedBetas = [
-                    ...new Set([
-                        'oauth-2025-04-20',
-                        'claude-code-20250219',
-                        'interleaved-thinking-2025-05-14',
-                        'fine-grained-tool-streaming-2025-05-14',
-                        ...incomingBetasList,
-                    ]),
-                ].join(',');
-                const headers: Record<string, string> = {
-                    ...(init?.headers as Record<string, string>),
-                    authorization: `Bearer ${accessToken}`,
-                    'anthropic-beta': mergedBetas,
-                };
-                delete headers['x-api-key'];
-                headers['user-agent'] = 'ai-sdk/anthropic/2.0.50 ai-sdk/provider-utils/3.0.18 runtime/bun/1.3.5';
 
-                // Modify body to prepend Claude Code system message
-                let modifiedInit = init;
+                let cloakedBodyStr: string | undefined;
+                let cloakingHeaders: Record<string, string> = {};
+                let streaming = false;
+
                 if (init?.body) {
                     try {
                         const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
                         const bodyObj = JSON.parse(bodyStr);
-                        if (bodyObj.system && Array.isArray(bodyObj.system)) {
-                            bodyObj.system.unshift({
-                                type: 'text',
-                                text: "You are Claude Code, Anthropic's official CLI for Claude.",
-                                cache_control: { type: 'ephemeral' },
-                            });
-                        } else if (typeof bodyObj.system === 'string') {
-                            bodyObj.system = [
-                                {
-                                    type: 'text',
-                                    text: "You are Claude Code, Anthropic's official CLI for Claude.",
-                                    cache_control: { type: 'ephemeral' },
-                                },
-                                { type: 'text', text: bodyObj.system },
-                            ];
-                        }
-                        modifiedInit = { ...init, body: JSON.stringify(bodyObj) };
-                    } catch {
-                        // Ignore parse errors
+                        streaming = !!bodyObj.stream;
+                        const model = bodyObj.model || modelId;
+                        const cloaked = await claudeSubscriptionService.buildCloakedRequest({
+                            body: bodyObj,
+                            model,
+                            sessionKey: 'alma-default',
+                            streaming,
+                        });
+                        cloakedBodyStr = JSON.stringify(cloaked.body);
+                        cloakingHeaders = cloaked.headers;
+                    } catch (err) {
+                        console.error('[ClaudeSubscription] Failed to apply cloaking, falling back to raw body:', err);
                     }
                 }
-                return openaiNetworkFetch(input, { ...modifiedInit, headers });
+
+                const headers: Record<string, string> = {
+                    ...(init?.headers as Record<string, string>),
+                    ...cloakingHeaders,
+                    authorization: `Bearer ${accessToken}`,
+                };
+                delete headers['x-api-key'];
+
+                const finalInit: RequestInit = {
+                    ...init,
+                    headers,
+                    ...(cloakedBodyStr !== undefined ? { body: cloakedBodyStr } : {}),
+                };
+                return openaiNetworkFetch(input, finalInit);
             };
             const anthropic = createAnthropic({
                 apiKey: '',
                 fetch: claudeSubscriptionFetch,
-                headers: {
-                    'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
-                },
             });
             return anthropic(modelId);
         }

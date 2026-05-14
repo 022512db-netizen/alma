@@ -24,10 +24,22 @@ const CONFIG = {
     // OAuth scopes required for API access
     SCOPES: 'org:create_api_key user:profile user:inference',
     TOKEN_FILE_NAME: '.claude_subscription_token',
-    // Anthropic beta headers for OAuth access
+    DEVICE_ID_FILE_NAME: '.claude_subscription_device_id',
+    // Anthropic beta headers for OAuth access (fallback only; per-model dynamic header is preferred)
     ANTHROPIC_BETA_HEADERS: 'oauth-2025-04-20,claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
-    // User-Agent to match OpenCode's Bun runtime (required for Anthropic OAuth endpoints)
-    USER_AGENT: 'ai-sdk/anthropic/2.0.50 ai-sdk/provider-utils/3.0.18 runtime/bun/1.3.5',
+    // Claude Code CLI cloaking — request must look like a real CLI invocation,
+    // otherwise Anthropic bills it against the pay-as-you-go bucket instead of
+    // the subscription bucket and returns "out of extra usage" when the bucket is empty.
+    CLI_VERSION: '2.1.88',
+    CLI_ENTRYPOINT: 'cli',
+    STAINLESS_PACKAGE_VERSION: '0.74.0',
+    STAINLESS_RUNTIME_VERSION: 'v22.13.0',
+    // Fingerprint salt — must match the Claude Code backend validator exactly.
+    FINGERPRINT_SALT: '59cf53e54c78',
+    USER_AGENT: 'claude-cli/2.1.88 (external, cli)',
+    // Session TTL window — each downstream "session" looks like one CLI process.
+    SESSION_TTL_MIN_MS: 30 * 60 * 1000,
+    SESSION_TTL_MAX_MS: 300 * 60 * 1000,
 };
 
 export interface ClaudeOAuthTokens {
@@ -37,6 +49,10 @@ export interface ClaudeOAuthTokens {
     expires_at: number; // Unix timestamp (milliseconds)
     token_type: string;
     scope?: string;
+    // Account UUID returned by Anthropic in the OAuth token response.
+    // Required by the CLI cloaking layer (metadata.user_id) so requests
+    // are billed against the subscription instead of the extra-usage bucket.
+    account_uuid?: string;
 }
 
 export interface ClaudeUserInfo {
@@ -88,17 +104,239 @@ function generateCodeChallenge(verifier: string): string {
     return crypto.createHash('sha256').update(verifier).digest('base64url');
 }
 
+interface SessionEntry {
+    id: string;
+    lastUsed: number;
+    ttl: number;
+}
+
 class ClaudeSubscriptionService {
     private tokenFilePath: string;
+    private deviceIdFilePath: string;
     private cachedTokens: ClaudeOAuthTokens | null = null;
+    private cachedDeviceId: string | null = null;
     private pendingCodeVerifier: string | null = null;
+    // One session ID per session key (e.g. per thread). Each looks like a separate CLI process to Anthropic.
+    private sessionMap = new Map<string, SessionEntry>();
 
     constructor() {
         this.tokenFilePath = this.getTokenFilePath();
+        this.deviceIdFilePath = path.join(app.getPath('userData'), CONFIG.DEVICE_ID_FILE_NAME);
     }
 
     private getTokenFilePath(): string {
         return path.join(app.getPath('userData'), CONFIG.TOKEN_FILE_NAME);
+    }
+
+    /**
+     * Get or generate the persistent device ID for this install.
+     * Mirrors Claude Code's getOrCreateUserID(): one 64-char hex string per device,
+     * generated on first use and persisted to disk.
+     */
+    getDeviceId(): string {
+        if (this.cachedDeviceId) return this.cachedDeviceId;
+
+        try {
+            const stored = fs.readFileSync(this.deviceIdFilePath, 'utf8').trim();
+            if (stored && /^[a-f0-9]{64}$/.test(stored)) {
+                this.cachedDeviceId = stored;
+                return stored;
+            }
+        } catch {
+            // file missing or unreadable — fall through and create one
+        }
+
+        const id = crypto.randomBytes(32).toString('hex');
+        try {
+            fs.mkdirSync(path.dirname(this.deviceIdFilePath), { recursive: true });
+            fs.writeFileSync(this.deviceIdFilePath, id, { mode: 0o600 });
+        } catch (err) {
+            console.error('[ClaudeSubscription] Failed to persist device id, using in-memory only:', err);
+        }
+        this.cachedDeviceId = id;
+        return id;
+    }
+
+    /**
+     * Per-session UUID with random TTL (30–300 minutes).
+     * Each downstream "session key" (e.g. thread id) gets its own session id, reused
+     * within the TTL — so repeated calls in the same thread look like one CLI process.
+     */
+    getSessionId(sessionKey: string): string {
+        const now = Date.now();
+        const entry = this.sessionMap.get(sessionKey);
+        if (entry && now - entry.lastUsed < entry.ttl) {
+            entry.lastUsed = now;
+            return entry.id;
+        }
+        // GC expired entries
+        for (const [key, val] of this.sessionMap) {
+            if (now - val.lastUsed >= val.ttl) this.sessionMap.delete(key);
+        }
+        const ttl = CONFIG.SESSION_TTL_MIN_MS + Math.random() * (CONFIG.SESSION_TTL_MAX_MS - CONFIG.SESSION_TTL_MIN_MS);
+        const id = crypto.randomUUID();
+        this.sessionMap.set(sessionKey, { id, lastUsed: now, ttl });
+        return id;
+    }
+
+    /** Get account UUID from stored tokens (returns empty string if not authenticated yet). */
+    async getAccountUuid(): Promise<string> {
+        const tokens = this.cachedTokens || (await this.getStoredTokens());
+        return tokens?.account_uuid || '';
+    }
+
+    /**
+     * Compute the Claude Code billing-header fingerprint.
+     * Algorithm (must match backend exactly): SHA256(SALT + msg[4] + msg[7] + msg[20] + version).slice(0, 3)
+     */
+    private computeFingerprint(messageText: string, version: string): string {
+        const indices = [4, 7, 20];
+        const chars = indices.map(i => messageText[i] || '0').join('');
+        const input = `${CONFIG.FINGERPRINT_SALT}${chars}${version}`;
+        return crypto.createHash('sha256').update(input).digest('hex').slice(0, 3);
+    }
+
+    private extractFirstUserMessageText(messages: unknown): string {
+        if (!Array.isArray(messages)) return '';
+        const first = messages.find(m => {
+            const msg = m as { role?: unknown } | null | undefined;
+            return msg != null && msg.role === 'user';
+        }) as { content?: unknown } | undefined;
+        if (!first) return '';
+        if (typeof first.content === 'string') return first.content;
+        if (Array.isArray(first.content)) {
+            const textBlock = first.content.find(b => {
+                const block = b as { type?: unknown } | null | undefined;
+                return block != null && block.type === 'text';
+            }) as { text?: string } | undefined;
+            if (textBlock) return textBlock.text || '';
+        }
+        return '';
+    }
+
+    /**
+     * Build the `x-anthropic-billing-header: ...` string used as the first system block.
+     */
+    private buildBillingHeader(messages: unknown): string {
+        const fp = this.computeFingerprint(this.extractFirstUserMessageText(messages), CONFIG.CLI_VERSION);
+        return `x-anthropic-billing-header: cc_version=${CONFIG.CLI_VERSION}.${fp}; cc_entrypoint=${CONFIG.CLI_ENTRYPOINT};`;
+    }
+
+    private isBillingHeaderBlock(block: unknown): boolean {
+        const b = block as { text?: unknown } | null | undefined;
+        return b != null && typeof b.text === 'string' && b.text.includes('x-anthropic-billing-header');
+    }
+
+    private isClaudeCodePrefixBlock(block: unknown): boolean {
+        const b = block as { text?: unknown } | null | undefined;
+        return b != null && typeof b.text === 'string' && b.text.includes('You are Claude Code');
+    }
+
+    /**
+     * Build dynamic anthropic-beta header per model — mirrors Claude Code's utils/betas.ts.
+     * Haiku and non-Haiku models get different beta sets.
+     */
+    buildAnthropicBetaHeader(model: string): string {
+        const isHaiku = (model || '').toLowerCase().includes('haiku');
+        if (isHaiku) {
+            return 'oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,claude-code-20250219';
+        }
+        return 'claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24';
+    }
+
+    /**
+     * Stainless SDK header values — the @anthropic-ai/sdk package injects these automatically.
+     * We bypass the SDK with raw fetch, so we must replicate them.
+     */
+    private getStainlessHeaders(timeoutMs: number): Record<string, string> {
+        const archMap: Record<string, string> = { arm64: 'arm64', x64: 'x64' };
+        const stainlessArch = archMap[process.arch] || 'x86';
+        const osMap: Record<string, string> = { darwin: 'MacOS', win32: 'Windows', freebsd: 'FreeBSD' };
+        const stainlessOs = osMap[process.platform] || 'Linux';
+        return {
+            'X-Stainless-Lang': 'js',
+            'X-Stainless-Package-Version': CONFIG.STAINLESS_PACKAGE_VERSION,
+            'X-Stainless-Runtime': 'node',
+            'X-Stainless-Runtime-Version': CONFIG.STAINLESS_RUNTIME_VERSION,
+            'X-Stainless-Arch': stainlessArch,
+            'X-Stainless-Os': stainlessOs,
+            'X-Stainless-Timeout': String(Math.max(1, Math.ceil(timeoutMs / 1000))),
+            'X-Stainless-Retry-Count': '0',
+        };
+    }
+
+    /**
+     * Apply Claude Code CLI cloaking to a request body and return the new body plus
+     * extra headers to merge into the outgoing request.
+     *
+     * Without this cloaking, Anthropic classifies the request as "external" and
+     * bills it against pay-as-you-go credits — yielding the
+     * "You're out of extra usage" error when the user has $0 in that bucket.
+     */
+    async buildCloakedRequest(params: {
+        body: Record<string, unknown>;
+        model: string;
+        sessionKey: string;
+        streaming: boolean;
+        timeoutMs?: number;
+    }): Promise<{ body: Record<string, unknown>; headers: Record<string, string> }> {
+        const { body, model, sessionKey, streaming } = params;
+        const timeoutMs = params.timeoutMs ?? 600_000;
+        const deviceId = this.getDeviceId();
+        const accountUuid = await this.getAccountUuid();
+        const sessionId = this.getSessionId(sessionKey);
+
+        // Clone shallowly to avoid mutating the AI SDK's body.
+        const cloaked: Record<string, unknown> = { ...(body || {}) };
+
+        // --- system blocks: billing header first, then Claude Code prefix, then rest ---
+        const existingSystem = cloaked.system;
+        const remaining: unknown[] = Array.isArray(existingSystem)
+            ? [...existingSystem]
+            : typeof existingSystem === 'string' && existingSystem
+              ? [{ type: 'text', text: existingSystem }]
+              : [];
+
+        const billingIdx = remaining.findIndex(b => this.isBillingHeaderBlock(b));
+        const billingBlock = billingIdx >= 0 ? remaining.splice(billingIdx, 1)[0] : { type: 'text', text: this.buildBillingHeader(cloaked.messages) };
+
+        const prefixIdx = remaining.findIndex(b => this.isClaudeCodePrefixBlock(b));
+        const prefixBlock =
+            prefixIdx >= 0
+                ? remaining.splice(prefixIdx, 1)[0]
+                : {
+                      type: 'text',
+                      text: "You are Claude Code, Anthropic's official CLI for Claude.",
+                      cache_control: { type: 'ephemeral' },
+                  };
+
+        cloaked.system = [billingBlock, prefixBlock, ...remaining];
+
+        // --- metadata.user_id: identifies device + account + session to the upstream API ---
+        const existingMetadata = cloaked.metadata && typeof cloaked.metadata === 'object' ? (cloaked.metadata as Record<string, unknown>) : {};
+        cloaked.metadata = {
+            ...existingMetadata,
+            user_id: JSON.stringify({
+                device_id: deviceId,
+                account_uuid: accountUuid,
+                session_id: sessionId,
+            }),
+        };
+
+        // --- headers ---
+        const headers: Record<string, string> = {
+            'user-agent': CONFIG.USER_AGENT,
+            'X-Claude-Code-Session-Id': sessionId,
+            'anthropic-beta': this.buildAnthropicBetaHeader(model),
+            'anthropic-dangerous-direct-browser-access': 'true',
+            'anthropic-version': '2023-06-01',
+            'x-app': 'cli',
+            'x-client-request-id': crypto.randomUUID(),
+            Accept: streaming ? 'text/event-stream' : 'application/json',
+            ...this.getStainlessHeaders(timeoutMs),
+        };
+
+        return { body: cloaked, headers };
     }
 
     /**
@@ -226,6 +464,7 @@ class ClaudeSubscriptionService {
             expires_in: number;
             token_type: string;
             scope?: string;
+            account?: { uuid?: string; email_address?: string };
         };
 
         console.log('[ClaudeSubscription] Token exchange successful');
@@ -237,6 +476,7 @@ class ClaudeSubscriptionService {
             expires_at: Date.now() + data.expires_in * 1000,
             token_type: data.token_type,
             scope: data.scope,
+            account_uuid: data.account?.uuid,
         };
 
         return tokens;
@@ -284,6 +524,7 @@ class ClaudeSubscriptionService {
             expires_in: number;
             token_type: string;
             scope?: string;
+            account?: { uuid?: string; email_address?: string };
         };
 
         const tokens: ClaudeOAuthTokens = {
@@ -293,6 +534,8 @@ class ClaudeSubscriptionService {
             expires_at: Date.now() + data.expires_in * 1000,
             token_type: data.token_type,
             scope: data.scope,
+            // Refresh responses may omit `account`; fall back to the previously stored uuid.
+            account_uuid: data.account?.uuid || currentTokens.account_uuid,
         };
 
         await this.saveTokens(tokens);
