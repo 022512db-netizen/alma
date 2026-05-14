@@ -162,30 +162,34 @@ const bashProfile: ToolResultCleaningProfile = {
     },
 };
 
+// Web-page reads already go through Mozilla Readability, so the markdown we
+// receive is the article body — clean signal, just potentially long. Keep
+// truncation as a runaway-page safety net but allow normal articles through
+// untouched. Same logic for the DOM AX-tree output below.
 const pageReadProfile: ToolResultCleaningProfile = {
     ...defaultProfile,
-    maxSerializedChars: 2_800,
+    maxSerializedChars: 25_000,
     stringLimits: {
         ...defaultProfile.stringLimits,
-        markdown: 1_700,
+        markdown: 20_000,
         summary: 240,
     },
     lineLimits: {
         ...defaultProfile.lineLimits,
-        markdown: 120,
+        markdown: 1_500,
     },
 };
 
 const domProfile: ToolResultCleaningProfile = {
     ...defaultProfile,
-    maxSerializedChars: 2_400,
+    maxSerializedChars: 25_000,
     stringLimits: {
         ...defaultProfile.stringLimits,
-        elements: 2_000,
+        elements: 20_000,
     },
     lineLimits: {
         ...defaultProfile.lineLimits,
-        elements: 140,
+        elements: 1_500,
     },
 };
 
