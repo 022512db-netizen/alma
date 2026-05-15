@@ -381,8 +381,13 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
     }
 
     const dispatcher = loopback ? undefined : getDispatcher(settings);
-    const retries = clamp(settings.retryAttempts, 0, 10);
-    const timeoutMs = clamp(settings.timeout, 1_000, 300_000);
+    // Allow callers (e.g. long-running image generation) to override the global
+    // network timeout / retry count via non-standard fields on RequestInit.
+    const overrides = init as { almaTimeoutMs?: number; almaRetryAttempts?: number };
+    const retryOverride = overrides.almaRetryAttempts;
+    const retries = clamp(typeof retryOverride === 'number' ? retryOverride : settings.retryAttempts, 0, 10);
+    const timeoutOverride = overrides.almaTimeoutMs;
+    const timeoutMs = clamp(typeof timeoutOverride === 'number' ? timeoutOverride : settings.timeout, 1_000, 300_000);
 
     let attempt = 0;
     let lastError: unknown;

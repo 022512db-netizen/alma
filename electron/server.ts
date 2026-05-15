@@ -14876,10 +14876,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     }
                 }
 
-                // For custom providers with imageOutput capability, use generateImage API
-                // This handles dedicated image generation models like xAI grok-imagine-image that require
-                // /v1/images/generations endpoint instead of /v1/chat/completions
-                if (modelSupportsImageOutput && (provider?.type === 'custom' || provider?.type === 'volcengine') && provider.baseURL) {
+                // For OpenAI-compatible providers with imageOutput capability, use generateImage API.
+                // This handles dedicated image generation models (xAI grok-imagine-image, OpenAI
+                // gpt-image-*/chatgpt-image-*, AiHubMix proxied OpenAI image models, etc.) that
+                // require /v1/images/generations instead of /v1/chat/completions.
+                const imageGenProviderTypes = new Set(['custom', 'volcengine', 'openai', 'aihubmix']);
+                if (modelSupportsImageOutput && provider?.type && imageGenProviderTypes.has(provider.type) && provider.baseURL) {
                     return await this.handleImageGenerationRequest(threadId, modelId, provider, messagesWithMemory, insertOptions, opts);
                 }
 
@@ -17409,8 +17411,87 @@ Never:
                 } else {
                     throw new Error('Volcengine API returned no image data (no url or b64_json)');
                 }
+            } else if (/^(?:chatgpt-image|gpt-image)/i.test(modelId)) {
+                // OpenAI's gpt-image-* / chatgpt-image-* models reject `response_format`
+                // (they always return base64 by default). @ai-sdk/openai-compatible
+                // unconditionally sends `response_format: "b64_json"`, so we call the
+                // images endpoints directly. Works for openai, aihubmix, and any custom
+                // proxy that forwards to OpenAI's actual image models.
+                //
+                // Use /v1/images/edits with multipart/form-data when reference images
+                // are present; /v1/images/generations otherwise. gpt-image-* requests
+                // legitimately take 60–90s, so we override the global 30s network
+                // timeout to 3 minutes AND disable retries — retrying a slow image
+                // request just doubles the user's wait without changing the outcome.
+                const baseURL = (provider.baseURL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+                const imageGenTimeoutMs = 3 * 60_000;
+                const fetchOverrides = { almaTimeoutMs: imageGenTimeoutMs, almaRetryAttempts: 0 };
+                const fetchStartedAt = Date.now();
+                let response: Response;
+
+                if (referenceImages.length > 0) {
+                    const formData = new FormData();
+                    formData.append('model', modelId);
+                    formData.append('prompt', prompt);
+                    referenceImages.forEach((dataUrl, i) => {
+                        const commaIdx = dataUrl.indexOf(',');
+                        const meta = commaIdx > 0 ? dataUrl.slice(0, commaIdx) : '';
+                        const b64 = commaIdx > 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+                        const mimeMatch = meta.match(/data:([^;]+)/);
+                        const mediaType = mimeMatch?.[1] || 'image/png';
+                        const ext = mediaType.split('/')[1] || 'png';
+                        const blob = new Blob([Buffer.from(b64, 'base64')], { type: mediaType });
+                        formData.append('image', blob, `reference-${i}.${ext}`);
+                    });
+                    console.log(`[ImageGeneration] POST ${baseURL}/images/edits (multipart, ${referenceImages.length} ref image(s))`);
+                    response = await openaiNetworkFetch(`${baseURL}/images/edits`, {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${provider.apiKey}` },
+                        body: formData,
+                        ...fetchOverrides,
+                    } as RequestInit);
+                } else {
+                    console.log(`[ImageGeneration] POST ${baseURL}/images/generations`);
+                    response = await openaiNetworkFetch(`${baseURL}/images/generations`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${provider.apiKey}`,
+                        },
+                        body: JSON.stringify({ model: modelId, prompt }),
+                        ...fetchOverrides,
+                    } as RequestInit);
+                }
+                console.log(`[ImageGeneration] OpenAI responded ${response.status} in ${((Date.now() - fetchStartedAt) / 1000).toFixed(1)}s`);
+
+                if (!response.ok) {
+                    const errorBody = await response.text().catch(() => response.statusText);
+                    throw new Error(`OpenAI image generation failed: ${response.status} ${errorBody}`);
+                }
+
+                const data = await response.json();
+                const imageItem = data.data?.[0];
+                if (!imageItem) {
+                    throw new Error('No image returned from OpenAI API');
+                }
+
+                if (imageItem.b64_json) {
+                    imageDataUrl = `data:image/png;base64,${imageItem.b64_json}`;
+                } else if (imageItem.url) {
+                    const imgResponse = await openaiNetworkFetch(imageItem.url);
+                    if (!imgResponse.ok) {
+                        throw new Error(`Failed to download generated image: ${imgResponse.status}`);
+                    }
+                    const imgBuffer = Buffer.from(await imgResponse.arrayBuffer());
+                    const base64 = imgBuffer.toString('base64');
+                    const contentType = imgResponse.headers.get('content-type') || 'image/png';
+                    imageDataUrl = `data:${contentType};base64,${base64}`;
+                } else {
+                    throw new Error('OpenAI API returned no image data (no url or b64_json)');
+                }
             } else {
-                // For other providers (custom, etc.), use AI SDK's generateImage
+                // For other providers (custom OpenAI-compatible image services like
+                // xAI grok-imagine-image), use AI SDK's generateImage.
                 const imageProvider = createOpenAICompatible({
                     name: provider.name,
                     apiKey: provider.apiKey,

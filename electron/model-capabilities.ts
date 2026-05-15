@@ -420,6 +420,21 @@ const HARDCODED_CAPABILITIES: Array<{ pattern: RegExp; capabilities: ModelCapabi
         },
     },
     {
+        // OpenAI image generation models (gpt-image-1, gpt-image-1-mini, gpt-image-1.5,
+        // gpt-image-2, gpt-image-2-2026-04-21, chatgpt-image-latest, ...).
+        // OpenAI's /v1/models lists these alongside chat models, but they are only valid
+        // against /v1/images/generations — using them with /v1/chat/completions yields
+        // a misleading "model not found" error. Marking imageOutput: true routes them
+        // through handleImageGenerationRequest instead.
+        pattern: /^(?:chatgpt-image|gpt-image)/i,
+        capabilities: {
+            vision: true,
+            imageOutput: true,
+            streaming: false,
+            functionCalling: false,
+        },
+    },
+    {
         // Azure model-router: a smart routing model that picks the best model for the task
         // Supports function calling, vision, and agentic scenarios
         pattern: /^model-router$/i,
