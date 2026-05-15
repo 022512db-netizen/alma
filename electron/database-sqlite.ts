@@ -2411,10 +2411,7 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
-        const t0 = Date.now();
         const thread = this.db.select().from(chatThreads).where(eq(chatThreads.id, id)).get();
-        const t1 = Date.now();
-        console.log(`[getThreadWithMessages] getThread: ${t1 - t0}ms`);
         if (!thread) return undefined;
 
         // Determine active path from metadata or initialize
@@ -2531,7 +2528,6 @@ export class DatabaseService {
         }
 
         // First, fetch lightweight version info for ALL messages (only id, slotId, createdAt - no content)
-        const t2 = Date.now();
         const versionInfo = this.db
             .select({
                 id: chatMessages.id,
@@ -2542,8 +2538,6 @@ export class DatabaseService {
             .where(eq(chatMessages.threadId, id))
             .orderBy(asc(chatMessages.timestamp))
             .all();
-        const t3 = Date.now();
-        console.log(`[getThreadWithMessages] versionInfo query: ${t3 - t2}ms, count=${versionInfo.length}`);
 
         // Build version metadata from lightweight query
         const bySlot = new Map<string, { id: string; createdAt: string }[]>();
@@ -2559,17 +2553,15 @@ export class DatabaseService {
         // Now fetch ONLY the messages in activePath (with full content) using IN clause
         let messages: ChatMessage[] = [];
         if (activePath.length > 0) {
-            const t4 = Date.now();
             const fetchedMessages = this.db.select().from(chatMessages).where(inArray(chatMessages.id, activePath)).all();
-            const t5 = Date.now();
-            console.log(`[getThreadWithMessages] fetchMessages query: ${t5 - t4}ms, count=${fetchedMessages.length}`);
             // Sort by activePath order
             const mapById = new Map(fetchedMessages.map(m => [m.id, m]));
             messages = activePath.map(mid => mapById.get(mid)).filter((m): m is ChatMessage => m !== undefined);
         }
 
         // Enrich metadata for version UI
-        for (const m of messages) {
+        for (let i = 0; i < messages.length; i++) {
+            const m = messages[i];
             const slot = m.slotId || m.id;
             const siblings = bySlot.get(slot) || [{ id: m.id, createdAt: m.createdAt }];
             const idx = siblings.findIndex(s => s.id === m.id);
@@ -2577,7 +2569,7 @@ export class DatabaseService {
             m.metadata = {
                 ...meta,
                 slotId: slot,
-                depth: typeof m.depth === 'number' ? m.depth : messages.indexOf(m),
+                depth: typeof m.depth === 'number' ? m.depth : i,
                 versionIndex: idx === -1 ? 0 : idx,
                 versionCount: siblings.length,
             };
@@ -3487,6 +3479,43 @@ export class DatabaseService {
         if (!result) {
             return undefined;
         }
+
+        return result;
+    }
+
+    updateMessageContentAndMetadata(messageId: string, message: UIMessage, metadata: ChatMessageMetadata): ChatMessage | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const existing = this.getMessageById(messageId);
+        if (!existing) {
+            return undefined;
+        }
+
+        const now = new Date().toISOString();
+        const currentMetadata = (existing.metadata || {}) as ChatMessageMetadata;
+        const mergedMetadata: ChatMessageMetadata = { ...currentMetadata, ...metadata };
+        if (currentMetadata.usage || metadata.usage) {
+            mergedMetadata.usage = {
+                ...(currentMetadata.usage || {}),
+                ...(metadata.usage || {}),
+            };
+        }
+
+        const result = this.db
+            .update(chatMessages)
+            .set({ message, metadata: mergedMetadata, updatedAt: now })
+            .where(eq(chatMessages.id, messageId))
+            .returning()
+            .get();
+
+        if (!result) {
+            return undefined;
+        }
+
+        this.syncGalleryImagesForMessage(result);
+        this.updateFtsForMessage(messageId, existing.threadId, JSON.stringify(message));
 
         return result;
     }

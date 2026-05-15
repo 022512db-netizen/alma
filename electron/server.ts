@@ -16477,38 +16477,26 @@ Never:
                             ? Number((totalUsage.outputTokens / (streamingDurationMs / 1000)).toFixed(2))
                             : undefined;
 
-                    // Update reasoning state from 'streaming' to 'done' FIRST (no broadcast)
-                    // This must happen before metadata update so the single broadcast includes both changes
+                    // Read message ONCE, then fix reasoning state + stuck tool state in a single pass.
+                    // The actual write happens below as a single combined content+metadata update,
+                    // so message_updated fires only once.
                     const preUpdateMessage = databaseService.getMessageById(messageStorageId);
+                    let fixedParts: UIMessage['parts'] | null = null;
                     if (preUpdateMessage?.message.parts) {
-                        let reasoningUpdated = false;
-                        const updatedParts = preUpdateMessage.message.parts.map(part => {
+                        let changed = false;
+                        const next = preUpdateMessage.message.parts.map(part => {
+                            // Fix reasoning state: streaming -> done
                             if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
-                                reasoningUpdated = true;
+                                changed = true;
                                 return { ...part, state: 'done' as const };
                             }
-                            return part;
-                        });
-                        if (reasoningUpdated) {
-                            const updatedContent = { ...preUpdateMessage.message, parts: updatedParts };
-                            // Update content without broadcast - the metadata update below will broadcast
-                            databaseService.updateMessageContent(messageStorageId, updatedContent as UIMessage);
-                        }
-                    }
-
-                    // Safety net: fix tool parts stuck in input-streaming/input-available after
-                    // stream completed normally. This handles cases where processACPFullStream's
-                    // own cleanup was insufficient or handleACPToolExecutionResult's DB update
-                    // was overwritten by the streaming loop.
-                    const postStreamMessage = databaseService.getMessageById(messageStorageId);
-                    if (postStreamMessage?.message.parts) {
-                        let toolsFixed = false;
-                        const toolFixedParts = postStreamMessage.message.parts.map(part => {
+                            // Safety net: fix tool parts stuck in input-streaming/input-available after
+                            // stream completed normally.
                             if (
                                 (part.type?.startsWith('tool-') || part.type === 'dynamic-tool') &&
                                 ((part as any).state === 'input-streaming' || (part as any).state === 'input-available')
                             ) {
-                                toolsFixed = true;
+                                changed = true;
                                 console.log(`[PostGen] Fixing stuck tool state: ${(part as any).toolCallId} from ${(part as any).state} to output-available`);
                                 return {
                                     ...part,
@@ -16518,9 +16506,8 @@ Never:
                             }
                             return part;
                         });
-                        if (toolsFixed) {
-                            const updatedContent = { ...postStreamMessage.message, parts: toolFixedParts };
-                            databaseService.updateMessageContent(messageStorageId, updatedContent as UIMessage);
+                        if (changed) {
+                            fixedParts = next as UIMessage['parts'];
                         }
                     }
 
@@ -16585,31 +16572,52 @@ Never:
                     }
                     console.log(`[Stream] Turn end reason for thread ${threadId}: rawFinishReason=${turnEndReason}, finishReason=${lastStep?.finishReason}`);
 
-                    // Apply consolidated metadata update (single message_updated event)
-                    if (Object.keys(postGenMetadata).length > 0) {
-                        const updatedMessage = databaseService.updateMessageMetadata(messageStorageId, postGenMetadata);
-                        if (updatedMessage) {
-                            const updatedMessageForBroadcast = this.extractAndPersistImages(updatedMessage);
-                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessageForBroadcast));
-                        }
+                    // Apply consolidated content + metadata update (single message_updated event).
+                    // Combining content (reasoning/tool fixes) and metadata into one DB write
+                    // halves SQLite roundtrips and emits exactly one broadcast.
+                    const hasContentChange = fixedParts !== null && preUpdateMessage?.message;
+                    const hasMetadataChange = Object.keys(postGenMetadata).length > 0;
 
-                        // Save usage record to the optimized usage_records table for fast stats queries
-                        if (postGenMetadata.usage && totalUsage) {
-                            databaseService.saveUsageRecord({
-                                messageId: messageStorageId,
-                                threadId,
-                                model: modelId ? `${providerId}:${modelId}` : null,
-                                usage: {
-                                    inputTokens: totalUsage.inputTokens,
-                                    outputTokens: totalUsage.outputTokens,
-                                    cachedInputTokens: totalUsage.cachedInputTokens,
-                                    cacheWriteInputTokens,
-                                    reasoningTokens: totalUsage.reasoningTokens,
-                                    totalTokens: totalUsage.totalTokens,
-                                },
-                                timestamp: updatedMessage?.timestamp || new Date().toISOString(),
-                            });
-                        }
+                    let updatedMessage: ChatMessage | undefined;
+                    if (hasContentChange && hasMetadataChange) {
+                        const updatedContent = { ...preUpdateMessage!.message, parts: fixedParts! } as UIMessage;
+                        updatedMessage = databaseService.updateMessageContentAndMetadata(messageStorageId, updatedContent, postGenMetadata);
+                    } else if (hasContentChange) {
+                        const updatedContent = { ...preUpdateMessage!.message, parts: fixedParts! } as UIMessage;
+                        updatedMessage = databaseService.updateMessageContent(messageStorageId, updatedContent);
+                    } else if (hasMetadataChange) {
+                        updatedMessage = databaseService.updateMessageMetadata(messageStorageId, postGenMetadata);
+                    }
+
+                    if (updatedMessage) {
+                        const updatedMessageForBroadcast = this.extractAndPersistImages(updatedMessage);
+                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessageForBroadcast));
+                    }
+
+                    // Defer usage record save: not user-visible, no need to block the WS flush.
+                    if (hasMetadataChange && postGenMetadata.usage && totalUsage && messageStorageId) {
+                        const usageTimestamp = updatedMessage?.timestamp || new Date().toISOString();
+                        const usageMessageId: string = messageStorageId;
+                        setImmediate(() => {
+                            try {
+                                databaseService.saveUsageRecord({
+                                    messageId: usageMessageId,
+                                    threadId,
+                                    model: modelId ? `${providerId}:${modelId}` : null,
+                                    usage: {
+                                        inputTokens: totalUsage.inputTokens,
+                                        outputTokens: totalUsage.outputTokens,
+                                        cachedInputTokens: totalUsage.cachedInputTokens,
+                                        cacheWriteInputTokens,
+                                        reasoningTokens: totalUsage.reasoningTokens,
+                                        totalTokens: totalUsage.totalTokens,
+                                    },
+                                    timestamp: usageTimestamp,
+                                });
+                            } catch (err) {
+                                console.error('[PostGen] Deferred saveUsageRecord failed:', err);
+                            }
+                        });
                     }
 
                     // Broadcast generation completed event for analytics
@@ -16632,22 +16640,35 @@ Never:
                         turnEndReason,
                     });
 
-                    // Floating reply notification when no Alma window is focused.
-                    // Skip when the user is actively in Alma — they can already
-                    // see the message. `BrowserWindow.getFocusedWindow()` returns
-                    // null whenever any non-Alma app holds focus (and our own
-                    // notification panel is `focusable: false`, so it never
-                    // counts).
-                    fireBackgroundReplyNotification(threadId, messageStorageId);
-
-                    // Archive the thread after generation completes
-                    if (this.threadArchiver) {
-                        try {
-                            this.threadArchiver.archiveThread(threadId);
-                        } catch {
-                            // ignore archive errors
+                    // Defer non-user-visible side effects to the next tick so the
+                    // generation_completed/message_updated broadcasts flush first and
+                    // the UI settles before we do bookkeeping.
+                    const notifyMessageId: string | undefined = messageStorageId;
+                    setImmediate(() => {
+                        // Floating reply notification when no Alma window is focused.
+                        // Skip when the user is actively in Alma — they can already
+                        // see the message. `BrowserWindow.getFocusedWindow()` returns
+                        // null whenever any non-Alma app holds focus (and our own
+                        // notification panel is `focusable: false`, so it never
+                        // counts).
+                        if (notifyMessageId) {
+                            try {
+                                fireBackgroundReplyNotification(threadId, notifyMessageId);
+                            } catch (err) {
+                                console.error('[PostGen] Deferred notification failed:', err);
+                            }
                         }
-                    }
+
+                        // Archive the thread after generation completes (sync fs writes —
+                        // can be 50-200ms for long threads, must not block UI)
+                        if (this.threadArchiver) {
+                            try {
+                                this.threadArchiver.archiveThread(threadId);
+                            } catch {
+                                // ignore archive errors
+                            }
+                        }
+                    });
 
                     // Trigger plugin hook for chat message received
                     if (totalUsage) {
