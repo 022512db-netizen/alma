@@ -2786,7 +2786,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
 
             {/* Hover toolbar below the bubble */}
             <div
-                className={`px-2 ${isUser ? 'flex items-end justify-end' : ''} transition-opacity duration-150 ${
+                className={`mt-3 px-2 ${isUser ? 'flex items-end justify-end' : ''} transition-opacity duration-150 ${
                     !showHoverToolbar
                         ? 'opacity-0 pointer-events-none'
                         : menuOpen || memoryPopoverVisible
