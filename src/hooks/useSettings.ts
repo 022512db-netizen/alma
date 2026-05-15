@@ -1,5 +1,5 @@
 import useSWR from 'swr';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { AppSettings } from '@/types';
 import { settingsApiService } from '@/services/settingsApiService';
 import { settingsSyncClient } from '@/lib/settingsSync';
@@ -23,6 +23,18 @@ export function useSettings() {
         }
     }, [settings?.general?.language]);
 
+    // Track whether the first SWR load has settled (success or error). WS
+    // `settings_updated` messages that arrive before this point would
+    // clobber the loading state with whatever a sibling window happens to
+    // be broadcasting — including its own defaults-after-error if that
+    // window hit a transient API failure first.
+    const initialLoadSettledRef = useRef(false);
+    useEffect(() => {
+        if (!isLoading) {
+            initialLoadSettledRef.current = true;
+        }
+    }, [isLoading]);
+
     // Setup WebSocket synchronization
     useEffect(() => {
         // Initialize settings sync client
@@ -31,6 +43,7 @@ export function useSettings() {
         // Listen for settings changes from WebSocket
         const unsubscribeWs = settingsSyncClient.addSettingsListener(message => {
             if (message.type === 'settings_updated') {
+                if (!initialLoadSettledRef.current) return;
                 // Update SWR cache with synchronized settings
                 mutate(message.data, false);
             }

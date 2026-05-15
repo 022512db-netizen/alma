@@ -100,6 +100,29 @@ function detectSubWindow(): boolean {
     return SUB_WINDOW_HASH_PREFIXES.some(prefix => hash.startsWith(prefix));
 }
 
+// Local mirror of `onboarding.dismissed`. Written the first time we observe
+// a returning-user state from the API; once set, we never replay the
+// cinematic even if a subsequent /api/settings request fails or transiently
+// returns defaults. Without this, a slow API on launch made the app look
+// like a fresh install (onboarding plays, sidebar opacity stuck at 0).
+const HAS_LAUNCHED_KEY = 'alma.hasLaunchedBefore';
+
+function readHasLaunchedBefore(): boolean {
+    try {
+        return typeof window !== 'undefined' && window.localStorage?.getItem(HAS_LAUNCHED_KEY) === 'true';
+    } catch {
+        return false;
+    }
+}
+
+function markHasLaunchedBefore(): void {
+    try {
+        window.localStorage?.setItem(HAS_LAUNCHED_KEY, 'true');
+    } catch {
+        /* localStorage can be unavailable in some sandboxed contexts */
+    }
+}
+
 function AppContent() {
     const [isSubWindow] = useState(detectSubWindow);
     const [isLoading, setIsLoading] = useState(!isSubWindow);
@@ -115,9 +138,10 @@ function AppContent() {
         if (isSubWindow) return;
         // Load onboarding state from database
         const loadOnboardingState = async () => {
+            const hasLaunchedBefore = readHasLaunchedBefore();
             try {
                 const settings = await settingsApiService.loadSettings();
-                const dismissed = settings.onboarding?.dismissed ?? false;
+                const dismissed = (settings.onboarding?.dismissed ?? false) || hasLaunchedBefore;
                 const permissionsDismissed = settings.onboarding?.permissionsDismissed ?? false;
                 // The Permissions step only ships on macOS — the helpers
                 // wired to it (AX, Screen Recording) don't exist elsewhere
@@ -140,6 +164,7 @@ function AppContent() {
                     setIsPermissionsVisible(true);
                     hideAllImmediately();
                 } else {
+                    markHasLaunchedBefore();
                     setIsMainVisible(true);
                     setIsOnboardingVisible(false);
                     setIsPermissionsVisible(false);
@@ -147,7 +172,11 @@ function AppContent() {
                 }
             } catch (error) {
                 console.error('Failed to load onboarding state:', error);
-                // On error, show main content to avoid blocking user
+                // Transient API failure: assume returning user when the local
+                // flag is set, so we don't replay onboarding / leave the
+                // sidebar stuck at opacity 0. Fresh installs (no flag) still
+                // fall through to the main view here, matching prior
+                // behavior — the next successful launch will set the flag.
                 setIsMainVisible(true);
                 setIsOnboardingVisible(false);
                 setIsPermissionsVisible(false);
@@ -192,6 +221,7 @@ function AppContent() {
             return;
         }
 
+        markHasLaunchedBefore();
         setIsMainVisible(true);
         startReveal();
     }, [startReveal]);
@@ -204,6 +234,7 @@ function AppContent() {
         } catch (error) {
             console.error('Failed to save permissions onboarding state:', error);
         }
+        markHasLaunchedBefore();
         setIsPermissionsVisible(false);
         setIsMainVisible(true);
         startReveal();

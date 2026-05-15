@@ -4026,21 +4026,47 @@ app.whenReady().then(async () => {
     // Install CLI wrapper to /usr/local/bin/alma (packaged app only)
     installCliWrapper();
 
-    // Start API server
+    // Start API server. If this fails, the renderer has nothing to talk to —
+    // every fetch becomes a connection error, `apiServer.getPort()` falls
+    // back to the constructor default of 23001 (nothing is listening there),
+    // and the app silently looks "empty / fresh install" to the user. Retry
+    // a couple of times, then surface the failure instead of continuing into
+    // `createWindow()` with a broken backend.
     logStartup('Creating APIServer...');
     apiServer = new APIServer();
     logStartup('APIServer created, starting...');
-    try {
-        const port = await apiServer.start();
-        logStartup(`API server started on port ${port}`);
+    let apiServerStarted = false;
+    let lastApiServerError: unknown;
+    const API_SERVER_MAX_ATTEMPTS = 3;
+    for (let attempt = 1; attempt <= API_SERVER_MAX_ATTEMPTS; attempt++) {
+        try {
+            const port = await apiServer.start();
+            logStartup(`API server started on port ${port} (attempt ${attempt})`);
 
-        // Store server info for renderer process
-        process.env.API_SERVER_PORT = port.toString();
+            // Store server info for renderer process
+            process.env.API_SERVER_PORT = port.toString();
 
-        // Set OAuth redirect port to match actual server port
-        setOAuthServerPort(port);
-    } catch (error) {
-        console.error('Failed to start API server:', error);
+            // Set OAuth redirect port to match actual server port
+            setOAuthServerPort(port);
+            apiServerStarted = true;
+            break;
+        } catch (error) {
+            lastApiServerError = error;
+            console.error(`Failed to start API server (attempt ${attempt}/${API_SERVER_MAX_ATTEMPTS}):`, error);
+            if (attempt < API_SERVER_MAX_ATTEMPTS) {
+                await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+            }
+        }
+    }
+
+    if (!apiServerStarted) {
+        const message = lastApiServerError instanceof Error ? lastApiServerError.message : String(lastApiServerError ?? 'unknown error');
+        dialog.showErrorBox(
+            'Alma failed to start',
+            `The local API server could not start after ${API_SERVER_MAX_ATTEMPTS} attempts.\n\n${message}\n\nPlease quit any other Alma instance and try again.`
+        );
+        app.quit();
+        return;
     }
 
     // Load saved icon preference from settings

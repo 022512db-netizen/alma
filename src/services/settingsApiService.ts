@@ -196,37 +196,55 @@ export class SettingsAPIService {
         }
     }
 
-    // Load settings from backend
+    // Load settings from backend. Retries transient transport failures so the
+    // renderer can't race a slow-to-listen API server and silently fall back
+    // to defaults — which used to make the app re-play onboarding and hide
+    // the sidebar for returning users (see PersistentSidebar + RevealContext).
+    // We only return defaults on the *positive* signal that the DB has no
+    // saved settings (HTTP 200 with `{}`). Network/HTTP failures throw so the
+    // caller can decide what to do (App.tsx treats throw as "returning user").
     async loadSettings(): Promise<AppSettings> {
-        try {
-            await this.ensureInitialized();
-            const response = await fetch(`${this.baseURL}/api/settings`);
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-            const settings = await response.json();
+        const MAX_ATTEMPTS = 5;
+        const RETRY_DELAY_MS = 200;
 
-            // If empty response, return default settings
-            if (Object.keys(settings).length === 0) {
-                return this.migrateFromLocalStorage({ ...defaultSettings });
-            }
+        let lastError: unknown;
+        for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            try {
+                await this.ensureInitialized();
+                const response = await fetch(`${this.baseURL}/api/settings`);
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const settings = await response.json();
 
-            // Merge with default settings to ensure all fields exist
-            const mergedSettings = this.deepMerge(defaultSettings, settings);
-            this.normalizeUIFontSize(mergedSettings);
-            mergedSettings.agents = normalizeManagedAgentsSettings(mergedSettings.agents);
-            // Sanitize deprecated sound presets to supported ones
-            const preset = mergedSettings.chat?.soundEffects?.synthPreset;
-            const allowedPresets = ['classic', 'ethereal', 'digital', 'retro', 'off'];
-            if (!allowedPresets.includes(preset)) {
-                mergedSettings.chat.soundEffects.synthPreset = 'classic';
+                // Empty body is the server's "no row in app_settings" signal —
+                // a genuine first launch, not a transient failure. Safe to
+                // hand back defaults (with onboarding.dismissed=false).
+                if (Object.keys(settings).length === 0) {
+                    return this.migrateFromLocalStorage({ ...defaultSettings });
+                }
+
+                // Merge with default settings to ensure all fields exist
+                const mergedSettings = this.deepMerge(defaultSettings, settings);
+                this.normalizeUIFontSize(mergedSettings);
+                mergedSettings.agents = normalizeManagedAgentsSettings(mergedSettings.agents);
+                // Sanitize deprecated sound presets to supported ones
+                const preset = mergedSettings.chat?.soundEffects?.synthPreset;
+                const allowedPresets = ['classic', 'ethereal', 'digital', 'retro', 'off'];
+                if (!allowedPresets.includes(preset)) {
+                    mergedSettings.chat.soundEffects.synthPreset = 'classic';
+                }
+                return this.migrateFromLocalStorage(mergedSettings);
+            } catch (error) {
+                lastError = error;
+                if (attempt < MAX_ATTEMPTS - 1) {
+                    await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+                }
             }
-            return this.migrateFromLocalStorage(mergedSettings);
-        } catch (error) {
-            console.error('Failed to load settings from API:', error);
-            // Return default settings on error
-            return this.migrateFromLocalStorage({ ...defaultSettings });
         }
+
+        console.error('Failed to load settings from API after retries:', lastError);
+        throw lastError instanceof Error ? lastError : new Error('Failed to load settings');
     }
 
     async testTelegram(
