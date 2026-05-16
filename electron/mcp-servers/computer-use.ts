@@ -675,15 +675,15 @@ server.registerTool(
     {
         description:
             'Text entry into the target app. By default this uses AX insertion when ref is provided, ' +
-            'a foreground clipboard paste for iPhone Mirroring, and Unicode CGEvents otherwise. ' +
+            'physical key events translated from the current keyboard layout, and Unicode CGEvents as fallback. ' +
             'Target must already have keyboard focus — click it first. Returns a post-action screenshot.',
         inputSchema: {
             text: z.string(),
             ref: z.string().optional().describe('Optional text-field ref from get_app_state. When present, auto mode inserts via AX instead of keystrokes.'),
             input_method: z
-                .enum(['auto', 'unicode', 'clipboard', 'ax'])
+                .enum(['auto', 'physical', 'unicode', 'ax'])
                 .optional()
-                .describe('auto (default), unicode CGEvents, foreground clipboard paste, or AX insertion when ref is provided.'),
+                .describe('auto (default), physical key events, unicode CGEvents, or AX insertion when ref is provided.'),
             ...targetShape,
         },
     },

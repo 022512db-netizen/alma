@@ -1,11 +1,11 @@
-# iPhone Mirroring
+### iPhone Mirroring Instructions
 
-Bundle: `com.apple.ScreenContinuity`
+Available keyboard shortcuts:
 
-For text entry:
+- Command-1: Home Screen
+- Command-2: App Switcher
+- Command-3: Spotlight
 
-- Click the iPhone text field first.
-- Use `type_text` with `bundle: "com.apple.ScreenContinuity"` and leave `input_method` as `auto`.
-- Do not type literal text with repeated `press_key` calls. iPhone Mirroring usually ignores per-pid Unicode keyboard events and expects a foreground paste-style input path.
+Use the `scroll` tool for scrolling, not `drag`.
 
-`type_text` auto mode briefly activates iPhone Mirroring, sends the text via clipboard paste, then restores the previous frontmost app and clipboard contents.
+When clicking apps on the home screen, click the center of the icon instead of the app label.

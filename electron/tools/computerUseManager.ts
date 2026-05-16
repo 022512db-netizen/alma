@@ -170,7 +170,7 @@ export interface TypeTextArgs {
     pid?: number;
     bundle?: string;
     ref?: string;
-    input_method?: 'auto' | 'unicode' | 'clipboard' | 'ax';
+    input_method?: 'auto' | 'physical' | 'unicode' | 'ax';
     show_cursor?: boolean;
 }
 

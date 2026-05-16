@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CoreGraphics
 import Foundation
 
@@ -331,10 +332,25 @@ enum EventDispatch {
         }
     }
 
-    /// Type literal text by decomposing it into unicode scalars and posting
-    /// CGEvent keyboard events with `keyboardSetUnicodeString`. This bypasses
-    /// the physical layout, so non-US layouts and emoji all work.
+    /// Type literal text using Codex-style physical key events where possible:
+    /// translate each character through the current keyboard layout, briefly
+    /// make the target window key, then post keyCode down/up pairs to the pid.
+    /// If the layout cannot produce a character, fall back to Unicode payload
+    /// events so existing non-ASCII desktop-app input keeps working.
     static func typeText(_ text: String, pid: pid_t) throws {
+        if let presses = try? KeyboardLayoutTranslator.keyPresses(for: text) {
+            try typeKeyPresses(presses, pid: pid)
+            return
+        }
+        try typeUnicodeText(text, pid: pid)
+    }
+
+    static func typePhysicalText(_ text: String, pid: pid_t) throws {
+        let presses = try KeyboardLayoutTranslator.keyPresses(for: text)
+        try typeKeyPresses(presses, pid: pid)
+    }
+
+    static func typeUnicodeText(_ text: String, pid: pid_t) throws {
         try withFocusPreserved(activating: pid) {
             guard let src = CGEventSource(stateID: .combinedSessionState) else {
                 throw CUError.internalError("CGEventSource creation failed")
@@ -365,72 +381,35 @@ enum EventDispatch {
         }
     }
 
-    /// Paste literal text through the system clipboard while the target app is
-    /// briefly frontmost. Some apps are remote-input bridges (notably iPhone
-    /// Mirroring) and ignore per-pid Unicode CGEvents, but they do consume a
-    /// normal Cmd-V from the active session.
-    static func pasteTextViaClipboard(_ text: String, pid: pid_t) throws {
-        guard let target = NSRunningApplication(processIdentifier: pid) else {
-            throw CUError.appNotFound("pid=\(pid)")
-        }
-
-        // A previous background click may have installed a short-lived focus
-        // guard. This path is explicitly foreground input, so clear those guards
-        // and let their still-live watchers see this pid as intentionally allowed.
-        _ = FocusStealPreventer.releaseAll()
-        FocusStealPreventer.allowActivation(pid: pid, for: 2.0)
-
-        let originalFrontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
-        let pasteboard = NSPasteboard.general
-        let snapshot = PasteboardSnapshot.capture(from: pasteboard)
-        var restoreIfUnchanged: Int?
-
-        defer {
-            if let expected = restoreIfUnchanged, pasteboard.changeCount == expected {
-                snapshot.restore(to: pasteboard)
+    private static func typeKeyPresses(_ presses: [KeyboardLayoutTranslator.KeyPress], pid: pid_t) throws {
+        try withFocusPreserved(activating: pid) {
+            guard let src = CGEventSource(stateID: .combinedSessionState) else {
+                throw CUError.internalError("CGEventSource creation failed")
             }
-            if originalFrontPid > 0 && originalFrontPid != pid {
-                _ = restoreFrontProcess(pid: originalFrontPid)
+
+            // Key-input targets such as iPhone Mirroring require a live key
+            // window. This mirrors Codex's CPS key-focus path without making
+            // the target the frontmost app.
+            FocusStealPreventer.allowActivation(pid: pid, for: 2.0)
+            _ = makeWindowKeyWithoutActivating(pid: pid)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+
+            for press in presses {
+                guard
+                    let down = CGEvent(keyboardEventSource: src, virtualKey: press.keyCode, keyDown: true),
+                    let up = CGEvent(keyboardEventSource: src, virtualKey: press.keyCode, keyDown: false)
+                else {
+                    throw CUError.internalError("CGEvent creation failed (physical text)")
+                }
+                if !press.flags.isEmpty {
+                    down.flags = press.flags
+                    up.flags = press.flags
+                }
+                post(down, toPid: pid)
+                post(up, toPid: pid)
+                usleep(4_000)
             }
         }
-
-        if originalFrontPid != pid {
-            if !target.activate(options: [.activateIgnoringOtherApps]) {
-                _ = restoreFrontProcess(pid: pid)
-            }
-            Thread.sleep(forTimeInterval: 0.18)
-        }
-
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-            throw CUError.actionUnsupported("clipboard paste (target app could not become frontmost)")
-        }
-
-        pasteboard.clearContents()
-        guard pasteboard.setString(text, forType: .string) else {
-            throw CUError.internalError("failed to write text to pasteboard")
-        }
-        restoreIfUnchanged = pasteboard.changeCount
-
-        try postKeyCodeGlobally(0x09, flags: [.maskCommand]) // Cmd-V
-        Thread.sleep(forTimeInterval: 0.35)
-    }
-
-    private static func postKeyCodeGlobally(_ keyCode: CGKeyCode, flags: CGEventFlags = []) throws {
-        guard let src = CGEventSource(stateID: .combinedSessionState) else {
-            throw CUError.internalError("CGEventSource creation failed")
-        }
-        guard
-            let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true),
-            let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)
-        else {
-            throw CUError.internalError("CGEvent creation failed (global key)")
-        }
-        down.flags = flags
-        up.flags = flags
-        down.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
-        up.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
     }
 
     // MARK: - Focus-steal suppression (no-flicker background events)
@@ -474,10 +453,9 @@ enum EventDispatch {
     enum DispatchStyle { case axAction, bgclick }
 
     /// Run `body` with focus-steal guards in place. In `.axAction` style
-    /// the target window is made key via CPS and AX flags are flipped;
-    /// in `.bgclick` style only the DEFENSIVE guards (FocusStealPreventer,
-    /// PreserveFrontmostWatcher, VictimObserver) are installed and no
-    /// activation API is ever invoked.
+    /// AX flags are flipped; in `.bgclick` style only the DEFENSIVE guards
+    /// (FocusStealPreventer, PreserveFrontmostWatcher, VictimObserver) are
+    /// installed and no activation API is ever invoked.
     private static func withFocusPreserved<T>(
         activating targetPid: pid_t,
         style: DispatchStyle = .axAction,
@@ -537,25 +515,11 @@ enum EventDispatch {
             : nil
         watcher?.begin()
 
-        // INTENTIONALLY NO `makeWindowKeyWithoutActivating` call here.
-        // `SetFrontProcessWithOptions(psn, kSetFrontProcessFrontWindowOnly)`
-        // makes target's frontmost window key, which lights up target's
-        // traffic lights and causes AppKit inside target to fire
-        // activation-adjacent side effects (NSApp.isActive flips true
-        // in target's process, even though OS frontmost is unchanged).
-        // Codex's CUA doesn't do this step, and the user's direct
-        // comparison shows target's active-state flipping as the
-        // user-visible difference.
-        //
-        // bgclick-rev skill invariant #8 is explicit: the click path
-        // touches zero activation API. For AX-dispatch (scroll / type /
-        // press), Codex's approach per our memory is "AX never requires
-        // the target to be key/front window" — raw
-        // `AXUIElementPerformAction` or `CGEventPostToPid` with
-        // fields 91/92 + maskCommand suffices for well-behaved apps.
-        // If a specific app stops receiving events after this removal,
-        // fall through to `.physical` (bgclick-rev) strategy rather
-        // than re-introducing the CPS call.
+        // This wrapper does not make the target key by default. Specific
+        // keyboard helpers may briefly opt into CPS key-focus inside `body`
+        // after calling FocusStealPreventer.allowActivation(pid:for:), which
+        // keeps the click path at zero activation while still supporting apps
+        // that require a real key window for text input.
 
         defer {
             // Keep the pid disallowed + watcher armed for ~5s after body
@@ -753,33 +717,93 @@ enum SetWindowLocation {
     }()
 }
 
-private struct PasteboardSnapshot {
-    private let items: [[NSPasteboard.PasteboardType: Data]]
-
-    static func capture(from pasteboard: NSPasteboard) -> PasteboardSnapshot {
-        let captured = (pasteboard.pasteboardItems ?? []).map { item in
-            var values: [NSPasteboard.PasteboardType: Data] = [:]
-            for type in item.types {
-                if let data = item.data(forType: type) {
-                    values[type] = data
-                }
-            }
-            return values
-        }
-        return PasteboardSnapshot(items: captured)
+enum KeyboardLayoutTranslator {
+    struct KeyPress {
+        let keyCode: CGKeyCode
+        let flags: CGEventFlags
     }
 
-    func restore(to pasteboard: NSPasteboard) {
-        pasteboard.clearContents()
-        guard !items.isEmpty else { return }
-        let restored = items.map { values in
-            let item = NSPasteboardItem()
-            for (type, data) in values {
-                item.setData(data, forType: type)
-            }
-            return item
+    private struct ModifierCandidate {
+        let carbonState: UInt32
+        let flags: CGEventFlags
+    }
+
+    private static let modifierCandidates: [ModifierCandidate] = [
+        ModifierCandidate(carbonState: 0, flags: []),
+        ModifierCandidate(carbonState: UInt32(shiftKey >> 8), flags: [.maskShift]),
+        ModifierCandidate(carbonState: UInt32(optionKey >> 8), flags: [.maskAlternate]),
+        ModifierCandidate(carbonState: UInt32((shiftKey | optionKey) >> 8), flags: [.maskShift, .maskAlternate]),
+    ]
+
+    static func keyPresses(for text: String) throws -> [KeyPress] {
+        guard !text.isEmpty else { return [] }
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else {
+            throw CUError.internalError("Unable to get current keyboard layout.")
         }
-        pasteboard.writeObjects(restored)
+        guard let rawLayoutData = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
+            throw CUError.internalError("Unable to get keyboard layout data.")
+        }
+
+        let layoutData = unsafeBitCast(rawLayoutData, to: CFData.self)
+        guard let bytes = CFDataGetBytePtr(layoutData) else {
+            throw CUError.internalError("Unable to get keyboard layout pointer.")
+        }
+        let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+
+        var presses: [KeyPress] = []
+        for character in text {
+            guard let press = keyPress(for: String(character), layout: layout) else {
+                throw CUError.actionUnsupported("type_text physical key translation for \"\(character)\"")
+            }
+            presses.append(press)
+        }
+        return presses
+    }
+
+    private static func keyPress(for character: String, layout: UnsafePointer<UCKeyboardLayout>) -> KeyPress? {
+        switch character {
+        case "\n", "\r":
+            return KeyPress(keyCode: 0x24, flags: [])
+        case "\t":
+            return KeyPress(keyCode: 0x30, flags: [])
+        default:
+            break
+        }
+
+        for keyCode in CGKeyCode(0)..<CGKeyCode(128) {
+            for modifier in modifierCandidates {
+                if translatedCharacter(for: keyCode, modifier: modifier.carbonState, layout: layout) == character {
+                    return KeyPress(keyCode: keyCode, flags: modifier.flags)
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func translatedCharacter(
+        for keyCode: CGKeyCode,
+        modifier: UInt32,
+        layout: UnsafePointer<UCKeyboardLayout>
+    ) -> String? {
+        var deadKeyState: UInt32 = 0
+        var actualLength = 0
+        var chars = [UniChar](repeating: 0, count: 8)
+        let status = chars.withUnsafeMutableBufferPointer { buffer in
+            UCKeyTranslate(
+                layout,
+                UInt16(keyCode),
+                UInt16(kUCKeyActionDisplay),
+                modifier,
+                UInt32(LMGetKbdType()),
+                OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                &deadKeyState,
+                buffer.count,
+                &actualLength,
+                buffer.baseAddress
+            )
+        }
+        guard status == noErr, actualLength > 0 else { return nil }
+        return String(utf16CodeUnits: chars, count: Int(actualLength))
     }
 }
 

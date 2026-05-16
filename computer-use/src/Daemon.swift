@@ -652,8 +652,8 @@ final class Daemon {
             // (caller is responsible for focusing first via click or AX).
             let text = try requireStr(req, "text")
             let inputMethod = (req.args.str("input_method") ?? "auto").lowercased()
-            guard ["auto", "unicode", "keyboard", "cg_event", "clipboard", "paste", "foreground_paste", "ax"].contains(inputMethod) else {
-                throw CUError.invalidArg("input_method must be auto|unicode|clipboard|ax")
+            guard ["auto", "physical", "keyboard", "unicode", "cg_event", "ax"].contains(inputMethod) else {
+                throw CUError.invalidArg("input_method must be auto|physical|unicode|ax")
             }
             let settleMs = req.args.int("settle_ms") ?? 600
             let show = req.args.bool("show_cursor") ?? true
@@ -668,23 +668,25 @@ final class Daemon {
             guard let pid = resolveActionPid(req) else {
                 throw CUError.invalidArg("type_text requires `pid`, `bundle`, or `ref`.")
             }
-            let bundle = req.args.str("bundle") ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
-            let useClipboard = ["clipboard", "paste", "foreground_paste"].contains(inputMethod) ||
-                (inputMethod == "auto" && bundle == "com.apple.ScreenContinuity")
 
             let settleTok = settlePrelude(pid: pid)
-            if useClipboard {
-                try EventDispatch.pasteTextViaClipboard(text, pid: pid)
-                settlePostlude(settleTok, budgetMs: max(settleMs, 900))
-                return ["typed": true, "length": text.count, "method": "clipboard_paste"]
-            }
-
             if inputMethod == "ax" {
                 throw CUError.invalidArg("input_method=ax requires `ref`.")
             }
+            if ["unicode", "cg_event"].contains(inputMethod) {
+                try EventDispatch.typeUnicodeText(text, pid: pid)
+                settlePostlude(settleTok, budgetMs: settleMs)
+                return ["typed": true, "length": text.count, "method": "unicode_events"]
+            }
+            if ["physical", "keyboard"].contains(inputMethod) {
+                try EventDispatch.typePhysicalText(text, pid: pid)
+                settlePostlude(settleTok, budgetMs: settleMs)
+                return ["typed": true, "length": text.count, "method": "physical_key_events"]
+            }
+
             try EventDispatch.typeText(text, pid: pid)
             settlePostlude(settleTok, budgetMs: settleMs)
-            return ["typed": true, "length": text.count, "method": "unicode_events"]
+            return ["typed": true, "length": text.count, "method": "auto_key_events"]
 
         case "press":
             // Legacy ref-scoped AX "press Enter/Escape/Increment" — unchanged.

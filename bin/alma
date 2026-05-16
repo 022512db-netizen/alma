@@ -5019,7 +5019,7 @@ stale across turns, so the screenshot is your visual anchor.
 
         if (subcmd === 'type_text') {
             const text = args[2];
-            if (text === undefined) { console.error('Usage: alma cu type_text <text> [--pid=N] [--bundle=ID] [--ref=eN] [--input-method=auto|unicode|clipboard|ax]'); process.exit(1); }
+            if (text === undefined) { console.error('Usage: alma cu type_text <text> [--pid=N] [--bundle=ID] [--ref=eN] [--input-method=auto|physical|unicode|ax]'); process.exit(1); }
             const body = { text };
             const p = flag('pid'); if (p) body.pid = parseInt(p, 10);
             const b = flag('bundle'); if (b) body.bundle = b;
