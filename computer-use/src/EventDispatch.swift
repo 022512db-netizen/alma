@@ -365,6 +365,74 @@ enum EventDispatch {
         }
     }
 
+    /// Paste literal text through the system clipboard while the target app is
+    /// briefly frontmost. Some apps are remote-input bridges (notably iPhone
+    /// Mirroring) and ignore per-pid Unicode CGEvents, but they do consume a
+    /// normal Cmd-V from the active session.
+    static func pasteTextViaClipboard(_ text: String, pid: pid_t) throws {
+        guard let target = NSRunningApplication(processIdentifier: pid) else {
+            throw CUError.appNotFound("pid=\(pid)")
+        }
+
+        // A previous background click may have installed a short-lived focus
+        // guard. This path is explicitly foreground input, so clear those guards
+        // and let their still-live watchers see this pid as intentionally allowed.
+        _ = FocusStealPreventer.releaseAll()
+        FocusStealPreventer.allowActivation(pid: pid, for: 2.0)
+
+        let originalFrontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+        let pasteboard = NSPasteboard.general
+        let snapshot = PasteboardSnapshot.capture(from: pasteboard)
+        var restoreIfUnchanged: Int?
+
+        defer {
+            if let expected = restoreIfUnchanged, pasteboard.changeCount == expected {
+                snapshot.restore(to: pasteboard)
+            }
+            if originalFrontPid > 0 && originalFrontPid != pid {
+                _ = restoreFrontProcess(pid: originalFrontPid)
+            }
+        }
+
+        if originalFrontPid != pid {
+            if !target.activate(options: [.activateIgnoringOtherApps]) {
+                _ = restoreFrontProcess(pid: pid)
+            }
+            Thread.sleep(forTimeInterval: 0.18)
+        }
+
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+            throw CUError.actionUnsupported("clipboard paste (target app could not become frontmost)")
+        }
+
+        pasteboard.clearContents()
+        guard pasteboard.setString(text, forType: .string) else {
+            throw CUError.internalError("failed to write text to pasteboard")
+        }
+        restoreIfUnchanged = pasteboard.changeCount
+
+        try postKeyCodeGlobally(0x09, flags: [.maskCommand]) // Cmd-V
+        Thread.sleep(forTimeInterval: 0.35)
+    }
+
+    private static func postKeyCodeGlobally(_ keyCode: CGKeyCode, flags: CGEventFlags = []) throws {
+        guard let src = CGEventSource(stateID: .combinedSessionState) else {
+            throw CUError.internalError("CGEventSource creation failed")
+        }
+        guard
+            let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true),
+            let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)
+        else {
+            throw CUError.internalError("CGEvent creation failed (global key)")
+        }
+        down.flags = flags
+        up.flags = flags
+        down.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
+        up.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+    }
+
     // MARK: - Focus-steal suppression (no-flicker background events)
     //
     // CEF / Electron apps (网易云音乐, Slack, Discord, VS Code, ...) route
@@ -683,6 +751,36 @@ enum SetWindowLocation {
         }
         return unsafeBitCast(sym, to: CGEventSetWindowLocationFn.self)
     }()
+}
+
+private struct PasteboardSnapshot {
+    private let items: [[NSPasteboard.PasteboardType: Data]]
+
+    static func capture(from pasteboard: NSPasteboard) -> PasteboardSnapshot {
+        let captured = (pasteboard.pasteboardItems ?? []).map { item in
+            var values: [NSPasteboard.PasteboardType: Data] = [:]
+            for type in item.types {
+                if let data = item.data(forType: type) {
+                    values[type] = data
+                }
+            }
+            return values
+        }
+        return PasteboardSnapshot(items: captured)
+    }
+
+    func restore(to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        guard !items.isEmpty else { return }
+        let restored = items.map { values in
+            let item = NSPasteboardItem()
+            for (type, data) in values {
+                item.setData(data, forType: type)
+            }
+            return item
+        }
+        pasteboard.writeObjects(restored)
+    }
 }
 
 // MARK: - xdotool-style key parser

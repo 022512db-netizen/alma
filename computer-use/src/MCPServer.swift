@@ -651,12 +651,13 @@ final class MCPServer {
         Tool(
             name: "type_text",
             daemonCmd: "type_text",
-            description: "Type a string into the currently-focused element of an app. Uses AX setValue where possible; synthesises keystrokes otherwise.",
+            description: "Type a string into the currently-focused element of an app. Auto mode uses AX insertion for refs, clipboard paste for iPhone Mirroring, and Unicode keystrokes otherwise.",
             inputSchema: jsonObject(properties: [
                 "text": ["type": "string"],
                 "pid": ["type": "integer"],
                 "bundle": ["type": "string"],
                 "ref": ["type": "string", "description": "Optional AX ref of the target text field"],
+                "input_method": ["type": "string", "enum": ["auto", "unicode", "clipboard", "ax"], "description": "auto, unicode, clipboard, or ax"],
             ], required: ["text"])
         ),
         Tool(

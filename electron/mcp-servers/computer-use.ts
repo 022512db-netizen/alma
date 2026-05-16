@@ -43,6 +43,7 @@ import notionPlaybook from '../skills/bundled/computer-use/playbooks/Notion.md';
 import clockPlaybook from '../skills/bundled/computer-use/playbooks/Clock.md';
 import numbersPlaybook from '../skills/bundled/computer-use/playbooks/Numbers.md';
 import neteasePlaybook from '../skills/bundled/computer-use/playbooks/NetEaseMusic.md';
+import iphoneMirroringPlaybook from '../skills/bundled/computer-use/playbooks/IPhoneMirroring.md';
 
 const PLAYBOOKS: Record<string, string> = {
     'com.apple.Music': appleMusicPlaybook,
@@ -51,6 +52,7 @@ const PLAYBOOKS: Record<string, string> = {
     'com.apple.clock': clockPlaybook,
     'com.apple.iWork.Numbers': numbersPlaybook,
     'com.netease.163music': neteasePlaybook,
+    'com.apple.ScreenContinuity': iphoneMirroringPlaybook,
 };
 
 function playbookFor(bundle: string | undefined): string | null {
@@ -672,17 +674,29 @@ server.registerTool(
     'type_text',
     {
         description:
-            'Keystroke text entry via CGEvent. Target must already have keyboard focus — click it first. ' +
-            'Supports non-US layouts and emoji. Returns a post-action screenshot.',
+            'Text entry into the target app. By default this uses AX insertion when ref is provided, ' +
+            'a foreground clipboard paste for iPhone Mirroring, and Unicode CGEvents otherwise. ' +
+            'Target must already have keyboard focus — click it first. Returns a post-action screenshot.',
         inputSchema: {
             text: z.string(),
+            ref: z.string().optional().describe('Optional text-field ref from get_app_state. When present, auto mode inserts via AX instead of keystrokes.'),
+            input_method: z
+                .enum(['auto', 'unicode', 'clipboard', 'ax'])
+                .optional()
+                .describe('auto (default), unicode CGEvents, foreground clipboard paste, or AX insertion when ref is provided.'),
             ...targetShape,
         },
     },
     async (args, _extra) =>
         gated('type_text', args, async () => {
             const target = normalizeTarget(args);
-            await daemon.call('type_text', { text: args.text, pid: target.pid, bundle: target.bundle });
+            await daemon.call('type_text', {
+                text: args.text,
+                ref: args.ref,
+                input_method: args.input_method ?? 'auto',
+                pid: target.pid,
+                bundle: target.bundle,
+            });
             return respond(`typed ${args.text.length} chars`, target);
         })
 );

@@ -2755,7 +2755,18 @@ export class APIServer {
         this.app.post('/api/computer-use/type', (req, res) =>
             cuSend(res, () => computerUseManager.type(req.body?.ref, req.body?.text ?? '', req.body?.replace !== false, req.body?.show_cursor !== false))
         );
-        this.app.post('/api/computer-use/type_text', (req, res) => cuSend(res, () => computerUseManager.typeText(req.body?.text ?? '', req.body?.pid)));
+        this.app.post('/api/computer-use/type_text', (req, res) =>
+            cuSend(res, () =>
+                computerUseManager.typeText({
+                    text: req.body?.text ?? '',
+                    pid: req.body?.pid,
+                    bundle: req.body?.bundle,
+                    ref: req.body?.ref,
+                    input_method: req.body?.input_method,
+                    show_cursor: req.body?.show_cursor !== false,
+                })
+            )
+        );
         this.app.post('/api/computer-use/press', (req, res) =>
             cuSend(res, () => computerUseManager.press(req.body?.ref, req.body?.key, req.body?.show_cursor !== false))
         );

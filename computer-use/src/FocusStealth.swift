@@ -109,6 +109,7 @@ final class PreserveFrontmostWatcher {
         ) { [weak self] notif in
             guard let self = self else { return }
             guard let app = notif.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            if FocusStealPreventer.isActivationTemporarilyAllowed(app.processIdentifier) { return }
             if app.processIdentifier != self.preservePid {
                 // Someone else (likely the click target self-activating)
                 // just became frontmost. Force the original back right now.
@@ -193,6 +194,7 @@ final class FocusStealPreventer {
     /// don't yet know the target's pid — we lock frontmost to the
     /// user's original for the launch window.
     private static var onlyAllowPid: pid_t?
+    private static var temporarilyAllowedActivations: [pid_t: Date] = [:]
     private static let lock = NSLock()
 
     static func addDisallowed(_ pid: pid_t) {
@@ -212,8 +214,26 @@ final class FocusStealPreventer {
         onlyAllowPid = pid
     }
 
+    static func allowActivation(pid: pid_t, for seconds: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        temporarilyAllowedActivations[pid] = Date().addingTimeInterval(seconds)
+    }
+
+    static func isActivationTemporarilyAllowed(_ pid: pid_t) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return hasTemporaryAllowanceLocked(pid, now: Date())
+    }
+
+    private static func hasTemporaryAllowanceLocked(_ pid: pid_t, now: Date) -> Bool {
+        guard let expiry = temporarilyAllowedActivations[pid] else { return false }
+        if expiry > now { return true }
+        temporarilyAllowedActivations.removeValue(forKey: pid)
+        return false
+    }
+
     static func shouldDrop(targetPid pid: pid_t) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        if hasTemporaryAllowanceLocked(pid, now: Date()) { return false }
         if disallowedThiefPids.contains(pid) { return true }
         if let only = onlyAllowPid, pid != only { return true }
         return false
@@ -234,6 +254,7 @@ final class FocusStealPreventer {
         let hadOnly = onlyAllowPid != nil
         disallowedThiefPids.removeAll()
         onlyAllowPid = nil
+        temporarilyAllowedActivations.removeAll()
         return (count, hadOnly)
     }
 

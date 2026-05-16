@@ -165,6 +165,15 @@ export interface DragArgs {
     show_cursor?: boolean;
 }
 
+export interface TypeTextArgs {
+    text: string;
+    pid?: number;
+    bundle?: string;
+    ref?: string;
+    input_method?: 'auto' | 'unicode' | 'clipboard' | 'ax';
+    show_cursor?: boolean;
+}
+
 class ComputerUseManager {
     private child: ChildProcess | null = null;
     private sock: Socket | null = null;
@@ -258,8 +267,8 @@ class ComputerUseManager {
         return this.call('type', { ref, text, replace, show_cursor: showCursor });
     }
 
-    async typeText(text: string, pid?: number) {
-        return this.call('type_text', { text, pid });
+    async typeText(args: TypeTextArgs) {
+        return this.call('type_text', args);
     }
 
     async press(ref: string, key: string, showCursor = true) {

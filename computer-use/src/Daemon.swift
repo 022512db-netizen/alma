@@ -651,14 +651,40 @@ final class Daemon {
             // The text goes to whatever has keyboard focus in the target app
             // (caller is responsible for focusing first via click or AX).
             let text = try requireStr(req, "text")
-            guard let pid = resolveActionPid(req) else {
-                throw CUError.invalidArg("type_text requires `pid` or `bundle` of a running app.")
+            let inputMethod = (req.args.str("input_method") ?? "auto").lowercased()
+            guard ["auto", "unicode", "keyboard", "cg_event", "clipboard", "paste", "foreground_paste", "ax"].contains(inputMethod) else {
+                throw CUError.invalidArg("input_method must be auto|unicode|clipboard|ax")
             }
             let settleMs = req.args.int("settle_ms") ?? 600
+            let show = req.args.bool("show_cursor") ?? true
+
+            if let ref = req.args.str("ref"), inputMethod == "auto" || inputMethod == "ax" {
+                let settleTok = settlePrelude(pid: resolveSettlePid(req, ref: ref))
+                try AXBridge.type(ref: ref, text: text, replace: false, store: store, showCursor: show)
+                settlePostlude(settleTok, budgetMs: settleMs)
+                return ["typed": true, "length": text.count, "method": "ax_ref"]
+            }
+
+            guard let pid = resolveActionPid(req) else {
+                throw CUError.invalidArg("type_text requires `pid`, `bundle`, or `ref`.")
+            }
+            let bundle = req.args.str("bundle") ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+            let useClipboard = ["clipboard", "paste", "foreground_paste"].contains(inputMethod) ||
+                (inputMethod == "auto" && bundle == "com.apple.ScreenContinuity")
+
             let settleTok = settlePrelude(pid: pid)
+            if useClipboard {
+                try EventDispatch.pasteTextViaClipboard(text, pid: pid)
+                settlePostlude(settleTok, budgetMs: max(settleMs, 900))
+                return ["typed": true, "length": text.count, "method": "clipboard_paste"]
+            }
+
+            if inputMethod == "ax" {
+                throw CUError.invalidArg("input_method=ax requires `ref`.")
+            }
             try EventDispatch.typeText(text, pid: pid)
             settlePostlude(settleTok, budgetMs: settleMs)
-            return ["typed": true, "length": text.count]
+            return ["typed": true, "length": text.count, "method": "unicode_events"]
 
         case "press":
             // Legacy ref-scoped AX "press Enter/Escape/Increment" — unchanged.
