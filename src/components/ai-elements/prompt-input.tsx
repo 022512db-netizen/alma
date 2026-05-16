@@ -252,9 +252,11 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const internalRef = useRef<HTMLTextAreaElement | null>(null);
         const caretRef = useRef<HTMLDivElement>(null);
         const wrapperRef = useRef<HTMLDivElement>(null);
+        const caretMirrorRef = useRef<HTMLDivElement | null>(null);
         const [isFocused, setIsFocused] = useState(false);
         const lastCaretPositionRef = useRef<{ left: number; top: number } | null>(null);
         const caretUpdateRafRef = useRef<number | null>(null);
+        const lastTrailAtRef = useRef<number>(0);
 
         // For input prediction to reduce perceived lag
         const lastInputTimeRef = useRef<number>(0);
@@ -423,7 +425,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 isPredictingRef.current = true;
                 // Temporarily disable transition for instant movement
                 caret.style.transition = 'none';
-                caret.style.left = `${predictedLeft}px`;
+                caret.style.transform = `translate3d(${predictedLeft}px, ${lastPos.top}px, 0)`;
                 // Re-enable transition after a brief moment (for correction animation)
                 requestAnimationFrame(() => {
                     requestAnimationFrame(() => {
@@ -441,14 +443,18 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const createTrailElement = useCallback((fromLeft: number, toLeft: number, top: number) => {
             const wrapper = wrapperRef.current;
             if (!wrapper) return;
+            const now = performance.now();
+            if (now - lastTrailAtRef.current < 32) return;
 
             const trail = document.createElement('div');
             const movingRight = toLeft > fromLeft;
-            const width = Math.abs(toLeft - fromLeft);
+            const width = Math.min(Math.abs(toLeft - fromLeft), 96);
+            if (width < 2) return;
+            lastTrailAtRef.current = now;
 
             trail.className = `prompt-caret-trail ${movingRight ? 'moving-right' : 'moving-left'}`;
-            trail.style.left = `${Math.min(fromLeft, toLeft)}px`;
-            trail.style.top = `${top}px`;
+            trail.style.setProperty('--trail-x', `${movingRight ? toLeft - width : toLeft}px`);
+            trail.style.setProperty('--trail-y', `${top}px`);
             trail.style.width = `${width}px`;
             wrapper.appendChild(trail);
 
@@ -458,11 +464,61 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             });
         }, []);
 
+        const getCaretMirror = useCallback((textarea: HTMLTextAreaElement) => {
+            let mirror = caretMirrorRef.current;
+            if (!mirror) {
+                mirror = document.createElement('div');
+                mirror.contentEditable = 'true';
+                mirror.setAttribute('aria-hidden', 'true');
+                document.body.appendChild(mirror);
+                caretMirrorRef.current = mirror;
+            }
+
+            const style = window.getComputedStyle(textarea);
+            const lineHeight = style.lineHeight === 'normal' ? `${parseFloat(style.fontSize) * 1.2}px` : style.lineHeight;
+            const signature = [
+                textarea.clientWidth,
+                style.fontFamily,
+                style.fontSize,
+                style.fontWeight,
+                lineHeight,
+                style.letterSpacing,
+                style.padding,
+                style.border,
+                style.boxSizing,
+            ].join('|');
+
+            if (mirror.dataset.signature !== signature) {
+                mirror.style.cssText = `
+                    position: fixed;
+                    left: -10000px;
+                    top: 0;
+                    visibility: hidden;
+                    contain: layout style paint;
+                    white-space: pre-wrap;
+                    word-wrap: break-word;
+                    overflow-wrap: break-word;
+                    width: ${textarea.clientWidth}px;
+                    font-family: ${style.fontFamily};
+                    font-size: ${style.fontSize};
+                    font-weight: ${style.fontWeight};
+                    line-height: ${lineHeight};
+                    letter-spacing: ${style.letterSpacing};
+                    padding: ${style.padding};
+                    border: ${style.border};
+                    box-sizing: ${style.boxSizing};
+                `;
+                mirror.dataset.signature = signature;
+            }
+
+            return mirror;
+        }, []);
+
         const updateCaretPosition = useCallback(() => {
             const textarea = internalRef.current;
             const caret = caretRef.current;
             const wrapper = wrapperRef.current;
-            if (!textarea || !caret || !wrapper) return;
+            if (useSystemCaret || !textarea || !caret || !wrapper) return;
 
             const selectionStart = textarea.selectionStart;
             const selectionEnd = textarea.selectionEnd;
@@ -474,37 +530,12 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             }
             caret.classList.remove('hidden');
 
-            // Create a contenteditable mirror to leverage browser's native bidi handling
-            const mirror = document.createElement('div');
             const style = window.getComputedStyle(textarea);
-
-            // Use explicit line-height value to ensure consistency
-            const lineHeight = style.lineHeight === 'normal' ? `${parseFloat(style.fontSize) * 1.2}px` : style.lineHeight;
-
-            mirror.contentEditable = 'true';
-            mirror.style.cssText = `
-                position: absolute;
-                left: -9999px;
-                top: 0;
-                white-space: pre-wrap;
-                word-wrap: break-word;
-                overflow-wrap: break-word;
-                width: ${textarea.clientWidth}px;
-                font-family: ${style.fontFamily};
-                font-size: ${style.fontSize};
-                font-weight: ${style.fontWeight};
-                line-height: ${lineHeight};
-                letter-spacing: ${style.letterSpacing};
-                padding: ${style.padding};
-                border: ${style.border};
-                box-sizing: ${style.boxSizing};
-            `;
+            const mirror = getCaretMirror(textarea);
 
             // Set the full text content
             const textContent = textarea.value;
             mirror.textContent = textContent;
-
-            document.body.appendChild(mirror);
 
             // Create a range at the caret position and use Selection API
             // This correctly handles bidi text because browser applies the same layout
@@ -551,8 +582,6 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 top = textareaRect.top - wrapperRect.top + parseFloat(style.paddingTop) - textarea.scrollTop;
             }
 
-            document.body.removeChild(mirror);
-
             const lastPos = lastCaretPositionRef.current;
 
             // If we were predicting, check if line changed (prediction invalid)
@@ -562,7 +591,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 isPredictingRef.current = false;
             } else {
                 // Normal mode: create trail effect if caret moved horizontally on same line
-                if (lastPos && lastPos.top === top && lastPos.left !== left) {
+                if (lastPos && Math.abs(lastPos.top - top) < 0.5 && Math.abs(lastPos.left - left) >= 1) {
                     createTrailElement(lastPos.left, left, top);
                 }
             }
@@ -570,9 +599,8 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             // Update last position
             lastCaretPositionRef.current = { left, top };
 
-            caret.style.left = `${left}px`;
-            caret.style.top = `${top}px`;
-        }, [createTrailElement]);
+            caret.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+        }, [createTrailElement, getCaretMirror, useSystemCaret]);
 
         // Throttled caret update - cancels pending update to ensure we get latest position
         const scheduleCaretUpdate = useCallback(() => {
@@ -591,14 +619,16 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 if (caretUpdateRafRef.current !== null) {
                     cancelAnimationFrame(caretUpdateRafRef.current);
                 }
+                caretMirrorRef.current?.remove();
+                caretMirrorRef.current = null;
             };
         }, []);
 
         useEffect(() => {
-            if (isFocused) {
-                updateCaretPosition();
+            if (isFocused && !useSystemCaret) {
+                scheduleCaretUpdate();
             }
-        }, [isFocused, updateCaretPosition, props.value]);
+        }, [isFocused, scheduleCaretUpdate, props.value, useSystemCaret]);
 
         // Sync text refs when value changes externally (e.g., clearing input)
         useEffect(() => {
@@ -628,7 +658,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = e => {
             // Don't submit if IME composition is in progress
             if (e.nativeEvent.isComposing) {
-                scheduleCaretUpdate();
+                if (!useSystemCaret) scheduleCaretUpdate();
                 return;
             }
 
@@ -647,7 +677,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             // Allow Shift+Enter for newline when submitKey is 'Enter'
             if (submitKey === 'Enter' && e.key === 'Enter' && e.shiftKey) {
                 // Allow newline
-                scheduleCaretUpdate();
+                if (!useSystemCaret) scheduleCaretUpdate();
                 return;
             }
 
@@ -655,12 +685,12 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             // This is necessary because onKeyDown fires before the selection changes
             const isArrowKey = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key);
             if (isArrowKey) {
-                setTimeout(updateCaretPosition, 0);
+                if (!useSystemCaret) setTimeout(scheduleCaretUpdate, 0);
                 return;
             }
 
             // Update caret position after key press
-            scheduleCaretUpdate();
+            if (!useSystemCaret) scheduleCaretUpdate();
         };
 
         // Listen for app:sendMessage event (from keybinding manager for modifier-based shortcuts)
@@ -696,7 +726,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     break;
                 }
             }
-            requestAnimationFrame(updateCaretPosition);
+            if (!useSystemCaret) requestAnimationFrame(scheduleCaretUpdate);
         };
 
         // Keep custom height mode during animation to maintain smooth transition
@@ -813,6 +843,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     name="message"
                     onChange={e => {
                         onChange?.(e);
+                        if (useSystemCaret) return;
 
                         // Predictive caret movement for fast typing
                         const now = performance.now();
@@ -843,16 +874,16 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                         scheduleCaretUpdate();
                     }}
                     onKeyDown={handleKeyDown}
-                    onKeyUp={() => setTimeout(updateCaretPosition, 0)}
-                    onMouseUp={() => setTimeout(updateCaretPosition, 0)}
-                    onSelect={() => setTimeout(updateCaretPosition, 0)}
+                    onKeyUp={() => !useSystemCaret && setTimeout(scheduleCaretUpdate, 0)}
+                    onMouseUp={() => !useSystemCaret && setTimeout(scheduleCaretUpdate, 0)}
+                    onSelect={() => !useSystemCaret && setTimeout(scheduleCaretUpdate, 0)}
                     onScroll={() => {
-                        scheduleCaretUpdate();
+                        if (!useSystemCaret) scheduleCaretUpdate();
                         syncOverlayScroll();
                     }}
                     onFocus={() => {
                         setIsFocused(true);
-                        setTimeout(updateCaretPosition, 0);
+                        if (!useSystemCaret) setTimeout(scheduleCaretUpdate, 0);
                     }}
                     onBlur={() => setIsFocused(false)}
                     onPaste={handlePaste}

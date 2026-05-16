@@ -81,17 +81,17 @@ export interface ActivityRecorderConfig {
 const DEFAULT_CONFIG: ActivityRecorderConfig = {
     enabled: true,
     outputDir: path.join(os.homedir(), '.alma', 'activity-records'),
-    snapshotDebounceMs: 1500,
-    heartbeatIntervalMs: 30_000,
+    snapshotDebounceMs: 4_000,
+    heartbeatIntervalMs: 120_000,
     idleThresholdMs: 30_000,
-    typingPauseMs: 500,
-    visualCheckIntervalMs: 3_000,
+    typingPauseMs: 1_200,
+    visualCheckIntervalMs: 12_000,
     histogramChangeThreshold: 0.05,
     pixelDiffThreshold: 0.02,
     pixelTolerance: 30,
     enableOcr: true,
     ocrLanguages: ['en-US', 'zh-Hans', 'zh-Hant', 'ja'],
-    ocrEveryN: 1,
+    ocrEveryN: 3,
     enableInputMonitor: true,
     sensitiveApps: [
         'com.apple.keychainaccess',
@@ -104,12 +104,16 @@ const DEFAULT_CONFIG: ActivityRecorderConfig = {
     maxStorageBytes: DEFAULT_ROTATOR_CONFIG.maxTotalBytes,
     captureFormat: 'jpg',
     jpegQuality: 55,
-    browserPollIntervalMs: 4_000,
+    browserPollIntervalMs: 12_000,
 };
 
 /** Thumbnail size used for fast pixel / histogram comparison */
 const CMP_SIZE = { width: 160, height: 90 };
+const FULL_CAPTURE_MAX_LONG_EDGE = 2560;
 const HIST_BINS = 32;
+const KEY_EVENT_FLUSH_MS = 1_000;
+const MAX_KEY_BATCH_SIZE = 40;
+const SENSITIVE_EVENT_MIN_INTERVAL_MS = 5_000;
 
 // ── Swift helper sources ──────────────────────────────────────────────────
 
@@ -313,6 +317,15 @@ interface FrontmostState {
     appName: string | null;
 }
 
+interface PendingKeypress {
+    firstTimestamp: number;
+    lastTimestamp: number;
+    count: number;
+    lastKeyCode: number | null;
+    modifiers: number | null;
+    appName: string | null;
+}
+
 export class ActivityRecorderService {
     private config: ActivityRecorderConfig;
     private readonly store: ActivityStore;
@@ -335,12 +348,17 @@ export class ActivityRecorderService {
     private prevThumbnail: Buffer | null = null;
     private prevHistogram: number[] | null = null;
     private prevHashHex: string | null = null;
-    private lastCaptureAt = 0;
+    private lastCaptureAttemptAt = 0;
     private captureInFlight = false;
     private backoff = new BackoffCounter();
     private snapshotsSinceLastOcr = 0;
     private screenLocked = false;
     private frontmost: FrontmostState = { bundleId: null, appName: null };
+    private pendingCaptureTimer: NodeJS.Timeout | null = null;
+    private pendingCaptureTrigger: SnapshotTrigger | null = null;
+    private keypressFlushTimer: NodeJS.Timeout | null = null;
+    private pendingKeypress: PendingKeypress | null = null;
+    private lastSensitiveEventAt = 0;
 
     // Compile cache
     private ocrBinaryPath: string | null = null;
@@ -353,7 +371,7 @@ export class ActivityRecorderService {
 
     constructor(store: ActivityStore, config?: Partial<ActivityRecorderConfig>) {
         this.store = store;
-        this.config = { ...DEFAULT_CONFIG, ...config };
+        this.config = normalizeConfig({ ...DEFAULT_CONFIG, ...config });
         this.cacheDir = path.join(os.homedir(), '.alma', 'cache', 'activity-recorder');
         this.rotator = new ActivityRotator(this.store, {
             ...DEFAULT_ROTATOR_CONFIG,
@@ -370,7 +388,7 @@ export class ActivityRecorderService {
     updateConfig(partial: Partial<ActivityRecorderConfig>): void {
         const wasRunning = this.isRunning;
         if (wasRunning) this.stop();
-        this.config = { ...this.config, ...partial };
+        this.config = normalizeConfig({ ...this.config, ...partial });
         if (wasRunning && this.config.enabled) this.start();
     }
 
@@ -490,6 +508,7 @@ export class ActivityRecorderService {
         console.log('[ActivityRecorder] Stopping…');
         this.isRunning = false;
 
+        this.flushPendingKeypresses();
         this.clearAllTimers();
         this.stopInputMonitor();
         this.stopFocusPoller();
@@ -500,6 +519,7 @@ export class ActivityRecorderService {
         this.prevThumbnail = null;
         this.prevHistogram = null;
         this.prevHashHex = null;
+        this.lastCaptureAttemptAt = 0;
     }
 
     // ── Session lifecycle ─────────────────────────────────────────────
@@ -520,6 +540,7 @@ export class ActivityRecorderService {
 
     private closeCurrentSession(reason: 'idle' | 'shutdown'): void {
         if (!this.currentSession) return;
+        this.flushPendingKeypresses();
         const session = this.currentSession;
         this.currentSession = null;
         if (this.idleTimer) {
@@ -599,6 +620,7 @@ export class ActivityRecorderService {
         const ts = typeof payload.timestamp === 'number' ? payload.timestamp : Date.now();
 
         if (kind === 'lock') {
+            this.flushPendingKeypresses();
             this.screenLocked = true;
             this.ensureSession();
             this.store.insertEvent(this.currentSession!.id, {
@@ -635,14 +657,19 @@ export class ActivityRecorderService {
 
         if (this.screenLocked) return;
         if (this.isSensitiveAppFocused()) {
-            // still record event but never capture screen
-            this.ensureSession();
-            this.store.insertEvent(this.currentSession!.id, {
-                timestamp: ts,
-                kind: 'system',
-                appName: this.frontmost.appName,
-                data: { suppressed: true, reason: 'sensitive_app' },
-            });
+            // Still keep a sparse activity marker, but never capture screen or
+            // write one SQLite row per keypress while a sensitive app is focused.
+            if (ts - this.lastSensitiveEventAt >= SENSITIVE_EVENT_MIN_INTERVAL_MS) {
+                this.flushPendingKeypresses();
+                this.ensureSession();
+                this.store.insertEvent(this.currentSession!.id, {
+                    timestamp: ts,
+                    kind: 'system',
+                    appName: this.frontmost.appName,
+                    data: { suppressed: true, reason: 'sensitive_app' },
+                });
+                this.lastSensitiveEventAt = ts;
+            }
             return;
         }
 
@@ -650,6 +677,7 @@ export class ActivityRecorderService {
         this.resetIdleTimer();
 
         if (kind === 'click') {
+            this.flushPendingKeypresses();
             this.store.insertEvent(session.id, {
                 timestamp: ts,
                 kind: 'click',
@@ -660,16 +688,12 @@ export class ActivityRecorderService {
             return;
         }
         if (kind === 'keypress') {
-            this.store.insertEvent(session.id, {
-                timestamp: ts,
-                kind: 'keypress',
-                appName: this.frontmost.appName,
-                data: { keyCode: payload.keyCode, modifiers: payload.modifiers },
-            });
+            this.bufferKeypress(ts, payload);
             this.scheduleTypingPauseCapture();
             return;
         }
         if (kind === 'app_focus') {
+            this.flushPendingKeypresses();
             // Reset dedup baseline on focus change so the first frame of the
             // new app always gets captured.
             this.prevThumbnail = null;
@@ -687,14 +711,19 @@ export class ActivityRecorderService {
     }
 
     private scheduleCapture(trigger: SnapshotTrigger): void {
-        const sinceLast = Date.now() - this.lastCaptureAt;
+        const sinceLast = Date.now() - this.lastCaptureAttemptAt;
         if (sinceLast >= this.config.snapshotDebounceMs) {
             this.maybeCapture(trigger).catch(err => console.error('[ActivityRecorder] capture error:', err));
             return;
         }
         const wait = this.config.snapshotDebounceMs - sinceLast;
-        setTimeout(() => {
-            this.maybeCapture(trigger).catch(err => console.error('[ActivityRecorder] delayed capture error:', err));
+        this.pendingCaptureTrigger = coalesceCaptureTrigger(this.pendingCaptureTrigger, trigger);
+        if (this.pendingCaptureTimer) return;
+        this.pendingCaptureTimer = setTimeout(() => {
+            const pending = this.pendingCaptureTrigger ?? trigger;
+            this.pendingCaptureTimer = null;
+            this.pendingCaptureTrigger = null;
+            this.maybeCapture(pending).catch(err => console.error('[ActivityRecorder] delayed capture error:', err));
         }, wait);
     }
 
@@ -703,6 +732,62 @@ export class ActivityRecorderService {
         this.typingPauseTimer = setTimeout(() => {
             this.maybeCapture('typing_pause').catch(err => console.error('[ActivityRecorder] typing pause capture error:', err));
         }, this.config.typingPauseMs);
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private bufferKeypress(ts: number, payload: any): void {
+        const keyCode = typeof payload.keyCode === 'number' ? payload.keyCode : null;
+        const modifiers = typeof payload.modifiers === 'number' ? payload.modifiers : null;
+        if (!this.pendingKeypress) {
+            this.pendingKeypress = {
+                firstTimestamp: ts,
+                lastTimestamp: ts,
+                count: 1,
+                lastKeyCode: keyCode,
+                modifiers,
+                appName: this.frontmost.appName,
+            };
+        } else {
+            this.pendingKeypress.lastTimestamp = ts;
+            this.pendingKeypress.count += 1;
+            this.pendingKeypress.lastKeyCode = keyCode;
+            this.pendingKeypress.modifiers = modifiers;
+            this.pendingKeypress.appName = this.frontmost.appName;
+        }
+
+        if (this.pendingKeypress.count >= MAX_KEY_BATCH_SIZE) {
+            this.flushPendingKeypresses();
+            return;
+        }
+
+        if (!this.keypressFlushTimer) {
+            this.keypressFlushTimer = setTimeout(() => {
+                this.keypressFlushTimer = null;
+                this.flushPendingKeypresses();
+            }, KEY_EVENT_FLUSH_MS);
+        }
+    }
+
+    private flushPendingKeypresses(): void {
+        if (this.keypressFlushTimer) {
+            clearTimeout(this.keypressFlushTimer);
+            this.keypressFlushTimer = null;
+        }
+        const pending = this.pendingKeypress;
+        const session = this.currentSession;
+        this.pendingKeypress = null;
+        if (!pending || !session) return;
+        this.store.insertEvent(session.id, {
+            timestamp: pending.lastTimestamp,
+            kind: 'keypress',
+            appName: pending.appName,
+            data: {
+                count: pending.count,
+                firstTimestamp: pending.firstTimestamp,
+                lastKeyCode: pending.lastKeyCode,
+                modifiers: pending.modifiers,
+            },
+        });
     }
 
     private isSensitiveAppFocused(): boolean {
@@ -718,18 +803,18 @@ export class ActivityRecorderService {
         if (this.isSensitiveAppFocused()) return;
         if (this.captureInFlight) return;
         if (this.backoff.shouldSkip()) return;
-        if (Date.now() - this.lastCaptureAt < this.config.snapshotDebounceMs) return;
+        if (Date.now() - this.lastCaptureAttemptAt < this.config.snapshotDebounceMs) return;
 
         this.captureInFlight = true;
         const ts = Date.now();
-        const tmpFile = path.join(os.tmpdir(), `alma-activity-${ts}-${randomUUID().slice(0, 8)}.png`);
+        this.lastCaptureAttemptAt = ts;
 
         try {
             // Use Electron's cross-platform desktopCapturer. This avoids depending on
             // /usr/sbin/screencapture (macOS only) and gets us Windows + Linux for free.
             let img: Electron.NativeImage;
             try {
-                img = await this.captureScreenImage();
+                img = await this.captureScreenImage({ compareOnly: !!opts.dedupOnly });
             } catch (err) {
                 this.backoff.recordFailure();
                 throw err;
@@ -738,19 +823,9 @@ export class ActivityRecorderService {
                 this.backoff.recordFailure();
                 return;
             }
-            // The downstream OCR path still needs a file. Persist the raw capture to
-            // tmp so Vision (or any other OCR engine) can consume it, then clean up at
-            // the end of this invocation.
-            try {
-                fs.writeFileSync(tmpFile, img.toPNG());
-            } catch (err) {
-                this.backoff.recordFailure();
-                throw err;
-            }
             this.backoff.recordSuccess();
 
-            const { width, height } = img.getSize();
-            const thumbnail = img.resize(CMP_SIZE).toBitmap();
+            const thumbnail = opts.dedupOnly ? img.toBitmap() : img.resize(CMP_SIZE).toBitmap();
             const hashHex = fnv1aGrayscaleHash(thumbnail);
             const histogram = computeGrayHistogram(thumbnail);
 
@@ -770,12 +845,22 @@ export class ActivityRecorderService {
                 return;
             }
 
+            if (opts.dedupOnly) {
+                img = await this.captureScreenImage();
+                if (!img || img.isEmpty()) {
+                    this.backoff.recordFailure();
+                    return;
+                }
+                this.backoff.recordSuccess();
+            }
+
             // Ensure session exists (e.g., heartbeat can arrive before any
             // input — but we still want to record *something* if the screen
             // is clearly in use).
             const session = this.ensureSession();
 
-            const { filePath, sizeBytes, finalWidth, finalHeight } = await this.persistSnapshot(tmpFile, img);
+            const { width, height } = img.getSize();
+            const { filePath, sizeBytes, finalWidth, finalHeight } = await this.persistSnapshot(img);
 
             const snap = this.store.insertSnapshot({
                 sessionId: session.id,
@@ -795,8 +880,6 @@ export class ActivityRecorderService {
             this.prevThumbnail = thumbnail;
             this.prevHistogram = histogram;
             this.prevHashHex = hashHex;
-            this.lastCaptureAt = ts;
-
             // Run OCR synchronously (Swift helper is fast, 200-400ms typical).
             // Sampling: only OCR 1 in every N snapshots when ocrEveryN > 1.
             let ocrText: string | null = null;
@@ -826,11 +909,6 @@ export class ActivityRecorderService {
             if (this.onSnapshotStored) this.onSnapshotStored(snap, ocrText);
         } finally {
             this.captureInFlight = false;
-            try {
-                if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
-            } catch {
-                /* ignore */
-            }
         }
     }
 
@@ -852,10 +930,7 @@ export class ActivityRecorderService {
         return { isDup: false, diffPct: hDist };
     }
 
-    private async persistSnapshot(
-        pngTmpPath: string,
-        img: Electron.NativeImage
-    ): Promise<{ filePath: string; sizeBytes: number; finalWidth?: number; finalHeight?: number }> {
+    private async persistSnapshot(img: Electron.NativeImage): Promise<{ filePath: string; sizeBytes: number; finalWidth?: number; finalHeight?: number }> {
         const dayStr = yyyyMmDd(new Date());
         const dayDir = path.join(this.snapshotsDir(), dayStr);
         fs.mkdirSync(dayDir, { recursive: true });
@@ -864,14 +939,14 @@ export class ActivityRecorderService {
         if (this.config.captureFormat === 'jpg') {
             const filePath = path.join(dayDir, `${basename}.jpg`);
             const jpegBuf = img.toJPEG(this.config.jpegQuality);
-            fs.writeFileSync(filePath, jpegBuf);
+            await fs.promises.writeFile(filePath, jpegBuf);
             return { filePath, sizeBytes: jpegBuf.length };
         }
         // PNG path
         const filePath = path.join(dayDir, `${basename}.png`);
-        fs.copyFileSync(pngTmpPath, filePath);
-        const sizeBytes = fs.statSync(filePath).size;
-        return { filePath, sizeBytes };
+        const pngBuf = img.toPNG();
+        await fs.promises.writeFile(filePath, pngBuf);
+        return { filePath, sizeBytes: pngBuf.length };
     }
 
     // ── OCR via macOS Vision ─────────────────────────────────────────
@@ -930,17 +1005,23 @@ export class ActivityRecorderService {
 
     // ── Cross-platform screen capture ────────────────────────────────
 
-    private async captureScreenImage(): Promise<Electron.NativeImage> {
+    private async captureScreenImage(opts: { compareOnly?: boolean } = {}): Promise<Electron.NativeImage> {
         const primary = electronScreen.getPrimaryDisplay();
         const { width, height } = primary.size;
         const scale = primary.scaleFactor || 1;
-        // Ask for native pixel resolution so OCR + hash see the true content
+        const nativeWidth = Math.round(width * scale);
+        const nativeHeight = Math.round(height * scale);
+        const maxLongEdge = opts.compareOnly ? Math.max(CMP_SIZE.width, CMP_SIZE.height) : FULL_CAPTURE_MAX_LONG_EDGE;
+        const downscale = Math.min(1, maxLongEdge / Math.max(nativeWidth, nativeHeight));
+        const thumbnailSize = opts.compareOnly
+            ? CMP_SIZE
+            : {
+                  width: Math.max(1, Math.round(nativeWidth * downscale)),
+                  height: Math.max(1, Math.round(nativeHeight * downscale)),
+              };
         const sources = await desktopCapturer.getSources({
             types: ['screen'],
-            thumbnailSize: {
-                width: Math.round(width * scale),
-                height: Math.round(height * scale),
-            },
+            thumbnailSize,
         });
         if (sources.length === 0) throw new Error('no screen source available');
         // Primary display first — desktopCapturer orders roughly by display index on macOS.
@@ -1102,6 +1183,16 @@ export class ActivityRecorderService {
             clearTimeout(this.typingPauseTimer);
             this.typingPauseTimer = null;
         }
+        if (this.pendingCaptureTimer) {
+            clearTimeout(this.pendingCaptureTimer);
+            this.pendingCaptureTimer = null;
+            this.pendingCaptureTrigger = null;
+        }
+        if (this.keypressFlushTimer) {
+            clearTimeout(this.keypressFlushTimer);
+            this.keypressFlushTimer = null;
+        }
+        this.pendingKeypress = null;
         if (this.dailySummaryTimer) {
             clearInterval(this.dailySummaryTimer);
             this.dailySummaryTimer = null;
@@ -1190,6 +1281,32 @@ export class ActivityRecorderService {
 
 function yyyyMmDd(d: Date): string {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function normalizeConfig(config: ActivityRecorderConfig): ActivityRecorderConfig {
+    const minOrZero = (value: number, min: number): number => {
+        if (!Number.isFinite(value) || value <= 0) return 0;
+        return Math.max(min, value);
+    };
+
+    return {
+        ...config,
+        snapshotDebounceMs: Math.max(3_000, config.snapshotDebounceMs || DEFAULT_CONFIG.snapshotDebounceMs),
+        heartbeatIntervalMs: Math.max(60_000, config.heartbeatIntervalMs || DEFAULT_CONFIG.heartbeatIntervalMs),
+        typingPauseMs: Math.max(800, config.typingPauseMs || DEFAULT_CONFIG.typingPauseMs),
+        visualCheckIntervalMs: minOrZero(config.visualCheckIntervalMs, 10_000),
+        browserPollIntervalMs: minOrZero(config.browserPollIntervalMs, 10_000),
+        ocrEveryN: Math.max(1, Math.round(config.ocrEveryN || DEFAULT_CONFIG.ocrEveryN)),
+        jpegQuality: Math.max(30, Math.min(95, Math.round(config.jpegQuality || DEFAULT_CONFIG.jpegQuality))),
+    };
+}
+
+function coalesceCaptureTrigger(current: SnapshotTrigger | null, next: SnapshotTrigger): SnapshotTrigger {
+    if (!current) return next;
+    if (current === 'app_focus' || next === 'app_focus') return 'app_focus';
+    if (current === 'click' || next === 'click') return 'click';
+    if (current === 'typing_pause' || next === 'typing_pause') return 'typing_pause';
+    return next;
 }
 
 // ── Browser polling (macOS only) ──────────────────────────────────────────

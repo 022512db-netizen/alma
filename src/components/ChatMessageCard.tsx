@@ -2150,10 +2150,14 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         return 'full';
     });
 
-    const plainText = (message.message.parts || [])
-        .filter(isTextPart)
-        .map(p => p.text)
-        .join('\n\n');
+    const plainText = useMemo(
+        () =>
+            (message.message.parts || [])
+                .filter(isTextPart)
+                .map(p => p.text)
+                .join('\n\n'),
+        [message.message.parts]
+    );
 
     const canCopy = plainText.trim().length > 0;
     const canGenerate = Boolean(modelForGeneration);

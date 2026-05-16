@@ -57,6 +57,7 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
 
         let startTime: number | null = null;
         let currentPhase: 'deleting' | 'typing' = 'deleting';
+        let lastCharsToShow = fromText.length;
 
         setCaretVisible(true);
         setTrailDirection('shrink');
@@ -70,11 +71,15 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
                 const progress = Math.min(elapsed / totalDeleteTime, 1);
                 const easedProgress = easeInQuart(progress);
                 const charsToShow = Math.round(deleteLength * (1 - easedProgress));
-                setDisplayText(fromText.slice(0, charsToShow));
+                if (charsToShow !== lastCharsToShow) {
+                    lastCharsToShow = charsToShow;
+                    setDisplayText(fromText.slice(0, charsToShow));
+                }
 
                 if (progress >= 1) {
                     currentPhase = 'typing';
                     startTime = timestamp;
+                    lastCharsToShow = 0;
                     setPhase('typing');
                     setTrailDirection('grow');
                 }
@@ -83,7 +88,10 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
                 const progress = Math.min(elapsed / totalTypeTime, 1);
                 const easedProgress = easeOutQuart(progress);
                 const charsToShow = Math.round(typeLength * easedProgress);
-                setDisplayText(toText.slice(0, charsToShow));
+                if (charsToShow !== lastCharsToShow) {
+                    lastCharsToShow = charsToShow;
+                    setDisplayText(toText.slice(0, charsToShow));
+                }
 
                 if (progress >= 1) {
                     setCaretVisible(false);

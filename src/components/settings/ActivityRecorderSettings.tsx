@@ -243,9 +243,9 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <NumberField
                         label="Snapshot debounce (ms)"
                         hint="Minimum gap between captures"
-                        value={cfg?.snapshotDebounceMs ?? 1500}
+                        value={cfg?.snapshotDebounceMs ?? 4000}
                         onChange={n => updateActivity({ snapshotDebounceMs: n })}
-                        min={200}
+                        min={3000}
                         max={30_000}
                         step={100}
                         disabled={!enabled}
@@ -253,9 +253,9 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <NumberField
                         label="Heartbeat interval (ms)"
                         hint="Force capture this often even when idle"
-                        value={cfg?.heartbeatIntervalMs ?? 30_000}
+                        value={cfg?.heartbeatIntervalMs ?? 120_000}
                         onChange={n => updateActivity({ heartbeatIntervalMs: n })}
-                        min={5_000}
+                        min={60_000}
                         max={300_000}
                         step={1000}
                         disabled={!enabled}
@@ -273,9 +273,9 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <NumberField
                         label="Typing pause (ms)"
                         hint="Capture after N ms of no keypress"
-                        value={cfg?.typingPauseMs ?? 500}
+                        value={cfg?.typingPauseMs ?? 1200}
                         onChange={n => updateActivity({ typingPauseMs: n })}
-                        min={100}
+                        min={800}
                         max={5_000}
                         step={100}
                         disabled={!enabled}
@@ -283,7 +283,7 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <NumberField
                         label="Visual-change poll (ms)"
                         hint="Detect animations / video without input (0 = off)"
-                        value={cfg?.visualCheckIntervalMs ?? 3000}
+                        value={cfg?.visualCheckIntervalMs ?? 12000}
                         onChange={n => updateActivity({ visualCheckIntervalMs: n })}
                         min={0}
                         max={30_000}
@@ -344,7 +344,7 @@ export function ActivityRecorderSettings({ settings, onUpdate }: Props) {
                     <NumberField
                         label="OCR every Nth snapshot"
                         hint="1 = every snapshot, 5 = 1 in 5. Lower DB load for long sessions."
-                        value={cfg?.ocrEveryN ?? 1}
+                        value={cfg?.ocrEveryN ?? 3}
                         onChange={n => updateActivity({ ocrEveryN: Math.max(1, Math.round(n)) })}
                         min={1}
                         max={20}
@@ -561,11 +561,11 @@ function PermissionRow({ label, granted, detail, onOpen }: { label: string; gran
 function defaultActivitySettings(): NonNullable<AppSettings['activityRecorder']> {
     return {
         enabled: true,
-        snapshotDebounceMs: 1500,
-        heartbeatIntervalMs: 30_000,
+        snapshotDebounceMs: 4000,
+        heartbeatIntervalMs: 120_000,
         idleThresholdMs: 30_000,
-        typingPauseMs: 500,
-        visualCheckIntervalMs: 3_000,
+        typingPauseMs: 1200,
+        visualCheckIntervalMs: 12_000,
         histogramChangeThreshold: 0.05,
         pixelDiffThreshold: 0.02,
         pixelTolerance: 30,
@@ -576,6 +576,6 @@ function defaultActivitySettings(): NonNullable<AppSettings['activityRecorder']>
         maxStorageBytes: 10 * 1024 * 1024 * 1024,
         captureFormat: 'jpg',
         jpegQuality: 55,
-        ocrEveryN: 1,
+        ocrEveryN: 3,
     };
 }

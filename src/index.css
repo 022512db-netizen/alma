@@ -121,6 +121,8 @@
 
 .prompt-custom-caret {
     position: absolute;
+    left: 0;
+    top: 0;
     width: 2.5px;
     height: 1.2em;
     background-color: oklch(from var(--primary) calc(l + 0.02) calc(c + 0.02) calc(h - 20));
@@ -129,8 +131,9 @@
     z-index: 1;
     animation: prompt-caret-blink 1.2s ease-in-out infinite;
     box-shadow: 0 0 4px color-mix(in oklch, var(--primary) 40%, transparent);
-    transition: left 0.15s cubic-bezier(0.25, 0.1, 0.25, 1), top 0.05s ease-out;
-    will-change: left, top;
+    transform: translate3d(0, 0, 0);
+    transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform, opacity;
 }
 
 .dark .prompt-custom-caret {
@@ -144,16 +147,21 @@
 /* Caret trail effect - gradient tail that follows the caret */
 .prompt-caret-trail {
     position: absolute;
+    left: 0;
+    top: 0;
     height: 1.2em;
     border-radius: 1px;
     pointer-events: none;
     z-index: 0;
+    transform: translate3d(var(--trail-x, 0), var(--trail-y, 0), 0) scaleX(1);
+    will-change: transform, opacity;
+    contain: paint;
 }
 
 .prompt-caret-trail.moving-right {
     background: linear-gradient(to right, transparent 0%, oklch(from var(--primary) calc(l + 0.06) calc(c + 0.05) calc(h - 30)) 100%);
     transform-origin: right center;
-    animation: prompt-caret-trail-move-right 0.2s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+    animation: prompt-caret-trail-move-right 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .dark .prompt-caret-trail.moving-right {
@@ -163,7 +171,7 @@
 .prompt-caret-trail.moving-left {
     background: linear-gradient(to left, transparent 0%, oklch(from var(--primary) calc(l + 0.06) calc(c + 0.05) calc(h - 30)) 100%);
     transform-origin: left center;
-    animation: prompt-caret-trail-move-left 0.2s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+    animation: prompt-caret-trail-move-left 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .dark .prompt-caret-trail.moving-left {
@@ -173,22 +181,22 @@
 @keyframes prompt-caret-trail-move-right {
     0% {
         opacity: 0.6;
-        clip-path: inset(0 0 0 0);
+        transform: translate3d(var(--trail-x, 0), var(--trail-y, 0), 0) scaleX(1);
     }
     100% {
         opacity: 0;
-        clip-path: inset(0 0 0 100%);
+        transform: translate3d(var(--trail-x, 0), var(--trail-y, 0), 0) scaleX(0);
     }
 }
 
 @keyframes prompt-caret-trail-move-left {
     0% {
         opacity: 0.6;
-        clip-path: inset(0 0 0 0);
+        transform: translate3d(var(--trail-x, 0), var(--trail-y, 0), 0) scaleX(1);
     }
     100% {
         opacity: 0;
-        clip-path: inset(0 100% 0 0);
+        transform: translate3d(var(--trail-x, 0), var(--trail-y, 0), 0) scaleX(0);
     }
 }
 
@@ -209,8 +217,8 @@
     border-radius: 1px;
     animation: thread-caret-blink 1s ease-in-out infinite;
     box-shadow: 0 0 6px color-mix(in oklch, var(--primary) 50%, transparent);
-    transition: transform 0.08s cubic-bezier(0.25, 0.1, 0.25, 1);
-    will-change: transform;
+    transition: transform 0.1s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform, opacity;
 }
 
 .dark .thread-title-caret {
@@ -236,8 +244,10 @@
     height: 100%;
     border-radius: 1px;
     background: linear-gradient(to right, transparent 0%, oklch(from var(--primary) calc(l + 0.08) calc(c + 0.06) calc(h - 25) / 0.7) 100%);
-    animation: thread-trail-shrink 0.15s ease-out forwards;
+    transform-origin: right center;
+    animation: thread-trail-shrink 0.16s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     pointer-events: none;
+    will-change: transform, opacity;
 }
 
 .dark .thread-title-caret.trail-shrink::before {
@@ -247,11 +257,11 @@
 @keyframes thread-trail-shrink {
     0% {
         opacity: 0.8;
-        width: 24px;
+        transform: scaleX(1);
     }
     100% {
         opacity: 0;
-        width: 0px;
+        transform: scaleX(0);
     }
 }
 
@@ -265,8 +275,10 @@
     height: 100%;
     border-radius: 1px;
     background: linear-gradient(to right, transparent 0%, oklch(from var(--primary) calc(l + 0.08) calc(c + 0.06) calc(h - 25) / 0.6) 100%);
-    animation: thread-trail-grow 0.12s ease-out forwards;
+    transform-origin: right center;
+    animation: thread-trail-grow 0.14s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     pointer-events: none;
+    will-change: transform, opacity;
 }
 
 .dark .thread-title-caret.trail-grow::before {
@@ -276,11 +288,11 @@
 @keyframes thread-trail-grow {
     0% {
         opacity: 0.7;
-        width: 20px;
+        transform: scaleX(1);
     }
     100% {
         opacity: 0;
-        width: 0px;
+        transform: scaleX(0);
     }
 }
 

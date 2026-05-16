@@ -15223,9 +15223,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                                     dynamicContext += `\n\n${digest}\n\n${hint}`;
                                     console.log(`[ActivityContext] Greeting detected — injected recent digest (${digest.length} chars)`);
                                 }
-                            } else if (this.activityEmbedder && userInput.length >= 4) {
+                            } else if (this.activityEmbedder && this.activityEmbedder.isModelLoaded() && userInput.length >= 4) {
                                 // Substantive message path: semantic relevance retrieval.
-                                const relevant = await getRelevantActivityContext(this.activityStore, this.activityEmbedder, userInput);
+                                // Keep this off the critical path when the local model is
+                                // cold or search is slow; on-demand `alma activity …`
+                                // remains available for explicit activity questions.
+                                const relevant = await withTimeout(getRelevantActivityContext(this.activityStore, this.activityEmbedder, userInput), 350);
                                 if (relevant) {
                                     dynamicContext += `\n\n${relevant}`;
                                     console.log(`[ActivityContext] Injected relevant past activity (${relevant.length} chars)`);

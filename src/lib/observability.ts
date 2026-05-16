@@ -21,6 +21,7 @@ export async function initSentry() {
     }
 
     const version = await getAppVersion();
+    const enableSessionReplay = import.meta.env.VITE_ENABLE_SESSION_REPLAY === 'true';
 
     Sentry.init({
         dsn,
@@ -28,17 +29,22 @@ export async function initSentry() {
         environment: import.meta.env.PROD ? 'production' : 'development',
         // Performance monitoring
         tracesSampleRate: 0.1,
-        // Replay for session recording (optional, can be removed if not needed)
-        replaysSessionSampleRate: 0.1,
-        replaysOnErrorSampleRate: 1.0,
+        // Session replay observes high-frequency DOM updates. Keep it opt-in so
+        // chat streaming, custom carets, and long virtual lists stay responsive.
+        replaysSessionSampleRate: enableSessionReplay ? 0.02 : 0,
+        replaysOnErrorSampleRate: enableSessionReplay ? 0.2 : 0,
         // Only enabled in production by default
         enabled: import.meta.env.PROD || import.meta.env.VITE_SENTRY_DEBUG === 'true',
         integrations: [
             Sentry.browserTracingIntegration(),
-            Sentry.replayIntegration({
-                maskAllText: true,
-                blockAllMedia: true,
-            }),
+            ...(enableSessionReplay
+                ? [
+                      Sentry.replayIntegration({
+                          maskAllText: true,
+                          blockAllMedia: true,
+                      }),
+                  ]
+                : []),
         ],
         beforeSend(event) {
             // Scrub sensitive data
@@ -82,13 +88,14 @@ export function enableAnalytics() {
 
 // Get PostHog config for provider
 export function getPostHogConfig() {
+    const enableSessionRecording = import.meta.env.VITE_ENABLE_POSTHOG_SESSION_RECORDING === 'true';
     return {
         apiKey: import.meta.env.VITE_PUBLIC_POSTHOG_KEY || '',
         options: {
             api_host: import.meta.env.VITE_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
             capture_pageview: false,
             capture_pageleave: false,
-            disable_session_recording: false,
+            disable_session_recording: !enableSessionRecording,
             persistence: 'localStorage' as const,
             loaded: (posthogInstance: typeof posthog) => {
                 // Register app version as a super property so it's included in all events

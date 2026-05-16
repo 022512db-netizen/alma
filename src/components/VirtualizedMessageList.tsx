@@ -65,6 +65,11 @@ const INITIAL_BOTTOM_DISTANCE_TOLERANCE_PX = 4;
 const INITIAL_BOTTOM_STABLE_FRAMES = 5;
 const INITIAL_BOTTOM_MIN_MEASURE_MS = 500;
 const INITIAL_BOTTOM_QUIET_MS = 120;
+const INITIAL_KEEP_MOUNTED_TAIL_COUNT = 24;
+const LONG_THREAD_MESSAGE_COUNT = 120;
+const LONG_THREAD_BUFFER_SIZE_PX = 480;
+const DEFAULT_BUFFER_SIZE_PX = 720;
+const VISIBLE_MESSAGE_NOTIFY_INTERVAL_MS = 96;
 
 // Spring-damper physics for follow-bottom auto-scroll, copied from
 // `use-stick-to-bottom` (StackBlitz, MIT) — verified by reverse-engineering
@@ -186,11 +191,16 @@ export const VirtualizedMessageList = memo(
             const [isAtBottom, setIsAtBottom] = useState(true);
             const [initialKeepMounted, setInitialKeepMounted] = useState(false);
             const messageIndexMap = useRef<Map<string, number>>(new Map());
+            const messageIdsRef = useRef<string[]>([]);
             const isAtBottomRef = useRef(true);
             const lastScrollKeyRef = useRef<string | undefined>(undefined);
             const hasInitialScrolledRef = useRef(false);
             const [isScrolling, setIsScrolling] = useState(false);
             const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+            const visibleMessageNotifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+            const lastVisibleMessageIdRef = useRef<string | null>(null);
+            const pendingVisibleMessageIdRef = useRef<string | null>(null);
+            const lastVisibleMessageNotifyAtRef = useRef(0);
             const isPointerDownRef = useRef(false);
             const isWheelScrollingRef = useRef(false);
             const wheelScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -214,8 +224,20 @@ export const VirtualizedMessageList = memo(
             const getBottomTargetIndex = useCallback(() => Math.max(0, messages.length - 1), [messages.length]);
             const initialKeepMountedIndexes = useMemo(() => {
                 if (!initialKeepMounted || messages.length === 0) return undefined;
-                return Array.from({ length: getBottomTargetIndex() + 1 }, (_, index) => index);
+                const bottomIndex = getBottomTargetIndex();
+                const startIndex = Math.max(0, bottomIndex - INITIAL_KEEP_MOUNTED_TAIL_COUNT + 1);
+                // Keep only the bottom window mounted for initial bottom restore.
+                // Mounting the full history blocks long threads before first paint.
+                return Array.from({ length: bottomIndex - startIndex + 1 }, (_, offset) => startIndex + offset);
             }, [getBottomTargetIndex, initialKeepMounted, messages.length]);
+
+            const listBufferSize = useMemo(() => {
+                const viewportHeight = typeof window !== 'undefined' ? window.innerHeight || DEFAULT_BUFFER_SIZE_PX : DEFAULT_BUFFER_SIZE_PX;
+                if (messages.length >= LONG_THREAD_MESSAGE_COUNT) {
+                    return Math.min(LONG_THREAD_BUFFER_SIZE_PX, Math.max(360, Math.round(viewportHeight * 0.45)));
+                }
+                return Math.min(DEFAULT_BUFFER_SIZE_PX, Math.max(480, Math.round(viewportHeight * 0.65)));
+            }, [messages.length]);
 
             // Keep ref in sync with state
             useEffect(() => {
@@ -368,11 +390,68 @@ export const VirtualizedMessageList = memo(
             // Build message index map for quick lookup
             useEffect(() => {
                 const map = new Map<string, number>();
+                const ids: string[] = [];
                 messages.forEach((msg, index) => {
                     map.set(msg.id, index);
+                    ids.push(msg.id);
                 });
                 messageIndexMap.current = map;
+                messageIdsRef.current = ids;
             }, [messages]);
+
+            const nextAssistantByUserId = useMemo(() => {
+                const map = new Map<string, ChatMessage>();
+                let pendingUserId: string | null = null;
+                for (const message of messages) {
+                    if (message.message.role === 'user') {
+                        pendingUserId = message.id;
+                    } else if (message.message.role === 'assistant' && pendingUserId) {
+                        map.set(pendingUserId, message);
+                        pendingUserId = null;
+                    }
+                }
+                return map;
+            }, [messages]);
+
+            const flushVisibleMessageChange = useCallback(() => {
+                visibleMessageNotifyTimerRef.current = null;
+                const messageId = pendingVisibleMessageIdRef.current;
+                pendingVisibleMessageIdRef.current = null;
+                if (!messageId || messageId === lastVisibleMessageIdRef.current) return;
+                lastVisibleMessageIdRef.current = messageId;
+                lastVisibleMessageNotifyAtRef.current = performance.now();
+                onVisibleMessageChange?.(messageId);
+            }, [onVisibleMessageChange]);
+
+            const scheduleVisibleMessageChange = useCallback(
+                (messageId: string) => {
+                    if (!onVisibleMessageChange || messageId === lastVisibleMessageIdRef.current) return;
+                    pendingVisibleMessageIdRef.current = messageId;
+                    if (visibleMessageNotifyTimerRef.current) return;
+                    const elapsed = performance.now() - lastVisibleMessageNotifyAtRef.current;
+                    const delay = Math.max(0, VISIBLE_MESSAGE_NOTIFY_INTERVAL_MS - elapsed);
+                    visibleMessageNotifyTimerRef.current = setTimeout(flushVisibleMessageChange, delay);
+                },
+                [flushVisibleMessageChange, onVisibleMessageChange]
+            );
+
+            useEffect(() => {
+                lastVisibleMessageIdRef.current = null;
+                pendingVisibleMessageIdRef.current = null;
+                lastVisibleMessageNotifyAtRef.current = 0;
+                if (visibleMessageNotifyTimerRef.current) {
+                    clearTimeout(visibleMessageNotifyTimerRef.current);
+                    visibleMessageNotifyTimerRef.current = null;
+                }
+            }, [scrollKey]);
+
+            useEffect(() => {
+                return () => {
+                    if (visibleMessageNotifyTimerRef.current) {
+                        clearTimeout(visibleMessageNotifyTimerRef.current);
+                    }
+                };
+            }, []);
 
             // Content-length signal for the last message (matches LobeHub's lastMessageContentLength).
             // In LobeHub: typeof lastMessage?.content === 'string' ? lastMessage.content.length : 0
@@ -689,20 +768,19 @@ export const VirtualizedMessageList = memo(
                     }, 150);
 
                     // Track visible message for timeline (at ~25% of viewport)
-                    if (onVisibleMessageChange && messages.length > 0) {
+                    const messageIds = messageIdsRef.current;
+                    if (onVisibleMessageChange && messageIds.length > 0) {
                         // Use findItemIndex to find the item at 25% of viewport
                         const targetOffset = offset + viewportSize * 0.25;
                         const index = virtualList.findItemIndex(targetOffset);
 
-                        if (index >= 0 && index < messages.length) {
-                            const visibleMessage = messages[index];
-                            if (visibleMessage) {
-                                onVisibleMessageChange(visibleMessage.id);
-                            }
+                        if (index >= 0 && index < messageIds.length) {
+                            const visibleMessageId = messageIds[index];
+                            if (visibleMessageId) scheduleVisibleMessageChange(visibleMessageId);
                         }
                     }
                 },
-                [onScroll, onVisibleMessageChange, messages, isLoading, getBottomTargetIndex]
+                [onScroll, onVisibleMessageChange, isLoading, getBottomTargetIndex, scheduleVisibleMessageChange]
             );
 
             // Clear scrolling state when scroll animation/momentum ends (matches LobeHub's handleScrollEnd)
@@ -826,18 +904,7 @@ export const VirtualizedMessageList = memo(
                     const showAutoSkills = isLastAssistant && skillAnalysisSelectedSkills.length > 0;
                     const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
 
-                    // Pre-compute nextAssistantMessage for user messages
-                    let nextAssistantMessage: ChatMessage | undefined;
-                    if (message.message.role === 'user') {
-                        for (let i = index + 1; i < messages.length; i++) {
-                            const candidate = messages[i];
-                            if (candidate.message.role === 'user') break;
-                            if (candidate.message.role === 'assistant') {
-                                nextAssistantMessage = candidate;
-                                break;
-                            }
-                        }
-                    }
+                    const nextAssistantMessage = message.message.role === 'user' ? nextAssistantByUserId.get(message.id) : undefined;
 
                     // Use depth-based key for user messages so the optimistic
                     // message (key=optimistic-xxx) and real message (key=real-id)
@@ -902,7 +969,8 @@ export const VirtualizedMessageList = memo(
                     );
                 },
                 [
-                    messages,
+                    messages.length,
+                    nextAssistantByUserId,
                     threadId,
                     threadModel,
                     enableArtifacts,
@@ -959,8 +1027,8 @@ export const VirtualizedMessageList = memo(
                         onScroll={handleScroll}
                         onScrollEnd={handleScrollEnd}
                         keepMounted={initialKeepMountedIndexes}
-                        // Pre-render content for smooth scrolling (in pixels)
-                        bufferSize={typeof window !== 'undefined' ? window.innerHeight : 800}
+                        // Keep overscan bounded so long threads do not mount a tall stack of cards while scrolling.
+                        bufferSize={listBufferSize}
                     >
                         {renderMessage}
                     </VList>

@@ -21,6 +21,8 @@ export interface ActivityRecorderConfig {
     maxStorageBytes: number;
     captureFormat: 'jpg' | 'png';
     jpegQuality: number;
+    ocrEveryN?: number;
+    browserPollIntervalMs?: number;
 }
 
 export interface ActivityRecorderStatus {

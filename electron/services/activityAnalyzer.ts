@@ -29,7 +29,7 @@ export interface AnalyzerConfig {
 }
 
 export const DEFAULT_ANALYZER_CONFIG: AnalyzerConfig = {
-    checkIntervalMs: 5 * 60 * 1000,
+    checkIntervalMs: 10 * 60 * 1000,
     minDurationMs: 30_000,
     minEventCount: 20,
     minSnapshotCount: 3,
@@ -104,7 +104,7 @@ export class ActivityAnalyzer {
         let merged = 0;
         try {
             merged = this.mergePendingAdjacent();
-            const pending = this.store.listSessions({ analysisStatus: 'pending', limit: 50 });
+            const pending = this.store.listSessions({ analysisStatus: 'pending', limit: 10 });
             for (const session of pending) {
                 if (!session.endedAt) continue; // still open
                 processed++;
@@ -115,7 +115,7 @@ export class ActivityAnalyzer {
                 });
                 if (result === 'skipped') skipped++;
                 else if (result === 'analyzed') analyzed++;
-                await new Promise(r => setTimeout(r, 1500));
+                await new Promise(r => setTimeout(r, 3000));
             }
             if (processed || merged) {
                 console.log(`[ActivityAnalyzer] processed=${processed} analyzed=${analyzed} skipped=${skipped} failed=${failed} merged=${merged}`);

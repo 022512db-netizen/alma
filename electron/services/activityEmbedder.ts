@@ -17,15 +17,16 @@ export interface EmbedderConfig {
 }
 
 export const DEFAULT_EMBEDDER_CONFIG: EmbedderConfig = {
-    checkIntervalMs: 60_000,
-    batchSize: 16,
-    maxPerRun: 200,
+    checkIntervalMs: 5 * 60_000,
+    batchSize: 4,
+    maxPerRun: 32,
     // Default to multilingual model so Chinese / Japanese OCR is covered.
     modelId: 'multilingual-e5-small',
 };
 
 export class ActivityEmbedder {
     private timer: NodeJS.Timeout | null = null;
+    private stopped = true;
     private running = false;
     private loaded = false;
 
@@ -36,18 +37,22 @@ export class ActivityEmbedder {
 
     start(): void {
         if (this.timer) return;
-        // first pass after a longer warmup so we don't start downloading on boot
-        setTimeout(() => this.runOnce().catch(err => console.error('[ActivityEmbedder] first pass error:', err)), 90_000);
-        this.timer = setInterval(() => {
-            this.runOnce().catch(err => console.error('[ActivityEmbedder] periodic error:', err));
-        }, this.config.checkIntervalMs);
+        this.stopped = false;
+        // First pass after a longer warmup so we do not load a local model while
+        // the app is still opening or while the recorder is compiling helpers.
+        this.scheduleNext(Math.max(this.config.checkIntervalMs, 5 * 60_000));
     }
 
     stop(): void {
+        this.stopped = true;
         if (this.timer) {
-            clearInterval(this.timer);
+            clearTimeout(this.timer);
             this.timer = null;
         }
+    }
+
+    isModelLoaded(): boolean {
+        return this.loaded;
     }
 
     getModelInfo() {
@@ -76,14 +81,29 @@ export class ActivityEmbedder {
                         console.error('[ActivityEmbedder] frame embedding failed:', frame.id, err);
                     }
                 }
-                // Yield between batches
-                await new Promise(r => setTimeout(r, 50));
+                // Yield between batches so local embedding backfill never owns
+                // the main process for an extended stretch.
+                await new Promise(r => setTimeout(r, 250));
             }
             if (embedded) console.log(`[ActivityEmbedder] embedded=${embedded} frames (model=${this.config.modelId})`);
         } finally {
             this.running = false;
         }
         return { embedded };
+    }
+
+    private scheduleNext(delayMs: number): void {
+        this.timer = setTimeout(async () => {
+            this.timer = null;
+            if (this.stopped) return;
+            try {
+                await this.runOnce();
+            } catch (err) {
+                console.error('[ActivityEmbedder] periodic error:', err);
+            } finally {
+                if (!this.stopped) this.scheduleNext(this.config.checkIntervalMs);
+            }
+        }, delayMs);
     }
 
     private async ensureModel(): Promise<void> {
