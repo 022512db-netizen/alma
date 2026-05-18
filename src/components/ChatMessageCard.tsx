@@ -1298,7 +1298,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
 
     const { t } = useI18n();
     const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
-    const { openArtifact, addArtifacts, clearArtifacts, userDismissed } = useArtifactPanelContext();
+    const { addArtifacts } = useArtifactPanelContext();
     const pendingToolApprovalsByThread = usePendingToolApprovalsByThread();
     const resolvedToolApprovalsByThread = useResolvedToolApprovalsByThread();
 
@@ -1576,35 +1576,11 @@ const ChatMessageContent = memo(function ChatMessageContent({
         return { artifacts: parsed, cleanedTextParts: null };
     }, [enableArtifacts, message.message.parts, message.message.role, message.id, isStreaming]);
 
-    // Track if we've already opened artifacts panel for this message
-    const artifactsPanelOpenedRef = useRef<string | null>(null);
-
-    // Auto-open artifacts panel when artifacts are first detected.
-    // IMPORTANT: Do not auto-open while streaming; streaming updates will repeatedly steal focus
-    // and make it impossible to read the chat/workspace.
+    // Keep the artifact list in sync, but never auto-open the panel — opening is user-driven only.
     useEffect(() => {
         if (artifacts.length === 0) return;
-
-        // Always keep artifact list updated.
         addArtifacts(artifacts);
-
-        // Only auto-open once per message, and only after streaming completes.
-        if (isStreaming) return;
-        if (artifactsPanelOpenedRef.current === message.id) return;
-
-        artifactsPanelOpenedRef.current = message.id;
-
-        // If the user manually closed the panel in this thread, respect their choice
-        // and only update artifacts without auto-opening the panel.
-        if (userDismissed) {
-            addArtifacts(artifacts);
-            return;
-        }
-
-        clearArtifacts();
-        addArtifacts(artifacts);
-        openArtifact(artifacts[0]);
-    }, [artifacts, message.id, isStreaming, addArtifacts, clearArtifacts, openArtifact, userDismissed]);
+    }, [artifacts, addArtifacts]);
 
     // Collect all WebSearch results from tool parts
     const allSearchResults = useMemo(() => {

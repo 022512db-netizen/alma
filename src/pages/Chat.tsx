@@ -199,10 +199,7 @@ export function Chat({
         removeStreamingFile,
         clearStreamingFiles,
         selectFile,
-        setIsOpen,
-        setActiveTab,
         isOpen: isArtifactSidebarOpen,
-        userDismissedSidebar,
         workspaceId,
         fileTree,
         setSendMessage,
@@ -1668,16 +1665,11 @@ export function Chat({
             if (!content) continue;
 
             if (state === 'input-streaming' || state === 'input-available') {
-                // Auto-select this file and open sidebar during active generation
-                // Only triggers when localIsLoading is true to prevent opening on thread switch
+                // Auto-select the file being written during active generation, but never auto-open
+                // the sidebar — opening is user-driven only.
                 if (lastAutoSelectedFileRef.current !== filePath && localIsLoading) {
                     lastAutoSelectedFileRef.current = filePath;
                     selectFile(filePath);
-                    // Only auto-open if the user hasn't manually closed the sidebar
-                    if (!userDismissedSidebar) {
-                        setIsOpen(true);
-                        setActiveTab('files');
-                    }
                 }
 
                 // Throttle content updates during streaming to reduce re-renders
@@ -1710,18 +1702,7 @@ export function Chat({
             lastAutoSelectedFileRef.current = null;
             lastStreamingUpdateRef.current = {};
         }
-    }, [
-        currentThread?.messages,
-        workspaceId,
-        localIsLoading,
-        updateStreamingFile,
-        removeStreamingFile,
-        clearStreamingFiles,
-        selectFile,
-        setIsOpen,
-        setActiveTab,
-        userDismissedSidebar,
-    ]);
+    }, [currentThread?.messages, workspaceId, localIsLoading, updateStreamingFile, removeStreamingFile, clearStreamingFiles, selectFile]);
 
     const scrollToBottom = useCallback(() => {
         virtualizedListRef.current?.scrollToBottom();

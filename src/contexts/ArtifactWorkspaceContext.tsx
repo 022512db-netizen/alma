@@ -603,18 +603,13 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
                 wsRef.current = ws;
 
-                // Restore saved sidebar state for this workspace, or default based on artifact mode
+                // Restore saved sidebar state for this workspace if any. Never auto-open by default —
+                // opening the sidebar is always a user action.
                 const savedState = getSidebarState(newWorkspaceId);
                 if (savedState) {
                     setIsOpenState(savedState.isOpen);
                     setActiveTabState(savedState.activeTab);
-                } else if (enableArtifacts) {
-                    // Default: open sidebar in artifact mode for new workspaces
-                    setIsOpenState(true);
-                    setActiveTabState('files');
                 }
-                // For non-artifact workspaces without saved state, keep current sidebar state
-                // This prevents sidebar from closing when switching to auto-created worktrees
 
                 // Fetch initial file tree via HTTP as a backup
                 // (WebSocket should send file_tree_sync, but this ensures we have data)
