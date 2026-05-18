@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, startTransition } from 'react';
 import { useParams } from 'react-router-dom';
-import useSWR, { mutate, useSWRConfig } from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage, workspaceApiClient, chatApiClient } from '@/services';
@@ -30,6 +30,68 @@ const findLastMessageIndex = (messages: ChatMessage[], predicate: (message: Chat
     return -1;
 };
 
+const mergeMessageIntoThread = (thread: ChatThreadWithMessages, newMessage: ChatMessage): ChatThreadWithMessages => {
+    if (thread.id !== newMessage.threadId) return thread;
+
+    const existingIndex = thread.messages.findIndex(message => message.id === newMessage.id);
+    if (existingIndex !== -1) {
+        const existingSlotId = thread.messages[existingIndex].metadata?.slotId;
+        const messageWithSlotId =
+            existingSlotId && existingSlotId !== newMessage.metadata?.slotId
+                ? {
+                      ...newMessage,
+                      metadata: {
+                          ...newMessage.metadata,
+                          slotId: existingSlotId,
+                      },
+                  }
+                : newMessage;
+        const updatedMessages = [...thread.messages];
+        updatedMessages[existingIndex] = messageWithSlotId;
+        return { ...thread, messages: updatedMessages };
+    }
+
+    const newDepth = newMessage.metadata?.depth;
+    let optimisticIndex = thread.messages.findIndex(message => message.id.startsWith('optimistic-') && message.metadata?.depth === newDepth);
+
+    if (optimisticIndex === -1) {
+        optimisticIndex = findLastMessageIndex(
+            thread.messages,
+            message => message.id.startsWith('optimistic-') && message.message.role === newMessage.message.role
+        );
+    }
+
+    let messageWithSlotId = newMessage;
+    if (optimisticIndex !== -1) {
+        const optimisticSlotId = thread.messages[optimisticIndex].metadata?.slotId;
+        if (optimisticSlotId && optimisticSlotId !== newMessage.metadata?.slotId) {
+            messageWithSlotId = {
+                ...newMessage,
+                metadata: {
+                    ...newMessage.metadata,
+                    slotId: optimisticSlotId,
+                },
+            };
+        }
+
+        const updatedMessages = [...thread.messages];
+        updatedMessages[optimisticIndex] = messageWithSlotId;
+        return { ...thread, messages: updatedMessages };
+    }
+
+    const newSlotId = newMessage.metadata?.slotId;
+    if (newSlotId) {
+        const existingSlotIndex = thread.messages.findIndex(message => message.metadata?.slotId === newSlotId && message.id !== newMessage.id);
+        if (existingSlotIndex !== -1) {
+            const updatedMessages = thread.messages.slice(0, existingSlotIndex);
+            updatedMessages.push(messageWithSlotId);
+            return { ...thread, messages: updatedMessages };
+        }
+    }
+
+    return { ...thread, messages: [...thread.messages, messageWithSlotId] };
+};
+
 interface ChatLayoutProps {
     children: React.ReactNode;
 }
@@ -41,7 +103,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const { recordModelUsage } = useModelUsage();
     const { clearArtifacts } = useArtifactPanelContext();
     const { initWorkspace, cleanup: cleanupWorkspace } = useArtifactWorkspaceContext();
-    const { cache } = useSWRConfig();
+    const { cache, mutate: mutateThreadCache } = useSWRConfig();
     // Initialize currentThread from the SWR cache when available so the very
     // first render after navigation (e.g. from new-chat in src/pages/Main.tsx,
     // which pre-warms the cache before navigate) already has thread data and
@@ -53,6 +115,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         const cached = (entry as { data?: ChatThreadWithMessages } | undefined)?.data;
         return cached && cached.id === threadId ? cached : null;
     });
+    const currentThreadRef = useRef<ChatThreadWithMessages | null>(currentThread);
     const { models } = useModelsWithSync();
     const [selectedModel, setSelectedModel] = useState<string>();
     const [isLoading, setIsLoading] = useState(false);
@@ -209,11 +272,27 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     if (!prevThread) return prevThread;
                     const nextThread = mutator(prevThread);
                     if (!nextThread || nextThread === prevThread) return prevThread;
-                    return applyPendingDeletions(nextThread);
+                    const resolvedThread = applyPendingDeletions(nextThread);
+                    currentThreadRef.current = resolvedThread;
+                    return resolvedThread;
                 });
             });
         },
         [applyPendingDeletions]
+    );
+
+    const mergeMessageIntoThreadCache = useCallback(
+        (targetThreadId: string, newMessage: ChatMessage) => {
+            void mutateThreadCache(
+                `thread-${targetThreadId}`,
+                (cachedThread: ChatThreadWithMessages | undefined) => {
+                    if (!cachedThread || cachedThread.id !== targetThreadId) return cachedThread;
+                    return applyPendingDeletions(mergeMessageIntoThread(cachedThread, newMessage)) ?? cachedThread;
+                },
+                { revalidate: false }
+            );
+        },
+        [applyPendingDeletions, mutateThreadCache]
     );
 
     useEffect(() => {
@@ -244,6 +323,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
         // Only cleanup workspace when threadId actually changes, not on callback reference changes
         if (prevThreadIdRef.current !== threadId) {
+            const previousThread = currentThreadRef.current;
+            if (previousThread && previousThread.id === prevThreadIdRef.current) {
+                const previousSnapshot = applyPendingDeletions(previousThread) ?? previousThread;
+                void mutateThreadCache(`thread-${previousThread.id}`, previousSnapshot, { revalidate: false });
+            }
             cleanupWorkspace();
             setCurrentThread(prev => (prev?.id === threadId ? prev : null));
             setActivePath([]);
@@ -285,12 +369,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 }
 
                 // Force-refresh thread data on every thread switch.
-                // Why: WebSocket handlers (message_added, message_delta, thread_updated) update
-                // currentThread React state but NEVER mutate the SWR cache. Combined with
-                // revalidateIfStale: false, SWR returns whatever cached snapshot it has — which
-                // may be stale or even empty (e.g., from a prior session, or from a window
-                // when the listener was filtering events by threadId). Without this refresh,
-                // switching mid-generation from A to B can render B with missing messages.
+                // The cache is kept warm for optimistic/off-screen message events, but the DB
+                // remains the authoritative source after route changes. This catches gaps from
+                // missed websocket events without reintroducing focus-based revalidation.
                 //
                 // The new-chat handshake's reliance on revalidateIfStale: false is preserved:
                 // this whole block only runs when prevThreadIdRef.current !== threadId, which
@@ -301,7 +382,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         try {
                             const freshThread = await fetchThread(threadId);
                             if (freshThread && threadIdRef.current === threadId) {
-                                mutate(`thread-${threadId}`, freshThread, { revalidate: false });
+                                mutateThreadCache(`thread-${threadId}`, freshThread, { revalidate: false });
                             }
                         } catch (error) {
                             console.error('[ChatLayout] Failed to refresh thread on switch:', error);
@@ -337,7 +418,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         // Note: currentThread?.messages is intentionally not in the dependency array
         // We only want this effect to run when threadId changes, not when messages update
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [threadId, clearDeletionState, clearArtifacts, cleanupWorkspace]);
+    }, [threadId, clearDeletionState, clearArtifacts, cleanupWorkspace, applyPendingDeletions, mutateThreadCache]);
 
     // Fetch workspace info when thread changes
     // Prioritize artifact workspace when artifacts are enabled
@@ -452,6 +533,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     }, [swrThread, threadId, applyPendingDeletions, setActivePath, rebuildMessageIndex]);
 
     useEffect(() => {
+        currentThreadRef.current = currentThread ?? null;
+    }, [currentThread]);
+
+    useEffect(() => {
         rebuildMessageIndex(currentThread?.messages ?? []);
     }, [currentThread?.messages, rebuildMessageIndex]);
 
@@ -509,23 +594,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (!threadId) return;
 
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
-            // Keep the SWR cache's `isGenerating` flag in sync for OFF-SCREEN threads only.
-            // Why off-screen only: WebSocket message events (message_added, message_delta,
-            // message_updated) update React state's `currentThread` but never mutate the SWR
-            // cache, so the cache's `messages` for the currently-viewed thread is the stale
-            // fetch-time snapshot. If we mutated the cache here for the current thread, the
-            // `swrThread` → `setCurrentThread` sync above would overwrite React state's
-            // freshly-streamed messages with that stale snapshot — making the just-rendered
-            // assistant reply visibly disappear at the end of generation. (Chat.tsx already
-            // updates `localIsLoading` for the current thread via its own `thread_generating`
-            // handler, so we don't need the cache mutation for it.)
-            // For off-screen threads, this still prevents the b6781f90 bug: switching back
-            // to a thread that finished off-screen serves a cached snapshot with the correct
-            // `isGenerating=false`, so the typewriter animation doesn't replay from empty.
+            // Keep the SWR cache's `isGenerating` flag in sync for off-screen threads.
+            // Current-thread streaming still uses React state as the source of truth so a
+            // cached snapshot cannot overwrite freshly accumulated deltas.
             if (message.type === 'thread_generating') {
                 const threadData = message.data as { id: string; isGenerating: boolean; model?: string };
                 if (threadData?.id && threadData.id !== threadId) {
-                    mutate(
+                    mutateThreadCache(
                         `thread-${threadData.id}`,
                         (current: ChatThreadWithMessages | undefined) => {
                             if (!current) return current;
@@ -581,6 +656,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
                 // Only update React state for current thread
                 if (newMessage.threadId !== threadId) {
+                    mergeMessageIntoThreadCache(newMessage.threadId, newMessage);
                     return;
                 }
 
@@ -593,72 +669,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 startTransition(() => {
                     setCurrentThread(prevThread => {
                         if (!prevThread) return prevThread;
-
-                        // Check if message already exists (avoid duplicates)
-                        if (prevThread.messages.some(m => m.id === newMessage.id)) {
-                            return prevThread;
-                        }
-
-                        const newDepth = newMessage.metadata?.depth;
-
-                        // Find optimistic message at the same depth to replace
-                        // Optimistic messages have IDs starting with "optimistic-"
-                        let optimisticIndex = prevThread.messages.findIndex(m => m.id.startsWith('optimistic-') && m.metadata?.depth === newDepth);
-
-                        // Fallback: if depth doesn't match (can happen due to activePath vs messages.length mismatch),
-                        // find the last optimistic message with the same role
-                        if (optimisticIndex === -1) {
-                            optimisticIndex = findLastMessageIndex(
-                                prevThread.messages,
-                                message => message.id.startsWith('optimistic-') && message.message.role === newMessage.message.role
-                            );
-                        }
-
-                        let messageWithSlotId = newMessage;
-
-                        if (optimisticIndex !== -1) {
-                            // Preserve the slotId from the optimistic message for smooth UI transition
-                            const optimisticSlotId = prevThread.messages[optimisticIndex].metadata?.slotId;
-                            if (optimisticSlotId && optimisticSlotId !== newMessage.metadata?.slotId) {
-                                messageWithSlotId = {
-                                    ...newMessage,
-                                    metadata: {
-                                        ...newMessage.metadata,
-                                        slotId: optimisticSlotId,
-                                    },
-                                };
-                            }
-
-                            // Replace the optimistic message with the real message
-                            const updatedMessages = [...prevThread.messages];
-                            updatedMessages[optimisticIndex] = messageWithSlotId;
-                            return applyPendingDeletions({
-                                ...prevThread,
-                                messages: updatedMessages,
-                            });
-                        }
-
-                        // Check if there's an existing message with the same slotId to replace (retry scenario)
-                        const newSlotId = newMessage.metadata?.slotId;
-                        if (newSlotId) {
-                            const existingSlotIndex = prevThread.messages.findIndex(m => m.metadata?.slotId === newSlotId && m.id !== newMessage.id);
-                            if (existingSlotIndex !== -1) {
-                                // Replace the existing message with the new one (retry/regenerate)
-                                // Also truncate messages after the replaced message (they are no longer in the active path)
-                                const updatedMessages = prevThread.messages.slice(0, existingSlotIndex);
-                                updatedMessages.push(messageWithSlotId);
-                                return applyPendingDeletions({
-                                    ...prevThread,
-                                    messages: updatedMessages,
-                                });
-                            }
-                        }
-
-                        // No optimistic message or existing slot found, just append
-                        return applyPendingDeletions({
-                            ...prevThread,
-                            messages: [...prevThread.messages, messageWithSlotId],
-                        });
+                        const nextThread = applyPendingDeletions(mergeMessageIntoThread(prevThread, newMessage));
+                        currentThreadRef.current = nextThread;
+                        return nextThread;
                     });
                 });
                 return;
@@ -784,7 +797,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 deltaAccumulator.syncMessage(messageData);
 
                 // Only update React state for current thread
-                if (messageData.threadId !== threadId) return;
+                if (messageData.threadId !== threadId) {
+                    mergeMessageIntoThreadCache(messageData.threadId, messageData);
+                    return;
+                }
 
                 // Check if the message is in the current active path
                 if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(messageData.id)) {
@@ -831,8 +847,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     deltaAccumulator.syncMessage(messageData);
                 }
 
-                // Only update React state for current thread
-                if (messageData.threadId !== threadId) return;
+                // For message_updated during active streaming, use the accumulated message
+                // (which has preserved text + merged metadata) instead of the stale DB version.
+                // This is the key fix: React state must reflect the accumulated truth,
+                // not the throttled DB snapshot.
+                const messageForState = isAccumulating ? (deltaAccumulator.getSnapshot(messageData.id) ?? messageData) : messageData;
+
+                if (messageData.threadId !== threadId) {
+                    mergeMessageIntoThreadCache(messageData.threadId, messageForState);
+                    return;
+                }
 
                 // Check if the message is in the current active path
                 // This prevents streaming updates from affecting the UI after version switch
@@ -841,12 +865,6 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 if (activePathRef.current.set.size > 0 && !activePathRef.current.set.has(messageData.id)) {
                     return;
                 }
-
-                // For message_updated during active streaming, use the accumulated message
-                // (which has preserved text + merged metadata) instead of the stale DB version.
-                // This is the key fix: React state must reflect the accumulated truth,
-                // not the throttled DB snapshot.
-                const messageForState = isAccumulating ? (deltaAccumulator.getSnapshot(messageData.id) ?? messageData) : messageData;
 
                 // For message_updated after delta streaming, check if there are important updates
                 // that need immediate UI refresh (metadata changes or new parts like tool parts)
@@ -1004,7 +1022,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId, applyPendingDeletions, markMessageDeleting, setActivePath, findMessageIndex]);
+    }, [threadId, applyPendingDeletions, markMessageDeleting, setActivePath, findMessageIndex, mergeMessageIntoThreadCache, mutateThreadCache]);
 
     const handleModelChange = useCallback(
         (modelId: string) => {

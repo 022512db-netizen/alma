@@ -6,6 +6,16 @@ import { builtinModules } from 'node:module';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 
 const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playwright-core', 'esbuild', 'esbuild-wasm', 'alma-notifications'];
+const rendererHtmlEntries = [
+    'index.html',
+    'settings.html',
+    'gallery.html',
+    'lightbox.html',
+    'prompt-app-runner.html',
+    'livecoding.html',
+    'share.html',
+    'notifications.html',
+];
 
 // Preserve Sentry debug ID comments (//# debugId=...) so source maps can be matched
 const terserCommentsFilter = /debugId|sourceMappingURL/;
@@ -121,9 +131,14 @@ export default defineConfig({
             ],
         },
         optimizeDeps: {
+            entries: rendererHtmlEntries,
             // Force @codemirror/state to be a shared pre-bundled chunk so that
             // @uiw/react-codemirror and our code use the same instance
             include: ['@codemirror/state', '@codemirror/view', '@codemirror/language'],
+            // streamdown needs Vite's CJS interop shim, but its Shiki dependency
+            // creates many hashed dev chunks that can stale during HMR. Keep
+            // streamdown optimized while leaving Shiki on stable ESM paths.
+            exclude: ['shiki'],
         },
         plugins: [tailwindcss(), react(), createSentryPlugin(['out/renderer/**/*.map'])].filter(Boolean),
     },
