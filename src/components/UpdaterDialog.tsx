@@ -30,7 +30,15 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                 const info = await window.almaApp.getInfo();
                 setCurrentVersion(info.version);
                 setStatus(info.autoUpdateStatus);
-                if (info.autoUpdateStatus?.status === 'update-downloaded') {
+                // Sync the optimistic `isDownloading` flag with the persisted
+                // status snapshot. Without this, opening the dialog mid-download
+                // (status='downloading' from a prior broadcast) would leave
+                // isDownloading=false and hide the entire progress section
+                // until the next download-progress event arrived — which for
+                // sparse differential-download events could be never.
+                if (info.autoUpdateStatus?.status === 'downloading') {
+                    setIsDownloading(true);
+                } else if (info.autoUpdateStatus?.status === 'update-downloaded') {
                     setIsDownloading(false);
                 }
 
@@ -111,6 +119,10 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
     const downloadPercent = status?.percent ?? 0;
     const isUpdateAvailable = status?.status === 'update-available';
     const isDownloaded = status?.status === 'update-downloaded';
+    // Source-of-truth for "is a download active". Local `isDownloading` is
+    // only an optimistic flag for the click→first-event window; once we have
+    // a real status, trust it.
+    const isActivelyDownloading = status?.status === 'downloading' || (isDownloading && !isDownloaded);
 
     // Format bytes to human readable
     const formatBytes = (bytes: number) => {
@@ -118,6 +130,43 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
         if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
         return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     };
+
+    // Format speed (bytes/sec). Returns null when no rate is available yet
+    // so the caller can omit the slot entirely instead of showing "0 B/s".
+    const formatSpeed = (bytesPerSecond: number | undefined): string | null => {
+        if (!bytesPerSecond || bytesPerSecond <= 0) return null;
+        if (bytesPerSecond < 1024) return `${bytesPerSecond.toFixed(0)} B/s`;
+        if (bytesPerSecond < 1024 * 1024) return `${(bytesPerSecond / 1024).toFixed(1)} KB/s`;
+        return `${(bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/s`;
+    };
+
+    // Format ETA. Returns null when we can't compute it (no rate or no
+    // remaining bytes known).
+    const formatEta = (remainingBytes: number | undefined, bytesPerSecond: number | undefined): string | null => {
+        if (!bytesPerSecond || bytesPerSecond <= 0) return null;
+        if (remainingBytes === undefined || remainingBytes < 0) return null;
+        const seconds = Math.ceil(remainingBytes / bytesPerSecond);
+        if (seconds < 1) return '<1s';
+        if (seconds < 60) return `${seconds}s`;
+        const mins = Math.floor(seconds / 60);
+        const secs = seconds % 60;
+        if (mins < 60) return `${mins}m ${secs.toString().padStart(2, '0')}s`;
+        const hrs = Math.floor(mins / 60);
+        return `${hrs}h ${(mins % 60).toString().padStart(2, '0')}m`;
+    };
+
+    // Total bytes: prefer the per-event `total`, fall back to `totalSize`
+    // captured at update-available time so the UI shows a meaningful total
+    // before the first download-progress event fires.
+    const totalBytes = status?.total ?? status?.totalSize;
+    const transferredBytes = status?.transferred ?? 0;
+    const speedLabel = formatSpeed(status?.bytesPerSecond);
+    const etaLabel = totalBytes !== undefined ? formatEta(Math.max(0, totalBytes - transferredBytes), status?.bytesPerSecond) : null;
+    // Render a determinate bar whenever total is known — even at 0% — so the
+    // user never sees an indeterminate pulse just because the first event
+    // hasn't arrived yet.
+    const hasDeterminateProgress = totalBytes !== undefined && totalBytes > 0;
+    const effectivePercent = hasDeterminateProgress && transferredBytes > 0 ? Math.min(100, (transferredBytes / totalBytes) * 100) : downloadPercent;
 
     // Format release notes (strip HTML if needed)
     const formatReleaseNotes = (notes: string | null) => {
@@ -180,23 +229,29 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                 )}
 
                 {/* Download Progress */}
-                {isDownloading && !isDownloaded && (
+                {isActivelyDownloading && !isDownloaded && (
                     <div className="px-5 pb-4">
                         <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
                             <span>{t('updater.downloading')}</span>
                             <span className="font-mono">
-                                {status?.status === 'downloading' && status.transferred && status.total
-                                    ? `${formatBytes(status.transferred)} / ${formatBytes(status.total)}`
-                                    : status?.status === 'downloading' && downloadPercent > 0
-                                      ? `${downloadPercent.toFixed(0)}%`
-                                      : '…'}
+                                {totalBytes !== undefined ? `${formatBytes(transferredBytes)} / ${formatBytes(totalBytes)}` : '…'}
                             </span>
                         </div>
-                        {status?.status === 'downloading' && downloadPercent > 0 ? (
-                            <Progress value={downloadPercent} className="h-1.5" />
+                        {hasDeterminateProgress ? (
+                            <Progress value={effectivePercent} className="h-1.5" />
                         ) : (
                             <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
                                 <div className="h-full w-1/3 bg-primary animate-[indeterminate_1.5s_ease-in-out_infinite]" />
+                            </div>
+                        )}
+                        {/* Speed · ETA row. Each slot independently omits
+                            itself when unavailable; the row hides entirely
+                            if both are missing so we never render an empty
+                            line that jumps in once data arrives. */}
+                        {(speedLabel || etaLabel) && (
+                            <div className="mt-1.5 flex items-center justify-between text-xs text-muted-foreground font-mono">
+                                <span>{speedLabel ?? ''}</span>
+                                <span>{etaLabel ? `ETA ${etaLabel}` : ''}</span>
                             </div>
                         )}
                     </div>
@@ -223,13 +278,14 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                     <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
                         {isDownloaded ? t('updater.restartConfirm.later') : t('common.cancel')}
                     </Button>
-                    {isUpdateAvailable && !isDownloading && !isDownloaded && (
+                    {isUpdateAvailable && !isActivelyDownloading && !isDownloaded && (
                         <Button size="sm" onClick={handleDownload} className="gap-1.5">
                             <Download className="h-3.5 w-3.5" />
                             {t('updater.downloadNow')}
+                            {status?.totalSize ? <span className="ml-1 text-xs opacity-70">{`(${formatBytes(status.totalSize)})`}</span> : null}
                         </Button>
                     )}
-                    {isDownloading && !isDownloaded && (
+                    {isActivelyDownloading && !isDownloaded && (
                         <Button size="sm" disabled className="gap-1.5">
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             {t('updater.downloading')}

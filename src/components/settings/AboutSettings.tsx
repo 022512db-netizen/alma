@@ -32,6 +32,26 @@ function formatBytes(bytes: number): string {
     return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
 }
 
+function formatSpeed(bytesPerSecond: number | undefined): string | null {
+    if (!bytesPerSecond || bytesPerSecond <= 0) return null;
+    if (bytesPerSecond < 1024) return `${bytesPerSecond.toFixed(0)} B/s`;
+    if (bytesPerSecond < 1024 * 1024) return `${(bytesPerSecond / 1024).toFixed(1)} KB/s`;
+    return `${(bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/s`;
+}
+
+function formatEta(remainingBytes: number | undefined, bytesPerSecond: number | undefined): string | null {
+    if (!bytesPerSecond || bytesPerSecond <= 0) return null;
+    if (remainingBytes === undefined || remainingBytes < 0) return null;
+    const seconds = Math.ceil(remainingBytes / bytesPerSecond);
+    if (seconds < 1) return '<1s';
+    if (seconds < 60) return `${seconds}s`;
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    if (mins < 60) return `${mins}m ${secs.toString().padStart(2, '0')}s`;
+    const hrs = Math.floor(mins / 60);
+    return `${hrs}h ${(mins % 60).toString().padStart(2, '0')}m`;
+}
+
 const TIMESTAMP_STATUSES: AutoUpdateStatus[] = ['update-available', 'update-not-available', 'update-downloaded', 'error'];
 
 export function AboutSettings(props: AboutSettingsProps) {
@@ -75,6 +95,14 @@ export function AboutSettings(props: AboutSettingsProps) {
             const info = await window.almaApp.getInfo();
             setAppInfo(info);
             setStatus(info.autoUpdateStatus);
+            // Sync the optimistic isDownloading flag with the persisted
+            // snapshot so opening the settings panel mid-download doesn't
+            // hide the progress UI until the next event arrives.
+            if (info.autoUpdateStatus?.status === 'downloading') {
+                setIsDownloading(true);
+            } else if (info.autoUpdateStatus?.status === 'update-downloaded') {
+                setIsDownloading(false);
+            }
             unsubscribe = window.almaApp.onAutoUpdateStatus?.(handleStatusUpdate);
         };
 
@@ -199,34 +227,45 @@ export function AboutSettings(props: AboutSettingsProps) {
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.statusLabel')}</p>
                         <p className="text-base font-medium">{statusMessage}</p>
-                        {(status.status === 'downloading' || isDownloading) && status.status !== 'update-downloaded' && (
-                            <div className="mt-2 space-y-1">
-                                <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-                                    {status.percent !== undefined && status.percent > 0 ? (
-                                        <div
-                                            className="h-full bg-primary transition-all duration-300"
-                                            style={{ width: `${Math.min(100, Math.max(0, status.percent))}%` }}
-                                        />
-                                    ) : (
-                                        <div className="h-full w-1/3 bg-primary animate-[indeterminate_1.5s_ease-in-out_infinite]" />
-                                    )}
-                                </div>
-                                <p className="text-xs text-muted-foreground">
-                                    {status.percent !== undefined && status.percent > 0 ? (
-                                        <>
-                                            {status.percent.toFixed(1)}%
-                                            {status.transferred !== undefined && status.total !== undefined && (
-                                                <span className="ml-2">
-                                                    ({formatBytes(status.transferred)} / {formatBytes(status.total)})
+                        {(() => {
+                            const isActivelyDownloading = status.status === 'downloading' || (isDownloading && status.status !== 'update-downloaded');
+                            if (!isActivelyDownloading) return null;
+                            const totalBytes = status.total ?? status.totalSize;
+                            const transferredBytes = status.transferred ?? 0;
+                            const hasDeterminate = totalBytes !== undefined && totalBytes > 0;
+                            const percent =
+                                hasDeterminate && transferredBytes > 0 ? Math.min(100, (transferredBytes / totalBytes) * 100) : (status.percent ?? 0);
+                            const speedLabel = formatSpeed(status.bytesPerSecond);
+                            const etaLabel = totalBytes !== undefined ? formatEta(Math.max(0, totalBytes - transferredBytes), status.bytesPerSecond) : null;
+                            return (
+                                <div className="mt-2 space-y-1">
+                                    <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                                        {hasDeterminate ? (
+                                            <div
+                                                className="h-full bg-primary transition-all duration-300"
+                                                style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+                                            />
+                                        ) : (
+                                            <div className="h-full w-1/3 bg-primary animate-[indeterminate_1.5s_ease-in-out_infinite]" />
+                                        )}
+                                    </div>
+                                    <p className="text-xs text-muted-foreground font-mono">
+                                        {hasDeterminate ? (
+                                            <>
+                                                {percent.toFixed(1)}%{' '}
+                                                <span className="ml-1 opacity-80">
+                                                    ({formatBytes(transferredBytes)} / {formatBytes(totalBytes)})
                                                 </span>
-                                            )}
-                                        </>
-                                    ) : (
-                                        t('updater.downloading')
-                                    )}
-                                </p>
-                            </div>
-                        )}
+                                                {speedLabel ? <span className="ml-2">· {speedLabel}</span> : null}
+                                                {etaLabel ? <span className="ml-2">· ETA {etaLabel}</span> : null}
+                                            </>
+                                        ) : (
+                                            t('updater.downloading')
+                                        )}
+                                    </p>
+                                </div>
+                            );
+                        })()}
                         {downloadError && <p className="mt-2 text-sm text-destructive">{downloadError}</p>}
                     </div>
                     <div>

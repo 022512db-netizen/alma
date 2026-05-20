@@ -55,6 +55,10 @@ let autoUpdaterInitialized = false;
 let manualCheckInProgress = false;
 let lastStatus: AutoUpdateStatusPayload | null = null;
 let lastUpdateInfo: UpdateInfo | null = null;
+// Captured from UpdateInfo.files[0].size on `update-available`. Persisted so
+// we can keep showing the total package size even when `download-progress`
+// events are sparse or report only differential-delta totals.
+let cachedTotalSize: number | undefined;
 
 function getInitialStatus(): AutoUpdateStatusPayload {
     if (lastStatus === null) {
@@ -83,10 +87,12 @@ function registerAutoUpdaterListeners() {
     updater.on('update-available', info => {
         AUTO_UPDATE_LOGGER.info(`Update available: ${info.version}`);
         lastUpdateInfo = info;
+        cachedTotalSize = info.files?.[0]?.size;
         broadcastStatus({
             status: 'update-available',
             version: info.version,
             triggeredByUser: manualCheckInProgress,
+            totalSize: cachedTotalSize,
         });
     });
 
@@ -96,12 +102,21 @@ function registerAutoUpdaterListeners() {
     });
 
     updater.on('download-progress', progress => {
-        AUTO_UPDATE_LOGGER.info(`Download progress: ${progress.percent.toFixed(2)}% (${progress.transferred}/${progress.total})`);
+        AUTO_UPDATE_LOGGER.info(
+            `Download progress: ${progress.percent.toFixed(2)}% (${progress.transferred}/${progress.total}) @ ${progress.bytesPerSecond} B/s`
+        );
+        // Prefer the package size we captured at update-available time over
+        // the per-event `total` — differential downloads sometimes report
+        // delta-only totals, which would make the displayed total shrink
+        // mid-download.
+        const total = cachedTotalSize ?? progress.total;
         broadcastStatus({
             status: 'downloading',
             percent: progress.percent,
             transferred: progress.transferred,
-            total: progress.total,
+            total,
+            bytesPerSecond: progress.bytesPerSecond,
+            totalSize: cachedTotalSize,
             triggeredByUser: manualCheckInProgress,
         });
     });
@@ -113,6 +128,7 @@ function registerAutoUpdaterListeners() {
             status: 'update-downloaded',
             version: info.version,
             triggeredByUser: manualCheckInProgress,
+            totalSize: cachedTotalSize,
         });
         // Note: We no longer show a dialog here - the frontend handles the restart confirmation
     });

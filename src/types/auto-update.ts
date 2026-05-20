@@ -16,6 +16,15 @@ export interface AutoUpdateStatusPayload {
     percent?: number;
     transferred?: number;
     total?: number;
+    // Bytes/sec reported by electron-updater's ProgressInfo. Used to render
+    // download speed and ETA. May be 0 on the first event or for differential
+    // downloads where the rate isn't yet known.
+    bytesPerSecond?: number;
+    // Full package size captured from UpdateInfo.files[0].size at
+    // `update-available` time. Persists across `downloading` events so the UI
+    // can show total size before the first `download-progress` event fires
+    // (which can be late or missing for differential downloads).
+    totalSize?: number;
 }
 
 export type ManualUpdateResult =
