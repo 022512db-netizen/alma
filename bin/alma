@@ -219,12 +219,23 @@ Usage:
   alma model set <provider:model>      Set default model
 
   alma threads [limit]                 List recent threads
-  alma thread create <title>           Create a new thread
+  alma thread create <title> [--project <id>]  Create a new thread (optionally in a project)
   alma thread delete <id>              Delete a thread
   alma thread search <query>           Search threads
   alma thread compact <id>             Compact a thread's context
   alma thread messages <id> [limit]    Show messages in a thread
   alma thread switch <id>              Switch current chat to a different thread
+
+  alma project list                    List projects (workspaces) with thread counts
+  alma project create <name> [--path <dir>]  Create a new project (path defaults to ~/AlmaProjects/<slug>)
+  alma project show <id>               Show project details (path, thread count, etc.)
+  alma project delete <id>             Delete an empty project
+  alma project current                 Show current thread's project (uses $ALMA_THREAD_ID)
+  alma project switch <id> [title]     Create a new thread in <id> and switch the current chat to it
+  alma project assign <threadId> <id>  Move a thread into a project (no new thread created)
+                                       Tip: in an uncategorized thread, run
+                                         alma project create <name>
+                                         alma project assign $ALMA_THREAD_ID <id>
 
   alma memory list                     List all memories
   alma memory search <query>           Search memories
@@ -343,6 +354,31 @@ Environment:
         } catch {
             console.log(`❌ Alma is not running at ${BASE_URL}`);
             process.exit(1);
+        }
+        // If running inside a thread, also surface current thread + project
+        const tid = process.env.ALMA_THREAD_ID;
+        if (tid) {
+            try {
+                const thread = await api('GET', `/api/threads/${tid}`);
+                const title = thread?.title || '(untitled)';
+                console.log(`💬 Thread:  ${tid}  "${title}"`);
+                if (thread?.workspaceId) {
+                    try {
+                        const ws = await api('GET', `/api/workspaces/${thread.workspaceId}`);
+                        if (ws?.isTemporary) {
+                            console.log(`📁 Project: (uncategorized — temporary workspace)`);
+                        } else {
+                            console.log(`📁 Project: ${ws?.name || '(unknown)'}  [${thread.workspaceId}]`);
+                        }
+                    } catch {
+                        console.log(`📁 Project: (workspace ${thread.workspaceId} not found)`);
+                    }
+                } else {
+                    console.log(`📁 Project: (uncategorized)`);
+                }
+            } catch {
+                // Thread lookup failed — silently skip
+            }
         }
         return;
     }
@@ -615,9 +651,24 @@ Environment:
         const subcmd = args[1];
 
         if (subcmd === 'create') {
-            const title = args.slice(2).join(' ') || 'New Thread';
-            const thread = await api('POST', '/api/threads', { title });
-            console.log(`✅ Created thread: ${thread.id}  "${thread.title || title}"`);
+            // Extract --project <id> flag if present
+            const createArgs = args.slice(2);
+            let workspaceId;
+            const projIdx = createArgs.indexOf('--project');
+            if (projIdx !== -1) {
+                workspaceId = createArgs[projIdx + 1];
+                if (!workspaceId) {
+                    console.error('Usage: alma thread create <title> [--project <id>]');
+                    process.exit(1);
+                }
+                createArgs.splice(projIdx, 2);
+            }
+            const title = createArgs.join(' ') || 'New Thread';
+            const body = { title };
+            if (workspaceId) body.workspaceId = workspaceId;
+            const thread = await api('POST', '/api/threads', body);
+            const projSuffix = workspaceId ? `  (project: ${workspaceId})` : '';
+            console.log(`✅ Created thread: ${thread.id}  "${thread.title || title}"${projSuffix}`);
             return;
         }
 
@@ -1901,6 +1952,151 @@ Environment:
         await api('POST', '/api/data/import', data);
         console.log(`✅ Data imported from: ${file}`);
         return;
+    }
+
+    // ── Project (agent-friendly alias over workspaces) ──────
+    if (cmd === 'project') {
+        const subcmd = args[1];
+
+        if (subcmd === 'list' || !subcmd) {
+            const workspaces = await api('GET', '/api/workspaces');
+            const projects = Array.isArray(workspaces) ? workspaces.filter(w => !w.isTemporary && !w.isWorktree) : [];
+            if (projects.length === 0) {
+                console.log('No projects. Use "alma project create <name>" to make one.');
+                return;
+            }
+            for (const w of projects) {
+                const count = w.threadCount != null ? `  [${w.threadCount} threads]` : '';
+                console.log(`${w.id}  ${w.name || '(unnamed)'}  ${w.path || ''}${count}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'create') {
+            const createArgs = args.slice(2);
+            let projectPath;
+            const pathIdx = createArgs.indexOf('--path');
+            if (pathIdx !== -1) {
+                projectPath = createArgs[pathIdx + 1];
+                if (!projectPath) {
+                    console.error('Usage: alma project create <name> [--path <dir>]');
+                    process.exit(1);
+                }
+                createArgs.splice(pathIdx, 2);
+            }
+            const name = createArgs.join(' ').trim();
+            if (!name) {
+                console.error('Usage: alma project create <name> [--path <dir>]');
+                process.exit(1);
+            }
+            if (!projectPath) {
+                const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
+                projectPath = _path.join(_os.homedir(), 'AlmaProjects', slug);
+            }
+            try {
+                _fs.mkdirSync(projectPath, { recursive: true });
+            } catch (e) {
+                console.error(`⚠️  Failed to create directory ${projectPath}: ${e.message}`);
+                process.exit(1);
+            }
+            const project = await api('POST', '/api/workspaces', { name, path: projectPath });
+            console.log(`✅ Created project: ${project.id}  "${project.name}"`);
+            console.log(`   Path: ${project.path}`);
+            return;
+        }
+
+        if (subcmd === 'show') {
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma project show <id>');
+                process.exit(1);
+            }
+            const ws = await api('GET', `/api/workspaces/${id}`);
+            prettyPrint(ws);
+            return;
+        }
+
+        if (subcmd === 'delete') {
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma project delete <id>');
+                process.exit(1);
+            }
+            await api('DELETE', `/api/workspaces/${id}`);
+            console.log(`✅ Deleted project: ${id}`);
+            return;
+        }
+
+        if (subcmd === 'current') {
+            const tid = process.env.ALMA_THREAD_ID;
+            if (!tid) {
+                console.error('Error: ALMA_THREAD_ID not set. Run this from within a thread context.');
+                process.exit(1);
+            }
+            let thread;
+            try {
+                thread = await api('GET', `/api/threads/${tid}`);
+            } catch (e) {
+                console.error(`Error: thread ${tid} not found (${e.message || e}).`);
+                process.exit(1);
+            }
+            if (!thread?.workspaceId) {
+                console.log('(uncategorized — no workspaceId on current thread)');
+                return;
+            }
+            let ws;
+            try {
+                ws = await api('GET', `/api/workspaces/${thread.workspaceId}`);
+            } catch {
+                console.log(`(workspace ${thread.workspaceId} not found)`);
+                return;
+            }
+            if (ws?.isTemporary) {
+                console.log(`(uncategorized — temporary workspace ${ws.id})`);
+                return;
+            }
+            console.log(`${ws.id}  ${ws.name || '(unnamed)'}  ${ws.path || ''}`);
+            return;
+        }
+
+        if (subcmd === 'switch') {
+            const projectId = args[2];
+            if (!projectId) {
+                console.error('Usage: alma project switch <projectId> [title]');
+                process.exit(1);
+            }
+            const title = args.slice(3).join(' ') || 'New Thread';
+            const sourceThreadId = process.env.ALMA_THREAD_ID;
+            if (!sourceThreadId) {
+                console.error('Error: ALMA_THREAD_ID not set. Cannot determine current thread to switch from.');
+                process.exit(1);
+            }
+            const newThread = await api('POST', '/api/threads', { title, workspaceId: projectId });
+            const result = await api('POST', `/api/threads/${newThread.id}/switch`, { sourceThreadId });
+            if (result.success) {
+                console.log(`✅ Created and switched to thread: "${newThread.title || title}"  [${newThread.id}]`);
+                console.log(`   In project: ${projectId}`);
+            } else {
+                console.error('❌ Switch failed:', JSON.stringify(result));
+                process.exit(1);
+            }
+            return;
+        }
+
+        if (subcmd === 'assign') {
+            const threadId = args[2];
+            const projectId = args[3];
+            if (!threadId || !projectId) {
+                console.error('Usage: alma project assign <threadId> <projectId>');
+                process.exit(1);
+            }
+            await api('PUT', `/api/threads/${threadId}`, { workspaceId: projectId });
+            console.log(`✅ Thread ${threadId} assigned to project ${projectId}`);
+            return;
+        }
+
+        console.error('Usage: alma project <list|create|show|delete|current|switch|assign>');
+        process.exit(1);
     }
 
     // ── Workspace ───────────────────────────────────────────
