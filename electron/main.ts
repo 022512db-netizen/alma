@@ -742,11 +742,13 @@ async function createWindow() {
         title: 'Alma',
         transparent: isMac, // Only macOS uses transparent window for vibrancy effects
         backgroundColor: isMac ? undefined : '#1a1a2e', // Solid background for Windows/Linux (enables native shadow)
-        // Defer first paint to ready-to-show so Windows users never see the
-        // empty/white frame between window creation and first React paint.
-        // The window's backgroundColor still paints under devtools/loading.
-        show: false,
-        paintWhenInitiallyHidden: true,
+        // Defer first paint on Windows/Linux to avoid the white frame between
+        // window creation and first React paint. macOS keeps the original
+        // path: vibrancy/Liquid Glass already covers the gap, and
+        // electron-liquid-glass needs the NSWindow on-screen before
+        // addView()/cornerRadius will stick.
+        show: isMac,
+        paintWhenInitiallyHidden: !isMac,
         frame: false,
         icon: getAppIconPath(),
         titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
@@ -760,24 +762,32 @@ async function createWindow() {
         },
     });
 
-    win.once('ready-to-show', () => {
-        if (!win || win.isDestroyed()) return;
-        // Restore maximized BEFORE show to avoid a visible resize.
+    if (isMac) {
+        // macOS path — preserve original behavior so Liquid Glass corner
+        // radius applies to an on-screen NSWindow.
         if (savedState?.isMaximized) {
             win.maximize();
         }
-        win.show();
-    });
-
-    // Fallback: if ready-to-show never fires (rare — e.g. blank navigation
-    // failures), still surface the window once content finishes loading so the
-    // app doesn't appear hung.
-    win.webContents.once('did-finish-load', () => {
-        if (win && !win.isDestroyed() && !win.isVisible()) {
-            if (savedState?.isMaximized) win.maximize();
+    } else {
+        win.once('ready-to-show', () => {
+            if (!win || win.isDestroyed()) return;
+            // Restore maximized BEFORE show to avoid a visible resize.
+            if (savedState?.isMaximized) {
+                win.maximize();
+            }
             win.show();
-        }
-    });
+        });
+
+        // Fallback: if ready-to-show never fires (rare — e.g. blank
+        // navigation failures), still surface the window once content
+        // finishes loading so the app doesn't appear hung.
+        win.webContents.once('did-finish-load', () => {
+            if (win && !win.isDestroyed() && !win.isVisible()) {
+                if (savedState?.isMaximized) win.maximize();
+                win.show();
+            }
+        });
+    }
 
     // Register the main window so other main-process modules (server.ts,
     // notifications-manager.ts) can focus/navigate it without relying on
@@ -1060,8 +1070,10 @@ ipcMain.handle('prompt-app-runner-open', async (_, promptApp: unknown) => {
         title: appData.name || 'Prompt App',
         transparent: isMacPromptApp,
         backgroundColor: isMacPromptApp ? undefined : '#1a1a2e',
-        show: false,
-        paintWhenInitiallyHidden: true,
+        // On macOS, show immediately so electron-liquid-glass's addView()
+        // attaches to an on-screen NSWindow and the rounded corners stick.
+        show: isMacPromptApp,
+        paintWhenInitiallyHidden: !isMacPromptApp,
         resizable: true,
         autoHideMenuBar: true,
         titleBarStyle: isMacPromptApp ? 'hiddenInset' : 'hidden',
@@ -1074,9 +1086,11 @@ ipcMain.handle('prompt-app-runner-open', async (_, promptApp: unknown) => {
         },
     });
 
-    promptAppWin.once('ready-to-show', () => {
-        if (!promptAppWin.isDestroyed()) promptAppWin.show();
-    });
+    if (!isMacPromptApp) {
+        promptAppWin.once('ready-to-show', () => {
+            if (!promptAppWin.isDestroyed()) promptAppWin.show();
+        });
+    }
 
     // Store the prompt app keyed by webContentsId for the renderer to fetch
     const webContentsId = promptAppWin.webContents.id;
@@ -2357,8 +2371,8 @@ ipcMain.handle('gallery-window-open', async (_, imageId?: string) => {
         title: 'Gallery',
         transparent: isMacGallery,
         backgroundColor: isMacGallery ? undefined : '#1a1a2e',
-        show: false,
-        paintWhenInitiallyHidden: true,
+        show: isMacGallery,
+        paintWhenInitiallyHidden: !isMacGallery,
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
@@ -2372,9 +2386,11 @@ ipcMain.handle('gallery-window-open', async (_, imageId?: string) => {
         },
     });
 
-    galleryWin.once('ready-to-show', () => {
-        if (galleryWin && !galleryWin.isDestroyed()) galleryWin.show();
-    });
+    if (!isMacGallery) {
+        galleryWin.once('ready-to-show', () => {
+            if (galleryWin && !galleryWin.isDestroyed()) galleryWin.show();
+        });
+    }
 
     // Load gallery page
     if (VITE_DEV_SERVER_URL) {
@@ -2489,8 +2505,8 @@ ipcMain.handle('lightbox-window-open', async (_, params: LightboxParams) => {
         title: 'Image Viewer',
         transparent: isMacLightbox,
         backgroundColor: isMacLightbox ? undefined : '#1a1a2e',
-        show: false,
-        paintWhenInitiallyHidden: true,
+        show: isMacLightbox,
+        paintWhenInitiallyHidden: !isMacLightbox,
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
@@ -2504,9 +2520,11 @@ ipcMain.handle('lightbox-window-open', async (_, params: LightboxParams) => {
         },
     });
 
-    lightboxWin.once('ready-to-show', () => {
-        if (lightboxWin && !lightboxWin.isDestroyed()) lightboxWin.show();
-    });
+    if (!isMacLightbox) {
+        lightboxWin.once('ready-to-show', () => {
+            if (lightboxWin && !lightboxWin.isDestroyed()) lightboxWin.show();
+        });
+    }
 
     // Load lightbox page without URL params (data sent via IPC after load)
     if (VITE_DEV_SERVER_URL) {
@@ -2597,8 +2615,8 @@ ipcMain.handle('livecoding-window-open', async (_, code?: string) => {
         title: 'Live Coding - Alma',
         transparent: isMacLiveCoding,
         backgroundColor: isMacLiveCoding ? undefined : '#1a1a2e',
-        show: false,
-        paintWhenInitiallyHidden: true,
+        show: isMacLiveCoding,
+        paintWhenInitiallyHidden: !isMacLiveCoding,
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
@@ -2612,9 +2630,11 @@ ipcMain.handle('livecoding-window-open', async (_, code?: string) => {
         },
     });
 
-    liveCodingWin.once('ready-to-show', () => {
-        if (liveCodingWin && !liveCodingWin.isDestroyed()) liveCodingWin.show();
-    });
+    if (!isMacLiveCoding) {
+        liveCodingWin.once('ready-to-show', () => {
+            if (liveCodingWin && !liveCodingWin.isDestroyed()) liveCodingWin.show();
+        });
+    }
 
     // Store code to send after window loads
     const pendingCode = code;
@@ -2817,8 +2837,8 @@ async function openPromptAppRunnerFromShortcut(promptAppId: string, name: string
         title: name || 'Prompt App',
         transparent: isMacPromptAppShortcut,
         backgroundColor: isMacPromptAppShortcut ? undefined : '#1a1a2e',
-        show: false,
-        paintWhenInitiallyHidden: true,
+        show: isMacPromptAppShortcut,
+        paintWhenInitiallyHidden: !isMacPromptAppShortcut,
         resizable: true,
         autoHideMenuBar: true,
         titleBarStyle: isMacPromptAppShortcut ? 'hiddenInset' : 'hidden',
@@ -2830,9 +2850,11 @@ async function openPromptAppRunnerFromShortcut(promptAppId: string, name: string
         },
     });
 
-    promptAppWin.once('ready-to-show', () => {
-        if (!promptAppWin.isDestroyed()) promptAppWin.show();
-    });
+    if (!isMacPromptAppShortcut) {
+        promptAppWin.once('ready-to-show', () => {
+            if (!promptAppWin.isDestroyed()) promptAppWin.show();
+        });
+    }
 
     const webContentsId = promptAppWin.webContents.id;
     pendingPromptApps.set(webContentsId, promptApp);
