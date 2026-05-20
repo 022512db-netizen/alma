@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
+import { useAtom } from 'jotai';
 import { motion, useMotionValue, animate } from 'framer-motion';
 import type { TextUIPart, FileUIPart } from 'ai';
 import { cn } from '@/lib/utils';
@@ -13,6 +14,7 @@ import { newChatThreadManager as chatThreadManager, ChatThread, ChatMessage, Cha
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools } from '@/hooks';
 import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
+import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import almaLogo from '@/../public/AppIcons/alma.png';
 
 interface PendingNewChatSubmit {
@@ -100,6 +102,19 @@ export function Main() {
             setSelectedModel(`${models[0].providerId}:${models[0].id}`);
         }
     }, [settings?.chat?.defaultModel, models, selectedModel]);
+
+    // Composer prefill from `alma://compose?...` deep links. Mirrors Chat.tsx
+    // so the hero composer at '/' (the real new-chat landing) also picks up
+    // drafts when a link targets thread=new or no thread.
+    const [composerPrefill, setComposerPrefill] = useAtom(composerPrefillAtom);
+    const consumedPrefillTokenRef = useRef<number | null>(null);
+    useEffect(() => {
+        if (!composerPrefill) return;
+        if (consumedPrefillTokenRef.current === composerPrefill.token) return;
+        consumedPrefillTokenRef.current = composerPrefill.token;
+        setInput(composerPrefill.text);
+        setComposerPrefill(null);
+    }, [composerPrefill, setComposerPrefill]);
 
     useEffect(() => {
         setSelectedTools(getDefaultToolSelection());

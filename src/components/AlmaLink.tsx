@@ -58,7 +58,7 @@ function resolveCard(args: {
             return {
                 icon: <MessageSquarePlus size={14} strokeWidth={1.8} />,
                 title: childText || 'New chat',
-                onClick: () => navigate('/chat'),
+                onClick: () => navigate('/'),
             };
         case 'compose': {
             const preview = uri.text ? uri.text.slice(0, 60) + (uri.text.length > 60 ? '…' : '') : undefined;
@@ -71,12 +71,14 @@ function resolveCard(args: {
                 onClick: () => {
                     if (uri.text) setPrefill(makeComposerPrefill(uri.text));
                     if (uri.thread === 'new') {
-                        navigate('/chat');
+                        // New-chat hero lives at '/', not '/chat' (which is a
+                        // void empty state with no composer).
+                        navigate('/');
                     } else if (uri.thread) {
                         navigate(`/chat/${uri.thread}`);
                     }
                     // No thread param = stay on the current page; the active
-                    // Chat consumes the prefill atom and drops it in.
+                    // Chat or Main consumes the prefill atom and drops it in.
                 },
             };
         }
