@@ -742,6 +742,11 @@ async function createWindow() {
         title: 'Alma',
         transparent: isMac, // Only macOS uses transparent window for vibrancy effects
         backgroundColor: isMac ? undefined : '#1a1a2e', // Solid background for Windows/Linux (enables native shadow)
+        // Defer first paint to ready-to-show so Windows users never see the
+        // empty/white frame between window creation and first React paint.
+        // The window's backgroundColor still paints under devtools/loading.
+        show: false,
+        paintWhenInitiallyHidden: true,
         frame: false,
         icon: getAppIconPath(),
         titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
@@ -755,10 +760,24 @@ async function createWindow() {
         },
     });
 
-    // Restore maximized state if needed
-    if (savedState?.isMaximized) {
-        win.maximize();
-    }
+    win.once('ready-to-show', () => {
+        if (!win || win.isDestroyed()) return;
+        // Restore maximized BEFORE show to avoid a visible resize.
+        if (savedState?.isMaximized) {
+            win.maximize();
+        }
+        win.show();
+    });
+
+    // Fallback: if ready-to-show never fires (rare — e.g. blank navigation
+    // failures), still surface the window once content finishes loading so the
+    // app doesn't appear hung.
+    win.webContents.once('did-finish-load', () => {
+        if (win && !win.isDestroyed() && !win.isVisible()) {
+            if (savedState?.isMaximized) win.maximize();
+            win.show();
+        }
+    });
 
     // Register the main window so other main-process modules (server.ts,
     // notifications-manager.ts) can focus/navigate it without relying on
@@ -1041,6 +1060,8 @@ ipcMain.handle('prompt-app-runner-open', async (_, promptApp: unknown) => {
         title: appData.name || 'Prompt App',
         transparent: isMacPromptApp,
         backgroundColor: isMacPromptApp ? undefined : '#1a1a2e',
+        show: false,
+        paintWhenInitiallyHidden: true,
         resizable: true,
         autoHideMenuBar: true,
         titleBarStyle: isMacPromptApp ? 'hiddenInset' : 'hidden',
@@ -1051,6 +1072,10 @@ ipcMain.handle('prompt-app-runner-open', async (_, promptApp: unknown) => {
             contextIsolation: true,
             devTools: !app.isPackaged,
         },
+    });
+
+    promptAppWin.once('ready-to-show', () => {
+        if (!promptAppWin.isDestroyed()) promptAppWin.show();
     });
 
     // Store the prompt app keyed by webContentsId for the renderer to fetch
@@ -2332,6 +2357,8 @@ ipcMain.handle('gallery-window-open', async (_, imageId?: string) => {
         title: 'Gallery',
         transparent: isMacGallery,
         backgroundColor: isMacGallery ? undefined : '#1a1a2e',
+        show: false,
+        paintWhenInitiallyHidden: true,
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
@@ -2343,6 +2370,10 @@ ipcMain.handle('gallery-window-open', async (_, imageId?: string) => {
             contextIsolation: true,
             devTools: !app.isPackaged,
         },
+    });
+
+    galleryWin.once('ready-to-show', () => {
+        if (galleryWin && !galleryWin.isDestroyed()) galleryWin.show();
     });
 
     // Load gallery page
@@ -2458,6 +2489,8 @@ ipcMain.handle('lightbox-window-open', async (_, params: LightboxParams) => {
         title: 'Image Viewer',
         transparent: isMacLightbox,
         backgroundColor: isMacLightbox ? undefined : '#1a1a2e',
+        show: false,
+        paintWhenInitiallyHidden: true,
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
@@ -2469,6 +2502,10 @@ ipcMain.handle('lightbox-window-open', async (_, params: LightboxParams) => {
             contextIsolation: true,
             devTools: !app.isPackaged,
         },
+    });
+
+    lightboxWin.once('ready-to-show', () => {
+        if (lightboxWin && !lightboxWin.isDestroyed()) lightboxWin.show();
     });
 
     // Load lightbox page without URL params (data sent via IPC after load)
@@ -2560,6 +2597,8 @@ ipcMain.handle('livecoding-window-open', async (_, code?: string) => {
         title: 'Live Coding - Alma',
         transparent: isMacLiveCoding,
         backgroundColor: isMacLiveCoding ? undefined : '#1a1a2e',
+        show: false,
+        paintWhenInitiallyHidden: true,
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
@@ -2571,6 +2610,10 @@ ipcMain.handle('livecoding-window-open', async (_, code?: string) => {
             contextIsolation: true,
             devTools: !app.isPackaged,
         },
+    });
+
+    liveCodingWin.once('ready-to-show', () => {
+        if (liveCodingWin && !liveCodingWin.isDestroyed()) liveCodingWin.show();
     });
 
     // Store code to send after window loads
@@ -2774,6 +2817,8 @@ async function openPromptAppRunnerFromShortcut(promptAppId: string, name: string
         title: name || 'Prompt App',
         transparent: isMacPromptAppShortcut,
         backgroundColor: isMacPromptAppShortcut ? undefined : '#1a1a2e',
+        show: false,
+        paintWhenInitiallyHidden: true,
         resizable: true,
         autoHideMenuBar: true,
         titleBarStyle: isMacPromptAppShortcut ? 'hiddenInset' : 'hidden',
@@ -2783,6 +2828,10 @@ async function openPromptAppRunnerFromShortcut(promptAppId: string, name: string
             nodeIntegration: false,
             contextIsolation: true,
         },
+    });
+
+    promptAppWin.once('ready-to-show', () => {
+        if (!promptAppWin.isDestroyed()) promptAppWin.show();
     });
 
     const webContentsId = promptAppWin.webContents.id;

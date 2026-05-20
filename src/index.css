@@ -1053,19 +1053,19 @@
 }
 
 @keyframes streamingTextReveal {
+    /* `filter: blur(...)` here previously forced every newly-appended
+       streaming block onto its own GPU layer and ran a real-time blur each
+       frame. On Windows (Chromium ANGLE → D3D11) blurs are significantly
+       slower than on macOS Skia/Metal, and during fast streaming many blocks
+       animate at once — this was a primary cause of UI jank. Opacity +
+       translateY is composited cheaply on all platforms. */
     0% {
         opacity: 0;
         transform: translateY(4px);
-        filter: blur(2px);
-    }
-    50% {
-        opacity: 0.7;
-        filter: blur(0.5px);
     }
     100% {
         opacity: 1;
         transform: translateY(0);
-        filter: blur(0);
     }
 }
 
