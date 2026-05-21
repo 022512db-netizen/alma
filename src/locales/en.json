@@ -1820,6 +1820,7 @@
         "changelog": "What's New",
         "downloading": "Downloading...",
         "downloadNow": "Download Now",
+        "incremental": "Incremental",
         "downloadComplete": "Download complete! Ready to install.",
         "downloadFailed": "Download failed. Please try again.",
         "retry": "Retry",

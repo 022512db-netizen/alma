@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { useI18n } from '@/hooks';
-import { Download, CheckCircle2, AlertCircle, Loader2, ArrowRight, RotateCcw } from 'lucide-react';
+import { Download, CheckCircle2, AlertCircle, Loader2, ArrowRight, RotateCcw, Zap } from 'lucide-react';
 import type { AutoUpdateStatusPayload, UpdateInfoPayload } from '@/types';
 import Markdown from 'react-markdown';
 
@@ -232,7 +232,15 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                 {isActivelyDownloading && !isDownloaded && (
                     <div className="px-5 pb-4">
                         <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
-                            <span>{t('updater.downloading')}</span>
+                            <span className="flex items-center gap-1.5">
+                                {t('updater.downloading')}
+                                {status?.incremental && (
+                                    <span className="inline-flex items-center gap-0.5 rounded-sm bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                        <Zap className="h-2.5 w-2.5" />
+                                        {t('updater.incremental')}
+                                    </span>
+                                )}
+                            </span>
                             <span className="font-mono">
                                 {totalBytes !== undefined ? `${formatBytes(transferredBytes)} / ${formatBytes(totalBytes)}` : '…'}
                             </span>
@@ -282,7 +290,12 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                         <Button size="sm" onClick={handleDownload} className="gap-1.5">
                             <Download className="h-3.5 w-3.5" />
                             {t('updater.downloadNow')}
-                            {status?.totalSize ? <span className="ml-1 text-xs opacity-70">{`(${formatBytes(status.totalSize)})`}</span> : null}
+                            {/* Don't show the full package size here: when a
+                                differential download is possible, the actual
+                                transfer is far smaller, and the user reads
+                                this number as "what I'm about to download".
+                                Real progress + size show up once the download
+                                starts and we know whether it's differential. */}
                         </Button>
                     )}
                     {isActivelyDownloading && !isDownloaded && (

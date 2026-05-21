@@ -1714,6 +1714,7 @@
         "changelog": "変更点",
         "downloading": "ダウンロード中...",
         "downloadNow": "今すぐダウンロード",
+        "incremental": "差分更新",
         "downloadComplete": "ダウンロード完了！インストール準備ができました。",
         "downloadFailed": "ダウンロードに失敗しました。もう一度お試しください。",
         "retry": "再試行",

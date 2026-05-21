@@ -25,6 +25,10 @@ export interface AutoUpdateStatusPayload {
     // can show total size before the first `download-progress` event fires
     // (which can be late or missing for differential downloads).
     totalSize?: number;
+    // True once we've observed that `progress.total` is meaningfully smaller
+    // than the full package size — i.e., electron-updater is doing a
+    // differential download and only the changed blocks will transfer.
+    incremental?: boolean;
 }
 
 export type ManualUpdateResult =

@@ -1820,6 +1820,7 @@
         "changelog": "更新内容",
         "downloading": "下载中...",
         "downloadNow": "立即下载",
+        "incremental": "增量更新",
         "downloadComplete": "下载完成！准备安装。",
         "downloadFailed": "下载失败，请重试。",
         "retry": "重试",

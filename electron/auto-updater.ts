@@ -1,8 +1,10 @@
 import { app, BrowserWindow } from 'electron';
-import { existsSync } from 'fs';
+import { existsSync, statSync, createWriteStream, mkdirSync, unlinkSync, renameSync } from 'fs';
 import { join, dirname } from 'path';
+import { homedir } from 'os';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'node:module';
+import * as https from 'node:https';
 import type { AppUpdater, UpdateInfo } from 'electron-updater';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
 
@@ -55,10 +57,17 @@ let autoUpdaterInitialized = false;
 let manualCheckInProgress = false;
 let lastStatus: AutoUpdateStatusPayload | null = null;
 let lastUpdateInfo: UpdateInfo | null = null;
-// Captured from UpdateInfo.files[0].size on `update-available`. Persisted so
-// we can keep showing the total package size even when `download-progress`
-// events are sparse or report only differential-delta totals.
+// Captured from UpdateInfo.files[0].size on `update-available`. The full
+// package size — what we'd transfer in a fresh download.
 let cachedTotalSize: number | undefined;
+// Flips true once a `download-progress` event reports a `total` meaningfully
+// smaller than `cachedTotalSize` — that's how we detect electron-updater's
+// differential downloader kicked in.
+let cachedIncremental = false;
+// Threshold below which a delta is "meaningfully" smaller than full. Anything
+// above this is treated as a full download (or a near-rewrite where the diff
+// wouldn't save much anyway).
+const INCREMENTAL_RATIO_THRESHOLD = 0.9;
 
 function getInitialStatus(): AutoUpdateStatusPayload {
     if (lastStatus === null) {
@@ -88,11 +97,13 @@ function registerAutoUpdaterListeners() {
         AUTO_UPDATE_LOGGER.info(`Update available: ${info.version}`);
         lastUpdateInfo = info;
         cachedTotalSize = info.files?.[0]?.size;
+        cachedIncremental = false;
         broadcastStatus({
             status: 'update-available',
             version: info.version,
             triggeredByUser: manualCheckInProgress,
             totalSize: cachedTotalSize,
+            incremental: false,
         });
     });
 
@@ -105,11 +116,19 @@ function registerAutoUpdaterListeners() {
         AUTO_UPDATE_LOGGER.info(
             `Download progress: ${progress.percent.toFixed(2)}% (${progress.transferred}/${progress.total}) @ ${progress.bytesPerSecond} B/s`
         );
-        // Prefer the package size we captured at update-available time over
-        // the per-event `total` — differential downloads sometimes report
-        // delta-only totals, which would make the displayed total shrink
-        // mid-download.
-        const total = cachedTotalSize ?? progress.total;
+        // Detect differential: when electron-updater's diff downloader is
+        // active, `progress.total` is the sum of bytes that actually need to
+        // transfer (changed blocks), which is much smaller than the full
+        // package. Latch the flag so the dialog can show an "Incremental"
+        // indicator and use the real (smaller) total throughout the download.
+        if (!cachedIncremental && cachedTotalSize !== undefined && progress.total > 0 && progress.total < cachedTotalSize * INCREMENTAL_RATIO_THRESHOLD) {
+            cachedIncremental = true;
+            AUTO_UPDATE_LOGGER.info(`Differential download detected: ${progress.total} bytes to transfer vs ${cachedTotalSize} full package`);
+        }
+        // Surface the real per-event total — for differential this is the
+        // delta size, for full it's the package size. The progress bar should
+        // reflect actual work, not the full package.
+        const total = progress.total > 0 ? progress.total : cachedTotalSize;
         broadcastStatus({
             status: 'downloading',
             percent: progress.percent,
@@ -117,6 +136,7 @@ function registerAutoUpdaterListeners() {
             total,
             bytesPerSecond: progress.bytesPerSecond,
             totalSize: cachedTotalSize,
+            incremental: cachedIncremental,
             triggeredByUser: manualCheckInProgress,
         });
     });
@@ -129,6 +149,7 @@ function registerAutoUpdaterListeners() {
             version: info.version,
             triggeredByUser: manualCheckInProgress,
             totalSize: cachedTotalSize,
+            incremental: cachedIncremental,
         });
         // Note: We no longer show a dialog here - the frontend handles the restart confirmation
     });
@@ -202,7 +223,148 @@ export function initializeAutoUpdater() {
         30 * 60 * 1000
     );
 
+    // Pre-warm the update.zip cache so the user's *first* in-app update can be
+    // differential. electron-updater's Mac diff downloader requires the prior
+    // version's full zip at `~/Library/Caches/{appName}-updater/update.zip` to
+    // compute the byte-block diff against the new zip. Without pre-warming,
+    // users freshly installed via DMG always pay the full-download cost on
+    // their first update; cache is then populated as a side effect of that
+    // full download, and only update #2 onwards is differential. Pre-warming
+    // closes that gap by background-fetching the currently-running version's
+    // zip on first launch.
+    setTimeout(() => {
+        prewarmUpdateCache().catch(error => {
+            AUTO_UPDATE_LOGGER.warn(`Update cache pre-warm failed: ${error?.message ?? error}`);
+        });
+    }, 60_000);
+
     autoUpdaterInitialized = true;
+}
+
+// ---------------------------------------------------------------------------
+// Update cache pre-warming (Mac differential bootstrap)
+// ---------------------------------------------------------------------------
+
+function getMacUpdateZipCachePath(): string {
+    // electron-updater's `downloadedUpdateHelper.cacheDir` on Mac maps to
+    // `~/Library/Caches/{appName}-updater`, and the diff base is always
+    // `update.zip` within that dir (see MacUpdater.CURRENT_MAC_APP_ZIP_FILE_NAME).
+    return join(homedir(), 'Library', 'Caches', `${app.getName()}-updater`, 'update.zip');
+}
+
+function getUpdatesBaseUrl(): string | undefined {
+    // Read from app-update.yml in the packaged resources. Fallback: hardcoded
+    // alma URL. We avoid hardcoding so a fork can override via electron-builder.
+    try {
+        const yamlPath = app.isPackaged ? join(process.resourcesPath, 'app-update.yml') : DEV_UPDATE_CONFIG_PATH;
+        if (!existsSync(yamlPath)) return undefined;
+        const text = require('fs').readFileSync(yamlPath, 'utf-8');
+        const match = text.match(/^\s*url:\s*(\S+)/m);
+        return match?.[1]?.replace(/\/?$/, '/');
+    } catch {
+        return undefined;
+    }
+}
+
+function downloadFile(url: string, dest: string, redirectsLeft = 5): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const file = createWriteStream(dest);
+        let settled = false;
+        const fail = (err: Error) => {
+            if (settled) return;
+            settled = true;
+            file.close(() => {
+                try {
+                    unlinkSync(dest);
+                } catch {
+                    /* ignore */
+                }
+                reject(err);
+            });
+        };
+        const req = https.get(url, response => {
+            const status = response.statusCode ?? 0;
+            if ((status === 301 || status === 302 || status === 307 || status === 308) && response.headers.location) {
+                file.close(() => {
+                    try {
+                        unlinkSync(dest);
+                    } catch {
+                        /* ignore */
+                    }
+                });
+                if (redirectsLeft <= 0) {
+                    reject(new Error(`Too many redirects fetching ${url}`));
+                    return;
+                }
+                downloadFile(response.headers.location, dest, redirectsLeft - 1).then(resolve, reject);
+                return;
+            }
+            if (status !== 200) {
+                fail(new Error(`HTTP ${status} fetching ${url}`));
+                response.resume();
+                return;
+            }
+            response.pipe(file);
+            file.on('finish', () => {
+                file.close(err => (err ? fail(err) : ((settled = true), resolve())));
+            });
+            response.on('error', fail);
+        });
+        req.on('error', fail);
+        req.setTimeout(15 * 60 * 1000, () => {
+            req.destroy(new Error(`Timed out fetching ${url}`));
+        });
+    });
+}
+
+async function prewarmUpdateCache(): Promise<void> {
+    // Mac is the only platform where electron-updater needs an out-of-band
+    // cache to enable differential downloads. Windows NSIS embeds the
+    // blockmap in the installer itself; AppImage similarly. So scope to Mac.
+    if (process.platform !== 'darwin') return;
+    if (!app.isPackaged) return;
+    if (!isAutoUpdateSupported()) return;
+
+    const cachePath = getMacUpdateZipCachePath();
+    if (existsSync(cachePath)) {
+        try {
+            const stats = statSync(cachePath);
+            if (stats.size > 0) {
+                AUTO_UPDATE_LOGGER.info(`Update cache already populated (${stats.size} bytes); skipping pre-warm`);
+                return;
+            }
+        } catch {
+            /* fall through and re-fetch */
+        }
+    }
+
+    const baseUrl = getUpdatesBaseUrl();
+    if (!baseUrl) {
+        AUTO_UPDATE_LOGGER.warn('Cannot pre-warm update cache: no update url configured');
+        return;
+    }
+    const version = app.getVersion();
+    const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+    const zipName = `${app.getName().toLowerCase()}-${version}-mac-${arch}.zip`;
+    const url = new URL(zipName, baseUrl).toString();
+
+    AUTO_UPDATE_LOGGER.info(`Pre-warming update cache from ${url}`);
+    try {
+        mkdirSync(dirname(cachePath), { recursive: true });
+        const tmpPath = `${cachePath}.downloading`;
+        try {
+            unlinkSync(tmpPath);
+        } catch {
+            /* ignore */
+        }
+        await downloadFile(url, tmpPath);
+        renameSync(tmpPath, cachePath);
+        const finalSize = statSync(cachePath).size;
+        AUTO_UPDATE_LOGGER.info(`Update cache pre-warmed (${finalSize} bytes) — next update will be differential`);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        AUTO_UPDATE_LOGGER.warn(`Update cache pre-warm aborted: ${message}`);
+    }
 }
 
 export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
