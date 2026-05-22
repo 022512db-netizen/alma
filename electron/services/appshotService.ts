@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
+import { playAppshotFlyOverlay, teardownAppshotOverlay } from './appshotOverlay';
 import {
     computerUseManager,
     type AppshotCaptureResult,
@@ -208,9 +209,75 @@ class AppshotService {
             if (mainWin.isMinimized()) mainWin.restore();
             mainWin.show();
             mainWin.focus();
-            mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
         }
+
+        // Fly-to-composer overlay — 1:1 mirror of Codex's NSWindow transition.
+        // We delay the "fired" IPC by the overlay length so the chip lands in
+        // the composer at the moment the flying image fades into it. Source
+        // frame comes from the target window's AX bounds; destination frame
+        // is a heuristic anchor near the composer (bottom-right of the main
+        // window — close enough to the attachment tray without needing a
+        // renderer round-trip).
+        const overlayMs = 550;
+        const srcFrame = target.windowFrame ?? null;
+        if (srcFrame && mainWin && !mainWin.isDestroyed()) {
+            try {
+                const dataUrl = await this.imagePathToDataUrl(result.imagePath);
+                if (dataUrl) {
+                    const winBounds = mainWin.getBounds();
+                    // Anchor a small chip at the lower-right of the main window
+                    // — that's where the composer attachment row lives.
+                    const destW = 120;
+                    const destH = 120;
+                    const margin = 24;
+                    const destFrameScreen = {
+                        x: winBounds.x + winBounds.width - destW - margin,
+                        y: winBounds.y + winBounds.height - destH - margin,
+                        width: destW,
+                        height: destH,
+                    };
+                    // SCK on macOS reports window frames in AX space; that
+                    // happens to coincide with Electron's screen coords on
+                    // primary display. For multi-display setups the daemon
+                    // already returns AX values which Electron's `screen`
+                    // module reads back consistently.
+                    await playAppshotFlyOverlay({
+                        requestId,
+                        sourceFrameScreen: srcFrame,
+                        destFrameScreen,
+                        imageDataUrl: dataUrl,
+                        durationMs: overlayMs,
+                    });
+                }
+            } catch (err) {
+                // Animation is sugar — don't let a failure block the actual
+                // attach. The chip will still appear, just without the fly.
+                process.stderr.write(`[appshot] overlay error: ${String(err)}\n`);
+            }
+        }
+
+        // Land the chip in the composer right as the overlay finishes
+        // dissolving. ~80% of the overlay length is when alpha drops to
+        // near-zero, matching Codex's timing.
+        const fireDelay = Math.round(overlayMs * 0.8);
+        setTimeout(
+            () => {
+                if (mainWin && !mainWin.isDestroyed()) {
+                    mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
+                }
+            },
+            srcFrame ? fireDelay : 0
+        );
         return result;
+    }
+
+    private async imagePathToDataUrl(p: string): Promise<string | null> {
+        try {
+            const bytes = await fsp.readFile(p);
+            return 'data:image/jpeg;base64,' + bytes.toString('base64');
+        } catch {
+            return null;
+        }
     }
 }
 
@@ -234,6 +301,7 @@ export function registerAppshotIpc(): void {
 export function teardownAppshot(): void {
     // Stop the monitor so the CGEventTap doesn't outlive Alma.
     void appshotService.setHotkey(null).catch(() => {});
+    teardownAppshotOverlay();
 }
 
 if (app && typeof app.on === 'function') {
