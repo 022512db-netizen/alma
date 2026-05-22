@@ -5,6 +5,8 @@ import express from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import crypto from 'crypto';
+import imageSize from 'image-size';
 import JSZip from 'jszip';
 import { app, BrowserWindow } from 'electron';
 import { getNotificationsManager } from './notifications-manager';
@@ -182,6 +184,15 @@ const AUTO_TOOL_SELECTION = '__auto__';
 const AUTO_SKILL_SELECTION = '__auto_skill__';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
+
+// MIME → file extension map used by the attachment upload endpoint.
+const AttachmentImageExtensions: Record<string, string> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+};
 
 // Stream resilience constants
 const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no LLM streaming data → abort (paused during tool execution)
@@ -1817,7 +1828,7 @@ export class APIServer {
             appendToActivePath: true,
         });
 
-        const forBroadcast = this.extractAndPersistImages(savedMsg);
+        const forBroadcast = this.extractAndPersistImages(savedMsg, { persistToDb: true });
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(forBroadcast));
         return savedMsg.id;
     }
@@ -2122,7 +2133,38 @@ export class APIServer {
      * This reduces WebSocket payload size during streaming by ~10MB per image.
      * Uses gallery_images cache to avoid re-creating files on every request.
      */
-    private extractAndPersistImages(message: import('./database-sqlite').ChatMessage): import('./database-sqlite').ChatMessage {
+    /**
+     * Bounded sweep that finds chat_messages rows still carrying a base64
+     * data URL and rewrites them through extractAndPersistImages so the
+     * binary lands in gallery_cache and the row shrinks. Each call processes
+     * at most `limit` rows; subsequent launches pick up remaining work.
+     * Safe to re-run — extractAndPersistImages's existsSync guard keeps it
+     * idempotent.
+     */
+    private runLegacyImageMigrationOnce(limit: number): void {
+        const start = Date.now();
+        const rows = databaseService.findMessagesWithLegacyBase64Images(limit);
+        if (rows.length === 0) {
+            console.log('[ImageMigration] no legacy base64 image rows remaining');
+            return;
+        }
+        let rewritten = 0;
+        for (const row of rows) {
+            try {
+                const before = row.message;
+                const after = this.extractAndPersistImages(row, { persistToDb: true });
+                if (after.message !== before) rewritten++;
+            } catch (e) {
+                console.error(`[ImageMigration] row ${row.id} failed:`, e);
+            }
+        }
+        console.log(`[ImageMigration] swept ${rows.length} candidate row(s), rewrote ${rewritten}, took ${Date.now() - start}ms`);
+    }
+
+    private extractAndPersistImages(
+        message: import('./database-sqlite').ChatMessage,
+        opts?: { persistToDb?: boolean }
+    ): import('./database-sqlite').ChatMessage {
         const parts = message.message?.parts;
         if (!parts) return message;
 
@@ -2176,13 +2218,27 @@ export class APIServer {
 
         if (!modified) return message;
 
-        return {
+        const rewritten = {
             ...message,
             message: {
                 ...message.message,
                 parts: newParts as typeof parts,
             },
         };
+
+        // Opt-in: persist the rewrite so the DB row drops its base64 payload.
+        // Only used on paths where the message is known to be live in chat_messages
+        // (initial save + GET migration). Streaming partial broadcasts pass false
+        // since the row will be rewritten again when the next snapshot lands.
+        if (opts?.persistToDb) {
+            try {
+                databaseService.updateMessageContent(message.id, rewritten.message);
+            } catch (err) {
+                console.error(`[extractAndPersistImages] failed to persist rewrite for ${message.id}:`, err);
+            }
+        }
+
+        return rewritten;
     }
 
     private formatGenerationError(error: unknown): string {
@@ -3883,6 +3939,16 @@ export class APIServer {
         // Gallery routes
         this.app.get('/api/gallery/images', this.getGalleryImages.bind(this));
         this.app.get('/api/gallery/images/:id', this.getGalleryImageById.bind(this));
+
+        // Attachment upload — accepts raw image bytes, dedupes by content hash,
+        // writes into gallery_cache/, returns the HTTP URL the renderer can use
+        // directly. Avoids ever surfacing a multi-MB base64 string in renderer
+        // state (the source of streaming/scrolling jank in image-heavy threads).
+        this.app.post(
+            '/api/attachments/image',
+            express.raw({ type: ['image/*', 'application/octet-stream'], limit: '50mb' }),
+            this.uploadAttachmentImage.bind(this)
+        );
 
         // Agent discovery routes
         this.app.get('/api/agents', this.getAgents.bind(this));
@@ -8712,9 +8778,10 @@ export class APIServer {
                 }
             }
 
-            // Extract images to HTTP URLs to reduce response size
+            // Extract images to HTTP URLs to reduce response size. Persist back to DB
+            // so legacy rows containing base64 are migrated lazily on first read.
             const extractStart = Date.now();
-            const messagesWithExtractedImages = thread.messages.map(m => this.extractAndPersistImages(m));
+            const messagesWithExtractedImages = thread.messages.map(m => this.extractAndPersistImages(m, { persistToDb: true }));
             const extractTime = Date.now() - extractStart;
             const totalTime = Date.now() - startTime;
             console.log(`[getThread] id=${id} dbTime=${dbTime}ms extractTime=${extractTime}ms totalTime=${totalTime}ms messageCount=${thread.messages.length}`);
@@ -18649,6 +18716,20 @@ Never:
                     // Start Discord bot if enabled
                     this.initializeDiscordBot();
 
+                    // One-shot legacy image migration: walk a bounded batch of
+                    // chat_messages rows whose JSON still embeds a base64 data
+                    // URL, run them through extractAndPersistImages so the URLs
+                    // get rewritten to gallery_cache and the rows shrink.
+                    // Deferred 30s so the user sees the UI come up first; if
+                    // there's more than 200 left, the next launch picks them up.
+                    setTimeout(() => {
+                        try {
+                            this.runLegacyImageMigrationOnce(200);
+                        } catch (e) {
+                            console.error('[ImageMigration] background sweep failed:', e);
+                        }
+                    }, 30_000).unref?.();
+
                     // Start Feishu bot if enabled
                     this.initializeFeishuBot();
 
@@ -18967,6 +19048,48 @@ Never:
         } catch (error) {
             console.error('Error getting gallery image:', error);
             res.status(500).json({ error: `Failed to get gallery image: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // Attachment upload API — write raw image bytes to gallery_cache and return
+    // an HTTP URL the renderer can drop straight into FileUIPart.url. Filenames
+    // are content-hashed so re-uploading the same image is free.
+    private uploadAttachmentImage(req: express.Request, res: express.Response) {
+        try {
+            const buffer = req.body as Buffer;
+            if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+                return res.status(400).json({ error: 'No image bytes in request body' });
+            }
+
+            const rawType = (req.headers['content-type'] || '').toString().split(';')[0].trim();
+            const mediaType = rawType && rawType !== 'application/octet-stream' ? rawType : 'image/jpeg';
+            const ext = AttachmentImageExtensions[mediaType.toLowerCase()] || 'bin';
+
+            const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16);
+            const filename = `upload-${hash}.${ext}`;
+            const filePath = path.join(this.galleryCacheDir, filename);
+
+            // Idempotent: same bytes → same file.
+            if (!fs.existsSync(filePath)) {
+                fs.mkdirSync(this.galleryCacheDir, { recursive: true });
+                fs.writeFileSync(filePath, buffer);
+            }
+
+            let width: number | undefined;
+            let height: number | undefined;
+            try {
+                const dims = imageSize(buffer);
+                width = dims.width || undefined;
+                height = dims.height || undefined;
+            } catch {
+                // dimensions are optional; ignore decoder failures
+            }
+
+            const url = `http://localhost:${this.port}/api/gallery/cache/${filename}`;
+            res.json({ url, filename, mediaType, width, height });
+        } catch (error) {
+            console.error('Error uploading attachment image:', error);
+            res.status(500).json({ error: `Failed to upload image: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 

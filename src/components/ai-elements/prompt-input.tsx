@@ -32,6 +32,66 @@ import type { ModelCapabilities } from '@/types/api';
 import type { ChangeEvent, ComponentProps, ErrorInfo, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Children, Component, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import * as Sentry from '@sentry/electron/renderer';
+import { apiClient } from '@/services';
+
+/**
+ * Compress an image File via canvas (max 1024x1024, JPEG q=0.8) and upload the
+ * resulting binary to the local gallery_cache via /api/attachments/image. Returns
+ * the HTTP URL the renderer can drop straight into FileUIPart.url. We deliberately
+ * skip canvas.toDataURL so a multi-MB base64 string is never created on the
+ * renderer side — it was the dominant source of jank in image-heavy threads.
+ */
+const compressAndUploadImage = (file: File, maxWidth = 1024, maxHeight = 1024, quality = 0.8): Promise<string> => {
+    return new Promise((resolve, reject) => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+
+        img.onload = () => {
+            try {
+                let { width, height } = img;
+                if (width > maxWidth) {
+                    height = (height * maxWidth) / width;
+                    width = maxWidth;
+                }
+                if (height > maxHeight) {
+                    width = (width * maxHeight) / height;
+                    height = maxHeight;
+                }
+                canvas.width = width;
+                canvas.height = height;
+                ctx?.drawImage(img, 0, 0, width, height);
+
+                canvas.toBlob(
+                    async blob => {
+                        URL.revokeObjectURL(objectUrl);
+                        if (!blob) {
+                            reject(new Error('canvas.toBlob returned null'));
+                            return;
+                        }
+                        try {
+                            const { url } = await apiClient.uploadAttachmentImage(blob);
+                            resolve(url);
+                        } catch (err) {
+                            reject(err);
+                        }
+                    },
+                    'image/jpeg',
+                    quality
+                );
+            } catch (err) {
+                URL.revokeObjectURL(objectUrl);
+                reject(err);
+            }
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('Failed to load image for compression'));
+        };
+        img.src = objectUrl;
+    });
+};
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement> & {
     onFileDrop?: (file: File, dataUrl?: string, mediaType?: string, filePath?: string) => void;
@@ -76,31 +136,10 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
                 const filePath = (file as File & { path?: string }).path;
 
                 if (file.type.startsWith('image/')) {
-                    // Compress images and send as data URL
-                    dataUrl = await new Promise<string>(resolve => {
-                        const canvas = document.createElement('canvas');
-                        const ctx = canvas.getContext('2d');
-                        const img = new Image();
-                        img.onload = () => {
-                            let { width, height } = img;
-                            const maxWidth = 1024;
-                            const maxHeight = 1024;
-                            if (width > maxWidth) {
-                                height = (height * maxWidth) / width;
-                                width = maxWidth;
-                            }
-                            if (height > maxHeight) {
-                                width = (width * maxHeight) / height;
-                                height = maxHeight;
-                            }
-                            canvas.width = width;
-                            canvas.height = height;
-                            ctx?.drawImage(img, 0, 0, width, height);
-                            resolve(canvas.toDataURL('image/jpeg', 0.8));
-                        };
-                        img.src = URL.createObjectURL(file);
-                    });
-                    onFileDrop?.(file, dataUrl, mediaType);
+                    // Compress + upload to gallery_cache; we receive back an HTTP URL
+                    // and never hold the base64 string in renderer memory.
+                    const url = await compressAndUploadImage(file);
+                    onFileDrop?.(file, url, 'image/jpeg');
                 } else if (filePath) {
                     // For non-image files with a file path (Electron), only send the filepath
                     onFileDrop?.(file, undefined, mediaType, filePath);
@@ -716,12 +755,12 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     e.preventDefault();
                     const file = item.getAsFile();
                     if (file) {
-                        const reader = new FileReader();
-                        reader.onload = event => {
-                            const dataUrl = event.target?.result as string;
-                            onImagePaste(file, dataUrl);
-                        };
-                        reader.readAsDataURL(file);
+                        try {
+                            const url = await compressAndUploadImage(file);
+                            onImagePaste(file, url);
+                        } catch (err) {
+                            console.error('Failed to upload pasted image:', err);
+                        }
                     }
                     break;
                 }
@@ -1668,37 +1707,6 @@ export type PromptInputImageUploadProps = {
 export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accept = '*/*', maxSizeInMB = 10, multiple = true }: PromptInputFileUploadProps) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const compressImage = (file: File, maxWidth = 1024, maxHeight = 1024, quality = 0.8): Promise<string> => {
-        return new Promise(resolve => {
-            const canvas = document.createElement('canvas');
-            const ctx = canvas.getContext('2d');
-            const img = new Image();
-
-            img.onload = () => {
-                // Calculate new dimensions
-                let { width, height } = img;
-                if (width > maxWidth) {
-                    height = (height * maxWidth) / width;
-                    width = maxWidth;
-                }
-                if (height > maxHeight) {
-                    width = (width * maxHeight) / height;
-                    height = maxHeight;
-                }
-
-                canvas.width = width;
-                canvas.height = height;
-
-                // Draw and compress
-                ctx?.drawImage(img, 0, 0, width, height);
-                const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
-                resolve(compressedDataUrl);
-            };
-
-            img.src = URL.createObjectURL(file);
-        });
-    };
-
     const readFileAsDataUrl = (file: File): Promise<string> => {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -1760,9 +1768,10 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
             const filePath = (file as File & { path?: string }).path;
 
             if (file.type.startsWith('image/')) {
-                // Compress images and send as data URL
-                dataUrl = await compressImage(file);
-                onFileSelect?.(file, dataUrl, mediaType);
+                // Compress + upload; the returned URL points at gallery_cache, so
+                // FileUIPart.url is a small HTTP string instead of a multi-MB blob.
+                const uploadedUrl = await compressAndUploadImage(file);
+                onFileSelect?.(file, uploadedUrl, 'image/jpeg');
             } else if (filePath) {
                 // For non-image files with a file path (Electron), only send the filepath
                 onFileSelect?.(file, undefined, mediaType, filePath);

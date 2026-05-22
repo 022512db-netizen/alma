@@ -6,7 +6,7 @@ import fs from 'fs';
 import { app } from 'electron';
 import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { eq, desc, asc, isNull, isNotNull, inArray, and, or } from 'drizzle-orm';
+import { eq, desc, asc, isNull, isNotNull, inArray, and, or, sql } from 'drizzle-orm';
 import imageSize from 'image-size';
 import {
     chatThreads,
@@ -3410,6 +3410,28 @@ export class DatabaseService {
         }
 
         return [result, false];
+    }
+
+    /**
+     * Find a bounded batch of legacy messages whose stored JSON still contains a
+     * `data:image/...;base64,` URL. Used by the one-shot startup migration in
+     * server.ts to convert legacy base64 image attachments into gallery_cache
+     * file references. Returns the raw ChatMessage rows; the caller passes each
+     * to extractAndPersistImages({ persistToDb: true }).
+     *
+     * Uses LIKE — fast enough on the typical local DB; bounded so a huge legacy
+     * DB doesn't stall startup.
+     */
+    findMessagesWithLegacyBase64Images(limit: number): ChatMessage[] {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.db
+            .select()
+            .from(chatMessages)
+            .where(sql`${chatMessages.message} LIKE '%;base64,%'`)
+            .limit(limit)
+            .all();
     }
 
     /**

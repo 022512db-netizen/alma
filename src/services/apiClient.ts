@@ -318,6 +318,27 @@ class APIClient {
             await this.initialize();
         }
     }
+
+    // Uploads a single image attachment as raw bytes; the server stores it under
+    // gallery_cache/ (content-hashed) and returns a static HTTP URL we can drop
+    // straight into FileUIPart.url. Keeps the renderer from ever holding a
+    // multi-MB base64 string for the picked image.
+    async uploadAttachmentImage(blob: Blob): Promise<{ url: string; filename: string; mediaType: string; width?: number; height?: number }> {
+        await this.ensureInitialized();
+        if (!this.baseURL) {
+            throw new Error('API server not available');
+        }
+        const response = await fetch(`${this.baseURL}/api/attachments/image`, {
+            method: 'POST',
+            headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+            body: blob,
+        });
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+            throw new Error(errorData.error || `HTTP ${response.status}`);
+        }
+        return response.json();
+    }
 }
 
 export interface RebuildProgress {
