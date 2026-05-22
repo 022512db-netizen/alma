@@ -36,6 +36,9 @@ SOURCES=(
     "$SRC_DIR/Overlay.swift"
     "$SRC_DIR/PIPWindow.swift"
     "$SRC_DIR/MCPServer.swift"
+    "$SRC_DIR/AppshotEvents.swift"
+    "$SRC_DIR/BareModifierMonitor.swift"
+    "$SRC_DIR/Appshot.swift"
     "$SRC_DIR/Daemon.swift"
 )
 

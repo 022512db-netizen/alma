@@ -142,6 +142,63 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
     traverseApp: (pid: number) => ipcRenderer.invoke('quick-chat:traverse-app', pid),
 });
 
+// Appshots — Codex-style "press double-modifier to attach the frontmost
+// window as a chat input". The main process (electron/services/appshotService.ts)
+// owns state; the renderer just reads/writes here.
+contextBridge.exposeInMainWorld('appshots', {
+    getState: () =>
+        ipcRenderer.invoke('appshot:get-state') as Promise<{
+            supported: boolean;
+            platform: NodeJS.Platform;
+            configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
+            isActive: boolean;
+        }>,
+    setHotkey: (hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null) => ipcRenderer.invoke('appshot:set-hotkey', hotkey),
+    captureNow: () => ipcRenderer.invoke('appshot:capture-now') as Promise<boolean>,
+    // Main → renderer broadcast for the lifecycle of a capture. The chat
+    // composer listens to all three:
+    //   starting → draw a pending chip (animation kicks in)
+    //   fired   → swap the chip with the real screenshot + AX text
+    //   failed  → flash an error toast, drop the chip
+    onStarting: (callback: (payload: { requestId: string }) => void) => {
+        const handler = (_event: unknown, payload: { requestId: string }) => callback(payload);
+        ipcRenderer.on('appshot-shortcut-starting', handler);
+        return () => ipcRenderer.removeListener('appshot-shortcut-starting', handler);
+    },
+    onFired: (
+        callback: (payload: {
+            requestId: string;
+            capture: {
+                imagePath: string;
+                width: number;
+                height: number;
+                scaleFactor: number;
+                axText: string;
+                app: {
+                    found: true;
+                    bundleIdentifier: string | null;
+                    name: string;
+                    pid: number;
+                    windowId: number | null;
+                    windowTitle: string | null;
+                    windowFrame: { x: number; y: number; width: number; height: number } | null;
+                    iconDataURL: string | null;
+                    scaleFactor: number;
+                };
+            };
+        }) => void
+    ) => {
+        const handler = (_event: unknown, payload: Parameters<typeof callback>[0]) => callback(payload);
+        ipcRenderer.on('appshot-shortcut-fired', handler);
+        return () => ipcRenderer.removeListener('appshot-shortcut-fired', handler);
+    },
+    onFailed: (callback: (payload: { requestId: string; reason: string; message?: string }) => void) => {
+        const handler = (_event: unknown, payload: Parameters<typeof callback>[0]) => callback(payload);
+        ipcRenderer.on('appshot-shortcut-failed', handler);
+        return () => ipcRenderer.removeListener('appshot-shortcut-failed', handler);
+    },
+});
+
 contextBridge.exposeInMainWorld('moreMenu', {
     open: (payload: { clientRect: { x: number; y: number; width: number; height: number }; showExternalThreads?: boolean }) =>
         ipcRenderer.invoke('more-menu:open', payload),

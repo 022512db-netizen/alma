@@ -121,8 +121,52 @@ final class Daemon {
 
     // MARK: - Per-connection loop
 
+    /// Per-connection context passed to handlers that need server-push
+    /// (currently just `appshot_monitor_start`). Owns the connection's
+    /// write queue + list of event subscriptions; both are cleaned up when
+    /// the client disconnects.
+    final class ConnectionContext {
+        let fd: Int32
+        let writeQueue: DispatchQueue
+        weak var daemon: Daemon?
+        var subscriptions: [(String, UInt64)] = []
+        var alive = true
+        let writeLock = NSLock()
+
+        init(fd: Int32, daemon: Daemon) {
+            self.fd = fd
+            self.daemon = daemon
+            self.writeQueue = DispatchQueue(label: "com.yetone.alma.cu.write.\(fd)")
+        }
+
+        /// Push a pre-framed NDJSON line (with trailing newline) out the
+        /// socket. Safe to call from any thread; the writeQueue serialises.
+        func send(line: Data) {
+            writeQueue.async { [weak self] in
+                guard let self, self.alive, let d = self.daemon else { return }
+                self.writeLock.lock()
+                defer { self.writeLock.unlock() }
+                if d.writeAll(self.fd, line) < 0 {
+                    self.alive = false
+                }
+            }
+        }
+
+        func teardown() {
+            alive = false
+            if !subscriptions.isEmpty {
+                AppshotEvents.shared.unsubscribeAll(tokens: subscriptions)
+                subscriptions.removeAll()
+            }
+        }
+    }
+
     private func serve(clientFd fd: Int32) {
-        defer { close(fd) }
+        let ctx = ConnectionContext(fd: fd, daemon: self)
+        defer {
+            ctx.teardown()
+            close(fd)
+        }
         var buffer = Data()
         let chunkSize = 8192
         var tmp = [UInt8](repeating: 0, count: chunkSize)
@@ -141,15 +185,15 @@ final class Daemon {
                 let line = buffer.subdata(in: 0..<nl)
                 buffer.removeSubrange(0...nl)
                 if line.isEmpty { continue }
-                let respData = processLine(line)
+                let respData = processLine(line, ctx: ctx)
                 var toSend = respData
                 toSend.append(0x0A)
-                if writeAll(fd, toSend) < 0 { return }
+                ctx.send(line: toSend)
             }
         }
     }
 
-    private func writeAll(_ fd: Int32, _ data: Data) -> Int {
+    fileprivate func writeAll(_ fd: Int32, _ data: Data) -> Int {
         var written = 0
         data.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
@@ -167,7 +211,7 @@ final class Daemon {
 
     // MARK: - Dispatch
 
-    private func processLine(_ line: Data) -> Data {
+    private func processLine(_ line: Data, ctx: ConnectionContext? = nil) -> Data {
         lastActivity = Date()
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
@@ -183,7 +227,7 @@ final class Daemon {
 
         let resp: Response
         do {
-            let data = try dispatch(req)
+            let data = try dispatch(req, ctx: ctx)
             resp = Response.success(req.id, data)
         } catch let e as CUError {
             resp = Response.failure(req.id, e)
@@ -200,7 +244,10 @@ final class Daemon {
     /// Package-internal so `MCPServer` in the same binary can tools/call
     /// directly into the dispatcher without round-tripping through the
     /// unix socket. External callers still go through the socket.
-    func dispatch(_ req: Request) throws -> Any? {
+    ///
+    /// `ctx` is only used by handlers that need server-push (e.g. the
+    /// appshot bare-modifier monitor); MCPServer passes nil.
+    func dispatch(_ req: Request, ctx: ConnectionContext? = nil) throws -> Any? {
         // V2: for any action that targets a pid, prime the lens overlay
         // with the last-known window id so it orders above that specific
         // window rather than floating globally-topmost. Read-only commands
@@ -1037,6 +1084,84 @@ final class Daemon {
         case "shutdown":
             DispatchQueue.main.async { self.shutdown() }
             return ["shutting_down": true]
+
+        // -- Appshots ---------------------------------------------------------
+        // Codex-style "press double-modifier to grab the frontmost window
+        // as a chat attachment". Three commands:
+        //   appshot_monitor_start { hotkey: "DoubleCommand"|"DoubleOption"|"DoubleShift"|null }
+        //     Long-lived: subscribes this connection to `appshot.monitor`
+        //     events. Re-call to switch hotkey; pass null to disable.
+        //   appshot_monitor_stop
+        //     Unsubscribe + stop the CGEventTap if no one else is listening.
+        //   appshot_frontmost
+        //     One-shot: { bundleIdentifier, name, pid, windowId, windowTitle,
+        //                  windowFrame, iconDataURL, scaleFactor }
+        //   appshot_capture { bundle?, pid?, window_id?, out_dir, max_width? }
+        //     Window screenshot + AX-text outline. Result has imagePath, axText, app.
+        case "appshot_monitor_start":
+            let hkRaw = req.args.str("hotkey")
+            let hk: BareModifierMonitor.Hotkey? = {
+                guard let s = hkRaw, !s.isEmpty else { return nil }
+                return BareModifierMonitor.Hotkey(rawValue: s)
+            }()
+            if let raw = hkRaw, !raw.isEmpty, hk == nil {
+                throw CUError.invalidArg("Unknown hotkey: \(raw). Valid: DoubleCommand, DoubleOption, DoubleShift")
+            }
+
+            if let ctx = ctx {
+                // (Re-)subscribe this connection. We only attach a single
+                // sink per connection; switching hotkey reuses it.
+                if !ctx.subscriptions.contains(where: { $0.0 == "appshot.monitor" }) {
+                    let token = AppshotEvents.shared.subscribe(topic: "appshot.monitor") { [weak ctx] line in
+                        ctx?.send(line: line)
+                    }
+                    ctx.subscriptions.append(("appshot.monitor", token))
+                }
+            }
+            let result = BareModifierMonitor.shared.start(hotkey: hk)
+            return [
+                "started": result.started,
+                "hotkey": hk?.rawValue as Any?,
+                "supported": BareModifierMonitor.shared.isSupported(),
+                "error": result.error as Any?,
+            ]
+
+        case "appshot_monitor_stop":
+            if let ctx = ctx {
+                let tokens = ctx.subscriptions.filter { $0.0 == "appshot.monitor" }
+                AppshotEvents.shared.unsubscribeAll(tokens: tokens)
+                ctx.subscriptions.removeAll { $0.0 == "appshot.monitor" }
+            }
+            // Only fully stop the tap if no one else is subscribed.
+            if AppshotEvents.shared.subscriberCount(topic: "appshot.monitor") == 0 {
+                BareModifierMonitor.shared.stop()
+            }
+            return ["stopped": true]
+
+        case "appshot_frontmost":
+            let excl = req.args.str("exclude_bundle_id")
+            guard let win = Appshot.frontmostWindow(excludeBundleId: excl) else {
+                return ["found": false] as [String: Any?]
+            }
+            var out: [String: Any?] = ["found": true]
+            for (k, v) in win.toDict() { out[k] = v }
+            return out
+
+        case "appshot_capture":
+            let bundle = req.args.str("bundle")
+            let pid = req.args.int("pid").map { pid_t($0) }
+            let wid = req.args.int("window_id").map { CGWindowID($0) }
+            let outDir = req.args.str("out_dir")
+                ?? NSTemporaryDirectory().appending("alma-appshots")
+            let maxW = req.args.int("max_width")
+            // SCK + AX both want main-thread-adjacent work; dispatch sync.
+            let result = try runAsync {
+                try await Appshot.capture(
+                    bundle: bundle, pid: pid, windowId: wid,
+                    outDir: outDir, store: self.store, maxWidth: maxW
+                )
+            }
+            return result.toDict()
 
         default:
             throw CUError.invalidArg("unknown cmd: \(req.cmd)")

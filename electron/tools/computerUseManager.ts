@@ -24,6 +24,45 @@ interface WireResponse {
     error?: CUErrorPayload;
 }
 
+/**
+ * Server-push event line from the daemon — currently only used by the
+ * Appshot bare-modifier monitor. Distinguished from regular responses by
+ * the `evt: true` field (no `id` correlation).
+ */
+interface WireEvent {
+    evt: true;
+    topic: string;
+    payload: unknown;
+}
+
+export type AppshotHotkey = 'DoubleCommand' | 'DoubleOption' | 'DoubleShift';
+
+export interface AppshotMonitorEvent {
+    type: 'ready' | 'down';
+    hotkey: AppshotHotkey;
+}
+
+export interface AppshotFrontmostWindow {
+    found: boolean;
+    bundleIdentifier?: string | null;
+    name?: string;
+    pid?: number;
+    windowId?: number | null;
+    windowTitle?: string | null;
+    windowFrame?: { x: number; y: number; width: number; height: number } | null;
+    iconDataURL?: string | null;
+    scaleFactor?: number;
+}
+
+export interface AppshotCaptureResult {
+    imagePath: string;
+    width: number;
+    height: number;
+    scaleFactor: number;
+    axText: string;
+    app: AppshotFrontmostWindow & { found: true };
+}
+
 export class ComputerUseError extends Error {
     code: string;
     hint?: string;
@@ -122,6 +161,10 @@ type Cmd =
     | 'raise'
     | 'shot'
     | 'lens'
+    | 'appshot_monitor_start'
+    | 'appshot_monitor_stop'
+    | 'appshot_frontmost'
+    | 'appshot_capture'
     | 'shutdown';
 
 export type MouseButton = 'left' | 'right' | 'middle';
@@ -181,6 +224,7 @@ class ComputerUseManager {
     private pending = new Map<string, Pending>();
     private readBuffer = Buffer.alloc(0);
     private socketPath = defaultSocketPath();
+    private appshotMonitorListeners = new Set<(e: AppshotMonitorEvent) => void>();
 
     // -------- Public API --------
 
@@ -297,6 +341,51 @@ class ComputerUseManager {
 
     async shot(args: { window_id?: number; bundle?: string; pid?: number; out: string; max_width?: number }) {
         return this.call('shot', args, SHOT_TIMEOUT_MS);
+    }
+
+    // --- Appshots --------------------------------------------------------
+    // Mirror of Codex's "double-modifier hotkey to attach the frontmost
+    // window" feature. The Swift daemon owns the CGEventTap and the
+    // ScreenCaptureKit shot; the manager exposes a typed JS surface.
+
+    /**
+     * Start or switch the bare-modifier hotkey monitor. Pass `null` to
+     * disable. Calling subscribes the connection to `appshot.monitor`
+     * events — listeners attached via `onAppshotMonitorEvent` fire on
+     * each `ready` / `down`. The daemon stops the CGEventTap once no
+     * connection is subscribed.
+     */
+    async appshotMonitorStart(hotkey: AppshotHotkey | null) {
+        return this.call('appshot_monitor_start', { hotkey: hotkey ?? '' }) as Promise<{
+            started: boolean;
+            hotkey: AppshotHotkey | null;
+            supported: boolean;
+            error: string | null;
+        }>;
+    }
+
+    async appshotMonitorStop() {
+        return this.call('appshot_monitor_stop') as Promise<{ stopped: boolean }>;
+    }
+
+    /** One-shot: returns metadata of the user's frontmost (non-Alma) window. */
+    async appshotFrontmost(excludeBundleId?: string): Promise<AppshotFrontmostWindow> {
+        return this.call('appshot_frontmost', { exclude_bundle_id: excludeBundleId }) as Promise<AppshotFrontmostWindow>;
+    }
+
+    /**
+     * Capture the target window. Returns the screenshot path + an AX text
+     * outline + the app metadata. Defaults to the *current* frontmost
+     * window if no bundle/pid/window_id is provided.
+     */
+    async appshotCapture(args: { bundle?: string; pid?: number; window_id?: number; out_dir?: string; max_width?: number }): Promise<AppshotCaptureResult> {
+        return this.call('appshot_capture', args, SHOT_TIMEOUT_MS) as Promise<AppshotCaptureResult>;
+    }
+
+    /** Subscribe to monitor events. Returns an unsubscriber. */
+    onAppshotMonitorEvent(listener: (e: AppshotMonitorEvent) => void): () => void {
+        this.appshotMonitorListeners.add(listener);
+        return () => this.appshotMonitorListeners.delete(listener);
     }
 
     async shutdown(): Promise<void> {
@@ -437,9 +526,23 @@ class ComputerUseManager {
     }
 
     private handleLine(line: Buffer) {
+        const text = line.toString('utf8');
+        // Server-push events carry `evt:true` — no `id` correlation.
+        if (text.includes('"evt":true')) {
+            let evt: WireEvent;
+            try {
+                evt = JSON.parse(text) as WireEvent;
+            } catch {
+                return;
+            }
+            if (evt.evt === true) {
+                this.dispatchEvent(evt);
+                return;
+            }
+        }
         let resp: WireResponse;
         try {
-            resp = JSON.parse(line.toString('utf8')) as WireResponse;
+            resp = JSON.parse(text) as WireResponse;
         } catch {
             return;
         }
@@ -451,6 +554,19 @@ class ComputerUseManager {
             pending.resolve(resp.data);
         } else {
             pending.reject(new ComputerUseError(resp.error ?? { code: 'internal', message: 'unknown error' }));
+        }
+    }
+
+    private dispatchEvent(evt: WireEvent) {
+        if (evt.topic === 'appshot.monitor') {
+            const payload = evt.payload as AppshotMonitorEvent;
+            for (const listener of this.appshotMonitorListeners) {
+                try {
+                    listener(payload);
+                } catch (e) {
+                    process.stderr.write(`[computer-use] appshot listener threw: ${String(e)}\n`);
+                }
+            }
         }
     }
 

@@ -54,6 +54,8 @@ import { applyProxyToSession } from './network';
 import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff, type RollbackResult } from './snapshotService';
 import { initNotificationsManager } from './notifications-manager';
 import { setMainWindow } from './main-window-ref';
+import { appshotService, registerAppshotIpc, type AppshotState } from './services/appshotService';
+import type { AppshotHotkey } from './tools/computerUseManager';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -4185,6 +4187,22 @@ app.whenReady().then(async () => {
     // Register default quick chat shortcut
     const defaultShortcut = getDefaultQuickChatShortcut();
     registerQuickChatShortcut(defaultShortcut);
+
+    // Appshots (1:1 Codex feature). The Swift daemon owns the modifier
+    // monitor + ScreenCaptureKit shot; we just (re-)arm whichever hotkey
+    // the user has chosen and listen for the resulting "shortcut fired"
+    // events to push into the chat window.
+    registerAppshotIpc();
+    try {
+        const savedSettings = databaseService.getSettings();
+        const parsed = savedSettings ? JSON.parse(savedSettings.settingsData) : {};
+        const hotkey = (parsed?.appshots?.hotkey as AppshotHotkey | null | undefined) ?? null;
+        void appshotService.restore(hotkey).then((s: AppshotState) => {
+            logStartup(`Appshots restored: hotkey=${s.configuredHotkey ?? 'none'} supported=${s.supported}`);
+        });
+    } catch (error) {
+        console.warn('[Appshots] failed to restore configured hotkey:', error);
+    }
 
     // Initialize prompt app shortcuts from database
     initializePromptAppShortcuts();

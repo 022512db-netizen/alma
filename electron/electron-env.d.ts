@@ -46,6 +46,46 @@ interface Window {
         getInitialTab: () => Promise<string | null>;
         onTabChange: (callback: (tab: string) => void) => () => void;
     };
+    appshots: {
+        getState: () => Promise<{
+            supported: boolean;
+            platform: NodeJS.Platform;
+            configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
+            isActive: boolean;
+        }>;
+        setHotkey: (hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null) => Promise<{
+            supported: boolean;
+            platform: NodeJS.Platform;
+            configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
+            isActive: boolean;
+        }>;
+        captureNow: () => Promise<boolean>;
+        onStarting: (callback: (payload: { requestId: string }) => void) => () => void;
+        onFired: (
+            callback: (payload: {
+                requestId: string;
+                capture: {
+                    imagePath: string;
+                    width: number;
+                    height: number;
+                    scaleFactor: number;
+                    axText: string;
+                    app: {
+                        found: true;
+                        bundleIdentifier: string | null;
+                        name: string;
+                        pid: number;
+                        windowId: number | null;
+                        windowTitle: string | null;
+                        windowFrame: { x: number; y: number; width: number; height: number } | null;
+                        iconDataURL: string | null;
+                        scaleFactor: number;
+                    };
+                };
+            }) => void
+        ) => () => void;
+        onFailed: (callback: (payload: { requestId: string; reason: string; message?: string }) => void) => () => void;
+    };
     moreMenu: {
         open: (payload: { clientRect: { x: number; y: number; width: number; height: number }; showExternalThreads?: boolean }) => Promise<string>;
         close: () => Promise<void>;
