@@ -44,11 +44,16 @@ jobs:
             - name: Smoke test alma.now
               run: |
                   set -u
+                  # Hit a deep docs page too — / and /docs/index.html alone
+                  # missed a regression where /docs/* paths went 404 a few
+                  # minutes after deploy.
                   urls=(
                     "https://alma.now/"
                     "https://alma.now/docs/"
+                    "https://alma.now/docs/guide/installation.html"
+                    "https://alma.now/docs/settings/network.html"
                   )
-                  deadline=$(( $(date +%s) + 180 ))
+                  deadline=$(( $(date +%s) + 240 ))
                   for url in "${urls[@]}"; do
                     while true; do
                       code=$(curl -sS -o /dev/null -w "%{http_code}" "$url?cb=$RANDOM" || echo 000)

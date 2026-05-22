@@ -1,0 +1,3 @@
+# docs-src/ is the VitePress source + node_modules — build input, not output.
+# The built docs land in docs/ at CI time and are what should ship.
+docs-src/
