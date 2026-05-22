@@ -29,6 +29,7 @@ import { ChromeRelaySettings } from '@/components/settings/ChromeRelaySettings';
 import { AgentsSettings } from '@/components/settings/AgentsSettings';
 import { ActivityRecorderSettings } from '@/components/settings/ActivityRecorderSettings';
 import { ComputerUseSettings } from '@/components/settings/ComputerUseSettings';
+import { AppshotsSettings } from '@/components/settings/AppshotsSettings';
 import { PermissionsSettings } from '@/components/settings/PermissionsSettings';
 import {
     Bot,
@@ -58,6 +59,7 @@ import {
     Activity,
     Cpu,
     Shield,
+    Camera,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -141,6 +143,12 @@ export function SettingsWindow() {
             name: 'Computer Use',
             icon: <Cpu size={18} strokeWidth={1.6} />,
             component: ComputerUseSettings,
+        },
+        {
+            id: 'appshots',
+            name: 'Appshots',
+            icon: <Camera size={18} strokeWidth={1.6} />,
+            component: AppshotsSettings,
         },
         {
             id: 'mcp',

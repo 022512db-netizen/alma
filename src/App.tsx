@@ -17,6 +17,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from 'sonner';
 import { RevealProvider } from '@/contexts/RevealContext';
 import { useReveal } from '@/contexts/useRevealContext';
+import { useAppshotShortcut } from '@/hooks/useAppshotShortcut';
 import { PromptAppsProvider } from '@/contexts/PromptAppsContext';
 import { SidebarProvider } from '@/contexts/SidebarContext';
 import { ArtifactPanelProvider } from '@/contexts/ArtifactPanelContext';
@@ -128,6 +129,10 @@ function AppContent() {
     const [isLoading, setIsLoading] = useState(!isSubWindow);
     const [isMainVisible, setIsMainVisible] = useState(isSubWindow);
     const [isOnboardingVisible, setIsOnboardingVisible] = useState(false);
+    // Wire the Appshot hotkey-fired stream into jotai state so the active
+    // chat composer can pick it up. Sub-windows (Settings, Gallery, etc.)
+    // don't receive these IPCs so the hook stays a no-op there.
+    useAppshotShortcut();
     // Separate gate from the cinematic intro so existing users (who have
     // already dismissed `onboarding.dismissed`) still see the Permissions
     // step the first time they launch a build that ships it.

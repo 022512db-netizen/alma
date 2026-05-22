@@ -291,6 +291,14 @@ export interface AppSettings {
     // Managed specialist agents
     agents: AgentOrchestrationSettings;
 
+    // Appshots — double-modifier press to grab the user's frontmost window
+    // (screenshot + AX text) and attach it to the next chat message.
+    // 1:1 mirror of Codex's Appshots feature. macOS-only.
+    appshots?: {
+        /** `null` disables. Same vocabulary as Codex. */
+        hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
+    };
+
     // Activity Recorder — silent background capture, dedup, OCR, analysis
     activityRecorder?: {
         enabled: boolean;

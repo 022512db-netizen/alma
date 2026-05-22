@@ -15,6 +15,7 @@ import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools } from '@/hooks';
 import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
+import { pendingAppshotAtom } from '@/atoms/appshot';
 import almaLogo from '@/../public/AppIcons/alma.png';
 
 interface PendingNewChatSubmit {
@@ -140,6 +141,44 @@ export function Main() {
     const handleRemoveAttachment = useCallback((index: number) => {
         setAttachedFiles(prev => prev.filter((_, i) => i !== index));
     }, []);
+
+    // Pending Appshot — same flow as Chat.tsx. When the new-chat hero is
+    // visible and the user fires the double-modifier hotkey, attach the
+    // shot here so we don't need to create a thread first.
+    const [pendingAppshot, setPendingAppshot] = useAtom(pendingAppshotAtom);
+    const consumedAppshotTokenRef = useRef<number | null>(null);
+    useEffect(() => {
+        if (!pendingAppshot) return;
+        if (consumedAppshotTokenRef.current === pendingAppshot.token) return;
+        consumedAppshotTokenRef.current = pendingAppshot.token;
+        const shot = pendingAppshot;
+        (async () => {
+            try {
+                const r = await window.systemFile?.readAsDataUrl?.('file://' + shot.imagePath);
+                if (!r?.success || !r.dataUrl) return;
+                const safeApp = (shot.app.name || 'app').replace(/[^A-Za-z0-9_-]+/g, '_');
+                const fname = `appshot-${safeApp}-${shot.requestId}.jpg`;
+                let file: File;
+                try {
+                    const bytes = await (await fetch(r.dataUrl)).blob();
+                    file = new File([bytes], fname, { type: 'image/jpeg' });
+                } catch {
+                    file = new File([], fname, { type: 'image/jpeg' });
+                }
+                handleFileSelect(file, r.dataUrl, 'image/jpeg', shot.imagePath);
+
+                if (shot.axText && shot.axText.trim().length > 0) {
+                    const MAX = 4000;
+                    const trimmed = shot.axText.length > MAX ? shot.axText.slice(0, MAX) + '\n…(truncated)' : shot.axText;
+                    const header = `Appshot of ${shot.app.name}${shot.app.windowTitle ? ' · ' + shot.app.windowTitle : ''}`;
+                    const block = `\n\n<appshot app="${shot.app.bundleIdentifier ?? ''}" name="${shot.app.name}">\n# ${header}\n\n${trimmed}\n</appshot>\n`;
+                    setInput(prev => (prev ?? '') + block);
+                }
+            } finally {
+                setPendingAppshot(null);
+            }
+        })();
+    }, [pendingAppshot, setPendingAppshot, handleFileSelect, setInput]);
 
     // Spring-glide the composer from the centered hero down to the chat-page
     // composer slot. We animate translateY (slide down) AND width (narrow →
