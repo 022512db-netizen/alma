@@ -35,3 +35,32 @@ jobs:
                   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
                   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
               run: npx --yes wrangler@latest deploy
+
+            # Wrangler reports success the moment the asset manifest is
+            # accepted, but edges can keep serving the previous manifest for
+            # ~30-60s. Without this gate, /docs/ can 404 silently after a
+            # green pipeline. Poll until / and /docs/ both return 200 (or
+            # fail loudly).
+            - name: Smoke test alma.now
+              run: |
+                  set -u
+                  urls=(
+                    "https://alma.now/"
+                    "https://alma.now/docs/"
+                  )
+                  deadline=$(( $(date +%s) + 180 ))
+                  for url in "${urls[@]}"; do
+                    while true; do
+                      code=$(curl -sS -o /dev/null -w "%{http_code}" "$url?cb=$RANDOM" || echo 000)
+                      if [ "$code" = "200" ]; then
+                        echo "✅ $url → $code"
+                        break
+                      fi
+                      if [ "$(date +%s)" -ge "$deadline" ]; then
+                        echo "❌ $url still $code after 180s — manifest may not have propagated"
+                        exit 1
+                      fi
+                      echo "… $url → $code, retrying in 10s"
+                      sleep 10
+                    done
+                  done
