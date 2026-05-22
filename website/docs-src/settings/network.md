@@ -51,32 +51,6 @@ Custom User-Agent header for requests.
 
 Leave empty to use the default. Only change this if you have a specific reason.
 
-## Common Proxy Configurations
-
-### Clash/V2Ray
-```
-Type: HTTP
-Server: 127.0.0.1
-Port: 7890
-Auth: Not required
-```
-
-### Local SOCKS Proxy
-```
-Type: SOCKS5
-Server: 127.0.0.1
-Port: 1080
-Auth: Optional
-```
-
-### Corporate Proxy
-```
-Type: HTTP
-Server: proxy.company.com
-Port: 8080
-Auth: Usually required
-```
-
 ## Troubleshooting
 
 ### "Connection Failed"
