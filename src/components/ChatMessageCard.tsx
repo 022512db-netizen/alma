@@ -100,21 +100,56 @@ function getTaskToolTaskId(output: unknown): string | undefined {
     return output && typeof output === 'object' && 'taskId' in output && typeof output.taskId === 'string' ? output.taskId : undefined;
 }
 
-// Global cache for Blob URLs to avoid repeated Base64 conversions (for legacy data URL support)
-const blobUrlCache = new Map<string, string>();
+// Global LRU cache for data-URL → blob-URL conversions.
+// Virtua mounts/unmounts message cards as the user scrolls, so the previous
+// refcount-based scheme revoked blob URLs the moment a card scrolled off-screen
+// — meaning a quick scroll-up forced every image to re-decode via fetch().
+// Instead, we keep recently-used blob URLs alive even after unmount and only
+// revoke when the cache exceeds BLOB_URL_LRU_CAPACITY. Refcounts still track
+// active mounts so we never revoke a URL that's currently rendered.
+const BLOB_URL_LRU_CAPACITY = 64;
+const blobUrlCache = new Map<string, string>(); // insertion order = LRU order
 const blobUrlRefCounts = new Map<string, number>();
 
 function getDataUrlCacheKey(dataUrl: string): string {
-    return `${dataUrl.slice(0, 100)}_${dataUrl.length}`;
+    // Include length plus head and tail slices so different images with
+    // coincidentally-matching headers and lengths (e.g. several JPEGs from the
+    // same upload pipeline) don't collide and swap content.
+    const len = dataUrl.length;
+    const head = dataUrl.slice(0, 96);
+    const tail = len > 192 ? dataUrl.slice(len - 96) : '';
+    return `${len}_${head}_${tail}`;
+}
+
+function touchLru(cacheKey: string, blobUrl: string): void {
+    // Re-insert to move to the end (most-recently-used) of the Map's iteration order.
+    blobUrlCache.delete(cacheKey);
+    blobUrlCache.set(cacheKey, blobUrl);
+}
+
+function evictLruIfNeeded(): void {
+    if (blobUrlCache.size <= BLOB_URL_LRU_CAPACITY) return;
+    for (const [key, url] of blobUrlCache) {
+        if ((blobUrlRefCounts.get(key) || 0) > 0) continue; // skip mounted ones
+        URL.revokeObjectURL(url);
+        blobUrlCache.delete(key);
+        blobUrlRefCounts.delete(key);
+        if (blobUrlCache.size <= BLOB_URL_LRU_CAPACITY) return;
+    }
+}
+
+function acquireBlobUrlFromCache(cacheKey: string): string | null {
+    const cached = blobUrlCache.get(cacheKey);
+    if (!cached) return null;
+    blobUrlRefCounts.set(cacheKey, (blobUrlRefCounts.get(cacheKey) || 0) + 1);
+    touchLru(cacheKey, cached);
+    return cached;
 }
 
 async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
     const cacheKey = getDataUrlCacheKey(dataUrl);
-    const cached = blobUrlCache.get(cacheKey);
-    if (cached) {
-        blobUrlRefCounts.set(cacheKey, (blobUrlRefCounts.get(cacheKey) || 0) + 1);
-        return cached;
-    }
+    const cached = acquireBlobUrlFromCache(cacheKey);
+    if (cached) return cached;
 
     try {
         // Use fetch() - more efficient than manual atob() + loop
@@ -123,6 +158,7 @@ async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
         const blobUrl = URL.createObjectURL(blob);
         blobUrlCache.set(cacheKey, blobUrl);
         blobUrlRefCounts.set(cacheKey, 1);
+        evictLruIfNeeded();
         return blobUrl;
     } catch {
         return null;
@@ -132,16 +168,14 @@ async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
 function releaseBlobUrl(dataUrl: string): void {
     const cacheKey = getDataUrlCacheKey(dataUrl);
     const refCount = blobUrlRefCounts.get(cacheKey) || 0;
-    if (refCount <= 1) {
-        const blobUrl = blobUrlCache.get(cacheKey);
-        if (blobUrl) {
-            URL.revokeObjectURL(blobUrl);
-            blobUrlCache.delete(cacheKey);
-            blobUrlRefCounts.delete(cacheKey);
-        }
-    } else {
+    if (refCount > 1) {
         blobUrlRefCounts.set(cacheKey, refCount - 1);
+        return;
     }
+    // refCount <= 1: drop to zero but keep the blob URL in the LRU so a
+    // re-mount during scrolling can pick it back up without re-decoding.
+    blobUrlRefCounts.set(cacheKey, 0);
+    evictLruIfNeeded();
 }
 
 // Image component with loading state and legacy data URL support
@@ -170,10 +204,9 @@ const OptimizedImage = ({
         if (srcRef.current === src && blobUrl) return;
         srcRef.current = src;
 
-        const cached = blobUrlCache.get(cacheKey);
+        const cached = acquireBlobUrlFromCache(cacheKey);
         if (cached) {
             setBlobUrl(cached);
-            blobUrlRefCounts.set(cacheKey, (blobUrlRefCounts.get(cacheKey) || 0) + 1);
             return;
         }
 
@@ -203,7 +236,7 @@ const OptimizedImage = ({
 
     const displaySrc = blobUrl || src;
 
-    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} decoding="async" />;
+    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} decoding="async" loading="lazy" />;
 };
 
 /**
@@ -608,6 +641,31 @@ type ImageContextMenuState = {
     url: string;
     filename?: string;
 };
+
+function getSafeMenuPosition(clientX: number, clientY: number): { left: number; top: number; direction: MenuDirection } {
+    if (typeof window === 'undefined') {
+        return { left: clientX, top: clientY, direction: 'down' };
+    }
+
+    const MENU_WIDTH = 220;
+    const MENU_HEIGHT = 120;
+    const PADDING = 12;
+    const POINTER_OFFSET = 8;
+
+    let left = clientX;
+    if (left + MENU_WIDTH + PADDING > window.innerWidth) {
+        left = Math.max(PADDING, window.innerWidth - MENU_WIDTH - PADDING);
+    }
+
+    const needsToOpenUp = clientY + MENU_HEIGHT + POINTER_OFFSET + PADDING > window.innerHeight;
+    const direction: MenuDirection = needsToOpenUp ? 'up' : 'down';
+    const rawTop = needsToOpenUp ? clientY - MENU_HEIGHT - POINTER_OFFSET : clientY + POINTER_OFFSET;
+    const minTop = PADDING;
+    const maxTop = Math.max(PADDING, window.innerHeight - MENU_HEIGHT - PADDING);
+    const top = Math.min(Math.max(rawTop, minTop), maxTop);
+
+    return { left, top, direction };
+}
 
 /**
  * Convert absolute file paths in tool names to relative paths.
@@ -1349,32 +1407,9 @@ const ChatMessageContent = memo(function ChatMessageContent({
         setImageMenuState(null);
     }, []);
 
-    const getSafeMenuPosition = (clientX: number, clientY: number): { left: number; top: number; direction: MenuDirection } => {
-        if (typeof window === 'undefined') {
-            return { left: clientX, top: clientY, direction: 'down' };
-        }
-
-        const MENU_WIDTH = 220;
-        const MENU_HEIGHT = 120;
-        const PADDING = 12;
-        const POINTER_OFFSET = 8;
-
-        let left = clientX;
-        if (left + MENU_WIDTH + PADDING > window.innerWidth) {
-            left = Math.max(PADDING, window.innerWidth - MENU_WIDTH - PADDING);
-        }
-
-        const needsToOpenUp = clientY + MENU_HEIGHT + POINTER_OFFSET + PADDING > window.innerHeight;
-        const direction: MenuDirection = needsToOpenUp ? 'up' : 'down';
-        const rawTop = needsToOpenUp ? clientY - MENU_HEIGHT - POINTER_OFFSET : clientY + POINTER_OFFSET;
-        const minTop = PADDING;
-        const maxTop = Math.max(PADDING, window.innerHeight - MENU_HEIGHT - PADDING);
-        const top = Math.min(Math.max(rawTop, minTop), maxTop);
-
-        return { left, top, direction };
-    };
-
-    const handleImageContextMenu = (event: React.MouseEvent<HTMLImageElement>, url: string, filename?: string) => {
+    // Memoized so MemoizedImageFilePart's React.memo can short-circuit re-renders
+    // while the streaming assistant message updates around image parts.
+    const handleImageContextMenu = useCallback((event: React.MouseEvent<HTMLImageElement>, url: string, filename?: string) => {
         event.preventDefault();
         event.stopPropagation();
 
@@ -1388,9 +1423,9 @@ const ChatMessageContent = memo(function ChatMessageContent({
             top,
             direction,
         });
-    };
+    }, []);
 
-    const openImageInLightbox = async (url: string, filename?: string) => {
+    const openImageInLightbox = useCallback(async (url: string, filename?: string) => {
         if (typeof window === 'undefined' || !window.lightboxWindow?.open) return;
         try {
             await window.lightboxWindow.open({
@@ -1407,7 +1442,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
         } catch (error) {
             console.error('Failed to open image in lightbox:', error);
         }
-    };
+    }, []);
 
     const fetchImageBlob = async (url: string) => {
         const response = await fetch(url);
