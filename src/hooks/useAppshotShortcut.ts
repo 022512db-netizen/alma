@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { useSetAtom } from 'jotai';
-import { useLocation, useNavigate } from 'react-router-dom';
 import { appshotPhaseAtom, nextAppshotToken, pendingAppshotAtom } from '@/atoms/appshot';
 import { useSettings } from '@/hooks';
 
@@ -18,18 +17,34 @@ import { useSettings } from '@/hooks';
  * dedicated hotkey window). If the user has set appshots.target = 'current'
  * AND a thread is already open, the shot drops into that thread instead.
  */
+/** Read the current route from the hash router URL ('#/chat/<id>' → '/chat/<id>'). */
+function currentRoutePath(): string {
+    const h = typeof window !== 'undefined' ? window.location.hash : '';
+    if (!h) return '/';
+    const stripped = h.startsWith('#') ? h.slice(1) : h;
+    return stripped || '/';
+}
+
+/** Hop the hash router to '/'. The hashchange event drives react-router-dom. */
+function navigateToHashRoot(): void {
+    if (typeof window === 'undefined') return;
+    if (currentRoutePath() === '/') return;
+    window.location.hash = '/';
+}
+
 export function useAppshotShortcut(): void {
     const setPhase = useSetAtom(appshotPhaseAtom);
     const setPending = useSetAtom(pendingAppshotAtom);
-    const navigate = useNavigate();
-    const location = useLocation();
     const { settings } = useSettings();
-    // Keep latest target/location in refs so the once-per-mount IPC listeners
-    // don't have to be rebuilt every time either changes.
+    // Keep latest target in a ref so the once-per-mount IPC listeners
+    // don't have to be rebuilt every time it changes. We deliberately
+    // *don't* use useNavigate/useLocation here because this hook mounts
+    // in AppContent which renders the <HashRouter> — so it sits one
+    // level above the router context. Driving the hash directly works
+    // for HashRouter and avoids the "useNavigate may only be used inside
+    // a Router" runtime error.
     const targetRef = useRef<'new' | 'current'>('new');
-    const locationRef = useRef(location);
     targetRef.current = settings?.appshots?.target ?? 'new';
-    locationRef.current = location;
 
     useEffect(() => {
         if (!window.appshots) return;
@@ -39,15 +54,10 @@ export function useAppshotShortcut(): void {
         });
         const offFired = window.appshots.onFired(({ requestId, capture }) => {
             setPhase({ phase: 'success', requestId });
-            // If routing target is 'new' and we're currently inside a
-            // specific thread, hop to the new-chat hero first so the
-            // shot lands on Main.tsx (which creates a fresh thread on
-            // submit) rather than appending to whichever conversation
-            // happened to be open. Same idea as Codex's hotkey window.
             const target = targetRef.current;
-            const path = locationRef.current?.pathname ?? '';
+            const path = currentRoutePath();
             if (target === 'new' && path.startsWith('/chat/')) {
-                navigate('/');
+                navigateToHashRoot();
             }
             setPending({
                 requestId,
@@ -80,5 +90,5 @@ export function useAppshotShortcut(): void {
             offFired();
             offFailed();
         };
-    }, [setPhase, setPending, navigate]);
+    }, [setPhase, setPending]);
 }
