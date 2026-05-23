@@ -56,6 +56,7 @@ import { initNotificationsManager } from './notifications-manager';
 import { setMainWindow } from './main-window-ref';
 import { appshotService, registerAppshotIpc, type AppshotState } from './services/appshotService';
 import { prewarmShutterSound } from './services/appshotSound';
+import { startHeapWatcher } from './services/heapWatcher';
 import type { AppshotHotkey } from './tools/computerUseManager';
 
 // ESM compatibility shim for __dirname
@@ -101,6 +102,12 @@ function logStartup(msg: string) {
     const elapsed = Date.now() - startupTime;
     console.log(`[Startup +${elapsed}ms] ${msg}`);
 }
+
+// Start the heap watcher first thing — we want growth logs covering the
+// entire app lifetime, including Sentry init, IPC setup, and BrowserWindow
+// boot. Auto-snapshots at 2GB will catch the OOM-precursor state.
+startHeapWatcher();
+logStartup('Heap watcher armed');
 
 // Initialize Sentry as early as possible
 initSentry();
