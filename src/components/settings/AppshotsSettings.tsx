@@ -96,7 +96,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
             setError(null);
             // Persist the user's intent before the daemon round-trip — the
             // UI also self-heals from settings on next mount.
-            onUpdate({ appshots: { hotkey: hk, target: settings.appshots?.target ?? 'new' } });
+            onUpdate({ appshots: { hotkey: hk, target: settings.appshots?.target ?? 'current' } });
             try {
                 const next = (await window.appshots.setHotkey(hk)) as AppshotState;
                 setState(next);
@@ -217,12 +217,13 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                     <div className="flex flex-col gap-1 min-w-0">
                         <div className="text-sm font-medium">Where it lands</div>
                         <div className="text-xs text-muted-foreground">
-                            <strong>New thread</strong> always opens a fresh chat for the appshot — matches Codex's dedicated hotkey window and keeps captures
-                            from piling into unrelated conversations. <strong>Current thread</strong> drops the shot into whatever chat is already open.
+                            <strong>Current thread</strong> (default) drops the appshot into whichever chat is already open, so you can keep the conversation
+                            going about the window you're inspecting. <strong>New thread</strong> always opens a fresh chat for the appshot — Codex-style
+                            dedicated hotkey-window behaviour.
                         </div>
                     </div>
                     <Select
-                        value={settings.appshots?.target ?? 'new'}
+                        value={settings.appshots?.target ?? 'current'}
                         onValueChange={value => {
                             onUpdate({
                                 appshots: {

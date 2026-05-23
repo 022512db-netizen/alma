@@ -299,11 +299,11 @@ export interface AppSettings {
         hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
         /**
          * Where the captured shot lands:
-         *   - 'new'     — always start a fresh thread (default; matches Codex,
-         *                 which always opens a fresh hotkey window). Stops
-         *                 appshots from accidentally piling into whatever
-         *                 unrelated conversation happens to be open.
-         *   - 'current' — drop into the currently-open chat thread.
+         *   - 'current' — drop into the currently-open chat thread (default;
+         *                 most appshots are taken while the user is already
+         *                 mid-conversation about the window they're inspecting).
+         *   - 'new'     — always start a fresh thread, matching Codex's
+         *                 dedicated hotkey-window UX.
          */
         target?: 'new' | 'current';
     };

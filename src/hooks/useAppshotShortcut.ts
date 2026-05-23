@@ -13,9 +13,11 @@ import { useSettings } from '@/hooks';
  *   appshot-shortcut-fired     → phase = 'success' + payload
  *   appshot-shortcut-failed    → phase = 'failed'  + reason
  *
- * Routing: by default appshots open a NEW chat thread (matches Codex's
- * dedicated hotkey window). If the user has set appshots.target = 'current'
- * AND a thread is already open, the shot drops into that thread instead.
+ * Routing: by default appshots drop into the currently-open chat thread
+ * (most users want to keep the conversation going about the same window).
+ * If the user has set appshots.target = 'new', the hook hops to the
+ * new-chat hero at '/' before pushing the capture so a fresh thread is
+ * started — that's the Codex-style dedicated-hotkey-window experience.
  */
 /** Read the current route from the hash router URL ('#/chat/<id>' → '/chat/<id>'). */
 function currentRoutePath(): string {
@@ -43,8 +45,8 @@ export function useAppshotShortcut(): void {
     // level above the router context. Driving the hash directly works
     // for HashRouter and avoids the "useNavigate may only be used inside
     // a Router" runtime error.
-    const targetRef = useRef<'new' | 'current'>('new');
-    targetRef.current = settings?.appshots?.target ?? 'new';
+    const targetRef = useRef<'new' | 'current'>('current');
+    targetRef.current = settings?.appshots?.target ?? 'current';
 
     useEffect(() => {
         if (!window.appshots) return;
