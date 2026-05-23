@@ -35,6 +35,10 @@ export interface OverlayRequest {
     imageDataUrl: string;
     cornerRadius?: number;
     durationMs?: number;
+    /** Source app icon — rendered as a circular badge half-overlapping the
+     *  bottom edge of the flying card, exactly like Codex does. Optional;
+     *  the card flies without a badge if the daemon couldn't read an icon. */
+    appIconDataUrl?: string | null;
 }
 
 export interface OverlayHandle {
@@ -100,13 +104,16 @@ export async function playAppshotFlyOverlay(req: OverlayRequest): Promise<Overla
             contextIsolation: true,
             sandbox: true,
             devTools: false,
+            // Allow the Web Audio shutter sound to fire even though this is
+            // a brand-new BrowserWindow with no user-gesture history.
+            autoplayPolicy: 'no-user-gesture-required',
         },
     });
     overlay.setIgnoreMouseEvents(true, { forward: false });
     overlay.setAlwaysOnTop(true, 'screen-saver');
     activeOverlay = overlay;
 
-    const duration = req.durationMs ?? 550;
+    const duration = req.durationMs ?? 1100;
     const radius = req.cornerRadius ?? 14;
 
     // Translate screen-space → overlay-window-local coords.
@@ -129,6 +136,7 @@ export async function playAppshotFlyOverlay(req: OverlayRequest): Promise<Overla
         radius,
         duration,
         imageDataUrl: req.imageDataUrl,
+        appIconDataUrl: req.appIconDataUrl ?? null,
     });
 
     // Write to a temp file rather than data:URL — image dataURLs blow past
@@ -188,15 +196,39 @@ function renderOverlayHtml(p: {
     radius: number;
     duration: number;
     imageDataUrl: string;
+    appIconDataUrl: string | null;
 }): string {
-    // The animation runs entirely inside this static HTML. We wait for the
-    // image to decode AND a paint to land before starting WAAPI keyframes —
-    // otherwise the very first frame can flash at the destination (the
-    // browser advances the animation clock while the image is still
-    // decoding). The "ready" handshake to main goes through document.title:
-    // 1:1 with Codex's NSWindow approach, just JS-flavoured.
-    //   - opacity / scale / position / border-radius all on one easing curve
-    //   - transform-origin: top left so the math is plain translate+scale
+    // Five-stage animation choreography. The goal is the Codex feel:
+    //   1. Source flash      (~140ms) — a white pulse over the source window
+    //                                    frame so the user perceives "snapshot
+    //                                    taken" at the original location.
+    //   2. Lift-off           (~220ms) — the shot card materialises at source
+    //                                    pos, scales 0.95 → 1.06 → 1.00 (a
+    //                                    little pop), opacity 0 → 1.
+    //   3. Hover              (~120ms) — brief settle at source so the eye
+    //                                    catches the image before it moves.
+    //   4. Fly + shrink       (~440ms) — smooth springy travel to the composer
+    //                                    chip, with a slight overshoot for
+    //                                    momentum.
+    //   5. Snap-click + fade  (~280ms) — quick compress (0.88x) followed by a
+    //                                    bloom (1.10x) settling to dest, then
+    //                                    alpha down. This is the "吸附" beat.
+    //
+    // The shutter sound (synthesised via Web Audio: short noise burst + a
+    // low-frequency click) fires the moment we begin the source flash so the
+    // user hears the cause of the visual.
+    //
+    // The app icon badge sits at the bottom-center of the shot card,
+    // half-overlapping the bottom edge — 1:1 with Codex's badge style.
+    // It's a child of the shot div so the same WAAPI transform applies and
+    // it scales with the card automatically.
+    const totalMs = p.duration;
+    // Per-segment durations (sum ≤ totalMs).
+    const t1Flash = 140;
+    const t2Lift = 220;
+    const t3Hover = 120;
+    const t4Fly = Math.max(360, totalMs - (t1Flash + t2Lift + t3Hover + 240));
+    const t5Snap = 240;
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -204,10 +236,18 @@ function renderOverlayHtml(p: {
 <style>
   html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
   body { width: 100vw; height: 100vh; }
+  .flash {
+    position: absolute;
+    background: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 80px 30px rgba(255, 255, 255, 0.55);
+    pointer-events: none;
+    opacity: 0;
+    will-change: opacity;
+  }
   .shot {
     position: absolute;
     will-change: transform, opacity, border-radius;
-    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.30), 0 4px 14px rgba(0, 0, 0, 0.18);
+    box-shadow: 0 22px 70px rgba(0, 0, 0, 0.32), 0 6px 18px rgba(0, 0, 0, 0.20);
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
@@ -215,9 +255,36 @@ function renderOverlayHtml(p: {
     transform-origin: top left;
     opacity: 0;
   }
+  .badge {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 22%;
+    aspect-ratio: 1 / 1;
+    max-width: 96px;
+    min-width: 44px;
+    transform: translate(-50%, 50%);
+    border-radius: 50%;
+    background-size: cover;
+    background-position: center;
+    background-color: rgba(20, 20, 20, 0.6);
+    box-shadow:
+      0 0 0 4px rgba(255, 255, 255, 0.95),
+      0 8px 24px rgba(0, 0, 0, 0.35),
+      0 2px 6px rgba(0, 0, 0, 0.20);
+    pointer-events: none;
+  }
 </style>
 </head>
 <body>
+  <div id="flash" class="flash"
+       style="
+         left: ${p.src.x}px;
+         top: ${p.src.y}px;
+         width: ${p.src.width}px;
+         height: ${p.src.height}px;
+         border-radius: ${p.radius}px;
+       "></div>
   <div id="shot" class="shot"
        style="
          left: ${p.src.x}px;
@@ -226,120 +293,150 @@ function renderOverlayHtml(p: {
          height: ${p.src.height}px;
          border-radius: ${p.radius}px;
          background-image: url('${p.imageDataUrl}');
-       "></div>
+       ">
+    ${p.appIconDataUrl ? `<div class="badge" style="background-image: url('${p.appIconDataUrl}');"></div>` : ''}
+  </div>
 <script>
 (async () => {
-  const el = document.getElementById('shot');
+  const shot = document.getElementById('shot');
+  const flash = document.getElementById('flash');
   const dst = { x: ${p.dst.x}, y: ${p.dst.y}, width: ${p.dst.width}, height: ${p.dst.height} };
   const src = { x: ${p.src.x}, y: ${p.src.y}, width: ${p.src.width}, height: ${p.src.height} };
-  const duration = ${p.duration};
   const dx = dst.x - src.x;
   const dy = dst.y - src.y;
   const sx = dst.width / src.width;
   const sy = dst.height / src.height;
+  const T_FLASH = ${t1Flash};
+  const T_LIFT  = ${t2Lift};
+  const T_HOVER = ${t3Hover};
+  const T_FLY   = ${t4Fly};
+  const T_SNAP  = ${t5Snap};
 
-  // Pre-decode the bitmap so the first frame doesn't flash white.
+  // Pre-decode the bitmap so the first paint doesn't flash white.
   try {
     const probe = new Image();
     probe.src = ${JSON.stringify(p.imageDataUrl)};
-    if (probe.decode) {
-      await probe.decode();
-    } else {
-      await new Promise(r => { probe.onload = r; probe.onerror = r; });
-    }
+    if (probe.decode) { await probe.decode(); }
+    else { await new Promise(r => { probe.onload = r; probe.onerror = r; }); }
   } catch (e) { /* tolerate */ }
 
-  // Two RAFs so the image is composited at the SOURCE position for a
-  // beat before we kick off the move — gives the user a perception that
-  // the shot was "grabbed" from the original window before sliding away.
+  // Synthesise a camera-shutter "ka-cha" via Web Audio. Two halves:
+  //   - opening (T+0):    short bright noise burst, high-pass + band-pass.
+  //   - closing (T+60ms): lower, fuller noise burst (the satisfying "thunk").
+  // Sounds convincingly mechanical without needing an external audio file.
+  function playShutter() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const now = ctx.currentTime;
+      const dur = 0.22;
+      const bufferSize = Math.floor(dur * ctx.sampleRate);
+      const buf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      // Two-burst envelope: bright click at t=0, lower thunk at t=0.06s.
+      for (let i = 0; i < bufferSize; i++) {
+        const t = i / ctx.sampleRate;
+        // Burst envelopes (exponential decay).
+        const a = t < 0.04 ? Math.exp(-t * 75) : 0;
+        const b = t > 0.06 && t < 0.18 ? Math.exp(-(t - 0.06) * 32) : 0;
+        // Bright noise + mellower noise mixed.
+        const bright = (Math.random() * 2 - 1) * a;
+        const body = (Math.random() * 2 - 1) * b * 0.85;
+        data[i] = bright * 0.55 + body * 0.45;
+      }
+      const noiseSrc = ctx.createBufferSource();
+      noiseSrc.buffer = buf;
+      // Two parallel filters mimic the metallic + body character.
+      const bright = ctx.createBiquadFilter();
+      bright.type = 'bandpass';
+      bright.frequency.value = 5200;
+      bright.Q.value = 1.2;
+      const body = ctx.createBiquadFilter();
+      body.type = 'bandpass';
+      body.frequency.value = 850;
+      body.Q.value = 1.5;
+      const merger = ctx.createGain();
+      merger.gain.value = 0.55;
+      const splitterSrc = ctx.createBufferSource();
+      splitterSrc.buffer = buf;
+      noiseSrc.connect(bright).connect(merger);
+      splitterSrc.connect(body).connect(merger);
+      merger.connect(ctx.destination);
+      noiseSrc.start(now);
+      splitterSrc.start(now);
+      noiseSrc.stop(now + dur);
+      splitterSrc.stop(now + dur);
+      setTimeout(() => { try { ctx.close(); } catch (e) {} }, 600);
+    } catch (e) { /* audio blocked — silent fallback */ }
+  }
+
+  // Step 0: settle one paint at source position before kicking off.
   await new Promise(r => requestAnimationFrame(r));
-  await new Promise(r => requestAnimationFrame(r));
-  el.style.opacity = '0.98';
   await new Promise(r => requestAnimationFrame(r));
 
-  // Tell the main process we're about to start moving — it brings the
-  // Alma window forward in lockstep so the destination chip is visible
-  // when the shot lands.
-  document.title = 'animating';
-
-  // Spring-style keyframes. Codex's animation feels "Q-elastic" because
-  // the shot doesn't just decelerate into the chip — it overshoots a touch,
-  // squeezes past the target, and settles. We approximate that here with
-  // multi-stage WAAPI keyframes and a back-out easing curve:
-  //   0%   — at source
-  //   8%   — tiny anticipation pop (1.04x) before launching
-  //   65%  — overshoot the destination scale (slightly SMALLER than final),
-  //          giving the impression of a spring tightening past target
-  //   78%  — bounce back to the final dest size (overshoot the OTHER way)
-  //   90%  — settle at final pos+scale, opacity 1
-  //   100% — fade out
-  // Easing is split across stages so each segment has its own feel: an
-  // ease-in for the wind-up, a back-out (cubic-bezier 0.34, 1.56, 0.64, 1)
-  // for the main fly, and a soft ease for the settle.
-  const overshootScaleX = sx * 0.93;
-  const overshootScaleY = sy * 0.93;
-  const bounceScaleX = sx * 1.06;
-  const bounceScaleY = sy * 1.06;
-  const anticPop = 1.04;
-  const anim = el.animate(
+  // Step 1: flash + shutter sound, in lockstep.
+  playShutter();
+  flash.animate(
     [
-      {
-        transform: 'translate(0, 0) scale(1, 1)',
-        borderRadius: '${p.radius}px',
-        opacity: 0.98,
-        offset: 0,
-        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-      },
-      {
-        transform: 'translate(0, 0) scale(' + anticPop + ', ' + anticPop + ')',
-        borderRadius: '${p.radius}px',
-        opacity: 1,
-        offset: 0.06,
-        easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
-      },
-      {
-        // The "throw" — overshoots the destination, lands slightly smaller
-        // than the final chip size as if the spring is tightening past target.
-        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + overshootScaleX + ', ' + overshootScaleY + ')',
-        borderRadius: '${Math.max(6, p.radius * 0.55)}px',
-        opacity: 1,
-        offset: 0.62,
-        easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
-      },
-      {
-        // Spring snaps back — overshoots LARGER than the final size briefly,
-        // making the chip feel like it bounces into place rather than gliding.
-        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + bounceScaleX + ', ' + bounceScaleY + ')',
-        borderRadius: '${Math.max(6, p.radius * 0.6)}px',
-        opacity: 1,
-        offset: 0.75,
-        easing: 'cubic-bezier(0.4, 0, 0.6, 1)',
-      },
-      {
-        // Settle at exact dest.
-        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
-        borderRadius: '${Math.max(6, p.radius * 0.6)}px',
-        opacity: 1,
-        offset: 0.86,
-        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-      },
-      {
-        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
-        borderRadius: '${Math.max(6, p.radius * 0.6)}px',
-        opacity: 0,
-        offset: 1,
-        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-      },
+      { opacity: 0, offset: 0 },
+      { opacity: 0.95, offset: 0.20 },
+      { opacity: 0, offset: 1 },
     ],
-    {
-      duration: duration,
-      // Per-keyframe easings drive the springy feel; the timeline easing
-      // is linear so each segment's curve isn't double-applied.
-      easing: 'linear',
-      fill: 'forwards',
-    }
+    { duration: T_FLASH, easing: 'cubic-bezier(0.32, 0, 0.18, 1)', fill: 'forwards' }
   );
-  anim.onfinish = () => { document.title = 'done'; };
+
+  // Step 2: lift-off — shot card materialises a tick after the flash peaks.
+  const liftDelay = Math.round(T_FLASH * 0.35);
+  await new Promise(r => setTimeout(r, liftDelay));
+  // Signal main process: animation has *visually started* — bring the Alma
+  // window forward now so the composer destination is ready when the shot
+  // arrives there in T_HOVER + T_FLY ms.
+  document.title = 'animating';
+  const liftAnim = shot.animate(
+    [
+      { transform: 'translate(0, 0) scale(0.95, 0.95)', opacity: 0, borderRadius: '${p.radius}px', offset: 0 },
+      { transform: 'translate(0, -8px) scale(1.06, 1.06)', opacity: 1, borderRadius: '${p.radius}px', offset: 0.55 },
+      { transform: 'translate(0, -4px) scale(1.00, 1.00)', opacity: 1, borderRadius: '${p.radius}px', offset: 1 },
+    ],
+    { duration: T_LIFT, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)', fill: 'forwards' }
+  );
+  await liftAnim.finished.catch(() => {});
+
+  // Step 3: brief hover.
+  await new Promise(r => setTimeout(r, T_HOVER));
+
+  // Step 4: fly + shrink with a touch of springy overshoot.
+  const overshootSx = sx * 0.88;
+  const overshootSy = sy * 0.88;
+  const flyAnim = shot.animate(
+    [
+      { transform: 'translate(0, -4px) scale(1.00, 1.00)',
+        borderRadius: '${p.radius}px', offset: 0 },
+      { transform: 'translate(' + (dx * 0.7) + 'px, ' + (dy * 0.7) + 'px) scale(' + (sx * 1.28) + ', ' + (sy * 1.28) + ')',
+        borderRadius: '${Math.max(8, p.radius * 0.85)}px', offset: 0.55, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' },
+      { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + overshootSx + ', ' + overshootSy + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.55)}px', offset: 1 },
+    ],
+    { duration: T_FLY, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)', fill: 'forwards' }
+  );
+  await flyAnim.finished.catch(() => {});
+
+  // Step 5: snap — chip compresses INTO the slot then blooms once to mark
+  // the magnetic adhesion, settling at exact dest. Final opacity fades out
+  // so the renderer-rendered chip on the composer side takes over cleanly.
+  const snap = shot.animate(
+    [
+      { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + overshootSx + ', ' + overshootSy + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.55)}px', opacity: 1, offset: 0, easing: 'cubic-bezier(0.42, 0, 1, 1)' },
+      { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + (sx * 1.08) + ', ' + (sy * 1.08) + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.6)}px', opacity: 1, offset: 0.50, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.6)}px', opacity: 1, offset: 0.78, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+      { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.6)}px', opacity: 0, offset: 1, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+    ],
+    { duration: T_SNAP, fill: 'forwards' }
+  );
+  snap.onfinish = () => { document.title = 'done'; };
 })();
 </script>
 </body>
