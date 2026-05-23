@@ -136,11 +136,25 @@ enum Appshot {
         let stamp = Int(Date().timeIntervalSince1970 * 1000)
         let imagePath = (outDir as NSString).appendingPathComponent("appshot-\(stamp)-\(targetWindowId).jpg")
 
-        let shot = try await Capture.captureWindow(
+        // Fast path: CGWindowListCreateImage is synchronous (microseconds)
+        // and gets us "instant" perception, vs SCK's 200-500ms async wait
+        // for a frame. Fall back to SCK only if the sync API returns nil
+        // (very rare — typically only on permission errors that SCK would
+        // also surface).
+        let shot: Capture.Result
+        if let fast = Capture.captureWindowFast(
             windowId: targetWindowId,
             outputPath: imagePath,
             maxWidth: maxWidth
-        )
+        ) {
+            shot = fast
+        } else {
+            shot = try await Capture.captureWindow(
+                windowId: targetWindowId,
+                outputPath: imagePath,
+                maxWidth: maxWidth
+            )
+        }
 
         // AX tree → flat text outline. Best-effort: empty string is fine if
         // the app exposes nothing.

@@ -235,7 +235,11 @@ function renderOverlayHtml(p: {
     background-position: center;
     background-repeat: no-repeat;
     pointer-events: none;
-    transform-origin: top left;
+    /* center-origin: scaling the shot keeps its visual centre pinned to
+       the source window's centre, so 'shrink + float up' looks like the
+       card is collapsing in place rather than collapsing toward the
+       top-left corner. */
+    transform-origin: center center;
     opacity: 0;
   }
   .badge {
@@ -276,8 +280,16 @@ function renderOverlayHtml(p: {
   const shot = document.getElementById('shot');
   const dst = { x: ${p.dst.x}, y: ${p.dst.y}, width: ${p.dst.width}, height: ${p.dst.height} };
   const src = { x: ${p.src.x}, y: ${p.src.y}, width: ${p.src.width}, height: ${p.src.height} };
-  const dx = dst.x - src.x;
-  const dy = dst.y - src.y;
+  // With transform-origin: center, scaling pivots around the element's
+  // own centre. To land at the dest rect we translate by the centre-to-
+  // centre delta (NOT the top-left delta). Without this correction the
+  // shot's visual centre drifts off-target as it scales.
+  const srcCenterX = src.x + src.width / 2;
+  const srcCenterY = src.y + src.height / 2;
+  const dstCenterX = dst.x + dst.width / 2;
+  const dstCenterY = dst.y + dst.height / 2;
+  const dx = dstCenterX - srcCenterX;
+  const dy = dstCenterY - srcCenterY;
   const sx = dst.width / src.width;
   const sy = dst.height / src.height;
   const totalMs = ${totalMs};

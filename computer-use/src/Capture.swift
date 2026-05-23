@@ -16,6 +16,61 @@ enum Capture {
         let height: Int
     }
 
+    /// Synchronous one-shot capture via `CGWindowListCreateImage`. Returns
+    /// in microseconds vs `SCScreenshotManager.captureImage`'s 200-500ms
+    /// async wait (SCK has to wait for the next frame buffer). API is
+    /// deprecated on macOS 14+ but still fully functional on macOS 14, 15,
+    /// 26 — Apple won't remove it anytime soon. We use it for Appshots
+    /// specifically because the human perception of "instant" requires
+    /// <100ms, which SCK can't hit.
+    ///
+    /// Returns nil if the window isn't on-screen or screen-recording
+    /// permission is missing (the C API silently returns a 1x1 image in
+    /// some failure modes, so we check size).
+    static func captureWindowFast(windowId: CGWindowID, outputPath: String, maxWidth: Int?) -> Result? {
+        let opts: CGWindowImageOption = [.boundsIgnoreFraming, .bestResolution]
+        guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, windowId, opts) else {
+            return nil
+        }
+        if image.width <= 1 || image.height <= 1 {
+            return nil
+        }
+        let scaled: CGImage
+        if let cap = maxWidth, cap > 0, image.width > cap {
+            let ratio = Double(cap) / Double(image.width)
+            let targetW = cap
+            let targetH = max(1, Int(Double(image.height) * ratio))
+            scaled = resizeCGImage(image, to: CGSize(width: targetW, height: targetH)) ?? image
+        } else {
+            scaled = image
+        }
+        do {
+            try writeJPEG(scaled, to: outputPath)
+        } catch {
+            return nil
+        }
+        return Result(path: outputPath, width: scaled.width, height: scaled.height)
+    }
+
+    private static func resizeCGImage(_ image: CGImage, to size: CGSize) -> CGImage? {
+        let width = Int(size.width)
+        let height = Int(size.height)
+        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = image.bitmapInfo.rawValue
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: image.bitsPerComponent,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+        return context.makeImage()
+    }
+
     static func captureWindow(windowId: CGWindowID, outputPath: String, maxWidth: Int?) async throws -> Result {
         let content: SCShareableContent
         do {
