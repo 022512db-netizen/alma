@@ -155,6 +155,7 @@ contextBridge.exposeInMainWorld('appshots', {
         }>,
     setHotkey: (hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null) => ipcRenderer.invoke('appshot:set-hotkey', hotkey),
     captureNow: () => ipcRenderer.invoke('appshot:capture-now') as Promise<boolean>,
+    prewarm: () => ipcRenderer.invoke('appshot:prewarm') as Promise<{ ok: boolean; error?: string }>,
     // Main → renderer broadcast for the lifecycle of a capture. The chat
     // composer listens to all three:
     //   starting → draw a pending chip (animation kicks in)

@@ -4200,6 +4200,15 @@ app.whenReady().then(async () => {
         void appshotService.restore(hotkey).then((s: AppshotState) => {
             logStartup(`Appshots restored: hotkey=${s.configuredHotkey ?? 'none'} supported=${s.supported}`);
         });
+        // Even when no hotkey is configured, eagerly spawn the Swift daemon
+        // a beat after launch so the user's first interaction with Appshots
+        // Settings doesn't pay the ~1-3s cold-start tax. Fire-and-forget;
+        // failures here are non-fatal (the manager retries on real use).
+        setTimeout(() => {
+            void appshotService.prewarm().then(r => {
+                if (!r.ok) console.warn('[Appshots] prewarm failed:', r.error);
+            });
+        }, 1500);
     } catch (error) {
         console.warn('[Appshots] failed to restore configured hotkey:', error);
     }

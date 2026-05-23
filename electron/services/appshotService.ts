@@ -37,6 +37,9 @@ export type AppshotState = {
     platform: NodeJS.Platform;
     configuredHotkey: AppshotHotkey | null;
     isActive: boolean;
+    /** Surfaced to the renderer when daemon arming fails (e.g. AX permission
+     *  not granted, daemon unreachable). Settings UI shows this verbatim. */
+    error?: { code: string; message: string } | null;
 };
 
 class AppshotService {
@@ -44,6 +47,10 @@ class AppshotService {
     private unsubscribe: (() => void) | null = null;
     /** Single-flight: ignore a second `down` event while one capture is in flight. */
     private capturingNow = false;
+    /** Last setHotkey/restore error, surfaced through getState() so the Settings
+     *  page can show "AX permission missing" or "daemon unreachable" instead of
+     *  silently leaving the hotkey unconfigured. */
+    private lastError: { code: string; message: string } | null = null;
 
     isSupported(): boolean {
         return process.platform === 'darwin' && computerUseManager.isAvailable();
@@ -55,7 +62,27 @@ class AppshotService {
             platform: process.platform,
             configuredHotkey: this.currentHotkey,
             isActive: this.unsubscribe != null && this.currentHotkey != null,
+            error: this.lastError,
         };
+    }
+
+    /**
+     * Fire-and-forget daemon prewarm. The first ever appshot RPC has to
+     * spawn the Swift helper (NSApplication + CGEventTap + Unix-socket
+     * accept), which can take ~1-3s on a cold disk. Calling this at app
+     * startup + Settings-page mount keeps the user-visible hotkey flow
+     * snappy. Safe to call repeatedly — `ensureConnected()` short-circuits
+     * if a connection already exists.
+     */
+    async prewarm(): Promise<{ ok: boolean; error?: string }> {
+        if (!this.isSupported()) return { ok: false, error: 'unsupported_platform' };
+        try {
+            await computerUseManager.ping();
+            return { ok: true };
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: msg };
+        }
     }
 
     /**
@@ -78,6 +105,10 @@ class AppshotService {
     async setHotkey(hotkey: AppshotHotkey | null): Promise<AppshotState> {
         if (!this.isSupported()) {
             this.currentHotkey = null;
+            this.lastError = {
+                code: 'unsupported_platform',
+                message: 'Appshots requires macOS and the Alma Computer Use helper.',
+            };
             return this.getState();
         }
 
@@ -93,13 +124,33 @@ class AppshotService {
         }
         try {
             const result = await computerUseManager.appshotMonitorStart(hotkey);
-            if (!result.started) {
+            if (result.started) {
+                this.currentHotkey = hotkey;
+                this.lastError = null;
+            } else {
+                // Don't lie about state — the user picked a hotkey but the
+                // daemon refused to arm it (most common reason: Accessibility
+                // permission not granted to Alma Computer Use). Leave
+                // currentHotkey untouched (so a previous valid arm survives a
+                // re-attempt) and surface the error.
                 process.stderr.write(`[appshot] monitor failed to start: ${result.error ?? '(no message)'}\n`);
+                this.lastError = {
+                    code: result.supported ? 'monitor_refused' : 'ax_not_granted',
+                    message: result.error ?? 'The Appshots hotkey monitor could not start.',
+                };
+                if (this.unsubscribe) {
+                    this.unsubscribe();
+                    this.unsubscribe = null;
+                }
             }
-            this.currentHotkey = hotkey;
         } catch (err) {
-            process.stderr.write(`[appshot] monitor start error: ${String(err)}\n`);
-            this.currentHotkey = null;
+            const msg = err instanceof Error ? err.message : String(err);
+            process.stderr.write(`[appshot] monitor start error: ${msg}\n`);
+            this.lastError = { code: 'daemon_unreachable', message: msg };
+            if (this.unsubscribe) {
+                this.unsubscribe();
+                this.unsubscribe = null;
+            }
         }
         return this.getState();
     }
@@ -115,6 +166,7 @@ class AppshotService {
             this.unsubscribe = null;
         }
         this.currentHotkey = null;
+        this.lastError = null;
     }
 
     /**
@@ -304,6 +356,7 @@ export function registerAppshotIpc(): void {
         const r = await appshotService.captureNow();
         return r != null;
     });
+    ipcMain.handle('appshot:prewarm', async () => appshotService.prewarm());
 }
 
 export function teardownAppshot(): void {

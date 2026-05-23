@@ -52,14 +52,17 @@ interface Window {
             platform: NodeJS.Platform;
             configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
             isActive: boolean;
+            error?: { code: string; message: string } | null;
         }>;
         setHotkey: (hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null) => Promise<{
             supported: boolean;
             platform: NodeJS.Platform;
             configuredHotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
             isActive: boolean;
+            error?: { code: string; message: string } | null;
         }>;
         captureNow: () => Promise<boolean>;
+        prewarm: () => Promise<{ ok: boolean; error?: string }>;
         onStarting: (callback: (payload: { requestId: string }) => void) => () => void;
         onFired: (
             callback: (payload: {

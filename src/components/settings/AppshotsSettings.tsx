@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -12,6 +12,7 @@ interface AppshotState {
     platform: NodeJS.Platform;
     configuredHotkey: Hotkey | null;
     isActive: boolean;
+    error?: { code: string; message: string } | null;
 }
 
 const HOTKEY_OPTIONS: Array<{ value: Hotkey; label: string; hint: string }> = [
@@ -39,56 +40,94 @@ interface Props {
 
 export function AppshotsSettings({ settings, onUpdate }: Props) {
     const [state, setState] = useState<AppshotState | null>(null);
-    const [busy, setBusy] = useState(false);
+    // Pending value picked in the dropdown — used for optimistic UI so the
+    // label flips immediately and the spinner doesn't sit there blocking
+    // the whole interaction during the (one-time) Swift daemon cold-start.
+    const [pending, setPending] = useState<Hotkey | null | undefined>(undefined);
+    const [warmingDaemon, setWarmingDaemon] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const prewarmedRef = useRef(false);
 
-    // Initial state + refresh after any change.
     const refresh = useCallback(async () => {
         if (!window.appshots) return;
         try {
-            const s = await window.appshots.getState();
+            const s = (await window.appshots.getState()) as AppshotState;
             setState(s);
+            if (s.error?.message) {
+                setError(s.error.message);
+            }
         } catch (e) {
             setError(e instanceof Error ? e.message : String(e));
         }
     }, []);
 
+    // Mount: read current state immediately + prewarm the Swift daemon so
+    // the first user-triggered setHotkey doesn't pay the cold-start cost.
     useEffect(() => {
         void refresh();
+        if (prewarmedRef.current || !window.appshots?.prewarm) {
+            setWarmingDaemon(false);
+            return;
+        }
+        prewarmedRef.current = true;
+        let cancelled = false;
+        void window.appshots
+            .prewarm()
+            .then(r => {
+                if (cancelled) return;
+                if (!r.ok && r.error) {
+                    setError(`Computer Use helper unreachable: ${r.error}`);
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setWarmingDaemon(false);
+            });
+        return () => {
+            cancelled = true;
+        };
     }, [refresh]);
 
     const setHotkey = useCallback(
         async (hk: Hotkey | null) => {
             if (!window.appshots) return;
-            setBusy(true);
+            // Optimistic: flip the label right away. Reconcile against the
+            // real daemon response below.
+            setPending(hk);
             setError(null);
+            // Persist the user's intent before the daemon round-trip — the
+            // UI also self-heals from settings on next mount.
+            onUpdate({ appshots: { hotkey: hk } });
             try {
-                const next = await window.appshots.setHotkey(hk);
+                const next = (await window.appshots.setHotkey(hk)) as AppshotState;
                 setState(next);
-                // Persist into AppSettings JSON so it survives restarts.
-                onUpdate({ appshots: { hotkey: hk } });
+                if (next.error?.message) {
+                    setError(next.error.message);
+                }
             } catch (e) {
                 setError(e instanceof Error ? e.message : String(e));
             } finally {
-                setBusy(false);
+                setPending(undefined);
             }
         },
         [onUpdate]
     );
 
     // Defensive: if settings JSON had a stored hotkey but the live state
-    // isn't aware (e.g. service failed to restore on startup), re-arm.
+    // isn't aware (e.g. daemon failed to restore on startup), re-arm once
+    // the daemon is warmed.
     useEffect(() => {
+        if (warmingDaemon) return;
         const stored = settings.appshots?.hotkey ?? null;
-        if (state && stored && state.configuredHotkey !== stored && state.supported) {
-            void window.appshots?.setHotkey(stored).then(refresh);
+        if (state && stored && state.configuredHotkey !== stored && state.supported && pending === undefined) {
+            void window.appshots?.setHotkey(stored).then(s => setState(s as AppshotState));
         }
-    }, [settings, state, refresh]);
+    }, [settings, state, warmingDaemon, pending]);
 
     const supported = state?.supported ?? false;
-    const current = state?.configuredHotkey ?? null;
+    const current = pending !== undefined ? pending : (state?.configuredHotkey ?? null);
     const currentLabel = HOTKEY_OPTIONS.find(o => o.value === current)?.label ?? 'None';
     const currentHint = HOTKEY_OPTIONS.find(o => o.value === current)?.hint ?? null;
+    const showSpinner = warmingDaemon || pending !== undefined;
 
     return (
         <div className="space-y-6 max-w-3xl">
@@ -127,7 +166,24 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                         ) : (
                             <div className="text-xs text-muted-foreground">No hotkey configured — Appshots is off.</div>
                         )}
-                        {error && <div className="text-xs text-destructive">{error}</div>}
+                        {warmingDaemon && <div className="text-xs text-muted-foreground">Warming up Computer Use helper…</div>}
+                        {error && (
+                            <div className="text-xs text-destructive flex items-center gap-2 flex-wrap">
+                                <span>{error}</span>
+                                {(state?.error?.code === 'ax_not_granted' || /accessibility/i.test(error)) && (
+                                    <Button
+                                        variant="link"
+                                        size="sm"
+                                        className="h-auto p-0 text-xs"
+                                        onClick={() => {
+                                            void window.accessibility?.openSettings();
+                                        }}
+                                    >
+                                        Open Accessibility settings
+                                    </Button>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     <Select
@@ -136,10 +192,13 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                             const next = value === '__none__' ? null : (value as Hotkey);
                             if (next !== current) void setHotkey(next);
                         }}
-                        disabled={!supported || busy}
+                        disabled={!supported}
                     >
                         <SelectTrigger className="min-w-[120px]">
-                            {busy ? <Loader2 size={14} className="animate-spin" /> : <SelectValue>{currentLabel}</SelectValue>}
+                            <div className="flex items-center gap-1.5">
+                                {showSpinner && <Loader2 size={12} className="animate-spin opacity-60" />}
+                                <SelectValue>{currentLabel}</SelectValue>
+                            </div>
                         </SelectTrigger>
                         <SelectContent>
                             {HOTKEY_OPTIONS.map(opt => (
@@ -163,13 +222,12 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                     </div>
                     <Button
                         variant="outline"
-                        disabled={!supported || busy}
+                        disabled={!supported}
                         onClick={async () => {
-                            setBusy(true);
                             try {
                                 await window.appshots?.captureNow();
-                            } finally {
-                                setBusy(false);
+                            } catch (e) {
+                                setError(e instanceof Error ? e.message : String(e));
                             }
                         }}
                     >
