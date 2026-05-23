@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
-import { useAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
 import { motion, useMotionValue, animate } from 'framer-motion';
 import type { TextUIPart, FileUIPart } from 'ai';
 import { cn } from '@/lib/utils';
@@ -15,7 +15,7 @@ import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools } from '@/hooks';
 import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
-import { pendingAppshotAtom } from '@/atoms/appshot';
+import { appshotHiddenContextsAtom, pendingAppshotAtom } from '@/atoms/appshot';
 import almaLogo from '@/../public/AppIcons/alma.png';
 
 interface PendingNewChatSubmit {
@@ -138,13 +138,32 @@ export function Main() {
         setAttachedFiles(prev => [...prev, { file, dataUrl, mediaType: file.type || 'image/png' }]);
     }, []);
 
-    const handleRemoveAttachment = useCallback((index: number) => {
-        setAttachedFiles(prev => prev.filter((_, i) => i !== index));
-    }, []);
+    const setAppshotHiddenContexts = useSetAtom(appshotHiddenContextsAtom);
+
+    const handleRemoveAttachment = useCallback(
+        (index: number) => {
+            setAttachedFiles(prev => {
+                const removed = prev[index];
+                const next = prev.filter((_, i) => i !== index);
+                const path = removed?.filePath;
+                if (path) {
+                    setAppshotHiddenContexts(prevCtx => {
+                        if (!(path in prevCtx)) return prevCtx;
+                        const out = { ...prevCtx };
+                        delete out[path];
+                        return out;
+                    });
+                }
+                return next;
+            });
+        },
+        [setAppshotHiddenContexts]
+    );
 
     // Pending Appshot — same flow as Chat.tsx. When the new-chat hero is
-    // visible and the user fires the double-modifier hotkey, attach the
-    // shot here so we don't need to create a thread first.
+    // visible and the user fires the double-modifier hotkey, we attach the
+    // screenshot and stash the AX text in appshotHiddenContextsAtom. The
+    // input field stays clean; the XML is injected at submit time.
     const [pendingAppshot, setPendingAppshot] = useAtom(pendingAppshotAtom);
     const consumedAppshotTokenRef = useRef<number | null>(null);
     useEffect(() => {
@@ -168,17 +187,22 @@ export function Main() {
                 handleFileSelect(file, r.dataUrl, 'image/jpeg', shot.imagePath);
 
                 if (shot.axText && shot.axText.trim().length > 0) {
-                    const MAX = 4000;
-                    const trimmed = shot.axText.length > MAX ? shot.axText.slice(0, MAX) + '\n…(truncated)' : shot.axText;
-                    const header = `Appshot of ${shot.app.name}${shot.app.windowTitle ? ' · ' + shot.app.windowTitle : ''}`;
-                    const block = `\n\n<appshot app="${shot.app.bundleIdentifier ?? ''}" name="${shot.app.name}">\n# ${header}\n\n${trimmed}\n</appshot>\n`;
-                    setInput(prev => (prev ?? '') + block);
+                    setAppshotHiddenContexts(prev => ({
+                        ...prev,
+                        [shot.imagePath]: {
+                            requestId: shot.requestId,
+                            axText: shot.axText,
+                            appName: shot.app.name,
+                            bundleId: shot.app.bundleIdentifier,
+                            windowTitle: shot.app.windowTitle,
+                        },
+                    }));
                 }
             } finally {
                 setPendingAppshot(null);
             }
         })();
-    }, [pendingAppshot, setPendingAppshot, handleFileSelect, setInput]);
+    }, [pendingAppshot, setPendingAppshot, handleFileSelect, setAppshotHiddenContexts]);
 
     // Spring-glide the composer from the centered hero down to the chat-page
     // composer slot. We animate translateY (slide down) AND width (narrow →

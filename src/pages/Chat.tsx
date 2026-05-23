@@ -30,7 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { QuoteDisplay } from '@/components/QuoteDisplay';
 import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
-import { pendingAppshotAtom } from '@/atoms/appshot';
+import { appshotHiddenContextsAtom, pendingAppshotAtom, serialiseAppshotContexts } from '@/atoms/appshot';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
 import { ChatComposer } from '@/components/ChatComposer';
 import { ModelWithProvider } from '@/services';
@@ -783,6 +783,7 @@ export function Chat({
 
     // Pending Appshot — bound below (after handleFileSelect is in scope).
     const [pendingAppshot, setPendingAppshot] = useAtom(pendingAppshotAtom);
+    const [appshotHiddenContexts, setAppshotHiddenContexts] = useAtom(appshotHiddenContextsAtom);
     const consumedAppshotTokenRef = useRef<number | null>(null);
 
     // Track if we've already applied persisted reasoning effort / tools for this thread
@@ -1175,9 +1176,10 @@ export function Chat({
 
     // Pending Appshot: when the user fires the double-modifier hotkey,
     // useAppshotShortcut() pushes the capture into pendingAppshotAtom. We
-    // attach the screenshot as a normal composer attachment + drop the AX
-    // text as contextual content in the input (truncated to keep the
-    // composer usable). 1:1 mirror of Codex's onAddAppshotContext.
+    // attach the screenshot as a normal composer attachment and stash the
+    // AX text in a hidden map keyed by imagePath — the user only ever sees
+    // the image chip. At submit time sendMessage() reads the context back
+    // and injects it as an <appshot>...</appshot> block, then clears it.
     useEffect(() => {
         if (!pendingAppshot) return;
         if (consumedAppshotTokenRef.current === pendingAppshot.token) return;
@@ -1201,28 +1203,45 @@ export function Chat({
                 handleFileSelect(file, r.dataUrl, 'image/jpeg', shot.imagePath);
 
                 if (shot.axText && shot.axText.trim().length > 0) {
-                    const MAX = 4000;
-                    const trimmed = shot.axText.length > MAX ? shot.axText.slice(0, MAX) + '\n…(truncated)' : shot.axText;
-                    const header = `Appshot of ${shot.app.name}${shot.app.windowTitle ? ' · ' + shot.app.windowTitle : ''}`;
-                    const block = `\n\n<appshot app="${shot.app.bundleIdentifier ?? ''}" name="${shot.app.name}">\n# ${header}\n\n${trimmed}\n</appshot>\n`;
-                    setInput(prev => (prev ?? '') + block);
+                    setAppshotHiddenContexts(prev => ({
+                        ...prev,
+                        [shot.imagePath]: {
+                            requestId: shot.requestId,
+                            axText: shot.axText,
+                            appName: shot.app.name,
+                            bundleId: shot.app.bundleIdentifier,
+                            windowTitle: shot.app.windowTitle,
+                        },
+                    }));
                 }
             } finally {
                 setPendingAppshot(null);
             }
         })();
-    }, [pendingAppshot, setPendingAppshot, handleFileSelect, setInput]);
+    }, [pendingAppshot, setPendingAppshot, handleFileSelect, setAppshotHiddenContexts]);
 
     // Handle file removal
     const handleRemoveFile = useCallback(
         (index: number) => {
+            const removed = attachedFiles[index];
             const newFiles = attachedFiles.filter((_, i) => i !== index);
             setAttachedFiles(newFiles);
             if (threadId) {
                 saveThreadState(threadId, { attachedFiles: newFiles });
             }
+            // Drop any appshot context bound to that attachment so the next
+            // submit doesn't carry a stale AX payload.
+            const path = removed?.filePath;
+            if (path) {
+                setAppshotHiddenContexts(prev => {
+                    if (!(path in prev)) return prev;
+                    const next = { ...prev };
+                    delete next[path];
+                    return next;
+                });
+            }
         },
-        [attachedFiles, threadId, saveThreadState]
+        [attachedFiles, threadId, saveThreadState, setAppshotHiddenContexts]
     );
 
     const handleSelectedToolsChange = useCallback(
@@ -2000,7 +2019,20 @@ export function Chat({
         pendingAttachmentsRef.current = null;
 
         // Format message content with quote if present
-        const messageContent = fileQuote ? formatQuoteForSubmission(fileQuote, rawMessageContent.trim()) : rawMessageContent;
+        let messageContent = fileQuote ? formatQuoteForSubmission(fileQuote, rawMessageContent.trim()) : rawMessageContent;
+
+        // Inject any hidden Appshot context blocks tied to the attachments
+        // we're about to send. Mirrors Codex: the user only ever sees the
+        // image chip in the composer; the AX text outline rides invisibly
+        // in the submitted message so the LLM gets the full window context
+        // (including scrolled-offscreen content).
+        const appshotXml = serialiseAppshotContexts(
+            appshotHiddenContexts,
+            effectiveAttachments.map(a => a.filePath)
+        );
+        if (appshotXml) {
+            messageContent = appshotXml + (messageContent.trim() ? '\n\n' + messageContent : '');
+        }
 
         // Handle /compact command
         if (messageContent.trim().toLowerCase() === '/compact') {
@@ -2053,6 +2085,9 @@ export function Chat({
             setQueuedMessages(prev => [...prev, queuedMessage]);
             handleInputChange('');
             setAttachedFiles([]);
+            if (Object.keys(appshotHiddenContexts).length > 0) {
+                setAppshotHiddenContexts({});
+            }
             if (threadId) {
                 saveThreadState(threadId, { attachedFiles: [] });
             }
@@ -2114,7 +2149,17 @@ export function Chat({
 
         handleInputChange('');
         setAttachedFiles([]);
-        const skillTokenNames = Array.from(messageContent.matchAll(/<([^>\n]+)>/g), match => match[1].trim()).filter(Boolean);
+        // Clear hidden appshot contexts now that they've been injected
+        // into the outgoing message — they're one-shot like the input.
+        if (Object.keys(appshotHiddenContexts).length > 0) {
+            setAppshotHiddenContexts({});
+        }
+        // Strip the injected <appshot> blocks before they leak into skill
+        // token detection — they look like skill tags (`<appshot ...>`) but
+        // aren't, and the slash-skills matcher mustn't pick them up.
+        const skillTokenNames = Array.from(messageContent.replace(/<appshot\b[^>]*>[\s\S]*?<\/appshot>/g, '').matchAll(/<([^>\n]+)>/g), match =>
+            match[1].trim()
+        ).filter(Boolean);
         const skillTokenNameSet = new Set(skillTokenNames);
         const skillsSnapshot =
             skillTokenNameSet.size > 0

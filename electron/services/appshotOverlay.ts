@@ -37,7 +37,16 @@ export interface OverlayRequest {
     durationMs?: number;
 }
 
-export async function playAppshotFlyOverlay(req: OverlayRequest): Promise<void> {
+export interface OverlayHandle {
+    /** Resolves once the overlay reports the WAAPI animation has actually started
+     *  (image decoded, two RAFs landed, document.title = "animating"). Used by
+     *  the caller to bring the main chat window forward in lockstep. */
+    started: Promise<void>;
+    /** Resolves once the overlay window has been closed. */
+    closed: Promise<void>;
+}
+
+export async function playAppshotFlyOverlay(req: OverlayRequest): Promise<OverlayHandle> {
     // Tear down any in-flight overlay first — back-to-back captures are
     // rare but possible if the user mashes the hotkey.
     if (activeOverlay && !activeOverlay.isDestroyed()) {
@@ -48,11 +57,16 @@ export async function playAppshotFlyOverlay(req: OverlayRequest): Promise<void> 
         }
         activeOverlay = null;
     }
+    if (!req.imageDataUrl || req.imageDataUrl.length === 0) {
+        // Nothing to fly; resolve immediately so the caller's `started`
+        // await doesn't deadlock.
+        return { started: Promise.resolve(), closed: Promise.resolve() };
+    }
 
     // Cover the union of all displays so screen-space coords resolve
     // anywhere the user has windows.
     const displays = screen.getAllDisplays();
-    if (displays.length === 0) return;
+    if (displays.length === 0) return { started: Promise.resolve(), closed: Promise.resolve() };
     const xs = displays.map(d => d.bounds.x);
     const ys = displays.map(d => d.bounds.y);
     const xe = displays.map(d => d.bounds.x + d.bounds.width);
@@ -122,6 +136,26 @@ export async function playAppshotFlyOverlay(req: OverlayRequest): Promise<void> 
     const tmpPath = path.join(os.tmpdir(), `alma-appshot-overlay-${req.requestId}.html`);
     await fsp.writeFile(tmpPath, html, 'utf8');
 
+    // Title-handshake setup: the inline script flips document.title to
+    // "animating" once the image is decoded + two RAFs have landed, then
+    // to "done" when the keyframes finish. We listen to those transitions
+    // to surface the started/closed promises to the caller.
+    let resolveStarted!: () => void;
+    let resolveClosed!: () => void;
+    const started = new Promise<void>(r => (resolveStarted = r));
+    const closed = new Promise<void>(r => (resolveClosed = r));
+
+    overlay.webContents.on('page-title-updated', (_event, title) => {
+        if (title === 'animating') {
+            resolveStarted();
+        }
+    });
+    overlay.on('closed', () => {
+        if (activeOverlay === overlay) activeOverlay = null;
+        resolveStarted(); // be tolerant if window died early
+        resolveClosed();
+    });
+
     await overlay.loadFile(tmpPath);
     overlay.showInactive();
     // GC the temp file once the renderer has parsed it.
@@ -129,8 +163,12 @@ export async function playAppshotFlyOverlay(req: OverlayRequest): Promise<void> 
         fsp.unlink(tmpPath).catch(() => {});
     }, 1500);
 
-    // Auto-close after the animation completes. We add a small buffer for
-    // the fade-out tail.
+    // Hard fallback: in case the title-update event never lands (e.g.
+    // image decode failed silently), kick the started promise after a
+    // generous timeout so the caller doesn't hang forever.
+    setTimeout(() => resolveStarted(), 600);
+
+    // Auto-close after the animation completes. Buffer for the fade-out tail.
     setTimeout(() => {
         if (overlay && !overlay.isDestroyed()) {
             try {
@@ -139,8 +177,9 @@ export async function playAppshotFlyOverlay(req: OverlayRequest): Promise<void> 
                 /* tolerate */
             }
         }
-        if (activeOverlay === overlay) activeOverlay = null;
-    }, duration + 250);
+    }, duration + 350);
+
+    return { started, closed };
 }
 
 function renderOverlayHtml(p: {
@@ -150,11 +189,14 @@ function renderOverlayHtml(p: {
     duration: number;
     imageDataUrl: string;
 }): string {
-    // The animation runs entirely inside this static HTML, started by an
-    // inline <script> at parse time, using the Web Animations API for
-    // smooth keyframes (CSS transition can't easily animate width+height
-    // without layout thrash). 1:1 mirror of Codex's NSWindow approach:
-    // translate + scale + cornerRadius + alpha all on the same timing curve.
+    // The animation runs entirely inside this static HTML. We wait for the
+    // image to decode AND a paint to land before starting WAAPI keyframes —
+    // otherwise the very first frame can flash at the destination (the
+    // browser advances the animation clock while the image is still
+    // decoding). The "ready" handshake to main goes through document.title:
+    // 1:1 with Codex's NSWindow approach, just JS-flavoured.
+    //   - opacity / scale / position / border-radius all on one easing curve
+    //   - transform-origin: top left so the math is plain translate+scale
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -164,13 +206,14 @@ function renderOverlayHtml(p: {
   body { width: 100vw; height: 100vh; }
   .shot {
     position: absolute;
-    will-change: transform, opacity, border-radius, width, height;
-    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.2);
+    will-change: transform, opacity, border-radius;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.30), 0 4px 14px rgba(0, 0, 0, 0.18);
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
     pointer-events: none;
     transform-origin: top left;
+    opacity: 0;
   }
 </style>
 </head>
@@ -183,46 +226,71 @@ function renderOverlayHtml(p: {
          height: ${p.src.height}px;
          border-radius: ${p.radius}px;
          background-image: url('${p.imageDataUrl}');
-         opacity: 0.96;
        "></div>
 <script>
+(async () => {
   const el = document.getElementById('shot');
   const dst = { x: ${p.dst.x}, y: ${p.dst.y}, width: ${p.dst.width}, height: ${p.dst.height} };
   const src = { x: ${p.src.x}, y: ${p.src.y}, width: ${p.src.width}, height: ${p.src.height} };
   const duration = ${p.duration};
-  // Animate via WAAPI — translates + size in one ticker, hardware-accelerated
-  // on macOS. Easing matches Codex's curve (close to easeInOutCubic).
-  el.animate(
+  const dx = dst.x - src.x;
+  const dy = dst.y - src.y;
+  const sx = dst.width / src.width;
+  const sy = dst.height / src.height;
+
+  // Pre-decode the bitmap so the first frame doesn't flash white.
+  try {
+    const probe = new Image();
+    probe.src = ${JSON.stringify(p.imageDataUrl)};
+    if (probe.decode) {
+      await probe.decode();
+    } else {
+      await new Promise(r => { probe.onload = r; probe.onerror = r; });
+    }
+  } catch (e) { /* tolerate */ }
+
+  // Two RAFs so the image is composited at the SOURCE position for a
+  // beat before we kick off the move — gives the user a perception that
+  // the shot was "grabbed" from the original window before sliding away.
+  await new Promise(r => requestAnimationFrame(r));
+  await new Promise(r => requestAnimationFrame(r));
+  el.style.opacity = '0.98';
+  await new Promise(r => requestAnimationFrame(r));
+
+  // Tell the main process we're about to start moving — it brings the
+  // Alma window forward in lockstep so the destination chip is visible
+  // when the shot lands.
+  document.title = 'animating';
+
+  const anim = el.animate(
     [
       {
-        transform: 'translate(0, 0) scale(1)',
-        width: src.width + 'px',
-        height: src.height + 'px',
+        transform: 'translate(0, 0) scale(1, 1)',
         borderRadius: '${p.radius}px',
-        opacity: 0.96,
+        opacity: 0.98,
         offset: 0,
       },
       {
-        transform: 'translate(' + (dst.x - src.x + (dst.width - src.width) * 0.5) + 'px, ' + (dst.y - src.y + (dst.height - src.height) * 0.5) + 'px) scale(' + (dst.width / src.width) + ', ' + (dst.height / src.height) + ')',
-        // The transform handles size at the GPU; width/height stay at the
-        // source to avoid CPU layout passes. Border-radius interpolates
-        // so the rounded chip lands cleanly on the destination.
-        borderRadius: '${Math.max(6, p.radius * 0.8)}px',
+        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.7)}px',
         opacity: 1,
-        offset: 0.82,
+        offset: 0.78,
       },
       {
-        transform: 'translate(' + (dst.x - src.x + (dst.width - src.width) * 0.5) + 'px, ' + (dst.y - src.y + (dst.height - src.height) * 0.5) + 'px) scale(' + (dst.width / src.width) + ', ' + (dst.height / src.height) + ')',
+        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.7)}px',
         opacity: 0,
         offset: 1,
       },
     ],
     {
       duration: duration,
-      easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)',
+      easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
       fill: 'forwards',
     }
   );
+  anim.onfinish = () => { document.title = 'done'; };
+})();
 </script>
 </body>
 </html>`;

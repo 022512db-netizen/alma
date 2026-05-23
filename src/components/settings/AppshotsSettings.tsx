@@ -18,17 +18,17 @@ const HOTKEY_OPTIONS: Array<{ value: Hotkey; label: string; hint: string }> = [
     {
         value: 'DoubleCommand',
         label: '⌘ + ⌘',
-        hint: 'Press both ⌘ keys simultaneously',
+        hint: 'Press both ⌘ keys together — or quickly tap ⌘ twice',
     },
     {
         value: 'DoubleOption',
         label: '⌥ + ⌥',
-        hint: 'Press both ⌥ keys simultaneously',
+        hint: 'Press both ⌥ keys together — or quickly tap ⌥ twice',
     },
     {
         value: 'DoubleShift',
         label: '⇧ + ⇧',
-        hint: 'Press both ⇧ keys simultaneously',
+        hint: 'Press both ⇧ keys together — or quickly tap ⇧ twice',
     },
 ];
 
@@ -100,8 +100,9 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                 <div className="min-w-0 flex flex-col gap-1">
                     <div className="text-base leading-tight font-medium text-foreground">Take an appshot to show Alma your frontmost window</div>
                     <div className="text-sm text-muted-foreground">
-                        Appshots include visual and text content from your frontmost window. Press the configured double-modifier hotkey from any app — Alma
-                        comes forward with the snapshot already attached to the composer.
+                        Appshots capture your frontmost window — both the visible pixels and the accessibility text outline — and attach it to the chat
+                        composer. From any app, either <strong>press the two ⌘ keys together</strong> or quickly tap the modifier twice. Alma comes forward with
+                        the snapshot already attached; the AX text rides invisibly into the message so the model sees the full window context.
                     </div>
                 </div>
             </Card>

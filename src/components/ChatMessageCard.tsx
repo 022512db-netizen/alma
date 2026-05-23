@@ -71,6 +71,7 @@ import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { UserMessageQuote } from '@/components/UserMessageQuote';
 import { parseQuoteFromText } from '@/atoms/quote';
+import { stripAppshotBlocks } from '@/atoms/appshot';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { isGenerativeUITool } from '@/components/generative-ui';
 import { GenerativeUIBlock } from '@/components/generative-ui/generative-ui-block';
@@ -1171,7 +1172,13 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
 }: TextPartProps) {
     if (isUser) {
         // Parse quote from user message
-        const { quote, remainingText } = parseQuoteFromText(text);
+        const { quote, remainingText: afterQuote } = parseQuoteFromText(text);
+        // Hide Appshot AX-context blocks — they ride along in the submitted
+        // message so the LLM has full window text (including scrolled-offscreen
+        // content), but the user shouldn't see the raw XML in their bubble.
+        // The screenshot itself is rendered separately by ChatMessageCard's
+        // file-part handling.
+        const remainingText = stripAppshotBlocks(afterQuote);
 
         // Render text with inline skill badges if present
         const renderUserText = (content: string) => {

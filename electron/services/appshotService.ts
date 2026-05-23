@@ -204,70 +204,78 @@ class AppshotService {
             return null;
         }
 
-        // Force the main window forward so the user sees their input ready.
-        if (mainWin && !mainWin.isDestroyed()) {
-            if (mainWin.isMinimized()) mainWin.restore();
-            mainWin.show();
-            mainWin.focus();
-        }
-
-        // Fly-to-composer overlay — 1:1 mirror of Codex's NSWindow transition.
-        // We delay the "fired" IPC by the overlay length so the chip lands in
-        // the composer at the moment the flying image fades into it. Source
-        // frame comes from the target window's AX bounds; destination frame
-        // is a heuristic anchor near the composer (bottom-right of the main
-        // window — close enough to the attachment tray without needing a
-        // renderer round-trip).
-        const overlayMs = 550;
+        // Fly-to-composer overlay first — 1:1 mirror of Codex's NSWindow
+        // transition. We deliberately DO NOT bring the main window forward
+        // up front: if we did, it would cover the source app right as the
+        // shot is supposed to "lift off" from it. Instead:
+        //   1. Open the overlay at the source window's screen frame.
+        //   2. Wait until the overlay reports the WAAPI animation has
+        //      actually begun (image decoded, two RAFs landed).
+        //   3. Bring the main window forward in lockstep with the lift-off
+        //      so by the time the shot reaches the destination chip, the
+        //      composer is visible there.
+        //   4. Land the chip in the composer just as the overlay dissolves.
+        const overlayMs = 620;
         const srcFrame = target.windowFrame ?? null;
-        if (srcFrame && mainWin && !mainWin.isDestroyed()) {
+        const dataUrl = srcFrame ? await this.imagePathToDataUrl(result.imagePath) : null;
+        let overlayHandle: { started: Promise<void>; closed: Promise<void> } | null = null;
+        let destFrameScreen: { x: number; y: number; width: number; height: number } | null = null;
+        if (srcFrame && dataUrl && mainWin && !mainWin.isDestroyed()) {
             try {
-                const dataUrl = await this.imagePathToDataUrl(result.imagePath);
-                if (dataUrl) {
-                    const winBounds = mainWin.getBounds();
-                    // Anchor a small chip at the lower-right of the main window
-                    // — that's where the composer attachment row lives.
-                    const destW = 120;
-                    const destH = 120;
-                    const margin = 24;
-                    const destFrameScreen = {
-                        x: winBounds.x + winBounds.width - destW - margin,
-                        y: winBounds.y + winBounds.height - destH - margin,
-                        width: destW,
-                        height: destH,
-                    };
-                    // SCK on macOS reports window frames in AX space; that
-                    // happens to coincide with Electron's screen coords on
-                    // primary display. For multi-display setups the daemon
-                    // already returns AX values which Electron's `screen`
-                    // module reads back consistently.
-                    await playAppshotFlyOverlay({
-                        requestId,
-                        sourceFrameScreen: srcFrame,
-                        destFrameScreen,
-                        imageDataUrl: dataUrl,
-                        durationMs: overlayMs,
-                    });
-                }
+                const winBounds = mainWin.getBounds();
+                // Anchor a chip-sized rect at the lower-right of the main
+                // window — close to where the composer attachment row lives.
+                // Phase 2 can swap this in for a renderer-measured rect.
+                const destW = 132;
+                const destH = 132;
+                const margin = 32;
+                destFrameScreen = {
+                    x: winBounds.x + winBounds.width - destW - margin,
+                    y: winBounds.y + winBounds.height - destH - margin,
+                    width: destW,
+                    height: destH,
+                };
+                overlayHandle = await playAppshotFlyOverlay({
+                    requestId,
+                    sourceFrameScreen: srcFrame,
+                    destFrameScreen,
+                    imageDataUrl: dataUrl,
+                    durationMs: overlayMs,
+                });
             } catch (err) {
-                // Animation is sugar — don't let a failure block the actual
-                // attach. The chip will still appear, just without the fly.
                 process.stderr.write(`[appshot] overlay error: ${String(err)}\n`);
             }
         }
 
-        // Land the chip in the composer right as the overlay finishes
-        // dissolving. ~80% of the overlay length is when alpha drops to
-        // near-zero, matching Codex's timing.
-        const fireDelay = Math.round(overlayMs * 0.8);
-        setTimeout(
-            () => {
+        if (overlayHandle) {
+            // Wait for the overlay to actually start moving, THEN bring
+            // the Alma window forward. This is the timing that makes the
+            // shot feel like it's flying into Alma rather than appearing
+            // out of nowhere.
+            await overlayHandle.started;
+            if (mainWin && !mainWin.isDestroyed()) {
+                if (mainWin.isMinimized()) mainWin.restore();
+                mainWin.show();
+                mainWin.focus();
+            }
+            // Land the chip in the composer about when the overlay's
+            // alpha is near zero (~75% through the animation).
+            const fireDelay = Math.round(overlayMs * 0.75);
+            setTimeout(() => {
                 if (mainWin && !mainWin.isDestroyed()) {
                     mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
                 }
-            },
-            srcFrame ? fireDelay : 0
-        );
+            }, fireDelay);
+        } else {
+            // No overlay path (no source frame / no image) — bring main
+            // forward immediately and fire the chip without animation.
+            if (mainWin && !mainWin.isDestroyed()) {
+                if (mainWin.isMinimized()) mainWin.restore();
+                mainWin.show();
+                mainWin.focus();
+                mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
+            }
+        }
         return result;
     }
 
