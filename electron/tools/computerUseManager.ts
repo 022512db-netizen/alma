@@ -48,6 +48,19 @@ export interface AppshotMonitorEvent {
     message?: string;
 }
 
+/** Late update emitted by the daemon after appshot_capture has already
+ *  returned. The screenshot path lands quickly (CGWindowList ~5-20ms);
+ *  the AX text outline can take 100-1000ms for big trees (Mail, Outlook),
+ *  so we publish it out-of-band so the visual half doesn't wait. The
+ *  hidden context map in the renderer is keyed by `imagePath` and gets
+ *  the AX text dropped in whenever it resolves — by submit time it's
+ *  almost always present. */
+export interface AppshotUpdateEvent {
+    type: 'axText';
+    imagePath: string;
+    axText: string;
+}
+
 export interface AppshotFrontmostWindow {
     found: boolean;
     bundleIdentifier?: string | null;
@@ -231,6 +244,7 @@ class ComputerUseManager {
     private readBuffer = Buffer.alloc(0);
     private socketPath = defaultSocketPath();
     private appshotMonitorListeners = new Set<(e: AppshotMonitorEvent) => void>();
+    private appshotUpdateListeners = new Set<(e: AppshotUpdateEvent) => void>();
 
     // -------- Public API --------
 
@@ -392,6 +406,12 @@ class ComputerUseManager {
     onAppshotMonitorEvent(listener: (e: AppshotMonitorEvent) => void): () => void {
         this.appshotMonitorListeners.add(listener);
         return () => this.appshotMonitorListeners.delete(listener);
+    }
+
+    /** Subscribe to late capture updates (axText). Returns an unsubscriber. */
+    onAppshotUpdateEvent(listener: (e: AppshotUpdateEvent) => void): () => void {
+        this.appshotUpdateListeners.add(listener);
+        return () => this.appshotUpdateListeners.delete(listener);
     }
 
     async shutdown(): Promise<void> {
@@ -571,6 +591,15 @@ class ComputerUseManager {
                     listener(payload);
                 } catch (e) {
                     process.stderr.write(`[computer-use] appshot listener threw: ${String(e)}\n`);
+                }
+            }
+        } else if (evt.topic === 'appshot.update') {
+            const payload = evt.payload as AppshotUpdateEvent;
+            for (const listener of this.appshotUpdateListeners) {
+                try {
+                    listener(payload);
+                } catch (e) {
+                    process.stderr.write(`[computer-use] appshot.update listener threw: ${String(e)}\n`);
                 }
             }
         }

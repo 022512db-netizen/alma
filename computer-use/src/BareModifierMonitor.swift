@@ -176,7 +176,16 @@ final class BareModifierMonitor {
             return
         }
 
-        let mask: CGEventMask = (1 << CGEventType.flagsChanged.rawValue)
+        // Subscribe to flagsChanged AND the tap-disabled notifications.
+        // macOS auto-disables a tap when it observes the callback running
+        // too long, or if some system-level state demands it. Without
+        // handling the disabled event, the hotkey would silently stop
+        // working until alma is restarted — exactly the "occasionally
+        // the hotkey doesn't work" symptom the user is hitting.
+        let mask: CGEventMask =
+            (1 << CGEventType.flagsChanged.rawValue) |
+            (1 << CGEventType.tapDisabledByTimeout.rawValue) |
+            (1 << CGEventType.tapDisabledByUserInput.rawValue)
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -186,7 +195,11 @@ final class BareModifierMonitor {
             callback: { _, type, event, userInfo in
                 guard let userInfo = userInfo else { return Unmanaged.passRetained(event) }
                 let m = Unmanaged<BareModifierMonitor>.fromOpaque(userInfo).takeUnretainedValue()
-                m.handle(type: type, flags: event.flags)
+                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    m.handleTapDisabled(type: type)
+                } else {
+                    m.handle(type: type, flags: event.flags)
+                }
                 return Unmanaged.passRetained(event)
             },
             userInfo: selfPtr
@@ -314,6 +327,22 @@ final class BareModifierMonitor {
 
         if let first = firstTapAt, now.timeIntervalSince(first) > doubleTapWindow {
             firstTapAt = nil
+        }
+    }
+
+    /// macOS disables the tap when our callback runs too long OR when the
+    /// system decides it's misbehaving. Re-enable it so the hotkey
+    /// keeps working through long pauses, sleep/wake cycles, etc.
+    private func handleTapDisabled(type: CGEventType) {
+        FileHandle.standardError.write(
+            Data("[appshot-monitor] tap disabled (\(type == .tapDisabledByTimeout ? "timeout" : "user-input")) — re-enabling\n".utf8)
+        )
+        // Re-enable from the same thread that owns the tap.
+        stateLock.lock()
+        let tap = eventTap
+        stateLock.unlock()
+        if let tap = tap {
+            CGEvent.tapEnable(tap: tap, enable: true)
         }
     }
 

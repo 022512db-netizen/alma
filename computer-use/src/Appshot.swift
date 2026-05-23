@@ -40,45 +40,74 @@ enum Appshot {
         }
     }
 
-    /// Return the user's frontmost app + its topmost window. Excludes Alma
-    /// itself (we don't want to appshot our own composer).
+    /// Return the user's frontmost window. Source of truth is
+    /// `CGWindowListCopyWindowInfo` (the window server's z-order),
+    /// NOT `NSWorkspace.shared.frontmostApplication`.
+    ///
+    /// Why bypass NSWorkspace: it's updated via AppKit's NSNotification
+    /// pump and trails the WindowServer by 1-2 frames when focus
+    /// switches via cmd-tab or a click. That tiny lag was enough to
+    /// make Appshots capture the user's PREVIOUS window when they
+    /// pressed the hotkey right after switching. CGWindowList reflects
+    /// the actual on-screen z-order at the moment of the call — same
+    /// data the user is looking at when they hit the keys.
     static func frontmostWindow(excludeBundleId: String? = nil) -> FrontmostWindow? {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-        if let excl = excludeBundleId, app.bundleIdentifier == excl { return nil }
-
-        let pid = app.processIdentifier
-        // Try AX first (rich title + real focused window).
-        var windowId: CGWindowID? = nil
-        var windowTitle: String? = nil
-        var windowFrame: CGRect? = nil
-        if let axApp = try? AXBridge.resolveApp(bundle: app.bundleIdentifier, pid: pid),
-           let wins = try? AXBridge.windows(of: axApp), !wins.isEmpty
-        {
-            let focused = wins.first(where: { $0.focused }) ?? wins[0]
-            windowId = focused.id
-            windowTitle = focused.title
-            windowFrame = focused.bounds
+        let opts: CGWindowImageOption = []
+        _ = opts // silence unused
+        // .excludeDesktopElements drops the Dock / menubar / wallpaper.
+        // .optionOnScreenOnly drops minimised / occluded apps. The
+        // result is ordered front-to-back; the first layer-0 window is
+        // what the user is currently focused on.
+        let listOpts: CGWindowListOption = [.excludeDesktopElements, .optionOnScreenOnly]
+        guard let arr = CGWindowListCopyWindowInfo(listOpts, kCGNullWindowID) as? [[String: Any]] else {
+            return nil
         }
-        // Fall back to CGWindowList (handles Qt / AX-disabled apps).
-        if windowId == nil, let top = WindowList.topWindow(for: pid) {
-            windowId = top.id
-            windowTitle = top.title
-            windowFrame = top.bounds
+        for info in arr {
+            let layer = (info[kCGWindowLayer as String] as? Int) ?? 0
+            if layer != 0 { continue }
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid > 0 else { continue }
+            guard let runningApp = NSRunningApplication(processIdentifier: pid) else { continue }
+            if let excl = excludeBundleId, runningApp.bundleIdentifier == excl { continue }
+            // Skip windows the user can't see / interact with — tooltips,
+            // small palettes, etc. (boundaries below 40px tall are usually
+            // not the "main" window).
+            guard let boundsDict = info[kCGWindowBounds as String] as? [String: Any] else { continue }
+            let bounds = CGRect(
+                x: (boundsDict["X"] as? CGFloat) ?? 0,
+                y: (boundsDict["Y"] as? CGFloat) ?? 0,
+                width: (boundsDict["Width"] as? CGFloat) ?? 0,
+                height: (boundsDict["Height"] as? CGFloat) ?? 0
+            )
+            if bounds.width < 40 || bounds.height < 40 { continue }
+
+            let windowId = info[kCGWindowNumber as String] as? CGWindowID
+            let windowTitle = info[kCGWindowName as String] as? String
+
+            // Try AX for a richer title (sometimes CGWindowList returns ""
+            // even when the AX title is set). Don't fail if AX is empty.
+            var betterTitle: String? = windowTitle?.isEmpty == false ? windowTitle : nil
+            if betterTitle == nil,
+               let axApp = try? AXBridge.resolveApp(bundle: runningApp.bundleIdentifier, pid: pid),
+               let wins = try? AXBridge.windows(of: axApp),
+               let m = wins.first(where: { $0.id == windowId })
+            {
+                betterTitle = m.title.isEmpty ? nil : m.title
+            }
+
+            let icon = encodeAppIcon(app: runningApp)
+            let scale = NSScreen.main?.backingScaleFactor ?? 2.0
+            return FrontmostWindow(
+                bundleIdentifier: runningApp.bundleIdentifier,
+                name: runningApp.localizedName ?? "Unknown",
+                pid: pid,
+                windowId: windowId,
+                windowTitle: betterTitle,
+                windowFrame: bounds,
+                iconDataURL: icon,
+                scaleFactor: Double(scale)
+            )
         }
-
-        let icon = encodeAppIcon(app: app)
-        let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-
-        return FrontmostWindow(
-            bundleIdentifier: app.bundleIdentifier,
-            name: app.localizedName ?? "Unknown",
-            pid: pid,
-            windowId: windowId,
-            windowTitle: windowTitle,
-            windowFrame: windowFrame,
-            iconDataURL: icon,
-            scaleFactor: Double(scale)
-        )
+        return nil
     }
 
     // MARK: - Capture
@@ -156,22 +185,42 @@ enum Appshot {
             )
         }
 
-        // AX tree → flat text outline. Best-effort: empty string is fine if
-        // the app exposes nothing.
-        let axText: String
-        do {
-            let snap = try AXBridge.snapshot(
-                bundle: nil,
-                pid: app.processIdentifier,
-                windowId: targetWindowId,
-                depth: 12,
-                interactiveOnly: false,
-                store: store,
-                wakeupSeconds: 0.5
-            )
-            axText = renderAxOutline(elements: snap.elements, title: snap.windowTitle)
-        } catch {
-            axText = ""
+        // AX snapshot runs ASYNCHRONOUSLY on a background queue and
+        // emits the result via the `appshot.update` broadcast channel
+        // once it's done. This is THE KEY decoupling from Codex's
+        // protocol — Mail / Outlook / massive Electron apps can take
+        // 500ms+ for AX traversal, and blocking the capture RPC on that
+        // is what made the user perceive a "screenshot delay". The
+        // visual half (screenshot + animation) lands within ~50ms; the
+        // AX text drops into the composer's hidden context whenever it
+        // resolves.
+        //
+        // Caller-side correlation: the renderer holds the request by
+        // imagePath; when the late `appshot.update` arrives the hidden
+        // context map is updated (only if the chip still exists).
+        let pidForAx = app.processIdentifier
+        let imagePathForRpc = imagePath
+        DispatchQueue.global(qos: .userInitiated).async {
+            var axText = ""
+            do {
+                let snap = try AXBridge.snapshot(
+                    bundle: nil,
+                    pid: pidForAx,
+                    windowId: targetWindowId,
+                    depth: 12,
+                    interactiveOnly: false,
+                    store: store,
+                    wakeupSeconds: 0.5
+                )
+                axText = renderAxOutline(elements: snap.elements, title: snap.windowTitle)
+            } catch {
+                axText = ""
+            }
+            AppshotEvents.shared.broadcast(topic: "appshot.update", payload: [
+                "type": "axText",
+                "imagePath": imagePathForRpc,
+                "axText": axText,
+            ])
         }
 
         let icon = encodeAppIcon(

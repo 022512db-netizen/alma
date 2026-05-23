@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useSetAtom } from 'jotai';
-import { appshotPhaseAtom, nextAppshotToken, pendingAppshotAtom } from '@/atoms/appshot';
+import { appshotHiddenContextsAtom, appshotPhaseAtom, nextAppshotToken, pendingAppshotAtom } from '@/atoms/appshot';
 import { useSettings } from '@/hooks';
 
 /**
@@ -37,6 +37,7 @@ function navigateToHashRoot(): void {
 export function useAppshotShortcut(): void {
     const setPhase = useSetAtom(appshotPhaseAtom);
     const setPending = useSetAtom(pendingAppshotAtom);
+    const setHiddenContexts = useSetAtom(appshotHiddenContextsAtom);
     const { settings } = useSettings();
     // Keep latest target in a ref so the once-per-mount IPC listeners
     // don't have to be rebuilt every time it changes. We deliberately
@@ -90,11 +91,25 @@ export function useAppshotShortcut(): void {
                 setPhase(prev => (prev.requestId === requestId ? { phase: 'idle', requestId: null } : prev));
             }, 4000);
         });
+        // Late AX text — the screenshot path is fast (~50ms) but the AX
+        // tree traversal can take 100-1000ms on big apps (Mail, Outlook).
+        // Daemon emits this once AX is done; we backfill into the hidden
+        // context map keyed by imagePath so it's there at submit time.
+        const offContextUpdate = window.appshots.onContextUpdate(({ imagePath, axText }) => {
+            if (!axText || axText.trim().length === 0) return;
+            setHiddenContexts(prev => {
+                const existing = prev[imagePath];
+                if (!existing) return prev; // chip was already removed
+                if (existing.axText && existing.axText.length > 0) return prev; // already set
+                return { ...prev, [imagePath]: { ...existing, axText } };
+            });
+        });
 
         return () => {
             offStarting();
             offFired();
             offFailed();
+            offContextUpdate();
         };
-    }, [setPhase, setPending]);
+    }, [setPhase, setPending, setHiddenContexts]);
 }

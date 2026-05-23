@@ -128,7 +128,24 @@ class AppshotService {
         // Switch atomically. The Swift daemon side handles the case where
         // we're already armed for a different hotkey (tears down, rebuilds).
         if (this.unsubscribe == null) {
-            this.unsubscribe = computerUseManager.onAppshotMonitorEvent(e => this.handleEvent(e));
+            const offMonitor = computerUseManager.onAppshotMonitorEvent(e => this.handleEvent(e));
+            // The screenshot path returns within ~50ms but the AX text
+            // tree can take 100ms-1s on apps like Mail. Daemon emits
+            // axText via the `appshot.update` channel out-of-band; we
+            // forward to the main chat window so the hidden context
+            // gets backfilled before the user submits.
+            const offUpdate = computerUseManager.onAppshotUpdateEvent(u => {
+                const win = getMainWindow();
+                if (!win || win.isDestroyed()) return;
+                win.webContents.send('appshot-context-update', {
+                    imagePath: u.imagePath,
+                    axText: u.axText,
+                });
+            });
+            this.unsubscribe = () => {
+                offMonitor();
+                offUpdate();
+            };
         }
         try {
             const result = await computerUseManager.appshotMonitorStart(hotkey);
@@ -285,7 +302,6 @@ class AppshotService {
         const overlayMs = 1100;
         const srcFrame = target.windowFrame ?? null;
         const dataUrl = srcFrame ? await this.imagePathToDataUrl(result.imagePath) : null;
-        let overlayHandle: { started: Promise<void>; closed: Promise<void> } | null = null;
         let destFrameScreen: { x: number; y: number; width: number; height: number } | null = null;
         if (srcFrame && dataUrl && mainWin && !mainWin.isDestroyed()) {
             try {
@@ -302,13 +318,18 @@ class AppshotService {
                         height: destH,
                     };
                 }
-                overlayHandle = await playAppshotFlyOverlay({
+                // Fire-and-forget: animation runs in parallel with the
+                // chip materialisation below. Errors in the overlay
+                // pipeline are sugar — they shouldn't block the attach.
+                void playAppshotFlyOverlay({
                     requestId,
                     sourceFrameScreen: srcFrame,
                     destFrameScreen,
                     imageDataUrl: dataUrl,
                     appIconDataUrl: result.app.iconDataURL ?? null,
                     durationMs: overlayMs,
+                }).catch(err => {
+                    process.stderr.write(`[appshot] overlay error: ${String(err)}\n`);
                 });
             } catch (err) {
                 process.stderr.write(`[appshot] overlay error: ${String(err)}\n`);
@@ -325,18 +346,17 @@ class AppshotService {
             mainWin.focus();
         }
 
-        if (overlayHandle) {
-            // Land the chip in the composer about when the overlay's
-            // alpha is near zero (~75% through the animation).
-            const fireDelay = Math.round(overlayMs * 0.75);
-            setTimeout(() => {
-                if (mainWin && !mainWin.isDestroyed()) {
-                    mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
-                }
-            }, fireDelay);
-        } else if (mainWin && !mainWin.isDestroyed()) {
-            // No overlay path (no source frame / no image) — fire the
-            // chip without animation.
+        // Fire the chip materialisation IPC IMMEDIATELY (in parallel with
+        // the overlay animation). Earlier versions fired this at 75% of
+        // the animation, which meant the renderer had to do file read +
+        // setState + image preload AFTER the flying overlay was almost
+        // done — chip would appear after a noticeable pause when the
+        // overlay had already faded ("卡一下" in the user's words).
+        //
+        // Firing now gives the renderer the full ~1s animation runway to
+        // materialise the chip. By the time the overlay reaches the
+        // composer drop-target the chip is already there to receive it.
+        if (mainWin && !mainWin.isDestroyed()) {
             mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
         }
         return result;

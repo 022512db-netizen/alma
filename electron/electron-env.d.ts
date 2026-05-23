@@ -88,6 +88,7 @@ interface Window {
             }) => void
         ) => () => void;
         onFailed: (callback: (payload: { requestId: string; reason: string; message?: string }) => void) => () => void;
+        onContextUpdate: (callback: (payload: { imagePath: string; axText: string }) => void) => () => void;
     };
     moreMenu: {
         open: (payload: { clientRect: { x: number; y: number; width: number; height: number }; showExternalThreads?: boolean }) => Promise<string>;

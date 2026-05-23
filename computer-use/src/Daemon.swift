@@ -1109,13 +1109,24 @@ final class Daemon {
             }
 
             if let ctx = ctx {
-                // (Re-)subscribe this connection. We only attach a single
-                // sink per connection; switching hotkey reuses it.
+                // (Re-)subscribe this connection. Single sink per topic per
+                // connection; switching hotkey reuses them. Two topics:
+                //   appshot.monitor — `ready` / `down` / `error` events
+                //                     from the hotkey watcher
+                //   appshot.update  — async per-capture updates (e.g. axText
+                //                     when the AX snapshot completes, which
+                //                     can lag the screenshot by 100ms-1s).
                 if !ctx.subscriptions.contains(where: { $0.0 == "appshot.monitor" }) {
                     let token = AppshotEvents.shared.subscribe(topic: "appshot.monitor") { [weak ctx] line in
                         ctx?.send(line: line)
                     }
                     ctx.subscriptions.append(("appshot.monitor", token))
+                }
+                if !ctx.subscriptions.contains(where: { $0.0 == "appshot.update" }) {
+                    let token = AppshotEvents.shared.subscribe(topic: "appshot.update") { [weak ctx] line in
+                        ctx?.send(line: line)
+                    }
+                    ctx.subscriptions.append(("appshot.update", token))
                 }
             }
             let result = BareModifierMonitor.shared.start(hotkey: hk)

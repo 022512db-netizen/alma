@@ -198,6 +198,15 @@ contextBridge.exposeInMainWorld('appshots', {
         ipcRenderer.on('appshot-shortcut-failed', handler);
         return () => ipcRenderer.removeListener('appshot-shortcut-failed', handler);
     },
+    // Late update: the screenshot lands within ~50ms but the AX text
+    // outline can take 100ms-1s on big apps (Mail, Outlook). Daemon
+    // emits this once AX is done so the hidden context map gets
+    // backfilled before the user submits the chat message.
+    onContextUpdate: (callback: (payload: { imagePath: string; axText: string }) => void) => {
+        const handler = (_event: unknown, payload: Parameters<typeof callback>[0]) => callback(payload);
+        ipcRenderer.on('appshot-context-update', handler);
+        return () => ipcRenderer.removeListener('appshot-context-update', handler);
+    },
 });
 
 contextBridge.exposeInMainWorld('moreMenu', {
