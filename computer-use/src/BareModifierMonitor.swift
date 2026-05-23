@@ -3,24 +3,31 @@ import CoreGraphics
 import Foundation
 
 /// "Double modifier" hotkey detector — Alma's equivalent of Codex's
-/// `bare-modifier-monitor` helper binary. Detects the user pressing the same
-/// modifier key twice in quick succession OR pressing both sides
-/// simultaneously (⌘⌘ / ⌥⌥ / ⇧⇧) and emits NDJSON events on the
-/// `appshot.monitor` topic.
+/// `bare-modifier-monitor` helper binary. Detects either:
+///   - both left + right of a modifier going down simultaneously, OR
+///   - the same side tapped twice within 350ms
+/// and fires an `appshot.monitor` event with `{type: "down", hotkey}`.
 ///
-/// Why CGEventTap and not NSEvent.addGlobalMonitor:
-///   - We need modifier presses while *any* app is frontmost, including
-///     full-screen ones. CGEventTap on the session tap sees them all.
-///   - It requires Accessibility permission — Alma already needs it for
-///     the rest of Computer Use, so there's no incremental ask.
+/// Threading model (the important part — earlier versions hung the daemon
+/// because we called `CGEvent.tapCreate` from a serial DispatchQueue worker
+/// that had no CFRunLoop, and that combination intermittently blocks
+/// indefinitely waiting for a runloop the kernel can't deliver into):
+///   - On first use, we lazily spin up `MonitorThread` — a dedicated
+///     Thread that runs `CFRunLoopRun()` forever, kept alive by a no-op
+///     run-loop source. All `CGEvent.tapCreate`, `tapEnable`,
+///     `CFRunLoopAddSource`, `invalidate` calls execute *on that thread*
+///     via `CFRunLoopPerformBlock` + `CFRunLoopWakeUp`. They're guaranteed
+///     to have a working runloop in their thread-local context.
+///   - The Daemon's `appshot_monitor_start` handler now submits the work
+///     and returns immediately — no synchronous wait, no chance of stalling
+///     the daemon's read pump. State (success / error) is reported back
+///     out-of-band through the same `appshot.monitor` event channel
+///     ("ready" or "error" events) so the renderer can react.
 ///
 /// Side-of-modifier detection uses CGEvent's device-dependent flag bits
-/// (kCGEventFlagMaskLeft*/Right*, the lower 16 bits of CGEventFlags). The
-/// device-*independent* `.maskCommand` etc. only tells us "some command is
-/// down", not which side; the lower bits do.
-///
-/// Hot-key variants supported: `DoubleCommand`, `DoubleOption`, `DoubleShift`
-/// — same names Codex uses.
+/// (kCGEventFlagMaskLeft*/Right*, lower 16 bits of CGEventFlags) which
+/// expose left/right separately. The device-independent `.maskCommand`
+/// only tells us "some command is down", not which side.
 final class BareModifierMonitor {
     enum Hotkey: String {
         case doubleCommand = "DoubleCommand"
@@ -30,30 +37,37 @@ final class BareModifierMonitor {
 
     static let shared = BareModifierMonitor()
 
-    /// 350ms — feels deliberate yet quick. Same ballpark as macOS's own
-    /// "double-tap shift to lock caps" timing.
+    /// 350ms — feels deliberate yet quick. Matches macOS's "double-tap
+    /// shift for caps" ballpark.
     private let doubleTapWindow: TimeInterval = 0.35
 
-    /// Cooldown after firing "down" to avoid double-fires when the user
-    /// holds the modifiers briefly. Codex uses ~600ms in practice.
+    /// Cooldown after firing "down" to avoid double-fires on held keys.
     private let cooldown: TimeInterval = 0.5
 
+    // State protected by `stateLock`. Only the monitor thread mutates the
+    // CG-related pieces (eventTap, runLoopSource); other threads only read
+    // currentHotkey and submit work blocks via the monitor thread's runloop.
+    private let stateLock = NSLock()
     private var currentHotkey: Hotkey?
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var thread: Thread?
 
     // Per-side latches reconstructed from device-dependent flag bits.
+    // Touched only on the monitor thread (where the tap callback fires),
+    // so no lock needed.
     private var leftDown = false
     private var rightDown = false
-
     private var firstTapAt: Date?
     private var lastFireAt: Date?
-    private let lock = NSLock()
 
-    // Device-dependent CGEvent flag bits (lower 16 bits). Apple doesn't
-    // expose these via the Swift `CGEventFlags` enum, but the raw bits are
-    // stable across macOS releases — confirmed in WebKit, Chromium, Karabiner.
+    // Monitor-thread infrastructure.
+    private var monitorRunLoop: CFRunLoop?
+    private var monitorRunLoopSourceKeepalive: CFRunLoopSource?
+    private var monitorThread: Thread?
+    private let monitorReadyGate = DispatchSemaphore(value: 0)
+
+    // Device-dependent CGEvent flag bits (lower 16 bits). Stable across
+    // macOS releases — confirmed in WebKit, Chromium, Karabiner.
     private static let bitLeftShift:   UInt64 = 0x00000002
     private static let bitRightShift:  UInt64 = 0x00000004
     private static let bitLeftCmd:     UInt64 = 0x00000008
@@ -62,31 +76,105 @@ final class BareModifierMonitor {
     private static let bitRightOption: UInt64 = 0x00000040
 
     func isSupported() -> Bool {
-        // CGEventTap needs Accessibility trust. Caller decides whether to
-        // prompt — we don't force the system dialog.
         return AXIsProcessTrusted()
     }
 
     func currentHotkeyName() -> String? {
-        lock.lock(); defer { lock.unlock() }
+        stateLock.lock(); defer { stateLock.unlock() }
         return currentHotkey?.rawValue
     }
 
-    /// Start (or switch) the active hotkey. `nil` disables monitoring.
-    /// Idempotent — calling with the same hotkey when the tap is already
-    /// running is a no-op; switching tears down and rebuilds.
+    /// Start or switch the active hotkey. Returns immediately — the actual
+    /// CGEventTap work runs asynchronously on the monitor thread. The
+    /// `appshot.monitor` channel receives a `ready` event on success or
+    /// `error` on failure (see emitReady / emitError). `nil` disables.
     @discardableResult
     func start(hotkey: Hotkey?) -> (started: Bool, error: String?) {
-        lock.lock()
-        let prev = currentHotkey
-        lock.unlock()
-
-        if prev == hotkey, eventTap != nil { return (true, nil) }
-
-        stop()
-
-        guard let hk = hotkey else { return (true, nil) }
         guard isSupported() else { return (false, "Accessibility permission not granted") }
+
+        // Bring up the monitor thread on first use. After it's up,
+        // `monitorRunLoop` is non-nil and all subsequent ops hop onto it.
+        ensureMonitorThread()
+        guard let rl = monitorRunLoop else {
+            return (false, "Failed to start Appshots monitor thread")
+        }
+
+        // Hop the actual work to the monitor thread — fire-and-forget.
+        // The handler can return immediately to the socket without
+        // stalling on tap creation.
+        let target = hotkey
+        CFRunLoopPerformBlock(rl, CFRunLoopMode.commonModes.rawValue) { [weak self] in
+            self?.applyHotkeyOnMonitorThread(target)
+        }
+        CFRunLoopWakeUp(rl)
+        return (true, nil)
+    }
+
+    func stop() {
+        guard let rl = monitorRunLoop else { return }
+        CFRunLoopPerformBlock(rl, CFRunLoopMode.commonModes.rawValue) { [weak self] in
+            self?.teardownTapOnMonitorThread()
+        }
+        CFRunLoopWakeUp(rl)
+    }
+
+    // MARK: - Monitor thread lifecycle
+
+    private func ensureMonitorThread() {
+        stateLock.lock()
+        let alreadyUp = monitorThread != nil
+        stateLock.unlock()
+        if alreadyUp { return }
+
+        let t = Thread { [weak self] in
+            self?.monitorThreadMain()
+        }
+        t.name = "alma-appshot-monitor"
+        stateLock.lock()
+        monitorThread = t
+        stateLock.unlock()
+        t.start()
+        // Wait briefly so the runloop reference is published before the
+        // first start() call tries to use it. 1s is plenty; the thread
+        // signals as soon as it has the runloop + keepalive source.
+        _ = monitorReadyGate.wait(timeout: .now() + 1.0)
+    }
+
+    private func monitorThreadMain() {
+        let rl = CFRunLoopGetCurrent()!
+        // A no-op source keeps the runloop alive when there's no tap
+        // attached — without one, CFRunLoopRun() returns immediately as
+        // soon as we invalidate the tap, and we'd have to rebuild the
+        // thread on every start/stop cycle.
+        var ctx = CFRunLoopSourceContext()
+        ctx.version = 0
+        let keepalive = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &ctx)
+        if let keepalive = keepalive {
+            CFRunLoopAddSource(rl, keepalive, CFRunLoopMode.commonModes)
+        }
+
+        stateLock.lock()
+        monitorRunLoop = rl
+        monitorRunLoopSourceKeepalive = keepalive
+        stateLock.unlock()
+        monitorReadyGate.signal()
+
+        // Run forever. start/stop submit blocks via CFRunLoopPerformBlock.
+        CFRunLoopRun()
+    }
+
+    // MARK: - On-monitor-thread tap management
+
+    private func applyHotkeyOnMonitorThread(_ hotkey: Hotkey?) {
+        // Tear down any existing tap first.
+        teardownTapOnMonitorThread()
+
+        guard let hk = hotkey else {
+            stateLock.lock()
+            currentHotkey = nil
+            stateLock.unlock()
+            return
+        }
 
         let mask: CGEventMask = (1 << CGEventType.flagsChanged.rawValue)
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
@@ -103,37 +191,28 @@ final class BareModifierMonitor {
             },
             userInfo: selfPtr
         ) else {
-            return (false, "CGEvent.tapCreate returned nil — Accessibility not granted, or a higher-priority tap claimed the slot")
+            emitError("CGEvent.tapCreate returned nil — Accessibility not granted to Alma Computer Use, or a higher-priority tap claimed the slot")
+            return
         }
 
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        let rl = CFRunLoopGetCurrent()!
+        CFRunLoopAddSource(rl, source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
 
-        lock.lock()
+        stateLock.lock()
         currentHotkey = hk
         eventTap = tap
         runLoopSource = source
         leftDown = false; rightDown = false
         firstTapAt = nil; lastFireAt = nil
-        lock.unlock()
+        stateLock.unlock()
 
-        let t = Thread {
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
-            CFRunLoopRun()
-        }
-        t.name = "alma-appshot-monitor"
-        thread = t
-        t.start()
-
-        AppshotEvents.shared.broadcast(topic: "appshot.monitor", payload: [
-            "type": "ready",
-            "hotkey": hk.rawValue,
-        ])
-        return (true, nil)
+        emitReady(hk)
     }
 
-    func stop() {
-        lock.lock()
+    private func teardownTapOnMonitorThread() {
+        stateLock.lock()
         let tap = eventTap
         let source = runLoopSource
         eventTap = nil
@@ -141,26 +220,43 @@ final class BareModifierMonitor {
         currentHotkey = nil
         leftDown = false; rightDown = false
         firstTapAt = nil; lastFireAt = nil
-        lock.unlock()
+        stateLock.unlock()
 
         if let tap = tap {
             CGEvent.tapEnable(tap: tap, enable: false)
-            if let source = source {
-                CFRunLoopSourceInvalidate(source)
-            }
         }
-        thread = nil
+        if let source = source {
+            CFRunLoopSourceInvalidate(source)
+        }
     }
 
-    // MARK: - Handler
+    // MARK: - Event emission
+
+    private func emitReady(_ hk: Hotkey) {
+        AppshotEvents.shared.broadcast(topic: "appshot.monitor", payload: [
+            "type": "ready",
+            "hotkey": hk.rawValue,
+        ])
+    }
+
+    private func emitError(_ msg: String) {
+        FileHandle.standardError.write(Data("[appshot-monitor] \(msg)\n".utf8))
+        AppshotEvents.shared.broadcast(topic: "appshot.monitor", payload: [
+            "type": "error",
+            "message": msg,
+        ])
+    }
+
+    // MARK: - Tap callback (runs on monitor thread)
 
     private func handle(type: CGEventType, flags: CGEventFlags) {
         guard type == .flagsChanged else { return }
 
-        lock.lock()
-        defer { lock.unlock() }
-
-        guard let hk = currentHotkey else { return }
+        let hk: Hotkey? = {
+            stateLock.lock(); defer { stateLock.unlock() }
+            return currentHotkey
+        }()
+        guard let hk = hk else { return }
 
         let bits = flags.rawValue
         let (leftMask, rightMask): (UInt64, UInt64) = {
@@ -173,23 +269,18 @@ final class BareModifierMonitor {
 
         let nowLeft  = (bits & leftMask) != 0
         let nowRight = (bits & rightMask) != 0
-
-        // Detect transitions per side.
         let leftPressed  =  nowLeft  && !leftDown
         let rightPressed =  nowRight && !rightDown
 
         leftDown = nowLeft
         rightDown = nowRight
 
-        // Abort if any *other* modifier is down — the user is in the middle
-        // of a normal shortcut, not arming Appshot.
+        // Abort if any *other* modifier is down — the user is doing a real
+        // shortcut, not arming Appshot.
         let otherMask: UInt64 = {
-            // Devise an "other modifier" mask = all six per-side bits we
-            // care about, minus the hotkey's two. Hotkeys are mutually
-            // exclusive (a Cmd press doesn't disqualify Shift hotkey).
             let all = Self.bitLeftCmd | Self.bitRightCmd
-                    | Self.bitLeftOption | Self.bitRightOption
-                    | Self.bitLeftShift | Self.bitRightShift
+                | Self.bitLeftOption | Self.bitRightOption
+                | Self.bitLeftShift | Self.bitRightShift
             return all & ~(leftMask | rightMask)
         }()
         if (bits & otherMask) != 0 {
@@ -199,15 +290,12 @@ final class BareModifierMonitor {
 
         let now = Date()
         if let last = lastFireAt, now.timeIntervalSince(last) < cooldown {
-            // Still cooling down from a previous fire; ignore until both
-            // sides go back up.
             if !nowLeft && !nowRight { lastFireAt = nil }
             return
         }
 
         // Fire on first observation of *both* sides being down
-        // simultaneously — covers Codex's documented "press both ⌘ keys"
-        // behaviour.
+        // simultaneously — Codex's primary "press both ⌘ keys" gesture.
         if nowLeft && nowRight {
             fire(hk)
             firstTapAt = nil
@@ -224,7 +312,6 @@ final class BareModifierMonitor {
             }
         }
 
-        // Expire stale arming window.
         if let first = firstTapAt, now.timeIntervalSince(first) > doubleTapWindow {
             firstTapAt = nil
         }
@@ -232,8 +319,9 @@ final class BareModifierMonitor {
 
     private func fire(_ hk: Hotkey) {
         lastFireAt = Date()
-        // Hop off the CFRunLoop thread so subscribers can do whatever
-        // (including grabbing locks the tap callback holds).
+        // Hop off the tap callback (runs on the monitor thread's runloop)
+        // so subscribers can do whatever, including grabbing locks the
+        // callback holds.
         DispatchQueue.global(qos: .userInitiated).async {
             AppshotEvents.shared.broadcast(topic: "appshot.monitor", payload: [
                 "type": "down",
