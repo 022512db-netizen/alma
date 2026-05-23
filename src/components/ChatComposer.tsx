@@ -183,7 +183,7 @@ export function ChatComposer({
     const submitStatus = isSubmitting ? 'submitted' : errorMode ? 'error' : 'ready';
 
     return (
-        <div className={cn('composer-shared relative', className)}>
+        <div className={cn('composer-shared relative', className)} data-appshot-drop-target="true">
             {overlay}
             <PromptInput
                 onSubmit={handleFormSubmit}

@@ -51,14 +51,18 @@ export function useAppshotShortcut(): void {
 
         const offStarting = window.appshots.onStarting(({ requestId }) => {
             setPhase({ phase: 'starting', requestId });
-        });
-        const offFired = window.appshots.onFired(({ requestId, capture }) => {
-            setPhase({ phase: 'success', requestId });
+            // Hop to the new-chat hero as EARLY as possible — before the
+            // daemon even finishes capturing — so that by the time the
+            // main process measures the dest frame the composer on '/'
+            // is already mounted in its final position.
             const target = targetRef.current;
             const path = currentRoutePath();
             if (target === 'new' && path.startsWith('/chat/')) {
                 navigateToHashRoot();
             }
+        });
+        const offFired = window.appshots.onFired(({ requestId, capture }) => {
+            setPhase({ phase: 'success', requestId });
             setPending({
                 requestId,
                 imagePath: capture.imagePath,

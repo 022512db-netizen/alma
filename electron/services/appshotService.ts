@@ -274,19 +274,25 @@ class AppshotService {
         let destFrameScreen: { x: number; y: number; width: number; height: number } | null = null;
         if (srcFrame && dataUrl && mainWin && !mainWin.isDestroyed()) {
             try {
-                const winBounds = mainWin.getBounds();
-                // Anchor a chip-sized rect at the lower-right of the main
-                // window — close to where the composer attachment row lives.
-                // Phase 2 can swap this in for a renderer-measured rect.
-                const destW = 132;
-                const destH = 132;
-                const margin = 32;
-                destFrameScreen = {
-                    x: winBounds.x + winBounds.width - destW - margin,
-                    y: winBounds.y + winBounds.height - destH - margin,
-                    width: destW,
-                    height: destH,
-                };
+                // Ask the renderer for the actual composer drop-target rect.
+                // ChatComposer + Main.tsx hero composer both tag their wrapper
+                // with [data-appshot-drop-target]. We retry briefly because the
+                // hero composer may have just mounted (after a navigate to '/'
+                // when target='new'). Fall back to a heuristic lower-right
+                // anchor if the renderer doesn't expose the element.
+                destFrameScreen = await this.measureComposerDestFrame(mainWin);
+                if (!destFrameScreen) {
+                    const winBounds = mainWin.getBounds();
+                    const destW = 132;
+                    const destH = 132;
+                    const margin = 32;
+                    destFrameScreen = {
+                        x: winBounds.x + winBounds.width - destW - margin,
+                        y: winBounds.y + winBounds.height - destH - margin,
+                        width: destW,
+                        height: destH,
+                    };
+                }
                 overlayHandle = await playAppshotFlyOverlay({
                     requestId,
                     sourceFrameScreen: srcFrame,
@@ -338,6 +344,54 @@ class AppshotService {
         } catch {
             return null;
         }
+    }
+
+    /**
+     * Ask the renderer for the screen-coord rect of the chat composer's
+     * drop-target wrapper (`[data-appshot-drop-target]`). The fly-to-composer
+     * animation lands here so the screenshot visibly slides INTO the input
+     * box, not just to a heuristic lower-right anchor.
+     *
+     * We retry a handful of times (the hero composer on Main.tsx mounts a
+     * tick after the `navigate('/')` we issue in useAppshotShortcut.onStarting),
+     * and clamp the landing zone to a chip-sized rect aligned to the top-left
+     * of the composer — that's where new attachment chips actually appear.
+     */
+    private async measureComposerDestFrame(mainWin: Electron.BrowserWindow): Promise<{ x: number; y: number; width: number; height: number } | null> {
+        // CSS px == DIP on macOS Electron, so screenX/screenY + getBoundingClientRect()
+        // composes directly with BrowserWindow.getBounds()/screen.* which also use DIP.
+        const probe = `(() => {
+            const el = document.querySelector('[data-appshot-drop-target]');
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            if (r.width < 80 || r.height < 40) return null;
+            const chip = Math.min(132, Math.max(80, Math.min(r.width, r.height)));
+            // Land in the top-left of the composer's content padding — that's
+            // where the attachment chips render (px-3 pt-3 inside PromptInput).
+            return {
+                x: r.left + 12 + window.screenX,
+                y: r.top + 12 + window.screenY,
+                width: chip,
+                height: chip,
+            };
+        })()`;
+        for (let i = 0; i < 5; i++) {
+            try {
+                const r = (await mainWin.webContents.executeJavaScript(probe, true)) as {
+                    x: number;
+                    y: number;
+                    width: number;
+                    height: number;
+                } | null;
+                if (r && Number.isFinite(r.x) && Number.isFinite(r.y) && r.width > 0 && r.height > 0) {
+                    return r;
+                }
+            } catch {
+                /* tolerate — fall through to retry */
+            }
+            await new Promise(res => setTimeout(res, 80));
+        }
+        return null;
     }
 }
 
