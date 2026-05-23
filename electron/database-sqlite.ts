@@ -3435,6 +3435,25 @@ export class DatabaseService {
     }
 
     /**
+     * Cheap row-id probe: returns IDs of messages whose JSON contains a
+     * base64 data URL, without loading the giant `message` column. Used
+     * by the legacy-image migration to walk candidates one at a time
+     * instead of loading hundreds of MB in a single `.all()` call.
+     */
+    findMessageIdsWithLegacyBase64Images(limit: number): string[] {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return this.db
+            .select({ id: chatMessages.id })
+            .from(chatMessages)
+            .where(sql`${chatMessages.message} LIKE '%;base64,%'`)
+            .limit(limit)
+            .all()
+            .map(r => r.id);
+    }
+
+    /**
      * Get all subagent messages associated with a parent tool call
      */
     getMessagesByToolCallId(parentToolCallId: string): ChatMessage[] {

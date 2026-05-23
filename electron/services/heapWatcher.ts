@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import * as v8 from 'node:v8';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -55,8 +55,11 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
         /* tolerate */
     }
 
+    const rendererThresholdsTriggered = new Set<number>(); // pids that already snapshotted
+
     const tick = () => {
         try {
+            // Main-process snapshot
             const m = process.memoryUsage();
             const stats = v8.getHeapStatistics();
             const used = m.heapUsed;
@@ -68,35 +71,70 @@ export function startHeapWatcher(opts: HeapWatcherOpts = {}): void {
             const now = Date.now();
             const dt = now - prevLogged;
 
-            // Log every tick — kept terse so we can scan a long backlog.
-            // Heap-Total = V8 allocated, Used = V8 in use, RSS = OS-level
-            // resident (includes external buffers), External = off-heap
-            // attached to JS objects, ArrayBuffers = subset of external.
             process.stderr.write(
-                `[heap] used=${fmt(used)} total=${fmt(total)} rss=${fmt(rss)} ext=${fmt(ext)} ab=${fmt(ab)} ` +
+                `[heap:main pid=${process.pid}] used=${fmt(used)} total=${fmt(total)} rss=${fmt(rss)} ext=${fmt(ext)} ab=${fmt(ab)} ` +
                     `Δused=${grew >= 0 ? '+' : ''}${fmt(grew)} in ${dt}ms ` +
                     `(limit=${fmt(stats.heap_size_limit)})\n`
             );
 
-            // Auto-snapshot before the OOM kills us. Threshold once, not
-            // per-tick — otherwise we'd just keep snapshotting on each
-            // tick above the line.
+            // Per-child-process metrics. Electron's app.getAppMetrics()
+            // returns memory + cpu for every helper Electron spawned
+            // (renderer / GPU / utility). Lets us see which process is
+            // actually doing the growing — the previous version only
+            // tracked main and missed the OOM entirely.
+            for (const proc of app.getAppMetrics()) {
+                const ws = proc.memory.workingSetSize * 1024; // returns KB on macOS
+                const peak = proc.memory.peakWorkingSetSize * 1024;
+                if (proc.pid === process.pid) continue; // main covered above
+                process.stderr.write(`[heap:${proc.type} pid=${proc.pid}${proc.name ? ' name=' + proc.name : ''}] rss=${fmt(ws)} peak=${fmt(peak)}\n`);
+            }
+
+            // Main-process snapshot when used > threshold.
             if (used > threshold && snapshotsTaken < maxSnapshots) {
                 snapshotsTaken += 1;
                 const fp = path.join(snapDir, `main-${new Date().toISOString().replace(/[:.]/g, '-')}-${fmt(used).replace(' ', '')}.heapsnapshot`);
-                process.stderr.write(`[heap] !!! threshold crossed — writing snapshot to ${fp} ...\n`);
+                process.stderr.write(`[heap:main] !!! threshold crossed — writing snapshot to ${fp} ...\n`);
                 try {
                     v8.writeHeapSnapshot(fp);
-                    process.stderr.write(`[heap] ✓ snapshot ${snapshotsTaken}/${maxSnapshots} written\n`);
+                    process.stderr.write(`[heap:main] ✓ snapshot ${snapshotsTaken}/${maxSnapshots} written\n`);
                 } catch (err) {
-                    process.stderr.write(`[heap] snapshot failed: ${String(err)}\n`);
+                    process.stderr.write(`[heap:main] snapshot failed: ${String(err)}\n`);
+                }
+            }
+
+            // Renderer-process snapshot when its working-set crosses the
+            // threshold. webContents.takeHeapSnapshot writes the renderer's
+            // V8 heap (the actual JS that's leaking) to a file we can open
+            // in Chrome DevTools → Memory → Load.
+            for (const win of BrowserWindow.getAllWindows()) {
+                if (win.isDestroyed()) continue;
+                const wc = win.webContents;
+                const pid = wc.getOSProcessId();
+                if (!pid || rendererThresholdsTriggered.has(pid)) continue;
+                const procMetric = app.getAppMetrics().find(p => p.pid === pid);
+                if (!procMetric) continue;
+                const wsBytes = procMetric.memory.workingSetSize * 1024;
+                if (wsBytes > threshold) {
+                    rendererThresholdsTriggered.add(pid);
+                    const fp = path.join(
+                        snapDir,
+                        `renderer-${pid}-${new Date().toISOString().replace(/[:.]/g, '-')}-${fmt(wsBytes).replace(' ', '')}.heapsnapshot`
+                    );
+                    process.stderr.write(`[heap:renderer pid=${pid}] !!! threshold crossed — writing snapshot to ${fp} ...\n`);
+                    wc.takeHeapSnapshot(fp)
+                        .then(() => {
+                            process.stderr.write(`[heap:renderer pid=${pid}] ✓ snapshot written to ${fp}\n`);
+                        })
+                        .catch(err => {
+                            process.stderr.write(`[heap:renderer pid=${pid}] snapshot failed: ${String(err)}\n`);
+                        });
                 }
             }
 
             prevUsed = used;
             prevLogged = now;
-        } catch {
-            /* tolerate */
+        } catch (err) {
+            process.stderr.write(`[heap] tick err: ${String(err)}\n`);
         }
     };
 

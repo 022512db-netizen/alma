@@ -87,15 +87,6 @@ if (process.env.ELECTRON_RENDERER_URL) {
     }
 }
 
-// Bump the main-process V8 old-space ceiling. Default is ~4GB which a
-// workspace-heavy session (lots of PR polling + git/gh subprocesses +
-// long-lived caches across the API server) can chew through in <1m and
-// then crash with a "JavaScript heap out of memory" OOM. This is a
-// short-term mitigation while the actual leak is hunted down; the flag
-// must be applied BEFORE the V8 isolate is initialised, which means
-// before any electron API that allocates significant heap.
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=8192');
-
 // Startup timing helper
 const startupTime = Date.now();
 function logStartup(msg: string) {
@@ -106,7 +97,9 @@ function logStartup(msg: string) {
 // Start the heap watcher first thing — we want growth logs covering the
 // entire app lifetime, including Sentry init, IPC setup, and BrowserWindow
 // boot. Auto-snapshots at 2GB will catch the OOM-precursor state.
-startHeapWatcher();
+// 250ms ticks + 500MB snapshot threshold so we catch a fast spike
+// BEFORE it explodes into a multi-GB allocation we can't recover from.
+startHeapWatcher({ pollMs: 250, snapshotThresholdBytes: 500 * 1024 * 1024 });
 logStartup('Heap watcher armed');
 
 // Initialize Sentry as early as possible

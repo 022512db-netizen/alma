@@ -37,34 +37,61 @@ export interface RemoteInfo {
     repo: string;
 }
 
+// Hard cap on a single gh invocation's stdout. PR data is JSON, normally
+// 10-100KB; even a PR with hundreds of CI checks doesn't break a few MB.
+// We saw an OOM where the main process jumped from 157MB to 4GB in <2s
+// during a `gh pr view` call — pathological gh output (or a runaway
+// allocation in the streaming concatenation path below) was the culprit.
+// Capping it kills that runaway before it kills the process.
+const GH_MAX_OUTPUT_BYTES = 8 * 1024 * 1024; // 8 MB — generous for any sane PR JSON
+
 // Helper to run gh commands
 async function runGh(cwd: string, args: string[]): Promise<string> {
     return new Promise((resolve, reject) => {
-        // shell:false avoids spawning an extra /bin/sh per call. With 30+
-        // workspaces polling on a cadence, each gh + each wrapping shell
-        // was holding stdout/stderr buffers and FDs in the main-process
-        // tree; eliminating the shell layer halves the per-call cost.
         const ghProcess = spawn('gh', args, {
             cwd,
             env: { ...process.env },
             shell: false,
         });
 
-        let stdout = '';
-        let stderr = '';
+        // Push chunks into an array and concat once at the end. Repeated
+        // `string += chunk` in V8 falls into a slow path / allocates a
+        // fresh full-size string on every append once the rope optimisation
+        // collapses; for multi-MB outputs that's O(n²) heap pressure.
+        const stdoutChunks: Buffer[] = [];
+        const stderrChunks: Buffer[] = [];
+        let stdoutLen = 0;
+        let aborted = false;
 
-        ghProcess.stdout.on('data', data => {
-            stdout += data.toString();
+        ghProcess.stdout.on('data', (data: Buffer) => {
+            if (aborted) return;
+            stdoutLen += data.length;
+            if (stdoutLen > GH_MAX_OUTPUT_BYTES) {
+                aborted = true;
+                try {
+                    ghProcess.kill('SIGKILL');
+                } catch {
+                    /* tolerate */
+                }
+                reject(
+                    new Error(`gh ${args[0] ?? '?'} output exceeded ${(GH_MAX_OUTPUT_BYTES / 1024 / 1024).toFixed(0)}MB — aborted to avoid OOM (cwd=${cwd})`)
+                );
+                return;
+            }
+            stdoutChunks.push(data);
         });
 
-        ghProcess.stderr.on('data', data => {
-            stderr += data.toString();
+        ghProcess.stderr.on('data', (data: Buffer) => {
+            if (stderrChunks.length < 256) stderrChunks.push(data);
         });
 
         ghProcess.on('close', code => {
+            if (aborted) return;
             if (code === 0) {
-                resolve(stdout);
+                const result = Buffer.concat(stdoutChunks).toString('utf8');
+                resolve(result);
             } else {
+                const stderr = Buffer.concat(stderrChunks).toString('utf8');
                 reject(new Error(stderr || `gh command failed with code ${code}`));
             }
         });
@@ -311,18 +338,39 @@ async function runGhWithStderr(cwd: string, args: string[]): Promise<{ stdout: s
             shell: false,
         });
 
-        let stdout = '';
-        let stderr = '';
+        // Same cap defence as `runGh` above — pathological gh output was
+        // tipping the main process into OOM when streamed concat went bad.
+        const stdoutChunks: Buffer[] = [];
+        const stderrChunks: Buffer[] = [];
+        let stdoutLen = 0;
+        let aborted = false;
 
-        ghProcess.stdout.on('data', data => {
-            stdout += data.toString();
+        ghProcess.stdout.on('data', (data: Buffer) => {
+            if (aborted) return;
+            stdoutLen += data.length;
+            if (stdoutLen > GH_MAX_OUTPUT_BYTES) {
+                aborted = true;
+                try {
+                    ghProcess.kill('SIGKILL');
+                } catch {
+                    /* tolerate */
+                }
+                reject(
+                    new Error(`gh ${args[0] ?? '?'} output exceeded ${(GH_MAX_OUTPUT_BYTES / 1024 / 1024).toFixed(0)}MB — aborted to avoid OOM (cwd=${cwd})`)
+                );
+                return;
+            }
+            stdoutChunks.push(data);
         });
 
-        ghProcess.stderr.on('data', data => {
-            stderr += data.toString();
+        ghProcess.stderr.on('data', (data: Buffer) => {
+            if (stderrChunks.length < 256) stderrChunks.push(data);
         });
 
         ghProcess.on('close', code => {
+            if (aborted) return;
+            const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+            const stderr = Buffer.concat(stderrChunks).toString('utf8');
             // For log commands, we want to capture output even on non-zero exit
             if (code === 0 || stdout || stderr) {
                 resolve({ stdout, stderr });

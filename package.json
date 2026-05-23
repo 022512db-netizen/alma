@@ -14,8 +14,8 @@
     "url": "https://github.com/yetone/alma.git"
   },
   "scripts": {
-    "dev": "NODE_OPTIONS=--max-old-space-size=8192 electron-vite dev --watch",
-    "start": "NODE_OPTIONS=--max-old-space-size=8192 electron-vite dev",
+    "dev": "electron-vite dev --watch",
+    "start": "electron-vite dev",
     "build": "electron-vite build",
     "build:tui": "tsx scripts/build-tui.ts",
     "build:server": "tsx scripts/build-server.ts",

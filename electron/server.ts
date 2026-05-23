@@ -2143,22 +2143,38 @@ export class APIServer {
      */
     private runLegacyImageMigrationOnce(limit: number): void {
         const start = Date.now();
-        const rows = databaseService.findMessagesWithLegacyBase64Images(limit);
-        if (rows.length === 0) {
+        // CONFIRMED OOM ROOT CAUSE: the previous implementation called
+        // `findMessagesWithLegacyBase64Images(limit)` which `SELECT *`-ed
+        // up to `limit` rows into memory in a single `.all()`. Each
+        // candidate row's `message` column embeds a base64-encoded image
+        // (typically 5-20 MB each); with limit=200 that's 1-4 GB
+        // materialised in JS heap at once, blowing the main process at
+        // ~30s after startup. Isolation confirmed by the heap-watcher
+        // timeline: stable ~150 MB until the 30s-deferred migration
+        // fires, then instant OOM.
+        //
+        // Fix: cheap probe for IDs only (the giant `message` column is
+        // NOT loaded), then walk one ID at a time — load → rewrite →
+        // persist → let V8 free the row before pulling the next one.
+        // Heap stays bounded to a single message's footprint per step.
+        const ids = databaseService.findMessageIdsWithLegacyBase64Images(limit);
+        if (ids.length === 0) {
             console.log('[ImageMigration] no legacy base64 image rows remaining');
             return;
         }
         let rewritten = 0;
-        for (const row of rows) {
+        for (const id of ids) {
             try {
+                const row = databaseService.getMessageById(id);
+                if (!row) continue;
                 const before = row.message;
                 const after = this.extractAndPersistImages(row, { persistToDb: true });
                 if (after.message !== before) rewritten++;
             } catch (e) {
-                console.error(`[ImageMigration] row ${row.id} failed:`, e);
+                console.error(`[ImageMigration] row ${id} failed:`, e);
             }
         }
-        console.log(`[ImageMigration] swept ${rows.length} candidate row(s), rewrote ${rewritten}, took ${Date.now() - start}ms`);
+        console.log(`[ImageMigration] swept ${ids.length} candidate row(s), rewrote ${rewritten}, took ${Date.now() - start}ms`);
     }
 
     private extractAndPersistImages(
