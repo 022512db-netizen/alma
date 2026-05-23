@@ -40,10 +40,14 @@ export interface RemoteInfo {
 // Helper to run gh commands
 async function runGh(cwd: string, args: string[]): Promise<string> {
     return new Promise((resolve, reject) => {
+        // shell:false avoids spawning an extra /bin/sh per call. With 30+
+        // workspaces polling on a cadence, each gh + each wrapping shell
+        // was holding stdout/stderr buffers and FDs in the main-process
+        // tree; eliminating the shell layer halves the per-call cost.
         const ghProcess = spawn('gh', args, {
             cwd,
             env: { ...process.env },
-            shell: true,
+            shell: false,
         });
 
         let stdout = '';
@@ -304,7 +308,7 @@ async function runGhWithStderr(cwd: string, args: string[]): Promise<{ stdout: s
         const ghProcess = spawn('gh', args, {
             cwd,
             env: { ...process.env },
-            shell: true,
+            shell: false,
         });
 
         let stdout = '';

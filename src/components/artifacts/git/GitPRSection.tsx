@@ -38,18 +38,22 @@ export const GitPRSection = memo(function GitPRSection({ workspaceId, branchName
         workspaceId && githubStatus.isAuthenticated ? ['workspace-pr', workspaceId] : null,
         () => workspaceApiClient.getWorkspacePR(workspaceId),
         {
+            // Each tick spawns a `gh` shell subprocess; at workspace-heavy
+            // setups (30+) these were piling up and contributing to main-
+            // process OOMs. Slowed both tiers down — checks still resolve
+            // within ~1 min and merged state within ~5 min, which matches
+            // user expectations of "loosely live" rather than realtime.
             refreshInterval: data => {
-                // Poll every 15 seconds when PR is open and checks haven't succeeded
                 if (data?.state === 'OPEN' && data?.checksStatus !== 'SUCCESS') {
-                    return 15000; // 15 seconds
+                    return 60_000; // 1 minute while CI is running
                 }
-                // Poll every 60 seconds when PR is open with passing checks
-                // to detect external state changes (e.g., merged on GitHub)
                 if (data?.state === 'OPEN') {
-                    return 60000; // 60 seconds
+                    return 5 * 60_000; // 5 minutes once checks pass
                 }
-                return 0; // No polling for merged/closed PRs or when no PR exists
+                return 0; // No polling for merged/closed PRs
             },
+            revalidateOnFocus: false,
+            dedupingInterval: 30_000,
         }
     );
 

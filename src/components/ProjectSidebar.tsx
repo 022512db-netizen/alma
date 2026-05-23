@@ -81,7 +81,12 @@ function useWorkspacePRMergedStates(workspaceIds: string[]) {
         sortedWorkspaceIds.length > 0 ? ['workspace-pr-merged-batch', ...sortedWorkspaceIds] : null,
         async () => {
             const results = new Map<string, boolean>();
-            const batchSize = 4;
+            // Smaller batches so we don't spawn 4 concurrent `gh` shell
+            // subprocesses per tick — every concurrent gh holds its own
+            // stdout buffer + network handles in the main-process tree,
+            // and at >30 workspaces the cumulative load was contributing
+            // to V8 main-process OOMs.
+            const batchSize = 2;
 
             for (let i = 0; i < sortedWorkspaceIds.length; i += batchSize) {
                 const batch = sortedWorkspaceIds.slice(i, i + batchSize);
@@ -102,9 +107,12 @@ function useWorkspacePRMergedStates(workspaceIds: string[]) {
             return results;
         },
         {
-            revalidateOnFocus: true,
-            dedupingInterval: 30000, // 30 seconds deduping
-            refreshInterval: 60000, // Refresh every 60 seconds
+            // No revalidate-on-focus: returning to the window briefly fires
+            // a full poll burst across every workspace; the cost is real
+            // and the merged-state value rarely changes within a session.
+            revalidateOnFocus: false,
+            dedupingInterval: 5 * 60_000, // 5 minutes
+            refreshInterval: 5 * 60_000, // 5 minutes
         }
     );
 
