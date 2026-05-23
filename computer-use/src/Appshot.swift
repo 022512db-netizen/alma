@@ -142,15 +142,19 @@ enum Appshot {
         store: ElementStore,
         maxWidth: Int? = nil
     ) async throws -> CaptureResult {
-        guard AXBridge.isTrusted(prompt: false) else { throw CUError.axDenied() }
+        // Deliberately do NOT block on AX-trust check here.
+        // CGWindowListCreateImage only needs Screen Recording perm; AX is
+        // best-effort for the text outline. If AX isn't granted we just
+        // skip the AX-text emission later and still deliver the screenshot.
 
         let app = try AXBridge.resolveApp(bundle: bundle, pid: pid)
-        // Resolve a real CGWindowID for ScreenCaptureKit.
+        // Resolve a real CGWindowID. AVOIDS calling AXBridge.windows(of:)
+        // synchronously here — that walk hangs the entire daemon on
+        // Mail/Outlook (deep AX trees). CGWindowList is sync but
+        // microsecond-bounded.
         let targetWindowId: CGWindowID
         if let wid = windowId {
             targetWindowId = wid
-        } else if let firstWin = (try? AXBridge.windows(of: app))?.first(where: { $0.focused }) ?? (try? AXBridge.windows(of: app))?.first {
-            targetWindowId = firstWin.id
         } else if let top = WindowList.topWindow(for: app.processIdentifier) {
             targetWindowId = top.id
         } else {
@@ -198,45 +202,64 @@ enum Appshot {
         // Caller-side correlation: the renderer holds the request by
         // imagePath; when the late `appshot.update` arrives the hidden
         // context map is updated (only if the chip still exists).
-        let pidForAx = app.processIdentifier
-        let imagePathForRpc = imagePath
-        DispatchQueue.global(qos: .userInitiated).async {
-            var axText = ""
-            do {
-                let snap = try AXBridge.snapshot(
-                    bundle: nil,
-                    pid: pidForAx,
-                    windowId: targetWindowId,
-                    depth: 12,
-                    interactiveOnly: false,
-                    store: store,
-                    wakeupSeconds: 0.5
-                )
-                axText = renderAxOutline(elements: snap.elements, title: snap.windowTitle)
-            } catch {
-                axText = ""
-            }
-            AppshotEvents.shared.broadcast(topic: "appshot.update", payload: [
-                "type": "axText",
-                "imagePath": imagePathForRpc,
-                "axText": axText,
-            ])
+        // Window frame + title — strictly from CGWindowList. Sync, can't
+        // hang. AXBridge.windows(of:) was tempting for a richer title
+        // but in Mail/Outlook it deadlocks the daemon's serve loop,
+        // killing the hotkey for the rest of the session.
+        var winFrame: CGRect? = nil
+        var winTitle: String? = nil
+        if let entry = WindowList.windows(for: app.processIdentifier).first(where: { $0.id == targetWindowId }) {
+            winFrame = entry.bounds
+            winTitle = entry.title
         }
-
         let icon = encodeAppIcon(
             app: NSRunningApplication(processIdentifier: app.processIdentifier) ?? app
         )
 
-        var winFrame: CGRect? = nil
-        var winTitle: String? = nil
-        if let wins = try? AXBridge.windows(of: app),
-           let w = wins.first(where: { $0.id == targetWindowId })
-        {
-            winFrame = w.bounds
-            winTitle = w.title
-        } else if let entry = WindowList.windows(for: app.processIdentifier).first(where: { $0.id == targetWindowId }) {
-            winFrame = entry.bounds
-            winTitle = entry.title
+        // AX snapshot is async + watchdogged. Multi-stage update protocol,
+        // 1:1 with Codex. Two safeguards:
+        //   - Skip entirely if AX trust isn't granted (no point throwing).
+        //   - 3-second watchdog: in Mail / Outlook / Electron apps with
+        //     deep AX trees the walk can effectively hang indefinitely.
+        //     Without this ceiling, repeated hotkey presses would leak a
+        //     blocked thread each time and quickly starve the dispatch
+        //     pool. After timeout we publish an empty axText and let
+        //     the AX worker die in the background.
+        let pidForAx = app.processIdentifier
+        let imagePathForRpc = imagePath
+        if AXBridge.isTrusted(prompt: false) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                var axText = ""
+                let done = DispatchSemaphore(value: 0)
+                let worker = DispatchQueue(label: "alma-appshot-ax-worker-\(stamp)")
+                worker.async {
+                    do {
+                        let snap = try AXBridge.snapshot(
+                            bundle: nil,
+                            pid: pidForAx,
+                            windowId: targetWindowId,
+                            depth: 12,
+                            interactiveOnly: false,
+                            store: store,
+                            wakeupSeconds: 0.2
+                        )
+                        axText = renderAxOutline(elements: snap.elements, title: snap.windowTitle)
+                    } catch {
+                        axText = ""
+                    }
+                    done.signal()
+                }
+                if done.wait(timeout: .now() + 3.0) == .timedOut {
+                    FileHandle.standardError.write(
+                        Data("[appshot] AX snapshot timed out (pid=\(pidForAx))\n".utf8)
+                    )
+                }
+                AppshotEvents.shared.broadcast(topic: "appshot.update", payload: [
+                    "type": "axText",
+                    "imagePath": imagePathForRpc,
+                    "axText": axText,
+                ])
+            }
         }
 
         let frontmost = FrontmostWindow(
@@ -255,7 +278,7 @@ enum Appshot {
             width: shot.width,
             height: shot.height,
             scaleFactor: Double(NSScreen.main?.backingScaleFactor ?? 2.0),
-            axText: axText,
+            axText: "", // populated async via appshot.update event
             app: frontmost
         )
     }
