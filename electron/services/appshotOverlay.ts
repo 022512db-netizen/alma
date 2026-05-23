@@ -262,6 +262,25 @@ function renderOverlayHtml(p: {
   // when the shot lands.
   document.title = 'animating';
 
+  // Spring-style keyframes. Codex's animation feels "Q-elastic" because
+  // the shot doesn't just decelerate into the chip — it overshoots a touch,
+  // squeezes past the target, and settles. We approximate that here with
+  // multi-stage WAAPI keyframes and a back-out easing curve:
+  //   0%   — at source
+  //   8%   — tiny anticipation pop (1.04x) before launching
+  //   65%  — overshoot the destination scale (slightly SMALLER than final),
+  //          giving the impression of a spring tightening past target
+  //   78%  — bounce back to the final dest size (overshoot the OTHER way)
+  //   90%  — settle at final pos+scale, opacity 1
+  //   100% — fade out
+  // Easing is split across stages so each segment has its own feel: an
+  // ease-in for the wind-up, a back-out (cubic-bezier 0.34, 1.56, 0.64, 1)
+  // for the main fly, and a soft ease for the settle.
+  const overshootScaleX = sx * 0.93;
+  const overshootScaleY = sy * 0.93;
+  const bounceScaleX = sx * 1.06;
+  const bounceScaleY = sy * 1.06;
+  const anticPop = 1.04;
   const anim = el.animate(
     [
       {
@@ -269,23 +288,54 @@ function renderOverlayHtml(p: {
         borderRadius: '${p.radius}px',
         opacity: 0.98,
         offset: 0,
+        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
       },
       {
-        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
-        borderRadius: '${Math.max(6, p.radius * 0.7)}px',
+        transform: 'translate(0, 0) scale(' + anticPop + ', ' + anticPop + ')',
+        borderRadius: '${p.radius}px',
         opacity: 1,
-        offset: 0.78,
+        offset: 0.06,
+        easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      },
+      {
+        // The "throw" — overshoots the destination, lands slightly smaller
+        // than the final chip size as if the spring is tightening past target.
+        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + overshootScaleX + ', ' + overshootScaleY + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.55)}px',
+        opacity: 1,
+        offset: 0.62,
+        easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      },
+      {
+        // Spring snaps back — overshoots LARGER than the final size briefly,
+        // making the chip feel like it bounces into place rather than gliding.
+        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + bounceScaleX + ', ' + bounceScaleY + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.6)}px',
+        opacity: 1,
+        offset: 0.75,
+        easing: 'cubic-bezier(0.4, 0, 0.6, 1)',
+      },
+      {
+        // Settle at exact dest.
+        transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
+        borderRadius: '${Math.max(6, p.radius * 0.6)}px',
+        opacity: 1,
+        offset: 0.86,
+        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
       },
       {
         transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
-        borderRadius: '${Math.max(6, p.radius * 0.7)}px',
+        borderRadius: '${Math.max(6, p.radius * 0.6)}px',
         opacity: 0,
         offset: 1,
+        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
       },
     ],
     {
       duration: duration,
-      easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+      // Per-keyframe easings drive the springy feel; the timeline easing
+      // is linear so each segment's curve isn't double-applied.
+      easing: 'linear',
       fill: 'forwards',
     }
   );

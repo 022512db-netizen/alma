@@ -1,5 +1,6 @@
 import { app, ipcMain } from 'electron';
 import { promises as fsp } from 'node:fs';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { playAppshotFlyOverlay, teardownAppshotOverlay } from './appshotOverlay';
 import {
@@ -31,6 +32,33 @@ import { getMainWindow } from '../main-window-ref';
  * Platform: macOS only (Swift daemon is mac-only and the bare-modifier
  * monitor is built on CGEventTap).
  */
+
+/**
+ * Soft chime when the appshot lands — uses the system "Glass" sound that
+ * ships with macOS at a well-known path. Fire-and-forget via `afplay`
+ * (single-purpose audio CLI built into macOS, low overhead). Falls back
+ * silently if the file or binary is missing; the visual feedback alone is
+ * still meaningful.
+ *
+ * macOS-only; the caller already gates Appshots on `process.platform`.
+ */
+function playAppshotChime(): void {
+    if (process.platform !== 'darwin') return;
+    try {
+        // -v 0.5 keeps the chime present but not jarring against the
+        // simultaneous overlay animation.
+        const child = spawn('/usr/bin/afplay', ['-v', '0.5', '/System/Library/Sounds/Glass.aiff'], {
+            stdio: 'ignore',
+            detached: true,
+        });
+        child.on('error', () => {
+            /* afplay missing — ignore */
+        });
+        child.unref();
+    } catch {
+        /* tolerate */
+    }
+}
 
 export type AppshotState = {
     supported: boolean;
@@ -255,6 +283,13 @@ class AppshotService {
             });
             return null;
         }
+
+        // Audio feedback — soft "Glass" tone the moment the capture lands.
+        // Plays in lockstep with the overlay's lift-off (the WAAPI animation
+        // starts as soon as the dest frame is measured a few ms later), so
+        // the sound and the visible "shot taken" beat coincide. Fire-and-
+        // forget; failure to find afplay is non-fatal.
+        playAppshotChime();
 
         // Fly-to-composer overlay first — 1:1 mirror of Codex's NSWindow
         // transition. We deliberately DO NOT bring the main window forward
