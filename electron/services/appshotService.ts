@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { playAppshotFlyOverlay, teardownAppshotOverlay } from './appshotOverlay';
+import { ensureOverlayReady, playAppshotFlyOverlay, teardownAppshotOverlay } from './appshotOverlay';
 import { playShutterNow } from './appshotSound';
 import {
     computerUseManager,
@@ -77,6 +77,13 @@ class AppshotService {
      */
     async prewarm(): Promise<{ ok: boolean; error?: string }> {
         if (!this.isSupported()) return { ok: false, error: 'unsupported_platform' };
+        // Pre-spawn the overlay window in parallel with the daemon ping.
+        // This is what eliminates the 100-300ms BrowserWindow creation
+        // cost on the first hotkey press — by the time the user hits
+        // the shortcut, the overlay is loaded and waiting.
+        void ensureOverlayReady().catch(err => {
+            process.stderr.write(`[appshot] ensureOverlayReady failed: ${String(err)}\n`);
+        });
         try {
             await computerUseManager.ping();
             return { ok: true };
@@ -181,6 +188,8 @@ class AppshotService {
         if (this.capturingNow) return null;
         this.capturingNow = true;
         try {
+            // Manual trigger path: no cached frontmost — dispatchCapture
+            // will query it itself.
             return await this.dispatchCapture();
         } finally {
             this.capturingNow = false;
@@ -196,7 +205,7 @@ class AppshotService {
         playShutterNow();
         this.capturingNow = true;
         // Don't await — we want to release the event handler thread fast.
-        void this.dispatchCapture()
+        void this.dispatchCapture(e.frontmost)
             .catch(err => {
                 process.stderr.write(`[appshot] capture error: ${String(err)}\n`);
             })
@@ -213,7 +222,7 @@ class AppshotService {
      *   4. Notify the main chat window via IPC `appshot-shortcut-fired`
      *      with the full payload. The renderer attaches it to the composer.
      */
-    private async dispatchCapture(): Promise<AppshotCaptureResult | null> {
+    private async dispatchCapture(cachedFrontmost?: AppshotFrontmostWindow): Promise<AppshotCaptureResult | null> {
         const mainWin = getMainWindow();
         const requestId = `appshot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -221,15 +230,21 @@ class AppshotService {
         // pending chip immediately (mirrors Codex's `onCaptureStarted`).
         mainWin?.webContents.send('appshot-shortcut-starting', { requestId });
 
-        // Resolve the target FIRST so we know what to shoot — and so we
-        // can skip if the frontmost app is Alma itself.
+        // Prefer the frontmost snapshot captured by the Swift monitor at
+        // the exact instant the hotkey fired — that snapshot pre-dates
+        // any focus changes from Alma coming forward, and the daemon
+        // round-trip to re-query would just add ~50ms of latency.
         let target: AppshotFrontmostWindow;
-        try {
-            target = await computerUseManager.appshotFrontmost('com.yetone.alma');
-        } catch (err) {
-            process.stderr.write(`[appshot] frontmost lookup failed: ${String(err)}\n`);
-            mainWin?.webContents.send('appshot-shortcut-failed', { requestId, reason: 'frontmost_lookup_failed' });
-            return null;
+        if (cachedFrontmost && cachedFrontmost.found && cachedFrontmost.bundleIdentifier) {
+            target = cachedFrontmost;
+        } else {
+            try {
+                target = await computerUseManager.appshotFrontmost('com.yetone.alma');
+            } catch (err) {
+                process.stderr.write(`[appshot] frontmost lookup failed: ${String(err)}\n`);
+                mainWin?.webContents.send('appshot-shortcut-failed', { requestId, reason: 'frontmost_lookup_failed' });
+                return null;
+            }
         }
         if (!target.found || target.bundleIdentifier == null) {
             mainWin?.webContents.send('appshot-shortcut-failed', { requestId, reason: 'no_target' });
@@ -261,34 +276,19 @@ class AppshotService {
             return null;
         }
 
-        // Audio feedback is synthesised inside the overlay HTML (Web Audio
-        // shutter "ka-cha" — see renderOverlayHtml). Kept here as a no-op
-        // anchor in case we ever want a main-process fallback chime.
-
-        // Fly-to-composer overlay first — 1:1 mirror of Codex's NSWindow
-        // transition. We deliberately DO NOT bring the main window forward
-        // up front: if we did, it would cover the source app right as the
-        // shot is supposed to "lift off" from it. Instead:
-        //   1. Open the overlay at the source window's screen frame.
-        //   2. Wait until the overlay reports the WAAPI animation has
-        //      actually begun (image decoded, two RAFs landed).
-        //   3. Bring the main window forward in lockstep with the lift-off
-        //      so by the time the shot reaches the destination chip, the
-        //      composer is visible there.
-        //   4. Land the chip in the composer just as the overlay dissolves.
-        const overlayMs = 620;
+        // Fly-to-composer overlay. With the persistent overlay + fast
+        // capture, the whole animation kicks within ~50-100ms of the
+        // hotkey, so we can bring Alma's main window forward immediately
+        // (right after sound + first WAAPI keyframe). The overlay is
+        // screen-saver-level so it draws above the main window during
+        // the fly.
+        const overlayMs = 1100;
         const srcFrame = target.windowFrame ?? null;
         const dataUrl = srcFrame ? await this.imagePathToDataUrl(result.imagePath) : null;
         let overlayHandle: { started: Promise<void>; closed: Promise<void> } | null = null;
         let destFrameScreen: { x: number; y: number; width: number; height: number } | null = null;
         if (srcFrame && dataUrl && mainWin && !mainWin.isDestroyed()) {
             try {
-                // Ask the renderer for the actual composer drop-target rect.
-                // ChatComposer + Main.tsx hero composer both tag their wrapper
-                // with [data-appshot-drop-target]. We retry briefly because the
-                // hero composer may have just mounted (after a navigate to '/'
-                // when target='new'). Fall back to a heuristic lower-right
-                // anchor if the renderer doesn't expose the element.
                 destFrameScreen = await this.measureComposerDestFrame(mainWin);
                 if (!destFrameScreen) {
                     const winBounds = mainWin.getBounds();
@@ -315,17 +315,17 @@ class AppshotService {
             }
         }
 
+        // Bring Alma forward immediately. With prewarm + fast capture the
+        // overlay's first frame composites in lockstep with this, so the
+        // user sees: hotkey → shutter sound + shot lift-off + alma sliding
+        // in to receive it, all within ~150ms.
+        if (mainWin && !mainWin.isDestroyed()) {
+            if (mainWin.isMinimized()) mainWin.restore();
+            mainWin.show();
+            mainWin.focus();
+        }
+
         if (overlayHandle) {
-            // Wait for the overlay to actually start moving, THEN bring
-            // the Alma window forward. This is the timing that makes the
-            // shot feel like it's flying into Alma rather than appearing
-            // out of nowhere.
-            await overlayHandle.started;
-            if (mainWin && !mainWin.isDestroyed()) {
-                if (mainWin.isMinimized()) mainWin.restore();
-                mainWin.show();
-                mainWin.focus();
-            }
             // Land the chip in the composer about when the overlay's
             // alpha is near zero (~75% through the animation).
             const fireDelay = Math.round(overlayMs * 0.75);
@@ -334,15 +334,10 @@ class AppshotService {
                     mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
                 }
             }, fireDelay);
-        } else {
-            // No overlay path (no source frame / no image) — bring main
-            // forward immediately and fire the chip without animation.
-            if (mainWin && !mainWin.isDestroyed()) {
-                if (mainWin.isMinimized()) mainWin.restore();
-                mainWin.show();
-                mainWin.focus();
-                mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
-            }
+        } else if (mainWin && !mainWin.isDestroyed()) {
+            // No overlay path (no source frame / no image) — fire the
+            // chip without animation.
+            mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
         }
         return result;
     }

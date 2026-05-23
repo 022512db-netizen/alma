@@ -38,8 +38,14 @@ interface WireEvent {
 export type AppshotHotkey = 'DoubleCommand' | 'DoubleOption' | 'DoubleShift';
 
 export interface AppshotMonitorEvent {
-    type: 'ready' | 'down';
-    hotkey: AppshotHotkey;
+    type: 'ready' | 'down' | 'error';
+    hotkey?: AppshotHotkey;
+    /** Present on 'down' events: the user's frontmost window captured at
+     *  the instant the hotkey fired (Swift side, on the monitor thread).
+     *  Lets the main process skip a second daemon RPC AND avoids the
+     *  race where focus changes between key press and frontmost query. */
+    frontmost?: AppshotFrontmostWindow;
+    message?: string;
 }
 
 export interface AppshotFrontmostWindow {

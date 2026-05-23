@@ -322,11 +322,24 @@ final class BareModifierMonitor {
         // Hop off the tap callback (runs on the monitor thread's runloop)
         // so subscribers can do whatever, including grabbing locks the
         // callback holds.
+        //
+        // CRITICAL: capture the user's frontmost window NOW, at the
+        // exact instant the hotkey fires. Sending this data inline in
+        // the 'down' event lets the main process skip a second daemon
+        // round-trip AND avoids the race where focus changes between
+        // hotkey press and frontmost query (e.g. alma starts coming
+        // forward in the background, becomes frontmost, and we end
+        // up appshotting ourselves). Excluding com.yetone.alma here
+        // is belt + suspenders.
         DispatchQueue.global(qos: .userInitiated).async {
-            AppshotEvents.shared.broadcast(topic: "appshot.monitor", payload: [
+            var payload: [String: Any] = [
                 "type": "down",
                 "hotkey": hk.rawValue,
-            ])
+            ]
+            if let front = Appshot.frontmostWindow(excludeBundleId: "com.yetone.alma") {
+                payload["frontmost"] = front.toDict()
+            }
+            AppshotEvents.shared.broadcast(topic: "appshot.monitor", payload: payload)
         }
     }
 }
