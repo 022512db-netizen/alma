@@ -2,6 +2,7 @@ import { app, ipcMain } from 'electron';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { playAppshotFlyOverlay, teardownAppshotOverlay } from './appshotOverlay';
+import { playShutterNow } from './appshotSound';
 import {
     computerUseManager,
     type AppshotCaptureResult,
@@ -189,6 +190,10 @@ class AppshotService {
     private handleEvent(e: AppshotMonitorEvent) {
         if (e.type !== 'down') return;
         if (this.capturingNow) return;
+        // INSTANT audio feedback — fires before the daemon round-trip + SCK
+        // capture (which together take ~300-500ms). Without this the user
+        // perceives a sluggish delay between key press and any feedback.
+        playShutterNow();
         this.capturingNow = true;
         // Don't await — we want to release the event handler thread fast.
         void this.dispatchCapture()

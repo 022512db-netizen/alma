@@ -1202,18 +1202,20 @@ export function Chat({
                 }
                 handleFileSelect(file, r.dataUrl, 'image/jpeg', shot.imagePath);
 
-                if (shot.axText && shot.axText.trim().length > 0) {
-                    setAppshotHiddenContexts(prev => ({
-                        ...prev,
-                        [shot.imagePath]: {
-                            requestId: shot.requestId,
-                            axText: shot.axText,
-                            appName: shot.app.name,
-                            bundleId: shot.app.bundleIdentifier,
-                            windowTitle: shot.app.windowTitle,
-                        },
-                    }));
-                }
+                // Stash the context always (icon for badging + axText for
+                // the invisible hidden block). axText may be empty if AX
+                // didn't yield anything, but we still want the chip badge.
+                setAppshotHiddenContexts(prev => ({
+                    ...prev,
+                    [shot.imagePath]: {
+                        requestId: shot.requestId,
+                        axText: shot.axText,
+                        appName: shot.app.name,
+                        bundleId: shot.app.bundleIdentifier,
+                        windowTitle: shot.app.windowTitle,
+                        iconDataUrl: shot.app.iconDataURL ?? null,
+                    },
+                }));
             } finally {
                 setPendingAppshot(null);
             }

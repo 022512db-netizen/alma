@@ -55,6 +55,7 @@ import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff
 import { initNotificationsManager } from './notifications-manager';
 import { setMainWindow } from './main-window-ref';
 import { appshotService, registerAppshotIpc, type AppshotState } from './services/appshotService';
+import { prewarmShutterSound } from './services/appshotSound';
 import type { AppshotHotkey } from './tools/computerUseManager';
 
 // ESM compatibility shim for __dirname
@@ -4193,6 +4194,9 @@ app.whenReady().then(async () => {
     // the user has chosen and listen for the resulting "shortcut fired"
     // events to push into the chat window.
     registerAppshotIpc();
+    // Generate + cache the shutter WAV at startup so the first hotkey press
+    // is instant. Cheap (~5KB written once to userData).
+    prewarmShutterSound();
     try {
         const savedSettings = databaseService.getSettings();
         const parsed = savedSettings ? JSON.parse(savedSettings.settingsData) : {};

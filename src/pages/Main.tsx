@@ -186,18 +186,19 @@ export function Main() {
                 }
                 handleFileSelect(file, r.dataUrl, 'image/jpeg', shot.imagePath);
 
-                if (shot.axText && shot.axText.trim().length > 0) {
-                    setAppshotHiddenContexts(prev => ({
-                        ...prev,
-                        [shot.imagePath]: {
-                            requestId: shot.requestId,
-                            axText: shot.axText,
-                            appName: shot.app.name,
-                            bundleId: shot.app.bundleIdentifier,
-                            windowTitle: shot.app.windowTitle,
-                        },
-                    }));
-                }
+                // Stash context always — chip wants the icon badge even
+                // when axText is empty.
+                setAppshotHiddenContexts(prev => ({
+                    ...prev,
+                    [shot.imagePath]: {
+                        requestId: shot.requestId,
+                        axText: shot.axText,
+                        appName: shot.app.name,
+                        bundleId: shot.app.bundleIdentifier,
+                        windowTitle: shot.app.windowTitle,
+                        iconDataUrl: shot.app.iconDataURL ?? null,
+                    },
+                }));
             } finally {
                 setPendingAppshot(null);
             }

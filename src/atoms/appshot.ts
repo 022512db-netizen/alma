@@ -49,6 +49,9 @@ export interface HiddenAppshotContext {
     appName: string;
     bundleId: string | null;
     windowTitle: string | null;
+    /** App icon (data URL) used to badge the persistent composer chip so
+     *  the user can see at a glance which app the appshot came from. */
+    iconDataUrl?: string | null;
 }
 
 export const appshotHiddenContextsAtom = atom<Record<string, HiddenAppshotContext>>({});
