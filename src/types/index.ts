@@ -297,6 +297,15 @@ export interface AppSettings {
     appshots?: {
         /** `null` disables. Same vocabulary as Codex. */
         hotkey: 'DoubleCommand' | 'DoubleOption' | 'DoubleShift' | null;
+        /**
+         * Where the captured shot lands:
+         *   - 'new'     — always start a fresh thread (default; matches Codex,
+         *                 which always opens a fresh hotkey window). Stops
+         *                 appshots from accidentally piling into whatever
+         *                 unrelated conversation happens to be open.
+         *   - 'current' — drop into the currently-open chat thread.
+         */
+        target?: 'new' | 'current';
     };
 
     // Activity Recorder — silent background capture, dedup, OCR, analysis

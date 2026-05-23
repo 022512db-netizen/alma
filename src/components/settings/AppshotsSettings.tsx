@@ -96,7 +96,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
             setError(null);
             // Persist the user's intent before the daemon round-trip — the
             // UI also self-heals from settings on next mount.
-            onUpdate({ appshots: { hotkey: hk } });
+            onUpdate({ appshots: { hotkey: hk, target: settings.appshots?.target ?? 'new' } });
             try {
                 const next = (await window.appshots.setHotkey(hk)) as AppshotState;
                 setState(next);
@@ -109,7 +109,7 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                 setPending(undefined);
             }
         },
-        [onUpdate]
+        [onUpdate, settings.appshots?.target]
     );
 
     // Defensive: if settings JSON had a stored hotkey but the live state
@@ -208,6 +208,39 @@ export function AppshotsSettings({ settings, onUpdate }: Props) {
                             ))}
                             <SelectItem value="__none__" className="focus:bg-muted focus:text-foreground">
                                 None
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                </div>
+
+                <div className="flex items-start justify-between gap-4 p-4">
+                    <div className="flex flex-col gap-1 min-w-0">
+                        <div className="text-sm font-medium">Where it lands</div>
+                        <div className="text-xs text-muted-foreground">
+                            <strong>New thread</strong> always opens a fresh chat for the appshot — matches Codex's dedicated hotkey window and keeps captures
+                            from piling into unrelated conversations. <strong>Current thread</strong> drops the shot into whatever chat is already open.
+                        </div>
+                    </div>
+                    <Select
+                        value={settings.appshots?.target ?? 'new'}
+                        onValueChange={value => {
+                            onUpdate({
+                                appshots: {
+                                    hotkey: settings.appshots?.hotkey ?? null,
+                                    target: value as 'new' | 'current',
+                                },
+                            });
+                        }}
+                    >
+                        <SelectTrigger className="min-w-[160px]">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="new" className="focus:bg-muted focus:text-foreground">
+                                New thread
+                            </SelectItem>
+                            <SelectItem value="current" className="focus:bg-muted focus:text-foreground">
+                                Current thread
                             </SelectItem>
                         </SelectContent>
                     </Select>
