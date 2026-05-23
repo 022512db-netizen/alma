@@ -4199,13 +4199,25 @@ app.whenReady().then(async () => {
     registerQuickChatShortcut(defaultShortcut);
 
     // Appshots (1:1 Codex feature). The Swift daemon owns the modifier
-    // monitor + ScreenCaptureKit shot; we just (re-)arm whichever hotkey
-    // the user has chosen and listen for the resulting "shortcut fired"
-    // events to push into the chat window.
+    // monitor + ScreenCaptureKit shot. Goal: hotkey is LIVE the moment
+    // alma's UI is interactive, not 2-3s later after a daemon cold start.
+    //
+    // Two parallel kickoffs (both fire-and-forget, both idempotent —
+    // ComputerUseManager guards against double-spawn):
+    //   (a) prewarm: spawn the AlmaComputerUse helper *immediately*
+    //       (no setTimeout, no waiting for window-ready). The daemon
+    //       takes ~400ms-1s to bind its Unix socket and become ready;
+    //       starting that work right now means it's running by the
+    //       time the user's first interaction lands.
+    //   (b) restore: as soon as we've read the saved hotkey from
+    //       settings, ask the daemon to arm it. If the daemon hasn't
+    //       finished spawning yet, `call()` polls every 100ms and the
+    //       arm command lands on the first available tick.
     registerAppshotIpc();
-    // Generate + cache the shutter WAV at startup so the first hotkey press
-    // is instant. Cheap (~5KB written once to userData).
     prewarmShutterSound();
+    void appshotService.prewarm().then(r => {
+        if (!r.ok) console.warn('[Appshots] prewarm failed:', r.error);
+    });
     try {
         const savedSettings = databaseService.getSettings();
         const parsed = savedSettings ? JSON.parse(savedSettings.settingsData) : {};
@@ -4213,15 +4225,6 @@ app.whenReady().then(async () => {
         void appshotService.restore(hotkey).then((s: AppshotState) => {
             logStartup(`Appshots restored: hotkey=${s.configuredHotkey ?? 'none'} supported=${s.supported}`);
         });
-        // Even when no hotkey is configured, eagerly spawn the Swift daemon
-        // a beat after launch so the user's first interaction with Appshots
-        // Settings doesn't pay the ~1-3s cold-start tax. Fire-and-forget;
-        // failures here are non-fatal (the manager retries on real use).
-        setTimeout(() => {
-            void appshotService.prewarm().then(r => {
-                if (!r.ok) console.warn('[Appshots] prewarm failed:', r.error);
-            });
-        }, 1500);
     } catch (error) {
         console.warn('[Appshots] failed to restore configured hotkey:', error);
     }
