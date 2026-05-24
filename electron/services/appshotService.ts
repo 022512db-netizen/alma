@@ -402,26 +402,49 @@ class AppshotService {
         // CSS px == DIP on macOS Electron, so screenX/screenY + getBoundingClientRect()
         // composes directly with BrowserWindow.getBounds()/screen.* which also use DIP.
         //
-        // PromptInputAttachments renders ABOVE the textarea inside the
-        // composer, padded by px-3 pt-3 (12px), and each attachment chip
-        // (AttachmentItem) has pl-2 py-1.5 wrapping a size-10 (40x40) image
-        // thumbnail. So the first chip's thumbnail center sits at
-        // (r.left + 12 + 8 + 20, r.top + 12 + 6 + 20) = (r.left+40, r.top+38).
+        // PromptInputAttachments renders ABOVE the textarea — when the
+        // shot arrives and the chip materialises, the composer GROWS by
+        // ~64px (12px pt-3 row padding + 40px size-10 thumbnail + 12px
+        // chip py-1.5 + the chip's own gap). Crucially, where that
+        // growth goes depends on how the composer is anchored:
         //
-        // Earlier versions targeted (r.left+12, r.top+12) with a 80–132px
-        // square, which centered the landing rect ~40px BELOW the actual
-        // chip thumbnail — visually the screenshot dropped into the
-        // textarea instead of the attachment row. We now center on the
-        // chip thumbnail with a 56x56 rect (slightly larger than the
-        // 40x40 thumbnail so the overlay's snap-bloom has room to play).
+        //   - Chat page composer: parent is `flex flex-col h-full` with
+        //     messages list flex-1 + composer below + pb-3, so the
+        //     composer is bottom-pinned. Growing by 64px pushes top UP
+        //     by 64px (bottom is fixed at viewport-12).
+        //   - Hero composer (Main.tsx): inside a vertically-centered
+        //     flex-col-items-center column inside an items-center parent.
+        //     Growth distributes symmetrically — top up by ~32px.
+        //   - Top-anchored composer (none in alma today): top stable,
+        //     bottom grows down.
+        //
+        // The PREVIOUS implementation measured composer.top BEFORE the
+        // chip materialised and added (12 + 6 + 20) = 38 — which on the
+        // Chat page landed 64px BELOW the real future chip position
+        // (visually the shot dropped into the textarea instead of the
+        // attachment row). Now we detect anchoring via the gap between
+        // composer.bottom and viewport.bottom, predict the future
+        // composer.top, and centre a 56x56 landing rect on the future
+        // first-chip-thumbnail centre.
         const probe = `(() => {
             const el = document.querySelector('[data-appshot-drop-target]');
             if (!el) return null;
             const r = el.getBoundingClientRect();
             if (r.width < 80 || r.height < 40) return null;
+            const bottomGap = window.innerHeight - r.bottom;
+            // 64px ≈ pt-3 (12) + chip thumbnail box height (py-1.5 6 + size-10 40 + py-1.5 6 = 52).
+            // upShift = how much composer.top will move UP when the row materialises.
+            let upShift;
+            if (bottomGap < 80) upShift = 64;          // bottom-pinned (Chat page)
+            else upShift = 32;                          // centered hero (Main.tsx) — symmetric growth
+            const futureComposerTop = r.top - upShift;
             const chipSide = 56;
-            const thumbCenterX = r.left + 12 + 8 + 20; // px-3 + pl-2 + size-10/2
-            const thumbCenterY = r.top + 12 + 6 + 20;  // pt-3 + py-1.5 + size-10/2
+            // form has rounded-xl border (1px), no padding. Then attachment row's
+            // px-3 (12) + chip's pl-2 (8) + size-10/2 (20) = 41 from r.left.
+            // Vertically: border(1) + pt-3(12) + py-1.5(6) + size-10/2(20) = 39 from
+            // futureComposerTop (≈ form.top after row materialises).
+            const thumbCenterX = r.left + 41;
+            const thumbCenterY = futureComposerTop + 39;
             return {
                 x: thumbCenterX - chipSide / 2 + window.screenX,
                 y: thumbCenterY - chipSide / 2 + window.screenY,
