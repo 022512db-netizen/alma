@@ -401,19 +401,32 @@ class AppshotService {
     private async measureComposerDestFrame(mainWin: Electron.BrowserWindow): Promise<{ x: number; y: number; width: number; height: number } | null> {
         // CSS px == DIP on macOS Electron, so screenX/screenY + getBoundingClientRect()
         // composes directly with BrowserWindow.getBounds()/screen.* which also use DIP.
+        //
+        // PromptInputAttachments renders ABOVE the textarea inside the
+        // composer, padded by px-3 pt-3 (12px), and each attachment chip
+        // (AttachmentItem) has pl-2 py-1.5 wrapping a size-10 (40x40) image
+        // thumbnail. So the first chip's thumbnail center sits at
+        // (r.left + 12 + 8 + 20, r.top + 12 + 6 + 20) = (r.left+40, r.top+38).
+        //
+        // Earlier versions targeted (r.left+12, r.top+12) with a 80–132px
+        // square, which centered the landing rect ~40px BELOW the actual
+        // chip thumbnail — visually the screenshot dropped into the
+        // textarea instead of the attachment row. We now center on the
+        // chip thumbnail with a 56x56 rect (slightly larger than the
+        // 40x40 thumbnail so the overlay's snap-bloom has room to play).
         const probe = `(() => {
             const el = document.querySelector('[data-appshot-drop-target]');
             if (!el) return null;
             const r = el.getBoundingClientRect();
             if (r.width < 80 || r.height < 40) return null;
-            const chip = Math.min(132, Math.max(80, Math.min(r.width, r.height)));
-            // Land in the top-left of the composer's content padding — that's
-            // where the attachment chips render (px-3 pt-3 inside PromptInput).
+            const chipSide = 56;
+            const thumbCenterX = r.left + 12 + 8 + 20; // px-3 + pl-2 + size-10/2
+            const thumbCenterY = r.top + 12 + 6 + 20;  // pt-3 + py-1.5 + size-10/2
             return {
-                x: r.left + 12 + window.screenX,
-                y: r.top + 12 + window.screenY,
-                width: chip,
-                height: chip,
+                x: thumbCenterX - chipSide / 2 + window.screenX,
+                y: thumbCenterY - chipSide / 2 + window.screenY,
+                width: chipSide,
+                height: chipSide,
             };
         })()`;
         for (let i = 0; i < 5; i++) {

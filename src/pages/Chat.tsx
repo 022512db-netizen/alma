@@ -1201,6 +1201,9 @@ export function Chat({
                     file = new File([], fname, { type: 'image/jpeg' });
                 }
                 handleFileSelect(file, r.dataUrl, 'image/jpeg', shot.imagePath);
+                // Focus the composer so the user can start typing the
+                // prompt immediately as the shot lands — saves a click.
+                textAreaRef.current?.focus();
 
                 // Stash the context always (icon for badging + axText for
                 // the invisible hidden block). axText may be empty if AX

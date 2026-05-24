@@ -185,6 +185,9 @@ export function Main() {
                     file = new File([], fname, { type: 'image/jpeg' });
                 }
                 handleFileSelect(file, r.dataUrl, 'image/jpeg', shot.imagePath);
+                // Focus the composer so the user can start typing the
+                // prompt immediately as the shot lands — saves a click.
+                textAreaRef.current?.focus();
 
                 // Stash context always — chip wants the icon badge even
                 // when axText is empty.
