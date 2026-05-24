@@ -303,6 +303,7 @@ class AppshotService {
         const srcFrame = target.windowFrame ?? null;
         const dataUrl = srcFrame ? await this.imagePathToDataUrl(result.imagePath) : null;
         let destFrameScreen: { x: number; y: number; width: number; height: number } | null = null;
+        let overlayStarted = false;
         if (srcFrame && dataUrl && mainWin && !mainWin.isDestroyed()) {
             try {
                 destFrameScreen = await this.measureComposerDestFrame(mainWin);
@@ -321,6 +322,7 @@ class AppshotService {
                 // Fire-and-forget: animation runs in parallel with the
                 // chip materialisation below. Errors in the overlay
                 // pipeline are sugar — they shouldn't block the attach.
+                overlayStarted = true;
                 void playAppshotFlyOverlay({
                     requestId,
                     sourceFrameScreen: srcFrame,
@@ -346,18 +348,32 @@ class AppshotService {
             mainWin.focus();
         }
 
-        // Fire the chip materialisation IPC IMMEDIATELY (in parallel with
-        // the overlay animation). Earlier versions fired this at 75% of
-        // the animation, which meant the renderer had to do file read +
-        // setState + image preload AFTER the flying overlay was almost
-        // done — chip would appear after a noticeable pause when the
-        // overlay had already faded ("卡一下" in the user's words).
+        // Time the chip materialisation to land at ~85% of the overlay
+        // animation (the moment the flying shot reaches the dest rect
+        // and begins its snap-bloom). Two earlier attempts bracketed
+        // the sweet spot:
+        //   - 75% delay → chip pause AFTER overlay faded ("卡一下")
+        //   - 0% delay (immediate) → chip appears 700-800ms BEFORE
+        //                            overlay arrives (user complaint:
+        //                            chip already there when shot is
+        //                            still in flight)
         //
-        // Firing now gives the renderer the full ~1s animation runway to
-        // materialise the chip. By the time the overlay reaches the
-        // composer drop-target the chip is already there to receive it.
+        // Picking 65% gives the renderer ~720ms-(typical 250ms render)
+        // = chip materialises right as the overlay's snap-bloom plays,
+        // so visually the flying shot "deposits" into the chip. The
+        // snap-bloom + final fade together span 85-100% (~165ms) which
+        // masks small per-system render-speed variance.
         if (mainWin && !mainWin.isDestroyed()) {
-            mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
+            if (overlayStarted) {
+                const fireDelay = Math.round(overlayMs * 0.65);
+                setTimeout(() => {
+                    const win = getMainWindow();
+                    if (!win || win.isDestroyed()) return;
+                    win.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
+                }, fireDelay);
+            } else {
+                mainWin.webContents.send('appshot-shortcut-fired', { requestId, capture: result });
+            }
         }
         return result;
     }

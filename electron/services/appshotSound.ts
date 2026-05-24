@@ -21,50 +21,83 @@ import path from 'node:path';
 let cachedPath: string | null = null;
 
 function shutterWavPath(): string {
-    return path.join(app.getPath('userData'), 'appshot-shutter.wav');
+    // v2 forces regeneration on existing installs — the v1 noise-burst
+    // synth sounded harsh and unrefined.
+    return path.join(app.getPath('userData'), 'appshot-shutter-v2.wav');
 }
 
 function synthesiseShutterWav(): Buffer {
-    const SR = 22050;
-    const totalMs = 200;
+    // 44.1kHz so the high-end sparkle partials (>11kHz of v1's 22050)
+    // actually render. Mono is fine — perceived spatial cue here is
+    // attack timing, not stereo width.
+    const SR = 44100;
+    const totalMs = 280;
     const n = Math.floor((SR * totalMs) / 1000);
     const samples = new Float32Array(n);
 
-    // Burst 1 — bright opening "tick" (0…40ms).
-    const burst1Decay = 80; // higher = faster decay
-    // Burst 2 — body "thunk" (60ms…180ms), white noise low-passed for depth.
-    const burst2Start = 0.06;
-    const burst2Decay = 24;
+    // (A) Metallic "tk" click: high-passed noise, very short envelope.
+    // 1st-order high-pass IIR, ~2kHz cutoff so we keep the bright air
+    // and drop the muddy low rumble that made v1 sound like static.
+    let hpfX = 0;
+    let hpfY = 0;
+    const hpfA = 0.92;
 
-    // Single-pole low-pass IIR for burst 2 ('darker' noise).
-    // y[n] = (1 - a) * x[n] + a * y[n-1]; higher a = darker.
-    const lpfA = 0.78;
-    let lpfState = 0;
+    // (B) Bell-tail partials — additive synthesis of an A-major-ish ting.
+    // Frequencies are slightly inharmonic to feel like a real struck
+    // metal body rather than a pure synth tone. Each partial has its
+    // own exp decay (higher partials fade faster — physical bell).
+    const partials = [
+        { freq: 880.0, decay: 11, amp: 0.34 }, // A5 — fundamental, sustains
+        { freq: 1320.5, decay: 17, amp: 0.22 }, // E6 — perfect 5th
+        { freq: 1761.2, decay: 22, amp: 0.16 }, // A6 — octave
+        { freq: 2637.4, decay: 30, amp: 0.1 }, // E7 — sparkle
+        { freq: 4434.1, decay: 50, amp: 0.05 }, // shimmer, brief
+    ];
+
+    // Brief bell attack ramp so the click dominates the first ~1ms.
+    const bellAttackSamples = Math.floor((SR * 1.5) / 1000);
 
     for (let i = 0; i < n; i++) {
         const t = i / SR;
         let s = 0;
 
-        // Bright burst at t=0
-        if (t < 0.045) {
-            const env = Math.exp(-t * burst1Decay);
-            s += (Math.random() * 2 - 1) * env * 0.9;
+        // (A) Click — 10ms of high-passed noise with sharp Hann attack
+        if (t < 0.01) {
+            const noise = Math.random() * 2 - 1;
+            const hpf = hpfA * (hpfY + noise - hpfX);
+            hpfX = noise;
+            hpfY = hpf;
+            const attack = t < 0.0005 ? t / 0.0005 : 1;
+            const env = Math.exp(-t * 260);
+            s += hpf * attack * env * 0.55;
         }
 
-        // Body burst at t=60ms, low-passed
-        if (t >= burst2Start && t < burst2Start + 0.14) {
-            const dt = t - burst2Start;
-            const env = Math.exp(-dt * burst2Decay);
-            const rawNoise = Math.random() * 2 - 1;
-            lpfState = (1 - lpfA) * rawNoise + lpfA * lpfState;
-            s += lpfState * env * 0.6;
+        // (B) Bell tail — fades in over 1.5ms then decays per-partial
+        const bellGate = i < bellAttackSamples ? i / bellAttackSamples : 1;
+        for (const p of partials) {
+            const env = Math.exp(-t * p.decay);
+            s += Math.sin(2 * Math.PI * p.freq * t) * p.amp * env * bellGate;
         }
 
-        // Soft clip
-        if (s > 1) s = 1;
-        else if (s < -1) s = -1;
+        // (C) Soft low body — adds weight under the bell so it doesn't
+        // feel thin. 220Hz (A3) sub-octave, decays in 80ms.
+        if (t < 0.08) {
+            const env = Math.exp(-t * 35);
+            s += Math.sin(2 * Math.PI * 220 * t) * 0.08 * env;
+        }
+
+        // tanh soft-clip — warmth without harsh sample-level clipping.
+        s = Math.tanh(s * 0.9) * 0.85;
 
         samples[i] = s;
+    }
+
+    // Tail fade-out (last 12ms) to kill any DC pop on playback end.
+    const fadeOut = Math.floor(SR * 0.012);
+    for (let i = 0; i < fadeOut; i++) {
+        const idx = n - 1 - i;
+        if (idx < 0) break;
+        samples[idx] *= i / fadeOut;
     }
 
     // PCM 16-bit mono WAV: 44-byte header + samples.
