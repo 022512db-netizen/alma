@@ -342,7 +342,25 @@ class AppshotService {
         // overlay's first frame composites in lockstep with this, so the
         // user sees: hotkey → shutter sound + shot lift-off + alma sliding
         // in to receive it, all within ~150ms.
+        //
+        // macOS Spaces caveat: if alma's window is assigned to a Space
+        // OTHER than the one the user is currently on, a plain show()/focus()
+        // makes macOS swap the user over to alma's Space — disruptive, since
+        // they're trying to capture something on THIS Space. Temporarily
+        // flip the window to "visible on all workspaces" so show() puts it
+        // on the active Space instead, then revert on the next blur so the
+        // user's normal Space pinning resumes once they click away.
         if (mainWin && !mainWin.isDestroyed()) {
+            if (process.platform === 'darwin' && !mainWin.isVisibleOnAllWorkspaces()) {
+                mainWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+                const revert = () => {
+                    if (!mainWin.isDestroyed()) {
+                        mainWin.setVisibleOnAllWorkspaces(false);
+                    }
+                    mainWin.removeListener('blur', revert);
+                };
+                mainWin.once('blur', revert);
+            }
             if (mainWin.isMinimized()) mainWin.restore();
             mainWin.show();
             mainWin.focus();
