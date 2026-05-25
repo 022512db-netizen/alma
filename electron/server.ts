@@ -16793,6 +16793,13 @@ Never:
                                                     cachedInputTokens: totalUsage.cachedInputTokens,
                                                     cacheWriteInputTokens,
                                                 },
+                                                // Pass-through observability metadata (already captured above for
+                                                // metadata.turnEndReason). Raw + normalized finish reason and the
+                                                // provider response id. Undefined when the provider doesn't expose
+                                                // them — never fabricated.
+                                                finishReason: turnEndReason,
+                                                finishReasonNormalized: lastStep?.finishReason ?? undefined,
+                                                providerResponseId: lastStep?.response?.id ?? undefined,
                                             },
                                             pricing: caps.pricing,
                                         })

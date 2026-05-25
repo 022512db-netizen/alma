@@ -33,6 +33,19 @@ export interface ChatMessageDidReceiveInput {
             cachedInputTokens?: number;
             cacheWriteInputTokens?: number;
         };
+        /**
+         * Raw finish reason exactly as the provider returned it (e.g. "end_turn",
+         * "stop", "MAX_TOKENS"). Undefined when the provider doesn't expose one
+         * (e.g. some ACP/proxy providers) — never fabricated.
+         */
+        finishReason?: string;
+        /** AI SDK's normalized finish reason ("stop" | "length" | "tool-calls" | "error" | ...). */
+        finishReasonNormalized?: string;
+        /**
+         * Provider response id (e.g. Anthropic "msg_…", OpenAI "chatcmpl-…").
+         * Undefined for providers that don't surface one.
+         */
+        providerResponseId?: string;
     };
     /** Pricing info for the model (costs per million tokens in USD) */
     pricing?: {
@@ -45,6 +58,56 @@ export interface ChatMessageDidReceiveInput {
 
 export interface ChatMessageDidReceiveOutput {
     response?: ChatMessageDidReceiveInput['response'];
+}
+
+/**
+ * Fired when a sub-agent (Task tool) model turn finishes, carrying the parent
+ * linkage needed to stitch a trace tree. This is the sub-agent counterpart to
+ * `chat.message.didReceive`, which only fires for top-level turns.
+ *
+ * Scope: emitted for the built-in (streamText) sub-agent executor. ACP / Claude
+ * Code coder sub-agents run through a different path and don't emit this yet.
+ * Observe-only — handlers can't mutate the turn.
+ */
+export interface ChatSubagentDidCompleteInput {
+    /** Sub-agent task id. The internal session marker is `subagent:${taskId}`. */
+    taskId: string;
+    /** Thread the sub-agent ran under (the parent thread). */
+    threadId: string;
+    /** Whether the task finished successfully (false on error / abort). */
+    success: boolean;
+    /** Final assistant message of the sub-agent turn, when one was produced. */
+    message?: UIMessage;
+    /** Resolved model string (providerId:modelId) if the task pinned one. */
+    model?: string;
+    /** Provider id parsed from the task's pinned model, if any. */
+    providerId?: string;
+    /** Parent linkage for building the trace tree. */
+    parent: {
+        /** `subagent:${taskId}` — the sessionId marker used internally. */
+        sessionId: string;
+        /** toolCallId of the parent Task tool-call that spawned this sub-agent. */
+        toolCallId?: string;
+        /** Parent thread id. */
+        threadId?: string;
+        /** Parent assistant message id that hosts the Task tool-call. */
+        messageId?: string;
+    };
+    response: {
+        content: string;
+        /** Raw provider finish reason; undefined if unavailable. Never fabricated. */
+        finishReason?: string;
+        /** AI SDK normalized finish reason. */
+        finishReasonNormalized?: string;
+        /** Provider response id; undefined if unavailable. */
+        providerResponseId?: string;
+        usage?: {
+            promptTokens: number;
+            completionTokens: number;
+            totalTokens: number;
+            cachedInputTokens?: number;
+        };
+    };
 }
 
 export interface ChatSystemTransformInput {
@@ -236,6 +299,10 @@ export interface HookDefinitions {
     'chat.message.didReceive': {
         input: ChatMessageDidReceiveInput;
         output: ChatMessageDidReceiveOutput;
+    };
+    'chat.subagent.didComplete': {
+        input: ChatSubagentDidCompleteInput;
+        output: void;
     };
     'chat.system.transform': {
         input: ChatSystemTransformInput;

@@ -25,6 +25,7 @@ import { fileURLToPath } from 'url';
 import { getWorkspaceRoot } from './utils';
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt } from './managedAgents';
 import { parseModelString } from '../model-utils';
+import { pluginHooks } from '../plugins/hooks';
 import { getAIModelByProviderId, getUnifiedProvider } from '../ai-model';
 import { supportsFunctionCalling } from '../model-capabilities';
 
@@ -1444,6 +1445,48 @@ export async function executeAgent(
     // Declare these outside try so the catch block can access them for cleanup
     let lastMessage: UIMessage | null = null;
 
+    // Sub-agent counterpart to `chat.message.didReceive`: lets trace/observability
+    // plugins stitch the parent→sub-agent tree. All parent linkage lives on `task`;
+    // the session marker mirrors the one set in toolHooksContext above.
+    const fireSubagentDidComplete = (args: {
+        success: boolean;
+        message?: UIMessage;
+        content: string;
+        finishReason?: string;
+        finishReasonNormalized?: string;
+        providerResponseId?: string;
+        usage?: { promptTokens: number; completionTokens: number; totalTokens: number; cachedInputTokens?: number };
+    }): void => {
+        try {
+            const parsed = task.model ? parseModelString(task.model) : null;
+            void pluginHooks
+                .trigger('chat.subagent.didComplete', {
+                    taskId: task.id,
+                    threadId: task.parentThreadId ?? threadId ?? '',
+                    success: args.success,
+                    message: args.message,
+                    model: task.model || undefined,
+                    providerId: parsed?.providerId,
+                    parent: {
+                        sessionId: `subagent:${task.id}`,
+                        toolCallId: task.parentToolCallId,
+                        threadId: task.parentThreadId,
+                        messageId: task.parentMessageId,
+                    },
+                    response: {
+                        content: args.content,
+                        finishReason: args.finishReason,
+                        finishReasonNormalized: args.finishReasonNormalized,
+                        providerResponseId: args.providerResponseId,
+                        usage: args.usage,
+                    },
+                })
+                .catch(err => console.error('[Plugins] Error in chat.subagent.didComplete hook:', err));
+        } catch (err) {
+            console.error('[Plugins] Failed to build chat.subagent.didComplete payload:', err);
+        }
+    };
+
     try {
         // Update task status to running
         updateTaskStatus(task.id, 'running');
@@ -1540,6 +1583,42 @@ export async function executeAgent(
         const finalResult = await result;
         const finalText = (await finalResult.text) || 'Task completed successfully.';
 
+        // Gather finish reason / response id / usage from the final step for the
+        // trace hook (best-effort — mirrors the top-level path in server.ts).
+        let subFinishReason: string | undefined;
+        let subFinishReasonNormalized: string | undefined;
+        let subProviderResponseId: string | undefined;
+        let subUsage: { promptTokens: number; completionTokens: number; totalTokens: number; cachedInputTokens?: number } | undefined;
+        try {
+            const steps = await finalResult.steps;
+            const last = steps && steps.length > 0 ? steps[steps.length - 1] : undefined;
+            if (last) {
+                subFinishReason = last.rawFinishReason ?? undefined;
+                subFinishReasonNormalized = last.finishReason ?? undefined;
+                subProviderResponseId = last.response?.id ?? undefined;
+                if (last.usage) {
+                    subUsage = {
+                        promptTokens: last.usage.inputTokens ?? 0,
+                        completionTokens: last.usage.outputTokens ?? 0,
+                        totalTokens: last.usage.totalTokens ?? 0,
+                        cachedInputTokens: last.usage.cachedInputTokens,
+                    };
+                }
+            }
+        } catch (err) {
+            console.warn('[Subagent] Failed to capture final step metadata for hook:', err);
+        }
+
+        fireSubagentDidComplete({
+            success: true,
+            message: lastMessage ?? undefined,
+            content: finalText,
+            finishReason: subFinishReason,
+            finishReasonNormalized: subFinishReasonNormalized,
+            providerResponseId: subProviderResponseId,
+            usage: subUsage,
+        });
+
         // Update task with result
         updateTaskResult(task.id, {
             success: true,
@@ -1575,6 +1654,14 @@ export async function executeAgent(
                 finalMessage: fixedMessage,
             });
         }
+
+        // Notify trace plugins that the sub-agent turn ended (failed/aborted).
+        // No finish reason / response id here — the stream threw before producing one.
+        fireSubagentDidComplete({
+            success: false,
+            message: lastMessage ?? undefined,
+            content: errorMessage,
+        });
 
         // Update task with error/stopped status
         updateTaskResult(task.id, {
