@@ -1,4 +1,5 @@
 import { maybeApplyRtk } from './rtkBridge';
+import { spillOverflow, type SpillResult } from './overflowStore';
 
 type TruncationStrategy = 'head' | 'tail' | 'head-tail';
 export type ToolResultSafetyMode = 'exact' | 'compact' | 'passthrough';
@@ -253,7 +254,14 @@ function normalizeText(value: string): string {
     return stripAnsi(value).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 }
 
-function buildCompactionMarker(toolName: string, leafKey: string | undefined, removedChars: number): string {
+function buildCompactionMarker(toolName: string, leafKey: string | undefined, removedChars: number, spill?: SpillResult | null): string {
+    // When the full pre-compaction content was spilled to disk, point the model
+    // straight at it — reading the exact slice it needs beats re-fetching or
+    // re-running the tool (the token waste this whole mechanism exists to avoid).
+    if (spill) {
+        return `\n...[alma compacted ${removedChars} chars — full output (${spill.lines} lines, ${spill.bytes} bytes) saved to ${spill.path}; read it with Read offset/limit or grep/sed instead of re-fetching]...\n`;
+    }
+
     let hint = '';
 
     if (toolName === 'Read' && leafKey === 'content') {
@@ -323,7 +331,11 @@ function compactString(toolName: string, leafKey: string | undefined, value: str
     }
 
     const removedChars = Math.max(0, normalized.length - maxChars);
-    const marker = buildCompactionMarker(toolName, leafKey, removedChars);
+    // Spill the full field value so the dropped tail isn't lost. Content-addressed,
+    // so the cleaner's scale-down loop (which re-compacts the same source value)
+    // writes the file at most once. Returns null for small fields / on failure.
+    const spill = spillOverflow({ toolName, fieldKey: leafKey, content: normalized });
+    const marker = buildCompactionMarker(toolName, leafKey, removedChars, spill);
 
     let compacted = normalized;
     if (typeof maxLines === 'number' && maxLines > 0) {
