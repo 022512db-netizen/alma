@@ -245,6 +245,7 @@ class ComputerUseManager {
     private socketPath = defaultSocketPath();
     private appshotMonitorListeners = new Set<(e: AppshotMonitorEvent) => void>();
     private appshotUpdateListeners = new Set<(e: AppshotUpdateEvent) => void>();
+    private disconnectListeners = new Set<() => void>();
 
     // -------- Public API --------
 
@@ -414,6 +415,18 @@ class ComputerUseManager {
         return () => this.appshotUpdateListeners.delete(listener);
     }
 
+    /**
+     * Fires whenever the daemon socket drops (daemon crash, kill, or — once
+     * the idle-shutdown guard for an armed monitor is in place — an unexpected
+     * exit). Long-lived features like the Appshots hotkey monitor live INSIDE
+     * the daemon process, so a drop silently kills them; subscribers use this
+     * to re-arm on the next connection. Returns an unsubscriber.
+     */
+    onDisconnect(listener: () => void): () => void {
+        this.disconnectListeners.add(listener);
+        return () => this.disconnectListeners.delete(listener);
+    }
+
     async shutdown(): Promise<void> {
         if (!this.sock && !this.child) return;
         try {
@@ -544,6 +557,16 @@ class ComputerUseManager {
                 clearTimeout(p.timer);
                 p.reject(err);
                 this.pending.delete(id);
+            }
+            // Notify long-lived-feature owners (e.g. Appshots) that the daemon
+            // — and anything living inside it, like the CGEventTap — is gone,
+            // so they can re-arm on reconnect.
+            for (const listener of this.disconnectListeners) {
+                try {
+                    listener();
+                } catch (e) {
+                    process.stderr.write(`[computer-use] disconnect listener threw: ${String(e)}\n`);
+                }
             }
         });
         s.on('error', () => {

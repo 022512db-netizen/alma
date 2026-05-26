@@ -1513,6 +1513,17 @@ final class Daemon {
         t.schedule(deadline: .now() + 30, repeating: 30)
         t.setEventHandler { [weak self] in
             guard let self = self else { return }
+            // An armed Appshots hotkey is a persistent background service: the
+            // CGEventTap that watches for the double-modifier press lives in
+            // THIS process, and it never sends inbound RPCs (it only pushes
+            // events out), so it can't bump `lastActivity`. Without this guard
+            // the daemon idles out ~15min after the last RPC, silently taking
+            // the user's hotkey down with it — the exact "快捷键老是按下去没用"
+            // symptom. While a monitor is armed, treat the daemon as active.
+            if BareModifierMonitor.shared.currentHotkeyName() != nil {
+                self.lastActivity = Date()
+                return
+            }
             if Date().timeIntervalSince(self.lastActivity) > self.idleTimeoutSec {
                 self.log("idle timeout reached; exiting")
                 self.shutdown()

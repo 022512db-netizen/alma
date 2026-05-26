@@ -48,6 +48,8 @@ class AppshotService {
     private unsubscribe: (() => void) | null = null;
     /** Single-flight: ignore a second `down` event while one capture is in flight. */
     private capturingNow = false;
+    /** Debounce flag so a burst of socket-close events schedules only one re-arm. */
+    private rearmScheduled = false;
     /** Last setHotkey/restore error, surfaced through getState() so the Settings
      *  page can show "AX permission missing" or "daemon unreachable" instead of
      *  silently leaving the hotkey unconfigured. */
@@ -142,9 +144,17 @@ class AppshotService {
                     axText: u.axText,
                 });
             });
+            // The CGEventTap lives inside the Swift daemon process. If the
+            // daemon dies (crash/kill — idle-shutdown is suppressed while a
+            // monitor is armed, see Daemon.swift), the tap dies with it and
+            // the hotkey silently stops working. Re-arm on the next reconnect.
+            // This survives the disconnect itself (we only tear it down on an
+            // intentional disarm), so it can fire on each future drop.
+            const offDisconnect = computerUseManager.onDisconnect(() => this.handleDaemonDisconnect());
             this.unsubscribe = () => {
                 offMonitor();
                 offUpdate();
+                offDisconnect();
             };
         }
         try {
@@ -181,17 +191,21 @@ class AppshotService {
     }
 
     private async disarm(): Promise<void> {
-        try {
-            await computerUseManager.appshotMonitorStop();
-        } catch {
-            /* daemon may be down — fine */
-        }
+        // Clear state and detach listeners FIRST. The stop RPC below can race
+        // with the daemon dying (e.g. during app quit); detaching the
+        // disconnect listener and nulling currentHotkey up front guarantees
+        // that race can't schedule a stray re-arm.
         if (this.unsubscribe) {
             this.unsubscribe();
             this.unsubscribe = null;
         }
         this.currentHotkey = null;
         this.lastError = null;
+        try {
+            await computerUseManager.appshotMonitorStop();
+        } catch {
+            /* daemon may be down — fine */
+        }
     }
 
     /**
@@ -211,6 +225,45 @@ class AppshotService {
         } finally {
             this.capturingNow = false;
         }
+    }
+
+    /**
+     * Re-arm the hotkey monitor after the daemon socket drops. The daemon
+     * stays alive while a monitor is armed (idle-shutdown is suppressed), so
+     * this only fires on a genuine crash/kill — but when it does, nothing else
+     * re-spawns the daemon (Appshots is a passive listener that never sends
+     * RPCs), so without this the hotkey would stay dead until the user toggled
+     * the setting or relaunched Alma.
+     */
+    private handleDaemonDisconnect(): void {
+        // Nothing armed (or intentionally disarmed) → no reason to re-arm.
+        if (this.currentHotkey == null) return;
+        if (this.rearmScheduled) return;
+        this.rearmScheduled = true;
+        // Brief delay: let the dead daemon fully exit and avoid a tight
+        // respawn loop if it's crash-looping. The first appshotMonitorStart
+        // after this re-spawns the daemon (via ensureConnected) and re-creates
+        // the CGEventTap.
+        setTimeout(() => {
+            this.rearmScheduled = false;
+            const hotkey = this.currentHotkey;
+            if (hotkey == null) return;
+            void computerUseManager
+                .appshotMonitorStart(hotkey)
+                .then(result => {
+                    if (result.started) {
+                        this.lastError = null;
+                        process.stderr.write('[appshot] re-armed hotkey monitor after daemon reconnect\n');
+                    } else {
+                        process.stderr.write(`[appshot] re-arm refused: ${result.error ?? '(no message)'}\n`);
+                    }
+                })
+                .catch(err => {
+                    // Daemon still unreachable. Leave currentHotkey set so a
+                    // later reconnect or manual toggle can retry.
+                    process.stderr.write(`[appshot] re-arm failed: ${String(err)}\n`);
+                });
+        }, 1500);
     }
 
     private handleEvent(e: AppshotMonitorEvent) {
