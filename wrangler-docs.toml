@@ -1,0 +1,25 @@
+# Dedicated worker for the docs subtree, isolated from the apex `alma`
+# worker so external/redundant deploys to `alma` can no longer wipe /docs/.
+#
+# Routing: the Workers route `alma.now/docs/*` takes precedence over the
+# apex custom-domain that's bound to `alma`, so /docs/* is served from
+# here regardless of what's deployed to the apex.
+#
+# The assets directory is built in CI by deploy-website.yml — it contains
+# only a `docs/` subdir so URL `/docs/<x>` resolves to `docs-publish/docs/<x>`.
+# Tiny, deterministic manifest.
+
+name = "alma-docs"
+compatibility_date = "2024-12-01"
+workers_dev = false
+
+[assets]
+directory = "docs-publish"
+
+[[routes]]
+pattern = "alma.now/docs/*"
+zone_name = "alma.now"
+
+[[routes]]
+pattern = "alma.now/docs"
+zone_name = "alma.now"

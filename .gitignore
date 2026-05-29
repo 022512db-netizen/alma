@@ -48,6 +48,7 @@ caltool/CalTool.app/Contents/MacOS/
 .vitepress/dist
 .vitepress/cache
 website/docs/
+docs-publish/
 .alma-snapshots
 .worktrees/
 

@@ -7,6 +7,7 @@ on:
         paths:
             - 'website/**'
             - 'wrangler.toml'
+            - 'wrangler-docs.toml'
             - '.github/workflows/deploy-website.yml'
     workflow_dispatch:
 
@@ -30,23 +31,42 @@ jobs:
                   npm ci
                   npm run build
 
+            # Stage the docs build into a clean publish dir for the dedicated
+            # docs worker (see wrangler-docs.toml). The `docs/` subdir is
+            # intentional: `[assets] directory = docs-publish` + URL `/docs/x`
+            # resolves to `docs-publish/docs/x`. Tiny, deterministic manifest.
+            - name: Stage docs for alma-docs worker
+              run: |
+                  mkdir -p docs-publish/docs
+                  cp -R website/docs/. docs-publish/docs/
+
             # The VitePress source + its node_modules live inside website/,
-            # which is also the wrangler [assets] directory. Once built, the
-            # source is dead weight: it added ~4500 files to the asset
-            # manifest (mostly docs-src/node_modules), and that bloated upload
-            # was unreliable enough that /docs/* served 404 after deploy.
-            # .assetsignore does NOT work for [assets] in this wrangler setup
-            # (patterns are silently ignored), so prune the source explicitly.
-            # website/docs/ is the build output and is NOT under docs-src, so
-            # it survives this removal.
-            - name: Prune build inputs from assets directory
+            # which is also the wrangler [assets] directory for the apex
+            # worker. Prune the source so the apex manifest is small and
+            # deterministic. (.assetsignore is silently ignored for [assets]
+            # in this wrangler setup, so we prune explicitly.)
+            - name: Prune build inputs from apex assets directory
               run: rm -rf website/docs-src
 
-            - name: Deploy to Cloudflare Workers
+            # Apex worker (alma) — serves the landing page at alma.now/. It
+            # may also still contain /docs/, but the alma-docs worker's
+            # Workers route (alma.now/docs/*) takes precedence, so the docs
+            # subtree is immune to anything else that deploys to `alma`.
+            - name: Deploy apex (alma) to Cloudflare Workers
               env:
                   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
                   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
               run: npx --yes wrangler@latest deploy
+
+            # Docs worker (alma-docs) — dedicated worker bound to
+            # alma.now/docs/* via Workers Route. Isolating docs here is
+            # what makes /docs/ survive when something redeploys `alma`
+            # with a docs-less payload — the real recurring root cause.
+            - name: Deploy docs (alma-docs) to Cloudflare Workers
+              env:
+                  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+                  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+              run: npx --yes wrangler@latest deploy -c wrangler-docs.toml
 
             # Wrangler reports success the moment the asset manifest is
             # accepted, but edges can keep serving the previous manifest for
@@ -68,7 +88,9 @@ jobs:
                   deadline=$(( $(date +%s) + 240 ))
                   for url in "${urls[@]}"; do
                     while true; do
-                      code=$(curl -sS -o /dev/null -w "%{http_code}" "$url?cb=$RANDOM" || echo 000)
+                      # Follow redirects (-L): /docs/foo.html → 307 →
+                      # /docs/foo is healthy, only the final body matters.
+                      code=$(curl -sSL -o /dev/null -w "%{http_code}" "$url?cb=$RANDOM" || echo 000)
                       if [ "$code" = "200" ]; then
                         echo "✅ $url → $code"
                         break
