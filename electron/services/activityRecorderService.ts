@@ -114,6 +114,8 @@ const HIST_BINS = 32;
 const KEY_EVENT_FLUSH_MS = 1_000;
 const MAX_KEY_BATCH_SIZE = 40;
 const SENSITIVE_EVENT_MIN_INTERVAL_MS = 5_000;
+/** Max "skip N-1 of N" stride for the visual-change poll while the user is idle. */
+const VISUAL_IDLE_MAX_STRIDE = 5;
 
 // ── Swift helper sources ──────────────────────────────────────────────────
 
@@ -236,16 +238,21 @@ app.run()
 // ── FNV-64a hash on grayscale thumbnail (fast dedup key) ──────────────────
 
 function fnv1aGrayscaleHash(bitmap: Buffer): string {
-    // FNV-64 basis: 0xcbf29ce484222325 — we use two 32-bit halves to avoid BigInt overhead
-    const prime = BigInt('0x100000001b3');
-    let hash = BigInt('0xcbf29ce484222325');
+    // 32-bit FNV-1a via Math.imul. The previous implementation did a BigInt
+    // multiply + xor + mask *per pixel*, which is ~10-50x slower than integer
+    // math and ran synchronously on the Electron main process for every capture
+    // attempt (including duplicates) — a real source of UI jank. A 32-bit hash
+    // is plenty here: it's only an exact-duplicate fast path; the histogram +
+    // pixel-diff layers are the real dedup safety net, so the rare 32-bit
+    // collision simply falls through to them.
+    let hash = 0x811c9dc5; // FNV-1a 32-bit offset basis
     for (let i = 0; i < bitmap.length; i += 4) {
         // luminance-ish: (r*77 + g*150 + b*29) >> 8
         const gray = (bitmap[i] * 77 + bitmap[i + 1] * 150 + bitmap[i + 2] * 29) >>> 8;
-        hash = (hash ^ BigInt(gray)) & BigInt('0xffffffffffffffff');
-        hash = (hash * prime) & BigInt('0xffffffffffffffff');
+        hash ^= gray;
+        hash = Math.imul(hash, 0x01000193); // FNV-1a 32-bit prime
     }
-    return hash.toString(16).padStart(16, '0');
+    return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
 // ── Histogram (32-bin grayscale) ──────────────────────────────────────────
@@ -349,6 +356,8 @@ export class ActivityRecorderService {
     private prevHistogram: number[] | null = null;
     private prevHashHex: string | null = null;
     private lastCaptureAttemptAt = 0;
+    private lastInputAt = 0;
+    private visualIdleTicks = 0;
     private captureInFlight = false;
     private backoff = new BackoffCounter();
     private snapshotsSinceLastOcr = 0;
@@ -460,10 +469,42 @@ export class ActivityRecorderService {
 
         // Visual change detector: low-frequency check so videos/animations still
         // get captured. Skipped when screen locked or no session yet.
+        //
+        // A `desktopCapturer.getSources()` call grabs the *entire* screen (the
+        // small thumbnailSize only shrinks the returned bitmap, not the grab),
+        // so each tick contends with the GPU/compositor. To keep the UI smooth:
+        //   • Skip the poll when an input-driven capture already happened within
+        //     this window — the screen state is fresh, the grab would be redundant.
+        //   • Back off geometrically while the user is idle/AFK (no input), so a
+        //     static screen isn't grabbed every 12s forever. The poll still fires
+        //     periodically (capped at VISUAL_IDLE_MAX_INTERVAL) to catch video.
         if (this.config.visualCheckIntervalMs > 0) {
+            const baseMs = this.config.visualCheckIntervalMs;
+            // Idle backoff relies on `lastInputAt`, which is only populated by the
+            // macOS input monitor. On other platforms the visual poll is one of the
+            // few capture triggers, so we keep it at the fixed interval there.
+            const inputTracked = process.platform === 'darwin' && this.config.enableInputMonitor;
             this.visualTimer = setInterval(() => {
+                const now = Date.now();
+                // Redundant with a just-taken input capture → skip.
+                if (now - this.lastCaptureAttemptAt < baseMs) {
+                    this.visualIdleTicks = 0;
+                    return;
+                }
+                // Idle backoff: once there's been no input for a while, only let
+                // 1 in N ticks through (N grows with idle time, capped).
+                if (inputTracked) {
+                    const idleMs = now - this.lastInputAt;
+                    if (idleMs > this.config.idleThresholdMs) {
+                        this.visualIdleTicks++;
+                        const stride = Math.min(VISUAL_IDLE_MAX_STRIDE, 1 + Math.floor(idleMs / (baseMs * 4)));
+                        if (this.visualIdleTicks % stride !== 0) return;
+                    } else {
+                        this.visualIdleTicks = 0;
+                    }
+                }
                 this.maybeCapture('visual_change', { dedupOnly: true }).catch(err => console.error('[ActivityRecorder] visual change error:', err));
-            }, this.config.visualCheckIntervalMs);
+            }, baseMs);
         }
 
         // Rotator
@@ -675,6 +716,7 @@ export class ActivityRecorderService {
 
         const session = this.ensureSession();
         this.resetIdleTimer();
+        this.lastInputAt = ts;
 
         if (kind === 'click') {
             this.flushPendingKeypresses();
