@@ -30,6 +30,18 @@ jobs:
                   npm ci
                   npm run build
 
+            # The VitePress source + its node_modules live inside website/,
+            # which is also the wrangler [assets] directory. Once built, the
+            # source is dead weight: it added ~4500 files to the asset
+            # manifest (mostly docs-src/node_modules), and that bloated upload
+            # was unreliable enough that /docs/* served 404 after deploy.
+            # .assetsignore does NOT work for [assets] in this wrangler setup
+            # (patterns are silently ignored), so prune the source explicitly.
+            # website/docs/ is the build output and is NOT under docs-src, so
+            # it survives this removal.
+            - name: Prune build inputs from assets directory
+              run: rm -rf website/docs-src
+
             - name: Deploy to Cloudflare Workers
               env:
                   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -62,7 +74,7 @@ jobs:
                         break
                       fi
                       if [ "$(date +%s)" -ge "$deadline" ]; then
-                        echo "❌ $url still $code after 180s — manifest may not have propagated"
+                        echo "❌ $url still $code after 240s — manifest may not have propagated"
                         exit 1
                       fi
                       echo "… $url → $code, retrying in 10s"
