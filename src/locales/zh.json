@@ -448,6 +448,10 @@
         }
     },
     "settings": {
+        "plugins": {
+            "providerSetupHint": "安装 Provider 插件后，请前往 {link} 完成后续配置。",
+            "providersPageLink": "Providers 页面"
+        },
         "title": "设置",
         "language": "语言",
         "theme": "主题",

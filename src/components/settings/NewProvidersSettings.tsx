@@ -1978,7 +1978,8 @@ export function NewProvidersSettings() {
                     onValueChange={setActiveTab}
                     className="flex h-full min-h-0 min-w-0 w-full flex-row items-stretch gap-6"
                 >
-                    <TabsList className="flex max-h-full min-h-0 w-64 flex-shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border border-border/50 bg-white/60 dark:bg-background p-2 shadow-sm">
+                    <div className="flex max-h-full min-h-0 w-64 flex-shrink-0 flex-col overflow-hidden rounded-xl border border-border/50 bg-white/60 dark:bg-background shadow-sm">
+                        <TabsList className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden rounded-none bg-transparent p-2">
                         {sidebarProviders.map(item => {
                             const statusMeta = getProviderStatusMeta(item.providerInstance);
                             return (
@@ -2007,11 +2008,40 @@ export function NewProvidersSettings() {
                                 </TabsTrigger>
                             );
                         })}
-                        <div className="mt-2 px-2 py-2 text-xs text-muted-foreground flex items-start gap-1.5">
-                            <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                            <span>{t('settings.providers.pluginHint', "Can't find a provider? Install the plugin from the Plugins page first.")}</span>
+                        </TabsList>
+                        {/* Hint pinned to the bottom of the scrollable provider list */}
+                        <div className="flex flex-shrink-0 items-start gap-1.5 border-t border-border/50 px-3 py-2.5 text-xs text-muted-foreground">
+                            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>
+                                {(() => {
+                                    const hint = t(
+                                        'settings.providers.pluginHint',
+                                        "Can't find a provider? Install the plugin from the Plugins page first."
+                                    );
+                                    const idx = hint.indexOf('Plugins');
+                                    if (idx === -1) return hint;
+                                    return (
+                                        <>
+                                            {hint.slice(0, idx)}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    (window as { __almaPendingPluginCategory?: string }).__almaPendingPluginCategory = 'provider';
+                                                    window.dispatchEvent(
+                                                        new CustomEvent('settings:navigate', { detail: { tabId: 'plugins' } })
+                                                    );
+                                                }}
+                                                className="font-medium text-primary underline-offset-2 hover:underline"
+                                            >
+                                                Plugins
+                                            </button>
+                                            {hint.slice(idx + 'Plugins'.length)}
+                                        </>
+                                    );
+                                })()}
+                            </span>
                         </div>
-                    </TabsList>
+                    </div>
 
                     {sortedPredefinedProviders.map(predefinedProvider => {
                         const provider = getProviderForPredefined(predefinedProvider);

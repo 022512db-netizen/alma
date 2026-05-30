@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePlugins } from '@/hooks/usePlugins';
 import { useI18n } from '@/hooks';
 import { pluginsApiClient } from '@/services';
@@ -47,6 +47,7 @@ import {
     ExternalLink,
     Search,
     ArrowUpCircle,
+    Info,
 } from 'lucide-react';
 import type { PluginInfo, PluginSource, PluginUpdateInfo } from '@/services/pluginsApiClient';
 
@@ -121,6 +122,26 @@ export function PluginsSettings() {
     const [expandedPlugin, setExpandedPlugin] = useState<string | null>(null);
     const [togglingPlugins, setTogglingPlugins] = useState<Set<string>>(new Set());
     const [marketplaceSearch, setMarketplaceSearch] = useState('');
+    const [categoryFilter, setCategoryFilter] = useState<string>(() => {
+        if (typeof window !== 'undefined') {
+            const w = window as { __almaPendingPluginCategory?: string };
+            if (w.__almaPendingPluginCategory) {
+                return w.__almaPendingPluginCategory;
+            }
+        }
+        return 'all';
+    });
+
+    // Consume the one-shot navigation intent after mount, so a later MANUAL
+    // visit to the Plugins page defaults to the 'all' category again.
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            const w = window as { __almaPendingPluginCategory?: string };
+            if (w.__almaPendingPluginCategory) {
+                delete w.__almaPendingPluginCategory;
+            }
+        }
+    }, []);
     const [installingPlugins, setInstallingPlugins] = useState<Set<string>>(new Set());
     const [marketplaceInstallError, setMarketplaceInstallError] = useState<string | null>(null);
     const [updatingPlugins, setUpdatingPlugins] = useState<Set<string>>(new Set());
@@ -333,9 +354,31 @@ export function PluginsSettings() {
         setConfigValues(prev => ({ ...prev, [key]: value }));
     };
 
-    // Filter marketplace plugins
+    const getPluginTypes = (plugin: PluginInfo): string[] => {
+        const types = plugin.type;
+        return Array.isArray(types) ? types : [types];
+    };
+
+    // A plugin counts as a "provider" plugin if it declares the provider type
+    // or contributes one or more providers via its manifest.
+    const isProviderPlugin = (plugin: PluginInfo): boolean =>
+        getPluginTypes(plugin).includes('provider') || (plugin.manifest.contributes?.providers?.length ?? 0) > 0;
+
+    const matchesInstalledCategory = (plugin: PluginInfo): boolean => {
+        if (categoryFilter === 'all') return true;
+        if (categoryFilter === 'provider') return isProviderPlugin(plugin);
+        return getPluginTypes(plugin).includes(categoryFilter);
+    };
+
+    const matchesMarketplaceCategory = (plugin: MarketplacePlugin): boolean => {
+        if (categoryFilter === 'all') return true;
+        return plugin.type.includes(categoryFilter);
+    };
+
+    // Filter marketplace plugins (by category, then by search query)
     const filteredMarketplacePlugins =
         marketplace?.plugins.filter(plugin => {
+            if (!matchesMarketplaceCategory(plugin)) return false;
             if (!marketplaceSearch.trim()) return true;
             const search = marketplaceSearch.toLowerCase();
             return (
@@ -345,16 +388,30 @@ export function PluginsSettings() {
             );
         }) ?? [];
 
-    // Group plugins by source
-    const globalPlugins = plugins.filter(p => p.source === 'global');
-    const localPlugins = plugins.filter(p => p.source === 'local');
-    const npmPlugins = plugins.filter(p => p.source === 'npm');
-    const marketplacePlugins = plugins.filter(p => p.source === 'marketplace');
+    // Group plugins by source (filtered by the selected category)
+    const globalPlugins = plugins.filter(p => p.source === 'global' && matchesInstalledCategory(p));
+    const localPlugins = plugins.filter(p => p.source === 'local' && matchesInstalledCategory(p));
+    const npmPlugins = plugins.filter(p => p.source === 'npm' && matchesInstalledCategory(p));
+    const marketplacePlugins = plugins.filter(p => p.source === 'marketplace' && matchesInstalledCategory(p));
+    const filteredInstalledCount = globalPlugins.length + localPlugins.length + npmPlugins.length + marketplacePlugins.length;
 
-    const getPluginTypes = (plugin: PluginInfo): string[] => {
-        const types = plugin.type;
-        return Array.isArray(types) ? types : [types];
+    // Build the list of category chips from the plugin types actually present
+    const CATEGORY_ORDER = ['provider', 'tool', 'ui', 'theme', 'transform', 'integration', 'composite'];
+    const presentTypes = new Set<string>();
+    plugins.forEach(p => getPluginTypes(p).forEach(type => presentTypes.add(type)));
+    marketplace?.plugins.forEach(p => p.type.forEach(type => presentTypes.add(type)));
+    const categoryOptions = ['all', ...CATEGORY_ORDER.filter(type => presentTypes.has(type))];
+    const categoryLabels: Record<string, string> = {
+        all: t('settings.plugins.categoryAll', 'All'),
+        provider: t('settings.plugins.categoryProvider', 'Providers'),
+        tool: t('settings.plugins.categoryTool', 'Tools'),
+        ui: t('settings.plugins.categoryUi', 'UI'),
+        theme: t('settings.plugins.categoryTheme', 'Themes'),
+        transform: t('settings.plugins.categoryTransform', 'Transforms'),
+        integration: t('settings.plugins.categoryIntegration', 'Integrations'),
+        composite: t('settings.plugins.categoryComposite', 'Composite'),
     };
+    const getCategoryLabel = (cat: string) => categoryLabels[cat] ?? cat;
 
     const getAuthorName = (plugin: PluginInfo): string => {
         if (typeof plugin.author === 'string') return plugin.author;
@@ -700,6 +757,64 @@ export function PluginsSettings() {
                     </div>
                 </div>
 
+                {/* Category filter */}
+                {categoryOptions.length > 1 && (
+                    <div className="mt-3 flex shrink-0 flex-wrap items-center gap-1.5">
+                        {categoryOptions.map(cat => {
+                            const isActive = categoryFilter === cat;
+                            return (
+                                <button
+                                    key={cat}
+                                    type="button"
+                                    onClick={() => setCategoryFilter(cat)}
+                                    className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                                        isActive
+                                            ? 'border-primary bg-primary/10 text-primary'
+                                            : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
+                                    }`}
+                                >
+                                    {getCategoryLabel(cat)}
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
+
+                {/* Provider-category setup hint */}
+                {categoryFilter === 'provider' && (
+                    <div className="mt-3 flex shrink-0 items-start gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-3 text-sm text-foreground">
+                        <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                        <span>
+                            {(() => {
+                                const tmpl = t(
+                                    'settings.plugins.providerSetupHint',
+                                    'After installing a Provider plugin, head to the {link} to finish setting it up.'
+                                );
+                                const linkText = t('settings.plugins.providersPageLink', 'Providers page');
+                                const idx = tmpl.indexOf('{link}');
+                                if (idx === -1) return tmpl;
+                                return (
+                                    <>
+                                        {tmpl.slice(0, idx)}
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                window.dispatchEvent(
+                                                    new CustomEvent('settings:navigate', { detail: { tabId: 'providers' } })
+                                                )
+                                            }
+                                            className="font-medium text-primary underline-offset-2 hover:underline"
+                                        >
+                                            {linkText}
+                                        </button>
+                                        {tmpl.slice(idx + '{link}'.length)}
+                                    </>
+                                );
+                            })()}
+                        </span>
+                    </div>
+                )}
+
                 {/* Installed Plugins Tab */}
                 <TabsContent value="installed" className="mt-4 flex-1 min-h-0 overflow-hidden">
                     {plugins.length === 0 ? (
@@ -711,6 +826,11 @@ export function PluginsSettings() {
                                 <Store size={14} className="mr-1" />
                                 {t('settings.plugins.browseMarketplaceBtn', 'Browse Marketplace')}
                             </Button>
+                        </div>
+                    ) : filteredInstalledCount === 0 ? (
+                        <div className="text-center py-12 text-muted-foreground">
+                            <Puzzle size={48} className="mx-auto mb-4 opacity-50" />
+                            <p>{t('settings.plugins.noPluginsInCategory', 'No plugins in this category')}</p>
                         </div>
                     ) : (
                         <OverflowContainer className="h-full pr-4">

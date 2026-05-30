@@ -418,6 +418,10 @@
         }
     },
     "settings": {
+        "plugins": {
+            "providerSetupHint": "Provider プラグインをインストールしたら、{link} で設定を完了してください。",
+            "providersPageLink": "Providers ページ"
+        },
         "title": "設定",
         "language": "言語",
         "theme": "テーマ",

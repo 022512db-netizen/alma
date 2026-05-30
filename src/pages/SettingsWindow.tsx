@@ -341,6 +341,16 @@ export function SettingsWindow() {
         }
     }, []);
 
+    // Listen for in-app navigation requests (e.g. from the Providers page footer)
+    useEffect(() => {
+        const handler = (e: Event) => {
+            const detail = (e as CustomEvent<{ tabId?: string }>).detail;
+            if (detail?.tabId) setActiveTab(detail.tabId);
+        };
+        window.addEventListener('settings:navigate', handler as EventListener);
+        return () => window.removeEventListener('settings:navigate', handler as EventListener);
+    }, []);
+
     const handleSettingsUpdate = (updates: Partial<AppSettings>) => {
         if (!localSettings) return;
         const newSettings = { ...localSettings, ...updates };
