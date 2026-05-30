@@ -23551,11 +23551,14 @@ Return a JSON array of 4-5 suggestion strings.`;
             const arConfig = settings?.activityRecorder ?? {};
             this.activityRecorderService = new ActivityRecorderService(this.activityStore, arConfig);
         }
+        // Background ML workers defer while the user is actively interacting so
+        // their CPU/model work never makes the UI feel laggy mid-use.
+        const isUserActive = () => this.activityRecorderService?.isUserActive() ?? false;
         if (!this.activityAnalyzer) {
-            this.activityAnalyzer = new ActivityAnalyzer(this.activityStore);
+            this.activityAnalyzer = new ActivityAnalyzer(this.activityStore, undefined, isUserActive);
         }
         if (!this.activityEmbedder) {
-            this.activityEmbedder = new ActivityEmbedder(this.activityStore);
+            this.activityEmbedder = new ActivityEmbedder(this.activityStore, undefined, isUserActive);
         }
     }
 

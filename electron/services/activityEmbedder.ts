@@ -24,6 +24,9 @@ export const DEFAULT_EMBEDDER_CONFIG: EmbedderConfig = {
     modelId: 'multilingual-e5-small',
 };
 
+/** Re-check interval when a run is deferred because the user is actively using the app. */
+const BUSY_RETRY_MS = 30_000;
+
 export class ActivityEmbedder {
     private timer: NodeJS.Timeout | null = null;
     private stopped = true;
@@ -32,7 +35,10 @@ export class ActivityEmbedder {
 
     constructor(
         private readonly store: ActivityStore,
-        private readonly config: EmbedderConfig = DEFAULT_EMBEDDER_CONFIG
+        private readonly config: EmbedderConfig = DEFAULT_EMBEDDER_CONFIG,
+        /** Optional: returns true while the user is actively interacting, so we
+         *  defer model load + inference to keep the UI smooth. */
+        private readonly isUserActive?: () => boolean
     ) {}
 
     start(): void {
@@ -96,6 +102,12 @@ export class ActivityEmbedder {
         this.timer = setTimeout(async () => {
             this.timer = null;
             if (this.stopped) return;
+            // Defer while the user is actively interacting — embedding backfill
+            // (esp. the first model load) must not compete with active use.
+            if (this.isUserActive?.()) {
+                this.scheduleNext(BUSY_RETRY_MS);
+                return;
+            }
             try {
                 await this.runOnce();
             } catch (err) {

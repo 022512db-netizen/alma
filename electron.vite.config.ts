@@ -63,6 +63,9 @@ export default defineConfig({
             rollupOptions: {
                 input: {
                     index: path.resolve(__dirname, 'electron/main.ts'),
+                    // Worker threads — emitted as standalone bundles next to the
+                    // main entry so they can be loaded via `new Worker(__dirname/…)`.
+                    'jpegEncoder.worker': path.resolve(__dirname, 'electron/workers/jpegEncoder.worker.ts'),
                 },
                 external: ['electron', 'electron/common', ...builtinModules.flatMap(moduleId => [moduleId, `node:${moduleId}`]), ...additionalExternalModules],
             },

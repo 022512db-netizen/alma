@@ -68,14 +68,22 @@ export class ActivityAnalyzer {
 
     constructor(
         private readonly store: ActivityStore,
-        private readonly config: AnalyzerConfig = DEFAULT_ANALYZER_CONFIG
+        private readonly config: AnalyzerConfig = DEFAULT_ANALYZER_CONFIG,
+        /** Optional: returns true while the user is actively interacting, so the
+         *  periodic pass is skipped to keep the UI smooth. */
+        private readonly isUserActive?: () => boolean
     ) {}
 
     start(): void {
         if (this.timer) return;
         // First pass after 2 minutes
-        setTimeout(() => this.runOnce().catch(err => console.error('[ActivityAnalyzer] first pass error:', err)), 120_000);
+        setTimeout(() => {
+            if (this.isUserActive?.()) return;
+            this.runOnce().catch(err => console.error('[ActivityAnalyzer] first pass error:', err));
+        }, 120_000);
         this.timer = setInterval(() => {
+            // Defer while the user is actively interacting — the next tick will pick it up.
+            if (this.isUserActive?.()) return;
             this.runOnce().catch(err => console.error('[ActivityAnalyzer] periodic error:', err));
         }, this.config.checkIntervalMs);
     }

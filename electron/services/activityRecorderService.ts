@@ -36,6 +36,7 @@ import { ActivityRotator, DEFAULT_ROTATOR_CONFIG } from './activityRotator';
 import { generateDailySummary } from './activitySummary';
 import { redactPII } from './piiRedactor';
 import { computerUseManager } from '../tools/computerUseManager';
+import { encodeJpeg, shutdownJpegWorker } from '../workers/jpegEncoderClient';
 
 // ── Config ────────────────────────────────────────────────────────────────
 
@@ -418,6 +419,18 @@ export class ActivityRecorderService {
         return this.isRunning;
     }
 
+    /**
+     * True if the user produced input (click/keypress/focus) within `withinMs`.
+     * Background workers (embedder, analyzer) use this to yield while the user
+     * is actively interacting, so their periodic CPU/model work never makes the
+     * UI feel laggy mid-use. macOS only (driven by the input monitor); on other
+     * platforms there's no input signal, so this returns false (never defers).
+     */
+    isUserActive(withinMs = 6_000): boolean {
+        if (!this.lastInputAt) return false;
+        return Date.now() - this.lastInputAt < withinMs;
+    }
+
     getStatus(): {
         running: boolean;
         currentSessionId: string | null;
@@ -582,6 +595,7 @@ export class ActivityRecorderService {
         this.prevHistogram = null;
         this.prevHashHex = null;
         this.lastCaptureAttemptAt = 0;
+        shutdownJpegWorker();
     }
 
     // ── Session lifecycle ─────────────────────────────────────────────
@@ -1044,7 +1058,16 @@ export class ActivityRecorderService {
                 const sizeBytes = (await fs.promises.stat(filePath)).size;
                 return { filePath, sizeBytes };
             }
-            const jpegBuf = img.toJPEG(this.config.jpegQuality);
+            // desktopCapturer fallback path: encode JPEG in a worker thread so
+            // the (synchronous, 20-60ms) encode doesn't block the main process.
+            // Fall back to the synchronous encode if the worker is unavailable.
+            let jpegBuf: Buffer;
+            try {
+                const { width, height } = img.getSize();
+                jpegBuf = await encodeJpeg(img.toBitmap(), width, height, this.config.jpegQuality);
+            } catch {
+                jpegBuf = img.toJPEG(this.config.jpegQuality);
+            }
             await fs.promises.writeFile(filePath, jpegBuf);
             return { filePath, sizeBytes: jpegBuf.length };
         }
