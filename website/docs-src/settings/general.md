@@ -4,7 +4,11 @@ Basic application settings and behavior.
 
 ## Tool Model
 
-The Tool Model is a dedicated model used for background AI operations, separate from your main chat model. This allows you to use a fast, cost-effective model for auxiliary tasks while using more capable (and expensive) models for conversation.
+The Tool Model is a dedicated model used for background AI operations, separate from your main task model. This allows you to use a fast, cost-effective model for auxiliary tasks while using more capable (and expensive) models for conversation.
+
+::: warning Don't confuse the Tool Model with your main task model
+The Tool Model is **not** meant to do your primary work — it's a helper only. **Never** pick a slow or expensive model for it (reasoning models, large chat models, etc.). Every tool selection, title generation, and memory operation would become both slow and costly, dragging the whole experience down.
+:::
 
 ### What Tool Model Does
 

@@ -169,7 +169,7 @@ Choose between search engines in Settings:
 
 ### Tool Model
 
-Alma uses a dedicated **Tool Model** for tool-related operations, separate from your main chat model. This enables:
+Alma uses a dedicated **Tool Model** for tool-related operations, separate from your main task model. This enables:
 
 - **Faster responses**: Tool analysis uses a lightweight model
 - **Cost savings**: Frequent tool operations don't consume expensive model tokens

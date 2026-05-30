@@ -27,7 +27,7 @@ Before you can chat, you need to configure at least one AI provider.
 
 ## Step 2: Configure Tool Model
 
-The Tool Model handles background operations like tool selection, memory, and thread title generation. It should be fast and efficient.
+The Tool Model handles background operations like tool selection, memory, and thread title generation. It should be **fast, efficient, and inexpensive** — never pick a slow or expensive model (reasoning models, large chat models, etc.), or every background operation will drag the whole experience down.
 
 1. Go to **Settings** → **General**
 2. Find the **Tool Model** section
