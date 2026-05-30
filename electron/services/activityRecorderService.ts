@@ -25,7 +25,7 @@
  */
 
 import { execFile, spawn, ChildProcess } from 'child_process';
-import { desktopCapturer, powerMonitor, screen as electronScreen } from 'electron';
+import { desktopCapturer, nativeImage, powerMonitor, screen as electronScreen } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -35,6 +35,7 @@ import { ActivityStore, type ActivitySessionRow, type ActivitySnapshotRow, type 
 import { ActivityRotator, DEFAULT_ROTATOR_CONFIG } from './activityRotator';
 import { generateDailySummary } from './activitySummary';
 import { redactPII } from './piiRedactor';
+import { computerUseManager } from '../tools/computerUseManager';
 
 // ── Config ────────────────────────────────────────────────────────────────
 
@@ -76,6 +77,14 @@ export interface ActivityRecorderConfig {
     jpegQuality: number;
     /** Poll frontmost browser for URL + tab title. macOS-only (osascript). 0 disables. */
     browserPollIntervalMs: number;
+    /**
+     * macOS only: capture + encode screenshots in the Computer-Use daemon
+     * (ScreenCaptureKit) instead of `desktopCapturer.getSources()` +
+     * `nativeImage.toJPEG()` on the Electron main process. Keeps the UI smooth
+     * while recording. Falls back to desktopCapturer automatically if the
+     * daemon/permission is unavailable.
+     */
+    nativeCaptureMac: boolean;
 }
 
 const DEFAULT_CONFIG: ActivityRecorderConfig = {
@@ -105,6 +114,7 @@ const DEFAULT_CONFIG: ActivityRecorderConfig = {
     captureFormat: 'jpg',
     jpegQuality: 55,
     browserPollIntervalMs: 12_000,
+    nativeCaptureMac: true,
 };
 
 /** Thumbnail size used for fast pixel / histogram comparison */
@@ -359,6 +369,9 @@ export class ActivityRecorderService {
     private lastInputAt = 0;
     private visualIdleTicks = 0;
     private captureInFlight = false;
+    // Native (ScreenCaptureKit-via-daemon) capture: null = not yet probed,
+    // true = in use, false = unavailable this session (fell back to desktopCapturer).
+    private useNativeCapture: boolean | null = null;
     private backoff = new BackoffCounter();
     private snapshotsSinceLastOcr = 0;
     private screenLocked = false;
@@ -446,6 +459,14 @@ export class ActivityRecorderService {
         this.isRunning = true;
 
         fs.mkdirSync(this.snapshotsDir(), { recursive: true });
+        // Native-capture scratch dir; clear any leftovers from a previous run.
+        this.useNativeCapture = null;
+        try {
+            fs.rmSync(this.captureTmpDir(), { recursive: true, force: true });
+        } catch {
+            /* ignore */
+        }
+        fs.mkdirSync(this.captureTmpDir(), { recursive: true });
 
         // macOS gets the rich Swift-based input monitor (click / key / app_focus / lock).
         // Other platforms use powerMonitor for lock/unlock + PowerShell/xdotool polling for
@@ -851,23 +872,41 @@ export class ActivityRecorderService {
         const ts = Date.now();
         this.lastCaptureAttemptAt = ts;
 
+        // Track any pre-encoded native JPEG so we can move it into place (or
+        // delete it if the frame turns out to be a duplicate we discard).
+        let pendingJpegPath: string | null = null;
+        const dropPendingJpeg = () => {
+            if (pendingJpegPath) {
+                fs.promises.unlink(pendingJpegPath).catch(() => {});
+                pendingJpegPath = null;
+            }
+        };
+
         try {
-            // Use Electron's cross-platform desktopCapturer. This avoids depending on
-            // /usr/sbin/screencapture (macOS only) and gets us Windows + Linux for free.
+            // Capture the primary display. On macOS this prefers the
+            // ScreenCaptureKit daemon (capture + encode off the main process),
+            // otherwise Electron's cross-platform desktopCapturer.
             let img: Electron.NativeImage;
             try {
-                img = await this.captureScreenImage({ compareOnly: !!opts.dedupOnly });
+                const cap = await this.captureScreenImage({ compareOnly: !!opts.dedupOnly });
+                img = cap.image;
+                pendingJpegPath = cap.jpegPath;
             } catch (err) {
                 this.backoff.recordFailure();
                 throw err;
             }
             if (!img || img.isEmpty()) {
                 this.backoff.recordFailure();
+                dropPendingJpeg();
                 return;
             }
             this.backoff.recordSuccess();
 
-            const thumbnail = opts.dedupOnly ? img.toBitmap() : img.resize(CMP_SIZE).toBitmap();
+            // Always normalize to exactly CMP_SIZE so dedup buffers (compare
+            // frames vs full-capture baselines, desktopCapturer vs native) are
+            // pixel-for-pixel comparable. resize() on an already-tiny image is
+            // negligible.
+            const thumbnail = img.resize(CMP_SIZE).toBitmap();
             const hashHex = fnv1aGrayscaleHash(thumbnail);
             const histogram = computeGrayHistogram(thumbnail);
 
@@ -878,19 +917,24 @@ export class ActivityRecorderService {
             // If this is a dedup-only path (visual change detector) and frame
             // is duplicate, skip without touching anything.
             if (opts.dedupOnly && isDuplicate && isDuplicate.isDup) {
+                dropPendingJpeg();
                 return;
             }
             // Even for non-dedupOnly triggers (click/keypress/etc.), if the
             // screen didn't change meaningfully, skip capture — unless it's a
             // heartbeat (which forces capture periodically for continuity).
             if (isDuplicate && isDuplicate.isDup && trigger !== 'heartbeat') {
+                dropPendingJpeg();
                 return;
             }
 
             if (opts.dedupOnly) {
-                img = await this.captureScreenImage();
+                const cap = await this.captureScreenImage();
+                img = cap.image;
+                pendingJpegPath = cap.jpegPath;
                 if (!img || img.isEmpty()) {
                     this.backoff.recordFailure();
+                    dropPendingJpeg();
                     return;
                 }
                 this.backoff.recordSuccess();
@@ -902,7 +946,8 @@ export class ActivityRecorderService {
             const session = this.ensureSession();
 
             const { width, height } = img.getSize();
-            const { filePath, sizeBytes, finalWidth, finalHeight } = await this.persistSnapshot(img);
+            const { filePath, sizeBytes, finalWidth, finalHeight } = await this.persistSnapshot(img, pendingJpegPath);
+            pendingJpegPath = null; // ownership transferred to persistSnapshot
 
             const snap = this.store.insertSnapshot({
                 sessionId: session.id,
@@ -950,6 +995,9 @@ export class ActivityRecorderService {
 
             if (this.onSnapshotStored) this.onSnapshotStored(snap, ocrText);
         } finally {
+            // Safety net: if we bailed (threw) after a native capture but before
+            // persisting, don't leak the temp JPEG.
+            dropPendingJpeg();
             this.captureInFlight = false;
         }
     }
@@ -972,7 +1020,10 @@ export class ActivityRecorderService {
         return { isDup: false, diffPct: hDist };
     }
 
-    private async persistSnapshot(img: Electron.NativeImage): Promise<{ filePath: string; sizeBytes: number; finalWidth?: number; finalHeight?: number }> {
+    private async persistSnapshot(
+        img: Electron.NativeImage,
+        preEncodedJpegPath: string | null = null
+    ): Promise<{ filePath: string; sizeBytes: number; finalWidth?: number; finalHeight?: number }> {
         const dayStr = yyyyMmDd(new Date());
         const dayDir = path.join(this.snapshotsDir(), dayStr);
         fs.mkdirSync(dayDir, { recursive: true });
@@ -980,6 +1031,19 @@ export class ActivityRecorderService {
         const basename = `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
         if (this.config.captureFormat === 'jpg') {
             const filePath = path.join(dayDir, `${basename}.jpg`);
+            // Native path: the daemon already encoded the JPEG off the main
+            // process — just move it into place (no re-encode on the main thread).
+            if (preEncodedJpegPath) {
+                try {
+                    await fs.promises.rename(preEncodedJpegPath, filePath);
+                } catch {
+                    // Cross-device or race → copy then unlink.
+                    await fs.promises.copyFile(preEncodedJpegPath, filePath);
+                    await fs.promises.unlink(preEncodedJpegPath).catch(() => {});
+                }
+                const sizeBytes = (await fs.promises.stat(filePath)).size;
+                return { filePath, sizeBytes };
+            }
             const jpegBuf = img.toJPEG(this.config.jpegQuality);
             await fs.promises.writeFile(filePath, jpegBuf);
             return { filePath, sizeBytes: jpegBuf.length };
@@ -1047,7 +1111,66 @@ export class ActivityRecorderService {
 
     // ── Cross-platform screen capture ────────────────────────────────
 
-    private async captureScreenImage(opts: { compareOnly?: boolean } = {}): Promise<Electron.NativeImage> {
+    /**
+     * Capture the primary display.
+     *
+     * On macOS with `nativeCaptureMac` enabled and the Computer-Use daemon
+     * available, the screen grab AND the JPEG encode happen *inside the daemon
+     * process* — the Electron main process only reads back a file and decodes a
+     * small thumbnail. This avoids `desktopCapturer.getSources()` (which
+     * contends with the GPU/compositor) and the synchronous `nativeImage.toJPEG`
+     * on the main thread, both of which caused UI jank while recording.
+     *
+     * Returns the decoded image plus, for non-compare captures via the native
+     * path, the on-disk JPEG so the caller can move it into place instead of
+     * re-encoding. `jpegPath` is null for the desktopCapturer path and for
+     * compare-only grabs (their temp file is deleted here).
+     */
+    private async captureScreenImage(opts: { compareOnly?: boolean } = {}): Promise<{ image: Electron.NativeImage; jpegPath: string | null }> {
+        if (this.shouldTryNativeCapture()) {
+            try {
+                return await this.captureViaNativeDaemon(opts);
+            } catch (err) {
+                // One failure (helper missing, screen-recording not granted for
+                // the CU daemon, timeout, …) → fall back for the rest of the
+                // session instead of paying the retry/respawn cost every frame.
+                this.useNativeCapture = false;
+                console.warn('[ActivityRecorder] native capture unavailable, falling back to desktopCapturer:', err instanceof Error ? err.message : err);
+            }
+        }
+        return { image: await this.captureViaDesktopCapturer(opts), jpegPath: null };
+    }
+
+    private shouldTryNativeCapture(): boolean {
+        if (this.useNativeCapture === false) return false;
+        if (process.platform !== 'darwin') return false;
+        if (!this.config.nativeCaptureMac) return false;
+        // The daemon emits JPEG; PNG snapshots need the NativeImage encode path.
+        if (this.config.captureFormat !== 'jpg') return false;
+        if (!computerUseManager.isAvailable()) return false;
+        return true;
+    }
+
+    private async captureViaNativeDaemon(opts: { compareOnly?: boolean }): Promise<{ image: Electron.NativeImage; jpegPath: string | null }> {
+        const maxWidth = opts.compareOnly ? Math.max(CMP_SIZE.width, CMP_SIZE.height) : FULL_CAPTURE_MAX_LONG_EDGE;
+        // Compare frames are thrown away after dedup → encode them cheaply.
+        const quality = opts.compareOnly ? 0.4 : Math.max(0.1, Math.min(1, this.config.jpegQuality / 100));
+        const outPath = path.join(this.captureTmpDir(), `cap-${randomUUID().slice(0, 8)}.jpg`);
+        const res = await computerUseManager.shotDisplay({ out: outPath, max_width: maxWidth, quality });
+        const image = nativeImage.createFromPath(res.path);
+        if (this.useNativeCapture !== true) {
+            this.useNativeCapture = true;
+            console.log('[ActivityRecorder] using native ScreenCaptureKit daemon for capture');
+        }
+        if (opts.compareOnly) {
+            // Not persisted — drop the temp file now.
+            fs.promises.unlink(res.path).catch(() => {});
+            return { image, jpegPath: null };
+        }
+        return { image, jpegPath: res.path };
+    }
+
+    private async captureViaDesktopCapturer(opts: { compareOnly?: boolean }): Promise<Electron.NativeImage> {
         const primary = electronScreen.getPrimaryDisplay();
         const { width, height } = primary.size;
         const scale = primary.scaleFactor || 1;
@@ -1206,6 +1329,12 @@ export class ActivityRecorderService {
 
     private snapshotsDir(): string {
         return path.join(this.config.outputDir, 'snapshots');
+    }
+
+    /** Scratch dir for native-capture JPEGs, on the same filesystem as snapshots
+     *  so a kept frame can be `rename`d into place without re-encoding. */
+    private captureTmpDir(): string {
+        return path.join(this.config.outputDir, '.capture-tmp');
     }
 
     private clearAllTimers(): void {

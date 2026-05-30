@@ -179,6 +179,7 @@ type Cmd =
     | 'scroll'
     | 'raise'
     | 'shot'
+    | 'shot_display'
     | 'lens'
     | 'appshot_monitor_start'
     | 'appshot_monitor_stop'
@@ -362,6 +363,21 @@ class ComputerUseManager {
 
     async shot(args: { window_id?: number; bundle?: string; pid?: number; out: string; max_width?: number }) {
         return this.call('shot', args, SHOT_TIMEOUT_MS);
+    }
+
+    /**
+     * Full-display screenshot. Capture + JPEG encode happen inside the daemon
+     * process, so the Electron main process never blocks on the screen grab or
+     * the encode. Used by the Activity Recorder (see activityRecorderService).
+     * `quality` is 0.0–1.0 JPEG compression factor.
+     */
+    async shotDisplay(args: {
+        out: string;
+        max_width?: number;
+        display_id?: number;
+        quality?: number;
+    }): Promise<{ path: string; width: number; height: number }> {
+        return this.call('shot_display', args, SHOT_TIMEOUT_MS) as Promise<{ path: string; width: number; height: number }>;
     }
 
     // --- Appshots --------------------------------------------------------

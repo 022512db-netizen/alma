@@ -1054,6 +1054,18 @@ final class Daemon {
             let result = try runAsync { try await Capture.captureWindow(windowId: windowId, outputPath: out, maxWidth: maxW) }
             return ["path": result.path, "width": result.width, "height": result.height]
 
+        case "shot_display":
+            // Full-display screenshot for the Activity Recorder. Capture + JPEG
+            // encode run in this daemon, keeping the Electron main process free.
+            let out = try requireStr(req, "out")
+            let maxW = req.args.int("max_width")
+            let displayId = req.args.int("display_id").map { CGDirectDisplayID($0) }
+            let quality = req.args.double("quality") ?? 0.6
+            let result = try runAsync {
+                try await Capture.captureDisplay(displayID: displayId, outputPath: out, maxWidth: maxW, quality: quality)
+            }
+            return ["path": result.path, "width": result.width, "height": result.height]
+
         case "stealth_stats":
             // Forensic counters from VictimObserver. Callers can use
             // this to verify a protected click caused zero observable

@@ -121,6 +121,57 @@ enum Capture {
         return Result(path: outputPath, width: image.width, height: image.height)
     }
 
+    /// Full-display capture via ScreenCaptureKit. Used by the Activity Recorder
+    /// so its frequent background captures + JPEG encoding happen in *this*
+    /// process instead of blocking the Electron main process (where
+    /// `desktopCapturer.getSources()` + `nativeImage.toJPEG()` were causing UI
+    /// jank). Captures the whole display; downscales the long edge to `maxWidth`
+    /// and encodes at the given JPEG `quality` (0.0–1.0).
+    static func captureDisplay(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double) async throws -> Result {
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.current
+        } catch {
+            throw CUError.scDenied()
+        }
+        let display: SCDisplay
+        if let did = displayID, let found = content.displays.first(where: { $0.displayID == did }) {
+            display = found
+        } else if let first = content.displays.first {
+            display = first
+        } else {
+            throw CUError.internalError("No shareable display available")
+        }
+
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let config = SCStreamConfiguration()
+        // SCDisplay.width/height are in points; multiply by backing scale for pixels.
+        let scale = NSScreen.screens.first(where: { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == display.displayID })?.backingScaleFactor
+            ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        var targetW = max(1, Int(Double(display.width) * scale))
+        var targetH = max(1, Int(Double(display.height) * scale))
+        if let cap = maxWidth, cap > 0, targetW > cap {
+            let ratio = Double(cap) / Double(targetW)
+            targetW = cap
+            targetH = max(1, Int(Double(targetH) * ratio))
+        }
+        config.width = targetW
+        config.height = targetH
+        config.showsCursor = true
+        config.capturesAudio = false
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+
+        let image: CGImage
+        if #available(macOS 14.0, *) {
+            image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        } else {
+            image = try await captureImageFallback(filter: filter, config: config)
+        }
+
+        try writeJPEG(image, to: outputPath, quality: quality)
+        return Result(path: outputPath, width: image.width, height: image.height)
+    }
+
     @available(macOS, deprecated: 14.0, message: "Use SCScreenshotManager.captureImage")
     private static func captureImageFallback(filter: SCContentFilter, config: SCStreamConfiguration) async throws -> CGImage {
         // Pre-14 fallback: spin up a one-shot stream, grab a single frame.
@@ -128,14 +179,15 @@ enum Capture {
         throw CUError.internalError("SCScreenshotManager requires macOS 14+. Please update macOS.")
     }
 
-    private static func writeJPEG(_ image: CGImage, to path: String) throws {
+    private static func writeJPEG(_ image: CGImage, to path: String, quality: Double = 0.85) throws {
         let url = URL(fileURLWithPath: path)
         // Ensure the parent directory exists.
         try? FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         let bitmap = NSBitmapImageRep(cgImage: image)
-        guard let data = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]) else {
+        let clamped = max(0.1, min(1.0, quality))
+        guard let data = bitmap.representation(using: .jpeg, properties: [.compressionFactor: clamped]) else {
             throw CUError.internalError("Failed to encode JPEG.")
         }
         try data.write(to: url, options: .atomic)
