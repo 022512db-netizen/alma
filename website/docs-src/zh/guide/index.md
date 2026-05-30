@@ -1,6 +1,6 @@
 # 简介
 
-Alma 是一款桌面 AI 聊天应用，提供对多个 LLM 服务商的统一访问。
+Alma 是一个 Local First 跟 Memory First 的 AI Agent 应用，没有任何使用门槛，把 Agent 的能力交给每一个人。
 
 ## 什么是 Alma？
 

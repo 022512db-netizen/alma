@@ -1,6 +1,6 @@
 # Introduction
 
-Welcome to Alma, an elegant desktop application for AI provider orchestration. Alma provides a unified interface to interact with multiple AI providers including OpenAI, Anthropic, Google Gemini, and more.
+Alma is a Local-First, Memory-First AI Agent app — zero barrier to entry, putting Agent capability in everyone's hands.
 
 ## Why Alma?
 
