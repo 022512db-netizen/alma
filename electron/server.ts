@@ -7709,6 +7709,44 @@ export class APIServer {
                     continue;
                 }
 
+                // Inline local gallery-cache files as base64 data URLs.
+                //
+                // Image (and other file) parts are stored in the DB as
+                // `http://localhost:<port>/api/gallery/cache/<file>` URLs. If we forward
+                // that raw localhost URL to an upstream provider, things break:
+                //   - OpenAI/OpenAI-compatible providers declare ALL http(s) URLs as
+                //     `supportedUrls`, so the AI SDK sends the unreachable localhost URL
+                //     straight through and the provider (or proxy) rejects it
+                //     (e.g. "port 23001 is not allowed").
+                //   - When the SDK *does* try to download, on Windows `localhost` often
+                //     resolves to IPv6 `::1` while the server only listens on
+                //     `127.0.0.1`, so the fetch is refused.
+                // Reading from disk and inlining as base64 makes every provider and
+                // platform behave identically and removes the localhost dependency.
+                const fileData = filePart.data;
+                const fileUrl = typeof fileData === 'string' ? fileData : fileData instanceof URL ? fileData.href : undefined;
+                if (fileUrl && !fileUrl.startsWith('data:') && fileUrl.includes('/api/gallery/cache/')) {
+                    try {
+                        const cacheName = fileUrl.split('/api/gallery/cache/')[1]?.split(/[?#]/)[0];
+                        if (cacheName) {
+                            const cachePath = path.join(this.galleryCacheDir, decodeURIComponent(cacheName));
+                            if (fs.existsSync(cachePath)) {
+                                const buf = fs.readFileSync(cachePath);
+                                const mediaType = filePart.mediaType || 'image/png';
+                                newContent.push({
+                                    ...filePart,
+                                    data: `data:${mediaType};base64,${buf.toString('base64')}`,
+                                } as FilePart);
+                                continue;
+                            }
+                            console.warn(`[processFilePartsToText] gallery cache file not found: ${cachePath}`);
+                        }
+                    } catch (e) {
+                        console.error('[processFilePartsToText] Failed to inline gallery cache file:', e);
+                        // Fall through to keep original part
+                    }
+                }
+
                 // Keep original part for other file types (images, PDFs, etc.)
                 newContent.push(part);
             }
