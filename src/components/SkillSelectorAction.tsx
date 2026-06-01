@@ -1,6 +1,5 @@
-import { useMemo, memo, useCallback } from 'react';
+import { useMemo, memo, useCallback, useState } from 'react';
 import { Wand2, User, FolderGit2, Terminal, Store, Package } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Skills3DIcon } from '@/components/icons/PromptBarIcons';
@@ -23,6 +22,7 @@ type SkillSelectorActionProps = {
 export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: SkillSelectorActionProps) {
     const { t } = useI18n();
     const { enabledSkills, isLoading } = useSkills();
+    const [isOpen, setIsOpen] = useState(false);
 
     const isAutoMode = selectedSkillIds === AUTO_SKILL_SELECTION;
     const selectedIdsArray = isAutoMode ? [] : selectedSkillIds;
@@ -69,12 +69,8 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
         const isSelected = selectedIdsArray.includes(skill.id);
 
         return (
-            <motion.div
+            <div
                 key={skill.id}
-                layout
-                initial={{ opacity: 0, y: -5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 5 }}
                 className="flex items-start gap-2 py-1.5 px-2 rounded hover:bg-muted/50 cursor-pointer"
                 onClick={() => handleToggleSkill(skill.id, !isSelected)}
             >
@@ -90,12 +86,12 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                     </div>
                     <p className="text-xs text-muted-foreground line-clamp-2">{skill.description}</p>
                 </div>
-            </motion.div>
+            </div>
         );
     };
 
     return (
-        <HoverCard openDelay={150} closeDelay={100}>
+        <HoverCard open={isOpen} onOpenChange={setIsOpen} openDelay={80} closeDelay={120}>
             <HoverCardTrigger asChild>
                 <div>
                     <Action
@@ -172,79 +168,77 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                 </div>
 
                 <div className="min-h-0 flex-1 overflow-y-auto p-2">
-                    <AnimatePresence mode="popLayout">
-                        {/* Bundled Skills */}
-                        {groupedSkills.bundled.length > 0 && (
-                            <div key="group-bundled" className="mb-2">
-                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
-                                    <Package size={12} />
-                                    <span>{t('chat.skills.bundled', 'Built-in')}</span>
-                                </div>
-                                {groupedSkills.bundled.map(renderSkillItem)}
+                    {/* Bundled Skills */}
+                    {groupedSkills.bundled.length > 0 && (
+                        <div key="group-bundled" className="mb-2">
+                            <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                <Package size={12} />
+                                <span>{t('chat.skills.bundled', 'Built-in')}</span>
                             </div>
-                        )}
+                            {groupedSkills.bundled.map(renderSkillItem)}
+                        </div>
+                    )}
 
-                        {/* Personal Skills */}
-                        {groupedSkills.personal.length > 0 && (
-                            <div key="group-personal" className="mb-2">
-                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
-                                    <User size={12} />
-                                    <span>{t('chat.skills.personal')}</span>
-                                </div>
-                                {groupedSkills.personal.map(renderSkillItem)}
+                    {/* Personal Skills */}
+                    {groupedSkills.personal.length > 0 && (
+                        <div key="group-personal" className="mb-2">
+                            <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                <User size={12} />
+                                <span>{t('chat.skills.personal')}</span>
                             </div>
-                        )}
+                            {groupedSkills.personal.map(renderSkillItem)}
+                        </div>
+                    )}
 
-                        {/* Claude Code Skills */}
-                        {groupedSkills.claudeCode.length > 0 && (
-                            <div key="group-claudeCode" className="mb-2">
-                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
-                                    <Terminal size={12} />
-                                    <span>{t('chat.skills.claudeCode')}</span>
-                                </div>
-                                {groupedSkills.claudeCode.map(renderSkillItem)}
+                    {/* Claude Code Skills */}
+                    {groupedSkills.claudeCode.length > 0 && (
+                        <div key="group-claudeCode" className="mb-2">
+                            <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                <Terminal size={12} />
+                                <span>{t('chat.skills.claudeCode')}</span>
                             </div>
-                        )}
+                            {groupedSkills.claudeCode.map(renderSkillItem)}
+                        </div>
+                    )}
 
-                        {/* Codex CLI Skills */}
-                        {groupedSkills.codex.length > 0 && (
-                            <div key="group-codex" className="mb-2">
-                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
-                                    <Terminal size={12} />
-                                    <span>{t('chat.skills.codex', 'Codex CLI')}</span>
-                                </div>
-                                {groupedSkills.codex.map(renderSkillItem)}
+                    {/* Codex CLI Skills */}
+                    {groupedSkills.codex.length > 0 && (
+                        <div key="group-codex" className="mb-2">
+                            <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                <Terminal size={12} />
+                                <span>{t('chat.skills.codex', 'Codex CLI')}</span>
                             </div>
-                        )}
+                            {groupedSkills.codex.map(renderSkillItem)}
+                        </div>
+                    )}
 
-                        {/* Marketplace Skills */}
-                        {groupedSkills.marketplace.length > 0 && (
-                            <div key="group-marketplace" className="mb-2">
-                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
-                                    <Store size={12} />
-                                    <span>{t('chat.skills.marketplace')}</span>
-                                </div>
-                                {groupedSkills.marketplace.map(renderSkillItem)}
+                    {/* Marketplace Skills */}
+                    {groupedSkills.marketplace.length > 0 && (
+                        <div key="group-marketplace" className="mb-2">
+                            <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                <Store size={12} />
+                                <span>{t('chat.skills.marketplace')}</span>
                             </div>
-                        )}
+                            {groupedSkills.marketplace.map(renderSkillItem)}
+                        </div>
+                    )}
 
-                        {/* Project Skills */}
-                        {groupedSkills.project.length > 0 && (
-                            <div key="group-project">
-                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
-                                    <FolderGit2 size={12} />
-                                    <span>{t('chat.skills.project')}</span>
-                                </div>
-                                {groupedSkills.project.map(renderSkillItem)}
+                    {/* Project Skills */}
+                    {groupedSkills.project.length > 0 && (
+                        <div key="group-project">
+                            <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                <FolderGit2 size={12} />
+                                <span>{t('chat.skills.project')}</span>
                             </div>
-                        )}
+                            {groupedSkills.project.map(renderSkillItem)}
+                        </div>
+                    )}
 
-                        {enabledSkills.length === 0 && (
-                            <div key="empty-state" className="py-4 text-center text-sm text-muted-foreground">
-                                {t('chat.skills.noSkills')}
-                            </div>
-                        )}
-                    </AnimatePresence>
+                    {enabledSkills.length === 0 && (
+                        <div key="empty-state" className="py-4 text-center text-sm text-muted-foreground">
+                            {t('chat.skills.noSkills')}
+                        </div>
+                    )}
                 </div>
             </HoverCardContent>
         </HoverCard>
