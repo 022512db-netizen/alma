@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils';
 import { Blocks, Plug, Terminal } from 'lucide-react';
+import { ProviderBrandIcon } from '@/components/ui/provider-brand-icon';
 import OpenAIMono from '@lobehub/icons/es/OpenAI/components/Mono';
 import AnthropicMono from '@lobehub/icons/es/Anthropic/components/Mono';
 import ClaudeMono from '@lobehub/icons/es/Claude/components/Mono';
@@ -37,12 +38,32 @@ type ProviderType = ProviderConfig['type'];
 interface ProviderLogoProps {
     providerType?: ProviderType;
     className?: string;
+    /** For custom providers: an @lobehub/icons brand id chosen by the user. */
+    icon?: string | null;
 }
 
-export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
+export function ProviderLogo({ providerType, className, icon }: ProviderLogoProps) {
     if (!providerType) return null;
 
     const iconClassName = cn('size-4 shrink-0 text-foreground/40', className);
+
+    // Custom providers get a user-selectable brand icon plus a "*" marker that
+    // distinguishes them from the official provider whose icon they may borrow.
+    if (providerType === 'custom') {
+        const base = icon ? (
+            <ProviderBrandIcon iconId={icon} className={iconClassName} fallback={<Blocks className={iconClassName} />} />
+        ) : (
+            <Blocks className={iconClassName} />
+        );
+        return (
+            <span className="relative inline-flex shrink-0">
+                {base}
+                <span aria-hidden className="pointer-events-none absolute -right-1 -top-1.5 select-none text-[11px] font-bold leading-none text-primary">
+                    *
+                </span>
+            </span>
+        );
+    }
 
     switch (providerType) {
         case 'openai':
@@ -77,7 +98,6 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
             return <KimiCodingPlanIcon className={iconClassName} />;
         case 'plugin':
             return <Plug className={iconClassName} />;
-        case 'custom':
         default:
             return <Blocks className={iconClassName} />;
     }

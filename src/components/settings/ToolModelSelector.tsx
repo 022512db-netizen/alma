@@ -20,6 +20,7 @@ interface ModelOption {
     providerId: string;
     providerName: string;
     providerType: ProviderType;
+    providerIcon?: string | null;
     modelId: string;
     value: string; // providerId:modelId
 }
@@ -27,7 +28,7 @@ interface ModelOption {
 // Flat list item type for virtualization
 type ListItem =
     | { type: 'use-default' }
-    | { type: 'header'; providerName: string; providerType: ProviderType }
+    | { type: 'header'; providerName: string; providerType: ProviderType; providerIcon?: string | null }
     | { type: 'model'; model: ModelOption; isSelected: boolean; isAutoDetected: boolean };
 
 export function ToolModelSelector({ value, onChange, placeholder, showProviderGuide = true, onNavigateToProviders }: ToolModelSelectorProps) {
@@ -120,6 +121,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                     providerId: provider.id,
                     providerName: provider.name,
                     providerType: provider.type,
+                    providerIcon: provider.icon,
                     modelId: model.id,
                     value: `${provider.id}:${model.id}`,
                 });
@@ -145,10 +147,10 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
             : allModels;
 
         // Group by provider
-        const groups: Map<string, { providerType: ProviderType; models: ModelOption[] }> = new Map();
+        const groups: Map<string, { providerType: ProviderType; providerIcon?: string | null; models: ModelOption[] }> = new Map();
         for (const model of filteredModels) {
             if (!groups.has(model.providerName)) {
-                groups.set(model.providerName, { providerType: model.providerType, models: [] });
+                groups.set(model.providerName, { providerType: model.providerType, providerIcon: model.providerIcon, models: [] });
             }
             groups.get(model.providerName)!.models.push(model);
         }
@@ -178,7 +180,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
         }
 
         for (const [providerName, group] of sortedGroups) {
-            items.push({ type: 'header', providerName, providerType: group.providerType });
+            items.push({ type: 'header', providerName, providerType: group.providerType, providerIcon: group.providerIcon });
             for (const model of group.models) {
                 items.push({
                     type: 'model',
@@ -349,7 +351,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                     </>
                                 ) : displayText ? (
                                     <>
-                                        <ProviderLogo providerType={selectedModel?.providerType} />
+                                        <ProviderLogo providerType={selectedModel?.providerType} icon={selectedModel?.providerIcon} />
                                         <span className="truncate font-mono text-sm">{displayText}</span>
                                         {!value && autoDetectedModel && (
                                             <span className="text-xs text-muted-foreground shrink-0">({t('settings.toolModel.autoDetected')})</span>
@@ -435,7 +437,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                     className="px-2 py-1.5 text-xs font-medium text-muted-foreground"
                                                 >
                                                     <span className="inline-flex items-center gap-1.5">
-                                                        <ProviderLogo providerType={item.providerType} className="size-4" />
+                                                        <ProviderLogo providerType={item.providerType} icon={item.providerIcon} className="size-4" />
                                                         <span>{item.providerName}</span>
                                                     </span>
                                                 </div>

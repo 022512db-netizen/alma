@@ -55,6 +55,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { ProviderLogo } from '@/components/ui/provider-logo';
+import { ProviderIconPicker } from '@/components/settings/ProviderIconPicker';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
 import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -989,7 +990,8 @@ export function NewProvidersSettings() {
         apiFormat: 'openai-chat' | 'openai-responses' | 'anthropic';
         customHeaders: string;
         useMaxCompletionTokens: boolean;
-    }>({ customHeaders: '', name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', useMaxCompletionTokens: false });
+        icon: string | null;
+    }>({ customHeaders: '', name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', useMaxCompletionTokens: false, icon: null });
     const [showCustomACPDialog, setShowCustomACPDialog] = useState(false);
     const [customACPProvider, setCustomACPProvider] = useState({ name: '', acpCommand: '', acpArgs: '' });
     const [searchQuery, setSearchQuery] = useState('');
@@ -1328,6 +1330,16 @@ export function NewProvidersSettings() {
             console.error('Failed to toggle provider:', error);
             // Revert optimistic update on failure
             setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, enabled: !enabled } : p)));
+        }
+    };
+
+    const handleProviderIconChange = async (providerId: string, icon: string | null) => {
+        // Optimistically update local state so the sidebar/model lists reflect immediately
+        setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, icon } : p)));
+        try {
+            await apiClient.updateProvider(providerId, { icon });
+        } catch (error) {
+            console.error('Failed to update provider icon:', error);
         }
     };
 
@@ -1729,6 +1741,7 @@ export function NewProvidersSettings() {
                 apiFormat: customProvider.apiFormat,
                 useMaxCompletionTokens: customProvider.useMaxCompletionTokens,
                 customHeaders: customProvider.customHeaders.trim() || null,
+                icon: customProvider.icon,
                 models: [],
                 enabled: true,
             });
@@ -1736,7 +1749,7 @@ export function NewProvidersSettings() {
             track(AnalyticsEvents.PROVIDER_CUSTOM_ADDED, {
                 provider_name: customProvider.name.trim(),
             });
-            setCustomProvider({ name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', customHeaders: '', useMaxCompletionTokens: false });
+            setCustomProvider({ name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', customHeaders: '', useMaxCompletionTokens: false, icon: null });
             setShowCustomDialog(false);
             // Switch to the newly created provider
             setActiveTab(newProvider.id);
@@ -1980,44 +1993,45 @@ export function NewProvidersSettings() {
                 >
                     <div className="flex max-h-full min-h-0 w-64 flex-shrink-0 flex-col overflow-hidden rounded-xl border border-border/50 bg-white/60 dark:bg-background shadow-sm">
                         <TabsList className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden rounded-none bg-transparent p-2">
-                        {sidebarProviders.map(item => {
-                            const statusMeta = getProviderStatusMeta(item.providerInstance);
-                            return (
-                                <TabsTrigger
-                                    key={item.id}
-                                    value={item.id}
-                                    className="w-full justify-between rounded-lg border bg-white/70 dark:bg-background px-3 py-3 text-left data-[state=active]:border-primary data-[state=active]:bg-primary/10"
-                                >
-                                    <div className="flex w-full items-center gap-3">
-                                        <ProviderLogo providerType={item.providerType} className="size-5 text-foreground/60" />
-                                        <div className="flex flex-1 min-w-0 items-center gap-2 text-sm font-semibold">
-                                            <span className="truncate">{item.label}</span>
-                                            {item.type === 'custom' && (
-                                                <Badge variant="secondary" className="ml-auto shrink-0 text-[10px] uppercase tracking-wide">
-                                                    Custom
-                                                </Badge>
-                                            )}
-                                            {item.type === 'customACP' && (
-                                                <Badge variant="secondary" className="ml-auto shrink-0 text-[10px] uppercase tracking-wide">
-                                                    ACP
-                                                </Badge>
-                                            )}
+                            {sidebarProviders.map(item => {
+                                const statusMeta = getProviderStatusMeta(item.providerInstance);
+                                return (
+                                    <TabsTrigger
+                                        key={item.id}
+                                        value={item.id}
+                                        className="w-full justify-between rounded-lg border bg-white/70 dark:bg-background px-3 py-3 text-left data-[state=active]:border-primary data-[state=active]:bg-primary/10"
+                                    >
+                                        <div className="flex w-full items-center gap-3">
+                                            <ProviderLogo
+                                                providerType={item.providerType}
+                                                icon={item.providerInstance?.icon}
+                                                className="size-5 text-foreground/60"
+                                            />
+                                            <div className="flex flex-1 min-w-0 items-center gap-2 text-sm font-semibold">
+                                                <span className="truncate">{item.label}</span>
+                                                {item.type === 'custom' && (
+                                                    <Badge variant="secondary" className="ml-auto shrink-0 text-[10px] uppercase tracking-wide">
+                                                        Custom
+                                                    </Badge>
+                                                )}
+                                                {item.type === 'customACP' && (
+                                                    <Badge variant="secondary" className="ml-auto shrink-0 text-[10px] uppercase tracking-wide">
+                                                        ACP
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusMeta.dotClass}`} />
                                         </div>
-                                        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusMeta.dotClass}`} />
-                                    </div>
-                                </TabsTrigger>
-                            );
-                        })}
+                                    </TabsTrigger>
+                                );
+                            })}
                         </TabsList>
                         {/* Hint pinned to the bottom of the scrollable provider list */}
                         <div className="flex flex-shrink-0 items-start gap-1.5 border-t border-border/50 px-3 py-2.5 text-xs text-muted-foreground">
                             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                             <span>
                                 {(() => {
-                                    const hint = t(
-                                        'settings.providers.pluginHint',
-                                        "Can't find a provider? Install the plugin from the Plugins page first."
-                                    );
+                                    const hint = t('settings.providers.pluginHint', "Can't find a provider? Install the plugin from the Plugins page first.");
                                     const idx = hint.indexOf('Plugins');
                                     if (idx === -1) return hint;
                                     return (
@@ -2027,9 +2041,7 @@ export function NewProvidersSettings() {
                                                 type="button"
                                                 onClick={() => {
                                                     (window as { __almaPendingPluginCategory?: string }).__almaPendingPluginCategory = 'provider';
-                                                    window.dispatchEvent(
-                                                        new CustomEvent('settings:navigate', { detail: { tabId: 'plugins' } })
-                                                    );
+                                                    window.dispatchEvent(new CustomEvent('settings:navigate', { detail: { tabId: 'plugins' } }));
                                                 }}
                                                 className="font-medium text-primary underline-offset-2 hover:underline"
                                             >
@@ -2982,6 +2994,16 @@ export function NewProvidersSettings() {
                                                         placeholder="Provider name"
                                                     />
                                                 </div>
+
+                                                {provider.type === 'custom' && (
+                                                    <div>
+                                                        <label className="block text-sm font-medium mb-2">Icon</label>
+                                                        <ProviderIconPicker
+                                                            value={provider.icon}
+                                                            onChange={iconId => handleProviderIconChange(provider.id, iconId)}
+                                                        />
+                                                    </div>
+                                                )}
 
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">Base URL</label>
@@ -4030,6 +4052,11 @@ export function NewProvidersSettings() {
                                 onChange={e => setCustomProvider(prev => ({ ...prev, name: e.target.value }))}
                                 placeholder="My Custom Provider"
                             />
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium mb-2">Icon</label>
+                            <ProviderIconPicker value={customProvider.icon} onChange={iconId => setCustomProvider(prev => ({ ...prev, icon: iconId }))} />
+                            <p className="text-xs text-muted-foreground mt-1.5">Pick a brand icon for this provider. Custom providers are marked with a *.</p>
                         </div>
                         <div>
                             <label className="block text-sm font-medium mb-2">Base URL</label>

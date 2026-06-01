@@ -33,6 +33,7 @@ export function buildModelOptions(models: ModelWithProvider[] | undefined | null
             modelId: safeId,
             providerName: safeProviderName,
             providerType: model.providerType,
+            providerIcon: model.providerIcon,
             capabilities: model.capabilities,
         };
     });

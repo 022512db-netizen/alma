@@ -548,6 +548,8 @@ export const providers = sqliteTable('providers', {
     }>(),
     // GitHub Copilot multi-account: links this provider to a specific GitHub account
     copilotAccountId: text('copilot_account_id'),
+    // Custom provider icon: an @lobehub/icons brand id (e.g. 'Mistral'); falls back to default when unset
+    icon: text('icon'),
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

@@ -4937,6 +4937,7 @@ export class APIServer {
                 isResponseAPI,
                 useMaxCompletionTokens,
                 customHeaders,
+                icon,
             } = req.body;
 
             if (!name || !type) {
@@ -4962,6 +4963,7 @@ export class APIServer {
             if (isResponseAPI !== undefined) additionalUpdates.isResponseAPI = isResponseAPI;
             if (useMaxCompletionTokens !== undefined) additionalUpdates.useMaxCompletionTokens = useMaxCompletionTokens;
             if (customHeaders !== undefined) additionalUpdates.customHeaders = customHeaders;
+            if (icon !== undefined) additionalUpdates.icon = icon;
 
             if (Object.keys(additionalUpdates).length > 0) {
                 const updated = databaseService.updateProvider(newProvider.id, additionalUpdates);
@@ -5277,6 +5279,7 @@ export class APIServer {
                         providerId: provider.id,
                         providerName: provider.name,
                         providerType: provider.type,
+                        providerIcon: provider.icon ?? null,
                         id: modelId,
                         name: displayName,
                         capabilities: mergedCapabilities,

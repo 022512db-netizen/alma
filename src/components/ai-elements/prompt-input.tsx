@@ -1109,6 +1109,8 @@ export type ModelOption = {
     modelId?: string;
     providerName?: string;
     providerType?: ProviderType;
+    /** Custom provider icon: an @lobehub/icons brand id (custom providers only). */
+    providerIcon?: string | null;
     capabilities?: ModelCapabilities;
 };
 
@@ -1180,7 +1182,7 @@ export type PromptInputModelComboboxProps = {
 
 // Flat list item type for virtualization
 type ModelListItem =
-    | { type: 'header'; providerName: string; providerType?: ProviderType }
+    | { type: 'header'; providerName: string; providerType?: ProviderType; providerIcon?: string | null }
     | { type: 'model'; model: ModelOption; isSelected: boolean; capabilityIcons: Array<{ key: string; icon: React.ReactNode; tooltip: string }> };
 
 export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
@@ -1234,11 +1236,11 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
             : models;
 
         // Group by provider
-        const groups: Map<string, { providerType?: ProviderType; models: ModelOption[] }> = new Map();
+        const groups: Map<string, { providerType?: ProviderType; providerIcon?: string | null; models: ModelOption[] }> = new Map();
         for (const model of filteredModels) {
             const providerKey = model.providerName || 'Unknown';
             if (!groups.has(providerKey)) {
-                groups.set(providerKey, { providerType: model.providerType, models: [] });
+                groups.set(providerKey, { providerType: model.providerType, providerIcon: model.providerIcon, models: [] });
             }
             groups.get(providerKey)!.models.push(model);
         }
@@ -1262,7 +1264,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
         // Flatten to list items
         const items: ModelListItem[] = [];
         for (const [providerName, group] of sortedGroups) {
-            items.push({ type: 'header', providerName, providerType: group.providerType });
+            items.push({ type: 'header', providerName, providerType: group.providerType, providerIcon: group.providerIcon });
             for (const model of group.models) {
                 items.push({
                     type: 'model',
@@ -1344,7 +1346,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                 return (
                     <div key={`header-${item.providerName}`} className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
                         <span className="inline-flex items-center gap-1.5 -ml-0.5">
-                            <ProviderLogo providerType={item.providerType} className="size-4" />
+                            <ProviderLogo providerType={item.providerType} icon={item.providerIcon} className="size-4" />
                             <span>{item.providerName}</span>
                         </span>
                     </div>
@@ -1408,7 +1410,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                         className
                     )}
                 >
-                    <ProviderLogo providerType={selectedModel?.providerType} />
+                    <ProviderLogo providerType={selectedModel?.providerType} icon={selectedModel?.providerIcon} />
                     <span className={cn('truncate max-w-[200px]', showLabel ? 'inline' : 'hidden @xl/toolbar:inline')}>
                         {selectedModel?.label || placeholder}
                     </span>

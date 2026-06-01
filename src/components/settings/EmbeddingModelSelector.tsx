@@ -21,6 +21,7 @@ interface EmbeddingModelOption {
     providerId: string;
     providerName: string;
     providerType: ProviderType;
+    providerIcon?: string | null;
     value: string; // Format: "providerId:modelId"
 }
 
@@ -62,6 +63,7 @@ function isEmbeddingModel(modelId: string, capabilities?: { embedding?: boolean 
 type GroupedModels = {
     providerName: string;
     providerType: ProviderType;
+    providerIcon?: string | null;
     models: EmbeddingModelOption[];
 };
 
@@ -156,6 +158,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                             providerId: provider.id,
                             providerName: provider.name,
                             providerType: provider.type,
+                            providerIcon: provider.icon,
                             value: `${provider.id}:${model.id}`,
                         });
                     }
@@ -167,6 +170,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                             providerId: provider.id,
                             providerName: provider.name,
                             providerType: provider.type,
+                            providerIcon: provider.icon,
                             value: `${provider.id}:${modelId}`,
                         });
                     }
@@ -180,6 +184,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                             providerId: provider.id,
                             providerName: provider.name,
                             providerType: provider.type,
+                            providerIcon: provider.icon,
                             value: `${provider.id}:${model.id}`,
                         });
                     }
@@ -191,6 +196,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                             providerId: provider.id,
                             providerName: provider.name,
                             providerType: provider.type,
+                            providerIcon: provider.icon,
                             value: `${provider.id}:${modelId}`,
                         });
                     }
@@ -204,6 +210,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                             providerId: provider.id,
                             providerName: provider.name,
                             providerType: provider.type,
+                            providerIcon: provider.icon,
                             value: `${provider.id}:${model.id}`,
                         });
                     }
@@ -215,6 +222,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                             providerId: provider.id,
                             providerName: provider.name,
                             providerType: provider.type,
+                            providerIcon: provider.icon,
                             value: `${provider.id}:${modelId}`,
                         });
                     }
@@ -288,6 +296,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                 groups.push({
                     providerName: providerKey,
                     providerType: model.providerType,
+                    providerIcon: model.providerIcon,
                     models: [],
                 });
             }
@@ -362,7 +371,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                                     {isLocalSelected ? (
                                         <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
                                     ) : (
-                                        <ProviderLogo providerType={selectedModel?.providerType} />
+                                        <ProviderLogo providerType={selectedModel?.providerType} icon={selectedModel?.providerIcon} />
                                     )}
                                     <span className="truncate font-mono text-sm">{displayText}</span>
                                     {!value && <span className="text-xs text-muted-foreground shrink-0">({t('settings.memory.defaultModel')})</span>}
@@ -405,7 +414,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                                                 {isLocalGroup ? (
                                                     <HardDrive className="size-4" />
                                                 ) : (
-                                                    <ProviderLogo providerType={group.providerType} className="size-4" />
+                                                    <ProviderLogo providerType={group.providerType} icon={group.providerIcon} className="size-4" />
                                                 )}
                                                 <span>{group.providerName}</span>
                                             </span>

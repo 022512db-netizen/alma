@@ -31,6 +31,8 @@ export interface ModelWithProvider {
         | 'acp'
         | 'zai-coding-plan'
         | 'kimi-coding-plan';
+    /** Custom provider icon: an @lobehub/icons brand id; only set for custom providers */
+    providerIcon?: string | null;
     id: string;
     name: string;
     capabilities?: ModelCapabilities;
@@ -130,6 +132,8 @@ export interface ProviderConfig {
     } | null;
     // GitHub Copilot multi-account: links this provider to a specific GitHub account
     copilotAccountId?: string | null;
+    // Custom provider icon: an @lobehub/icons brand id (e.g. 'Mistral'); falls back to default when unset
+    icon?: string | null;
     models: string[]; // Enabled model IDs (references availableModels)
     availableModels?: ProviderModel[]; // All available models with full data (single source of truth)
     enabled: boolean;
