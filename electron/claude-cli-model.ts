@@ -1,8 +1,8 @@
-import { spawn } from 'node:child_process';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import * as pty from 'node-pty';
 import type {
     LanguageModelV2,
     LanguageModelV2CallOptions,
@@ -15,37 +15,42 @@ import type {
 } from '@ai-sdk/provider';
 
 /**
- * Claude Subscription provider backed by the local `claude` CLI binary.
+ * Claude Subscription provider backed by the local `claude` CLI binary, driven
+ * INTERACTIVELY inside a PTY.
  *
- * Why a CLI driver instead of HTTP: as of 2026-04-04 Anthropic deployed
- * client-identity checks that reject any request not coming from the genuine
- * Claude Code binary, billing HTTP "cloaking" proxies against the pay-as-you-go
- * bucket ("You're out of extra usage"). Driving the real binary is the only path
- * that bills against the Pro/Max subscription.
+ * Why interactive (not `claude -p`): from 2026-06-15 Anthropic bills programmatic
+ * usage (`claude -p`, the Agent SDK, GitHub Actions) against a separate
+ * "dedicated monthly credit for programmatic usage", NOT the main Pro/Max
+ * subscription quota. Only genuine interactive sessions draw from the main
+ * subscription. So we drive the real interactive TUI (the approach demonstrated
+ * by github.com/smithersai/claude-p).
  *
- * Why pipes (child_process) and not a PTY: `claude -p --input-format stream-json`
- * REQUIRES piped stdin — under a TTY it errors with "Input must be provided
- * either through stdin or as a prompt argument", and the PTY line discipline
- * echoes the stdin back into stdout, corrupting the JSONL stream. A PTY also
- * provides zero billing benefit: plain piped `claude -p` already bills against
- * the subscription (the result stream reports `rateLimitType: "five_hour"`,
- * not the extra-usage bucket). So pipes are both the only workable and the
- * correct transport here.
+ * The interactive TUI's clean data channel (the transcript JSONL) is written
+ * once-per-message (no token streaming). To get token-level streaming we run a
+ * minimal VT screen emulator over the PTY output and diff the rendered response
+ * region. TRADE-OFF: the streamed text is the TUI's *rendered* form — Markdown
+ * emphasis markers (`**bold**`) are lost and code blocks/tables are decorated;
+ * prose + bullet lists reconstruct closely. Completion + token usage come from
+ * the Stop hook + transcript.
  *
- * The CLI is run fully isolated (no user settings/hooks, no MCP, no tools, a
- * replaced system prompt, a throwaway cwd) so it behaves as a pure conversational
- * model and never inherits the user's project CLAUDE.md, skills, or hooks.
+ * Multimodal: image/PDF parts are written to a per-request temp dir and their
+ * absolute paths are inlined into the typed prompt; the `Read` tool (enabled only
+ * when attachments are present) loads them. Text content is otherwise tool-free.
  */
 
 const PROVIDER = 'claude-subscription';
 
-/**
- * Minimal default system prompt. We ALWAYS pass `--system-prompt` because that
- * REPLACES the CLI's heavyweight default Claude Code persona (agentic tooling,
- * memory, skills framing). Without it an empty system prompt falls back to that
- * default, which both changes behaviour and balloons the input token count.
- */
+/** Replaces the heavyweight default Claude Code persona (keeps behaviour + tokens minimal). */
 const DEFAULT_SYSTEM_PROMPT = 'You are Claude, a helpful AI assistant.';
+
+// PTY geometry: wide columns minimise hard-wrapping of the response (better text
+// fidelity); tall rows avoid the response scrolling out of the emulated screen.
+const PTY_COLS = 400;
+const PTY_ROWS = 1000;
+
+// A stable, empty working dir trusted once by `claude` (no project CLAUDE.md to
+// inherit). Per-request artifacts live in throwaway subdirs beneath it.
+const STABLE_CWD = path.join(os.homedir(), '.alma', 'claude-subscription-runtime');
 
 /** Locate the `claude` binary. Inlined (not imported from agentExecutor) to avoid a circular import via ai-model. */
 export function findClaudeBinary(): string | null {
@@ -71,7 +76,7 @@ export function findClaudeBinary(): string | null {
 }
 
 /** Augment PATH so the spawned `claude` (and its node runtime) resolve under a stripped GUI Electron environment. */
-function buildEnv(): NodeJS.ProcessEnv {
+function buildPath(): string {
     const extraDirs = [
         path.join(os.homedir(), '.local', 'bin'),
         '/usr/local/bin',
@@ -82,79 +87,287 @@ function buildEnv(): NodeJS.ProcessEnv {
     ];
     const current = process.env.PATH || '';
     const toAdd = extraDirs.filter(d => !current.split(path.delimiter).includes(d));
-    return {
-        ...process.env,
-        PATH: toAdd.length ? `${toAdd.join(path.delimiter)}${path.delimiter}${current}` : current,
-    };
+    return toAdd.length ? `${toAdd.join(path.delimiter)}${path.delimiter}${current}` : current;
 }
 
-/** Anthropic Messages content block (the shape the CLI's stream-json input accepts). */
-type ContentBlock =
-    | { type: 'text'; text: string }
-    | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string } }
-    | { type: 'document'; source: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string } };
+// ---------------------------------------------------------------------------
+// Minimal VT screen emulator — reconstructs the on-screen text from the PTY
+// byte stream so we can extract & diff the streaming response region.
+// ---------------------------------------------------------------------------
+interface Screen {
+    feed(s: string): void;
+    text(): string;
+}
 
+function createScreen(rows: number, cols: number): Screen {
+    const grid: string[][] = Array.from({ length: rows }, () => new Array<string>(cols).fill(' '));
+    let cr = 0;
+    let cc = 0;
+    let buf = '';
+
+    const scroll = () => {
+        grid.shift();
+        grid.push(new Array<string>(cols).fill(' '));
+        cr = rows - 1;
+    };
+    const put = (ch: string) => {
+        if (cc >= cols) {
+            cc = 0;
+            cr++;
+        }
+        if (cr >= rows) scroll();
+        grid[cr][cc] = ch;
+        cc++;
+    };
+    const eraseLine = (m: number | undefined) => {
+        const r = grid[cr];
+        if (m === 0 || m === undefined) for (let i = cc; i < cols; i++) r[i] = ' ';
+        else if (m === 1) for (let i = 0; i <= cc; i++) r[i] = ' ';
+        else if (m === 2) r.fill(' ');
+    };
+    const eraseDisp = (m: number | undefined) => {
+        if (m === 0 || m === undefined) {
+            eraseLine(0);
+            for (let r = cr + 1; r < rows; r++) grid[r].fill(' ');
+        } else if (m === 1) {
+            for (let r = 0; r < cr; r++) grid[r].fill(' ');
+            eraseLine(1);
+        } else if (m === 2) {
+            grid.forEach(r => r.fill(' '));
+            cr = 0;
+            cc = 0;
+        }
+    };
+
+    function feed(s: string): void {
+        buf += s;
+        let i = 0;
+        while (i < buf.length) {
+            const c = buf[i];
+            if (c === '\x1b') {
+                const n = buf[i + 1];
+                if (n === '[') {
+                    // CSI: params 0x30-0x3f, intermediates 0x20-0x2f, final 0x40-0x7e
+                    let j = i + 2;
+                    while (j < buf.length && buf.charCodeAt(j) >= 0x30 && buf.charCodeAt(j) <= 0x3f) j++;
+                    while (j < buf.length && buf.charCodeAt(j) >= 0x20 && buf.charCodeAt(j) <= 0x2f) j++;
+                    if (j >= buf.length) return; // incomplete — wait for more
+                    const fin = buf[j];
+                    const ps = buf
+                        .slice(i + 2, j)
+                        .replace(/[<>=?]/g, '')
+                        .split(';')
+                        .map(x => (x === '' ? undefined : parseInt(x, 10)));
+                    const a = ps[0];
+                    const b = ps[1];
+                    if (fin === 'H' || fin === 'f') {
+                        cr = Math.min(rows - 1, (a || 1) - 1);
+                        cc = Math.min(cols - 1, (b || 1) - 1);
+                    } else if (fin === 'A') cr = Math.max(0, cr - (a || 1));
+                    else if (fin === 'B') cr = Math.min(rows - 1, cr + (a || 1));
+                    else if (fin === 'C') cc = Math.min(cols - 1, cc + (a || 1));
+                    else if (fin === 'D') cc = Math.max(0, cc - (a || 1));
+                    else if (fin === 'G') cc = Math.min(cols - 1, (a || 1) - 1);
+                    else if (fin === 'd') cr = Math.min(rows - 1, (a || 1) - 1);
+                    else if (fin === 'E') {
+                        cr = Math.min(rows - 1, cr + (a || 1));
+                        cc = 0;
+                    } else if (fin === 'F') {
+                        cr = Math.max(0, cr - (a || 1));
+                        cc = 0;
+                    } else if (fin === 'J') eraseDisp(a);
+                    else if (fin === 'K') eraseLine(a);
+                    i = j + 1;
+                    continue;
+                } else if (n === ']') {
+                    // OSC: terminated by BEL or ST
+                    let j = i + 2;
+                    while (j < buf.length && buf[j] !== '\x07' && !(buf[j] === '\x1b' && buf[j + 1] === '\\')) j++;
+                    if (j >= buf.length) return;
+                    i = buf[j] === '\x07' ? j + 1 : j + 2;
+                    continue;
+                } else if (n === 'P' || n === 'X' || n === '^' || n === '_') {
+                    // DCS/SOS/PM/APC: terminated by ST
+                    let j = i + 2;
+                    while (j < buf.length && !(buf[j] === '\x1b' && buf[j + 1] === '\\')) j++;
+                    if (j >= buf.length) return;
+                    i = j + 2;
+                    continue;
+                } else if (n === undefined) {
+                    return; // lone ESC at end — wait
+                } else {
+                    i += 2; // ESC + single byte (e.g. ESC=, ESC>) — ignore
+                    continue;
+                }
+            }
+            if (c === '\r') {
+                cc = 0;
+                i++;
+                continue;
+            }
+            if (c === '\n') {
+                cr++;
+                if (cr >= rows) scroll();
+                i++;
+                continue;
+            }
+            if (c === '\b') {
+                cc = Math.max(0, cc - 1);
+                i++;
+                continue;
+            }
+            if (c === '\x07') {
+                i++;
+                continue;
+            }
+            if (c >= ' ') {
+                put(c);
+                i++;
+                continue;
+            }
+            i++; // other control char
+        }
+        buf = '';
+    }
+
+    const text = () =>
+        grid
+            .map(r => r.join('').replace(/\s+$/, ''))
+            .join('\n')
+            .replace(/^\n+|\n+$/g, '');
+
+    return { feed, text };
+}
+
+// ---------------------------------------------------------------------------
+// Response-region extraction from the reconstructed screen.
+// claude's TUI renders each assistant turn after a `⏺` marker; tool calls also
+// use `⏺ ToolName(...)`. The trailing input box / status spinner bound the region.
+// ---------------------------------------------------------------------------
+const RESPONSE_MARKER = '⏺';
+
+function isChromeLine(l: string): boolean {
+    return (
+        // structural chrome: input box borders, prompt caret, tool-result gutter
+        /^\s*[─━╭╮╰╯│┌┐└┘]/.test(l) ||
+        /^\s*❯/.test(l) ||
+        /^\s*⎿/.test(l) ||
+        l.includes('Claude in Chrome') ||
+        l.includes('Resume this session') ||
+        /for agents\s*$/.test(l) ||
+        // status / spinner line — both the live spinner ("✽ Working… (3s · ↑N tokens ·
+        // esc to interrupt)") and the resting line ("✻ Sautéed for 1s"). The glyph
+        // rotates across a star-like set; we match those leading glyphs (NEVER the
+        // bullet "•", which is response content) plus content signals as backup.
+        /^\s*[✻✽✺✶✷✸✢✳✦✣✤✥❉❋✲∗*]\s/u.test(l) ||
+        /\bfor \d+s\b/.test(l) ||
+        /running stop hook/i.test(l) ||
+        /esc to interrupt/i.test(l) ||
+        /\(\s*\d+s\s*·/.test(l) ||
+        /·\s*↓?\s*\d[\d.,]*\s*tokens/i.test(l) ||
+        /\w+…\s*\(/.test(l)
+    );
+}
+
+/** Extract the last assistant *text* block (skipping tool-call blocks) and de-wrap it. */
+function extractResponse(screenText: string): string {
+    const lines = screenText.split('\n');
+    const blocks: string[][] = [];
+    let cur: string[] | null = null;
+    for (const l of lines) {
+        if (l.startsWith(RESPONSE_MARKER)) {
+            if (cur) blocks.push(cur);
+            cur = [l];
+            continue;
+        }
+        if (cur) {
+            if (isChromeLine(l)) {
+                blocks.push(cur);
+                cur = null;
+                continue;
+            }
+            cur.push(l);
+        }
+    }
+    if (cur) blocks.push(cur);
+
+    // Drop tool-call / tool-status blocks: "⏺ Read(/path)", "⏺ Reading 1 file…",
+    // "⏺ Searching…", etc. Only genuine prose answer blocks remain.
+    const TOOL_VERB =
+        /^(Read|Reading|Search|Searching|Bash|Run|Running|Fetch|Fetching|Write|Writing|Edit|Editing|List|Listing|Glob|Globbing|Grep|Grepping|Update|Updating|Create|Creating|Web|Task|Launch|Launching)\b/;
+    const textBlocks = blocks.filter(b => {
+        const first = b[0].replace(new RegExp(`^${RESPONSE_MARKER}\\s?`), '').trim();
+        if (/^[A-Z][\w-]*\(/.test(first)) return false; // ToolName(...)
+        if (TOOL_VERB.test(first)) return false; // tool status verb
+        if (/…\s*$/.test(first) && first.length < 45) return false; // short "…" status
+        return true;
+    });
+    const chosen = textBlocks[textBlocks.length - 1];
+    if (!chosen) return '';
+
+    // Strip the marker / 2-space continuation indent, then de-wrap: a hard-wrapped
+    // continuation line (plain prose) joins onto the previous line, but list items,
+    // numbered items and headings keep their own line, and blank lines separate
+    // paragraphs. This reverses the TUI's width-wrapping without merging list items.
+    const norm = chosen.map((l, i) => (i === 0 ? l.replace(new RegExp(`^${RESPONSE_MARKER}\\s?`), '') : l.replace(/^\s{0,2}/, '')));
+    const isNewBlock = (t: string) => /^([•‣◦]|\d+[.)]|[-*])\s/.test(t) || /^#{1,6}\s/.test(t) || /^>\s/.test(t);
+    const result: string[] = [];
+    for (const l of norm) {
+        const t = l.trim();
+        if (t === '') {
+            if (result.length && result[result.length - 1] !== '') result.push('');
+            continue;
+        }
+        const prev = result[result.length - 1];
+        if (result.length === 0 || prev === '' || isNewBlock(t)) result.push(t);
+        else result[result.length - 1] = `${prev} ${t}`;
+    }
+    return result
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+// ---------------------------------------------------------------------------
+// Prompt rendering: flatten history to a single typed message; write image/PDF
+// attachments to disk and inline their absolute paths.
+// ---------------------------------------------------------------------------
 interface RenderedPrompt {
     system: string;
-    content: ContentBlock[];
+    promptText: string;
+    hasAttachments: boolean;
     warnings: LanguageModelV2CallWarning[];
 }
 
-/** Convert an AI SDK file part's data into a base64 string + (no URL), or a URL source. */
-function fileToBlock(part: { data: unknown; mediaType: string; filename?: string }, warnings: LanguageModelV2CallWarning[]): ContentBlock | null {
-    const mediaType = part.mediaType || '';
-    const isImage = mediaType.startsWith('image/');
-    const isPdf = mediaType === 'application/pdf';
-    if (!isImage && !isPdf) {
-        // text-like files are inlined as text upstream (processFilePartsToText); anything
-        // else (audio, archives, …) cannot be embedded for a text/vision chat model.
-        warnings.push({
-            type: 'other',
-            message: `Attachment ${part.filename ? `"${part.filename}" ` : ''}(${mediaType || 'unknown type'}) is not supported and was skipped.`,
-        });
-        return null;
-    }
-
-    let source: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string } | null = null;
-    const data = part.data;
-    if (data instanceof URL) {
-        source = { type: 'url', url: data.toString() };
-    } else if (typeof data === 'string') {
+function dataToBuffer(data: unknown): Buffer | null {
+    if (data instanceof Uint8Array) return Buffer.from(data);
+    if (typeof data === 'string') {
         if (data.startsWith('data:')) {
             const comma = data.indexOf(',');
-            const header = data.slice(0, comma);
-            const b64 = data.slice(comma + 1);
-            const mt = header.slice(5, header.indexOf(';') >= 0 ? header.indexOf(';') : header.length) || mediaType;
-            source = { type: 'base64', media_type: mt, data: b64 };
-        } else if (/^https?:\/\//i.test(data)) {
-            source = { type: 'url', url: data };
-        } else {
-            // assume already base64-encoded
-            source = { type: 'base64', media_type: mediaType, data };
+            if (comma >= 0) return Buffer.from(data.slice(comma + 1), 'base64');
         }
-    } else if (data instanceof Uint8Array) {
-        source = { type: 'base64', media_type: mediaType, data: Buffer.from(data).toString('base64') };
+        // assume bare base64
+        try {
+            return Buffer.from(data, 'base64');
+        } catch {
+            return null;
+        }
     }
-
-    if (!source) {
-        warnings.push({ type: 'other', message: `Could not read attachment data (${mediaType}); it was skipped.` });
-        return null;
-    }
-    return isImage ? { type: 'image', source } : { type: 'document', source };
+    return null;
 }
 
-/**
- * Render the AI SDK prompt into the single-message form the CLI expects.
- *
- * `claude -p --input-format stream-json` treats EACH `user` line as a new turn
- * (making one API call per line) and ignores replayed `assistant` lines, so the
- * full conversation history is flattened into ONE user message whose `content`
- * is an ordered array of text + image/document blocks (verified to use exactly
- * one API call while preserving context). System blocks go to `--system-prompt`.
- */
-function renderPrompt(prompt: LanguageModelV2Prompt): RenderedPrompt {
+function extForMedia(mediaType: string): string {
+    if (mediaType === 'application/pdf') return 'pdf';
+    const m = /^image\/([a-z0-9.+-]+)/i.exec(mediaType);
+    if (m) return m[1] === 'jpeg' ? 'jpg' : m[1];
+    return 'bin';
+}
+
+function renderPrompt(prompt: LanguageModelV2Prompt, attachDir: string): RenderedPrompt {
     const systemParts: string[] = [];
     const warnings: LanguageModelV2CallWarning[] = [];
+    let attachIdx = 0;
+    let hasAttachments = false;
 
     const conv = prompt.filter(m => m.role !== 'system');
     for (const m of prompt) {
@@ -162,26 +375,11 @@ function renderPrompt(prompt: LanguageModelV2Prompt): RenderedPrompt {
     }
     const multiTurn = conv.length > 1;
 
-    const blocks: ContentBlock[] = [];
-    let textAccum = '';
-    const pushText = (s: string) => {
-        textAccum += s;
-    };
-    const flushText = () => {
-        if (textAccum) {
-            blocks.push({ type: 'text', text: textAccum });
-            textAccum = '';
-        }
-    };
-
+    const out: string[] = [];
     let firstTurn = true;
     for (const msg of conv) {
         const label = msg.role === 'assistant' ? 'Assistant' : 'Human';
-        if (multiTurn) {
-            if (!firstTurn) pushText('\n\n');
-            pushText(`${label}: `);
-        }
-        firstTurn = false;
+        const seg: string[] = [];
 
         if (msg.role === 'tool') {
             const text = msg.content
@@ -191,30 +389,50 @@ function renderPrompt(prompt: LanguageModelV2Prompt): RenderedPrompt {
                     return typeof value === 'string' ? value : JSON.stringify(value);
                 })
                 .join('\n');
-            pushText(`[tool result] ${text}`);
-            continue;
-        }
-
-        for (const part of msg.content) {
-            if (part.type === 'text' && typeof part.text === 'string') {
-                pushText(part.text);
-            } else if (part.type === 'reasoning' && typeof part.text === 'string') {
-                pushText(part.text);
-            } else if (part.type === 'file') {
-                const block = fileToBlock(part, warnings);
-                if (block) {
-                    flushText();
-                    blocks.push(block);
+            seg.push(`[tool result] ${text}`);
+        } else {
+            for (const part of msg.content) {
+                if (part.type === 'text' && typeof part.text === 'string') {
+                    seg.push(part.text);
+                } else if (part.type === 'reasoning' && typeof part.text === 'string') {
+                    seg.push(part.text);
+                } else if (part.type === 'file') {
+                    const mediaType = (part as { mediaType?: string }).mediaType || '';
+                    const isImage = mediaType.startsWith('image/');
+                    const isPdf = mediaType === 'application/pdf';
+                    if (!isImage && !isPdf) {
+                        warnings.push({ type: 'other', message: `Attachment (${mediaType || 'unknown type'}) is not supported and was skipped.` });
+                        continue;
+                    }
+                    const buf = dataToBuffer((part as { data?: unknown }).data);
+                    if (!buf) {
+                        warnings.push({ type: 'other', message: `Could not read attachment data (${mediaType}); it was skipped.` });
+                        continue;
+                    }
+                    const file = path.join(attachDir, `att-${attachIdx++}.${extForMedia(mediaType)}`);
+                    try {
+                        fs.writeFileSync(file, buf);
+                        // Phrase the path so the model uses the Read tool to view it (the
+                        // interactive CLI has no native attachment channel). A natural
+                        // "read the file at <path>" reliably triggers Read; a bracketed
+                        // "[Attached: path]" does not and can hang the turn.
+                        seg.push(`(Read the ${isPdf ? 'PDF document' : 'image'} file at this path to view it: ${file})`);
+                        hasAttachments = true;
+                    } catch {
+                        warnings.push({ type: 'other', message: `Failed to write attachment to disk; it was skipped.` });
+                    }
                 }
             }
-            // assistant tool-call parts carry no user-visible content for a chat model — skip
         }
+
+        const segText = seg.join('\n').trim();
+        if (!segText) continue;
+        out.push(multiTurn ? `${label}: ${segText}` : segText);
+        firstTurn = false;
     }
-    flushText();
+    void firstTurn;
 
-    if (blocks.length === 0) blocks.push({ type: 'text', text: '' });
-
-    return { system: systemParts.join('\n\n'), content: blocks, warnings };
+    return { system: systemParts.join('\n\n') || DEFAULT_SYSTEM_PROMPT, promptText: out.join('\n\n'), hasAttachments, warnings };
 }
 
 function mapFinishReason(stopReason: string | null | undefined, subtype?: string): LanguageModelV2FinishReason {
@@ -246,85 +464,108 @@ interface ClaudeUsage {
 function mapUsage(u: ClaudeUsage | undefined): LanguageModelV2Usage {
     const input = u?.input_tokens ?? 0;
     const output = u?.output_tokens ?? 0;
-    const cached = u?.cache_read_input_tokens;
     return {
         inputTokens: input,
         outputTokens: output,
         totalTokens: input + output,
-        cachedInputTokens: cached,
+        cachedInputTokens: u?.cache_read_input_tokens,
     };
 }
 
-/** Build the CLI argv that fully isolates the run and emits partial-message stream-json. */
-function buildArgs(modelId: string, system: string): string[] {
-    const args = [
-        '-p',
-        '--output-format',
-        'stream-json',
-        '--input-format',
-        'stream-json',
-        '--include-partial-messages',
-        '--verbose',
+/** Parse the session transcript for the final assistant text + aggregated usage. */
+function parseTranscript(transcriptPath: string): { text: string; usage: LanguageModelV2Usage; stopReason?: string } | null {
+    let raw: string;
+    try {
+        raw = fs.readFileSync(transcriptPath, 'utf8');
+    } catch {
+        return null;
+    }
+    let text = '';
+    let inTok = 0;
+    let outTok = 0;
+    let cacheTok = 0;
+    let stopReason: string | undefined;
+    for (const line of raw.split('\n')) {
+        const t = line.trim();
+        if (!t) continue;
+        try {
+            const o = JSON.parse(t) as {
+                type?: string;
+                message?: { content?: Array<{ type?: string; text?: string }>; usage?: ClaudeUsage; stop_reason?: string | null };
+                stop_reason?: string | null;
+            };
+            if (o.type === 'assistant' && o.message) {
+                const txt = (o.message.content || [])
+                    .filter(c => c.type === 'text' && c.text)
+                    .map(c => c.text as string)
+                    .join('');
+                if (txt) text = txt; // last assistant text wins
+                const u = o.message.usage;
+                if (u) {
+                    inTok += u.input_tokens ?? 0;
+                    outTok += u.output_tokens ?? 0;
+                    cacheTok += u.cache_read_input_tokens ?? 0;
+                }
+                if (o.message.stop_reason) stopReason = o.message.stop_reason;
+            } else if (o.type === 'result') {
+                if (o.stop_reason) stopReason = o.stop_reason;
+            }
+        } catch {
+            /* skip */
+        }
+    }
+    return { text, usage: { inputTokens: inTok, outputTokens: outTok, totalTokens: inTok + outTok, cachedInputTokens: cacheTok }, stopReason };
+}
+
+// Terminal-capability query responder (so Ink starts) — exact replies validated
+// against claude 2.1.160.
+function terminalReplies(data: string): string {
+    /* eslint-disable no-control-regex */
+    const r: string[] = [];
+    if (/\x1b\[(0)?c/.test(data)) r.push('\x1b[?1;2c'); // DA1
+    if (/\x1b\[>(0)?c/.test(data)) r.push('\x1b[>0;0;0c'); // DA2
+    if (/\x1b\[6n/.test(data)) r.push('\x1b[1;1R'); // DSR cursor
+    if (/\x1b\[5n/.test(data)) r.push('\x1b[0n'); // DSR status
+    if (/\x1b\[>(0)?q/.test(data)) r.push('\x1bP>|alma\x1b\\'); // XTVERSION
+    if (/\x1b\[18t/.test(data)) r.push(`\x1b[8;${PTY_ROWS};${PTY_COLS}t`); // window size
+    return r.join('');
+    /* eslint-enable no-control-regex */
+}
+
+function buildArgs(modelId: string, system: string, settings: string, hasAttachments: boolean): string[] {
+    return [
+        '--settings',
+        settings,
         '--model',
         modelId,
-        // pure chat: disable all of the CLI's agentic tools
-        '--tools',
-        '',
-        // isolation: no MCP, no user/project settings or hooks, no per-machine prompt sections
+        '--dangerously-skip-permissions',
+        '--system-prompt',
+        system,
         '--strict-mcp-config',
         '--mcp-config',
         '{"mcpServers":{}}',
         '--setting-sources',
         '',
-        '--exclude-dynamic-system-prompt-sections',
-        // Always replace the default Claude Code persona with our own (or a minimal default).
-        '--system-prompt',
-        system || DEFAULT_SYSTEM_PROMPT,
+        // Only the Read tool (for image/PDF attachments); otherwise a pure chat model.
+        '--allowedTools',
+        hasAttachments ? 'Read' : '',
     ];
-    return args;
 }
 
-interface ClaudeEvent {
-    type: string;
-    subtype?: string;
-    // result event
-    result?: string;
-    is_error?: boolean;
-    stop_reason?: string | null;
-    usage?: ClaudeUsage;
-    total_cost_usd?: number;
-    // stream_event
-    event?: {
-        type: string;
-        index?: number;
-        content_block?: { type?: string };
-        delta?: { type?: string; text?: string; thinking?: string; stop_reason?: string | null };
-        usage?: ClaudeUsage;
-        message?: { stop_reason?: string | null };
-    };
-    // assistant fallback
-    message?: { content?: Array<{ type?: string; text?: string }>; stop_reason?: string | null; usage?: ClaudeUsage };
-}
+const SUBMIT_QUIESCENT_MS = 800;
+const STARTUP_TIMEOUT_MS = 60_000;
+const STOP_TIMEOUT_MS = 300_000;
 
 /**
- * Spawn `claude` and translate its stream-json output into AI SDK stream parts.
- * Shared by doStream (live) and doGenerate (buffered).
+ * Drive interactive `claude` in a PTY and translate the streaming response into
+ * AI SDK stream parts.
  */
 function runClaude(modelId: string, options: LanguageModelV2CallOptions): ReadableStream<LanguageModelV2StreamPart> {
-    const { system, content, warnings } = renderPrompt(options.prompt);
-
-    if (options.tools && options.tools.length > 0) {
-        warnings.push({
-            type: 'other',
-            message: `Claude Subscription (CLI) runs as a pure chat model; ${options.tools.length} tool definition(s) from the caller are ignored.`,
-        });
-    }
-
     return new ReadableStream<LanguageModelV2StreamPart>({
         start(controller) {
             const claudePath = findClaudeBinary();
             if (!claudePath) {
-                controller.enqueue({ type: 'stream-start', warnings });
+                controller.enqueue({ type: 'stream-start', warnings: [] });
                 controller.enqueue({
                     type: 'error',
                     error: new Error('The `claude` CLI was not found. Install Claude Code and log in (run `claude`) to use the Claude Subscription provider.'),
@@ -333,201 +574,284 @@ function runClaude(modelId: string, options: LanguageModelV2CallOptions): Readab
                 return;
             }
 
-            const tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-claude-'));
-            const child = spawn(claudePath, buildArgs(modelId, system), {
-                cwd: tmpCwd,
-                env: buildEnv(),
-                stdio: ['pipe', 'pipe', 'pipe'],
+            // Per-request artifacts live under the stable, trusted cwd.
+            fs.mkdirSync(STABLE_CWD, { recursive: true });
+            // Self-heal: sweep req- dirs orphaned by a prior crash (cleanup didn't run).
+            try {
+                const cutoff = Date.now() - 10 * 60 * 1000;
+                for (const name of fs.readdirSync(STABLE_CWD)) {
+                    if (!name.startsWith('req-')) continue;
+                    const p = path.join(STABLE_CWD, name);
+                    try {
+                        if (fs.statSync(p).mtimeMs < cutoff) fs.rmSync(p, { recursive: true, force: true });
+                    } catch {
+                        /* ignore */
+                    }
+                }
+            } catch {
+                /* ignore */
+            }
+            const reqDir = fs.mkdtempSync(path.join(STABLE_CWD, 'req-'));
+            const eventsFile = path.join(reqDir, 'events.log');
+            const hookSh = path.join(reqDir, 'hook.sh');
+            fs.writeFileSync(eventsFile, '');
+            fs.writeFileSync(
+                hookSh,
+                ['#!/bin/sh', 'set -eu', 'event="$1"', 'payload="$(cat)"', 'printf \'%s\\t%s\\n\' "$event" "$payload" >> "$ALMA_EVENTS"', 'exit 0', ''].join(
+                    '\n'
+                ),
+                { mode: 0o755 }
+            );
+            const settings = JSON.stringify({
+                hooks: {
+                    SessionStart: [{ matcher: '*', hooks: [{ type: 'command', command: `${hookSh} SessionStart` }] }],
+                    Stop: [{ matcher: '*', hooks: [{ type: 'command', command: `${hookSh} Stop` }] }],
+                },
             });
 
-            let stdoutBuf = '';
-            let stderrTail = '';
-            let finished = false; // a `result` or error already terminated the stream
+            const { system, promptText, hasAttachments, warnings } = renderPrompt(options.prompt, reqDir);
+            if (options.tools && options.tools.length > 0) {
+                warnings.push({
+                    type: 'other',
+                    message: `Claude Subscription (CLI) runs as a chat model; ${options.tools.length} caller tool definition(s) are ignored.`,
+                });
+            }
+
+            const screen = createScreen(PTY_ROWS, PTY_COLS);
+            const child = pty.spawn(claudePath, buildArgs(modelId, system, settings, hasAttachments), {
+                name: 'xterm-256color',
+                cols: PTY_COLS,
+                rows: PTY_ROWS,
+                cwd: STABLE_CWD,
+                env: { ...process.env, PATH: buildPath(), TERM: 'xterm-256color', ALMA_EVENTS: eventsFile } as Record<string, string>,
+            });
+
+            let finished = false;
             let textOpen = false;
-            let reasoningOpen = false;
+            let emitted = '';
+            let rawSeen = '';
+            let trustAnswered = false;
+            let lastDataTs = Date.now();
+            let typed = false;
+            let typedAt = 0;
+            let genStarted = false; // the model has begun responding (spinner/answer marker seen)
+            let submitRetries = 0;
+            let stopping = false; // Stop hook fired; draining the final TUI render before finalizing
+            let stopTp: string | null = null;
+            let sessionId: string | null = null;
             const textId = 'txt-0';
-            const reasoningId = 'reason-0';
-            let emittedText = '';
-            let finalUsage: LanguageModelV2Usage | undefined;
-            let finalStop: string | null | undefined;
+            const startTs = Date.now();
+            const promptProbe = promptText.replace(/\s+/g, ' ').trim().slice(0, 18);
+            // The model is actively responding once a status spinner / answer marker shows.
+            const genActive = (s: string, names: string[]) =>
+                s.includes(RESPONSE_MARKER) || /esc to interrupt|running stop hook|\(\s*\d+s\s*·/.test(s) || names.includes('Stop');
+            // The just-typed prompt is still sitting unsent in the input box (caret line).
+            const promptStillInBox = (s: string) => !!promptProbe && s.split('\n').some(l => /^\s*❯/.test(l) && l.replace(/\s+/g, ' ').includes(promptProbe));
 
             const cleanup = () => {
                 try {
-                    fs.rmSync(tmpCwd, { recursive: true, force: true });
+                    child.kill();
                 } catch {
                     /* ignore */
                 }
+                try {
+                    fs.rmSync(reqDir, { recursive: true, force: true });
+                } catch {
+                    /* ignore */
+                }
+                if (options.abortSignal) options.abortSignal.removeEventListener('abort', onAbort);
+                clearInterval(poll);
             };
 
-            const onAbort = () => {
-                try {
-                    child.kill('SIGTERM');
-                } catch {
-                    /* ignore */
-                }
+            const fail = (err: unknown) => {
+                if (finished) return;
+                finished = true;
+                if (textOpen) controller.enqueue({ type: 'text-end', id: textId });
+                controller.enqueue({ type: 'error', error: err instanceof Error ? err : new Error(String(err)) });
+                controller.close();
+                cleanup();
             };
+
+            const onAbort = () => fail(new Error('aborted'));
             if (options.abortSignal) {
-                if (options.abortSignal.aborted) onAbort();
-                else options.abortSignal.addEventListener('abort', onAbort, { once: true });
+                if (options.abortSignal.aborted) {
+                    onAbort();
+                    return;
+                }
+                options.abortSignal.addEventListener('abort', onAbort, { once: true });
             }
 
             controller.enqueue({ type: 'stream-start', warnings });
 
-            const ensureTextClosed = () => {
-                if (reasoningOpen) {
-                    controller.enqueue({ type: 'reasoning-end', id: reasoningId });
-                    reasoningOpen = false;
-                }
-                if (textOpen) {
-                    controller.enqueue({ type: 'text-end', id: textId });
-                    textOpen = false;
-                }
-            };
-
-            const openText = () => {
-                if (reasoningOpen) {
-                    controller.enqueue({ type: 'reasoning-end', id: reasoningId });
-                    reasoningOpen = false;
-                }
+            // Emit any newly-rendered response text as a delta (common-prefix diff).
+            const pumpResponse = () => {
+                if (finished) return;
+                const full = extractResponse(screen.text());
+                if (!full || !full.startsWith(emitted)) return; // wait for stable growth
+                const delta = full.slice(emitted.length);
+                if (!delta) return;
                 if (!textOpen) {
                     controller.enqueue({ type: 'text-start', id: textId });
                     textOpen = true;
                 }
+                controller.enqueue({ type: 'text-delta', id: textId, delta });
+                emitted = full;
             };
 
-            const openReasoning = () => {
-                if (!reasoningOpen) {
-                    controller.enqueue({ type: 'reasoning-start', id: reasoningId });
-                    reasoningOpen = true;
-                }
-            };
-
-            const finishWith = (reason: LanguageModelV2FinishReason, usage: LanguageModelV2Usage) => {
-                if (finished) return;
-                finished = true;
-                ensureTextClosed();
-                controller.enqueue({ type: 'finish', finishReason: reason, usage });
-                controller.close();
-            };
-
-            const handleEvent = (evt: ClaudeEvent) => {
-                if (finished) return;
-                switch (evt.type) {
-                    case 'stream_event': {
-                        const e = evt.event;
-                        if (!e) return;
-                        if (e.type === 'content_block_delta') {
-                            const d = e.delta;
-                            if (d?.type === 'text_delta' && d.text) {
-                                openText();
-                                emittedText += d.text;
-                                controller.enqueue({ type: 'text-delta', id: textId, delta: d.text });
-                            } else if (d?.type === 'thinking_delta' && d.thinking) {
-                                openReasoning();
-                                controller.enqueue({ type: 'reasoning-delta', id: reasoningId, delta: d.thinking });
-                            }
-                        } else if (e.type === 'message_delta') {
-                            if (e.delta?.stop_reason) finalStop = e.delta.stop_reason;
-                            if (e.usage) finalUsage = mapUsage(e.usage);
-                        }
-                        return;
-                    }
-                    case 'assistant': {
-                        // Fallback path if partial streaming produced no text deltas.
-                        if (!emittedText && evt.message?.content) {
-                            const text = evt.message.content
-                                .filter(c => c.type === 'text' && c.text)
-                                .map(c => c.text as string)
-                                .join('');
-                            if (text) {
-                                openText();
-                                emittedText += text;
-                                controller.enqueue({ type: 'text-delta', id: textId, delta: text });
-                            }
-                        }
-                        return;
-                    }
-                    case 'result': {
-                        if (evt.is_error) {
-                            if (!emittedText && typeof evt.result === 'string' && evt.result) {
-                                openText();
-                                controller.enqueue({ type: 'text-delta', id: textId, delta: evt.result });
-                            }
-                        } else if (!emittedText && typeof evt.result === 'string' && evt.result) {
-                            openText();
-                            controller.enqueue({ type: 'text-delta', id: textId, delta: evt.result });
-                        }
-                        const usage = mapUsage(evt.usage) ?? finalUsage;
-                        finishWith(mapFinishReason(evt.stop_reason ?? finalStop, evt.subtype), usage);
-                        return;
-                    }
-                    default:
-                        // system/init, status, rate_limit_event, user echo — ignore
-                        return;
-                }
-            };
-
-            const processLine = (line: string) => {
-                const trimmed = line.replace(/\r$/, '').trim();
-                if (!trimmed) return;
-                let evt: ClaudeEvent;
+            const readEvents = (): { event: string; payload: string }[] => {
                 try {
-                    evt = JSON.parse(trimmed) as ClaudeEvent;
+                    return fs
+                        .readFileSync(eventsFile, 'utf8')
+                        .split('\n')
+                        .filter(Boolean)
+                        .map(l => {
+                            const i = l.indexOf('\t');
+                            return { event: l.slice(0, i), payload: l.slice(i + 1) };
+                        });
                 } catch {
-                    return; // non-JSON noise
+                    return [];
                 }
-                handleEvent(evt);
             };
 
-            child.stdout.on('data', (chunk: Buffer) => {
-                stdoutBuf += chunk.toString('utf8');
-                const lines = stdoutBuf.split('\n');
-                stdoutBuf = lines.pop() || '';
-                for (const line of lines) processLine(line);
+            child.onData(d => {
+                rawSeen += d;
+                if (rawSeen.length > 200_000) rawSeen = rawSeen.slice(-100_000);
+                lastDataTs = Date.now();
+                screen.feed(d);
+                const replies = terminalReplies(d);
+                if (replies) child.write(replies);
+                // Auto-confirm the workspace-trust dialog (only before the session starts).
+                if (!trustAnswered && !typed && /trust/i.test(rawSeen) && /Yes,/i.test(rawSeen)) {
+                    trustAnswered = true;
+                    setTimeout(() => {
+                        try {
+                            child.write('\r');
+                        } catch {
+                            /* ignore */
+                        }
+                    }, 300);
+                }
+                if (typed) pumpResponse();
             });
 
-            child.stderr.on('data', (chunk: Buffer) => {
-                stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
-            });
-
-            child.on('error', err => {
+            child.onExit(() => {
                 if (finished) return;
-                finished = true;
-                ensureTextClosed();
-                controller.enqueue({ type: 'error', error: err });
-                controller.close();
-                cleanup();
+                // Exited (with or without a Stop) — finalize with whatever we have.
+                finalize(stopTp);
             });
 
-            child.on('close', code => {
-                if (stdoutBuf.trim()) processLine(stdoutBuf);
-                if (!finished) {
-                    if (code === 0 || emittedText) {
-                        finishWith(mapFinishReason(finalStop), finalUsage ?? mapUsage(undefined));
-                    } else {
-                        finished = true;
-                        ensureTextClosed();
-                        controller.enqueue({
-                            type: 'error',
-                            error: new Error(`claude CLI exited with code ${code}.${stderrTail ? ` ${stderrTail.trim()}` : ''}`),
-                        });
-                        controller.close();
+            const finalize = (transcriptPath: string | null) => {
+                if (finished) return;
+                let usage: LanguageModelV2Usage = mapUsage(undefined);
+                let stopReason: string | undefined;
+                if (transcriptPath) {
+                    // Retry: the transcript flushes slightly after Stop.
+                    for (let attempt = 0; attempt < 40; attempt++) {
+                        const parsed = parseTranscript(transcriptPath);
+                        if (parsed && parsed.text) {
+                            usage = parsed.usage;
+                            stopReason = parsed.stopReason;
+                            // Fallback: if the screen scrape produced nothing, stream the clean text once.
+                            if (!emitted && parsed.text) {
+                                if (!textOpen) {
+                                    controller.enqueue({ type: 'text-start', id: textId });
+                                    textOpen = true;
+                                }
+                                controller.enqueue({ type: 'text-delta', id: textId, delta: parsed.text });
+                                emitted = parsed.text;
+                            }
+                            break;
+                        }
+                        // brief synchronous backoff
+                        const until = Date.now() + 50;
+                        while (Date.now() < until) {
+                            /* spin */
+                        }
                     }
                 }
-                if (options.abortSignal) options.abortSignal.removeEventListener('abort', onAbort);
+                pumpResponse();
+                finished = true;
+                if (textOpen) controller.enqueue({ type: 'text-end', id: textId });
+                controller.enqueue({ type: 'finish', finishReason: mapFinishReason(stopReason), usage });
+                controller.close();
                 cleanup();
-            });
+            };
 
-            // Feed the single rendered user message, then close stdin.
-            const inputLine = JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n';
-            child.stdin.write(inputLine);
-            child.stdin.end();
+            const poll = setInterval(() => {
+                if (finished) return;
+                const evs = readEvents();
+                const names = evs.map(e => e.event);
+                if (!sessionId) {
+                    const ss = evs.find(e => e.event === 'SessionStart');
+                    if (ss) {
+                        try {
+                            sessionId = (JSON.parse(ss.payload) as { session_id?: string }).session_id || null;
+                        } catch {
+                            /* ignore */
+                        }
+                    }
+                }
+                // Submit the prompt once the session has started and Ink is quiescent.
+                if (!typed && names.includes('SessionStart') && Date.now() - lastDataTs > SUBMIT_QUIESCENT_MS) {
+                    typed = true;
+                    typedAt = Date.now();
+                    // Bracketed paste preserves multi-line prompts (a bare newline would submit early).
+                    child.write(`\x1b[200~${promptText}\x1b[201~`);
+                    setTimeout(() => {
+                        try {
+                            child.write('\r');
+                        } catch {
+                            /* ignore */
+                        }
+                    }, 250);
+                }
+                // Submit watchdog: PTY submission is occasionally dropped. Re-press Enter
+                // ONLY while the prompt is still unsent in the input box — never blindly,
+                // or an empty Enter queues a spurious extra turn.
+                if (typed && !genStarted && !finished) {
+                    const s = screen.text();
+                    if (genActive(s, names) || !promptStillInBox(s)) {
+                        genStarted = true;
+                    } else if (Date.now() - typedAt > 2500 && submitRetries < 3) {
+                        submitRetries++;
+                        typedAt = Date.now();
+                        try {
+                            child.write('\r');
+                        } catch {
+                            /* ignore */
+                        }
+                    }
+                }
+                // Completion: the Stop hook fires when the model finishes, but the TUI may
+                // still be flushing the final render — drain until the PTY goes quiet.
+                if (typed && !stopping && names.includes('Stop')) {
+                    stopping = true;
+                    const stop = evs.find(e => e.event === 'Stop');
+                    try {
+                        stopTp = stop ? (JSON.parse(stop.payload) as { transcript_path?: string }).transcript_path || null : null;
+                    } catch {
+                        /* ignore */
+                    }
+                }
+                if (stopping) {
+                    pumpResponse();
+                    // Finalize once the screen has been quiet for a beat (render complete).
+                    if (Date.now() - lastDataTs > 400) {
+                        finalize(stopTp);
+                        return;
+                    }
+                }
+                // Timeouts.
+                const elapsed = Date.now() - startTs;
+                if (!typed && elapsed > STARTUP_TIMEOUT_MS) fail(new Error('Timed out waiting for the claude session to start.'));
+                else if (elapsed > STOP_TIMEOUT_MS) fail(new Error('Timed out waiting for the claude response to finish.'));
+            }, 100);
         },
     });
 }
 
 /**
- * Create an AI SDK LanguageModelV2 backed by the local `claude` CLI.
+ * Create an AI SDK LanguageModelV2 backed by the local interactive `claude` CLI.
  * Returned by getAIModel()'s `claude-subscription` case; downstream
  * streamText/generateText consume it unchanged.
  */
@@ -547,7 +871,6 @@ export function createClaudeCliModel(modelId: string): LanguageModelV2 {
             const reader = stream.getReader();
 
             let text = '';
-            let reasoning = '';
             const warnings: LanguageModelV2CallWarning[] = [];
             let finishReason: LanguageModelV2FinishReason = 'stop';
             let usage: LanguageModelV2Usage = mapUsage(undefined);
@@ -563,9 +886,6 @@ export function createClaudeCliModel(modelId: string): LanguageModelV2 {
                     case 'text-delta':
                         text += value.delta;
                         break;
-                    case 'reasoning-delta':
-                        reasoning += value.delta;
-                        break;
                     case 'finish':
                         finishReason = value.finishReason;
                         usage = value.usage;
@@ -580,10 +900,7 @@ export function createClaudeCliModel(modelId: string): LanguageModelV2 {
 
             if (streamError) throw streamError;
 
-            const content: LanguageModelV2Content[] = [];
-            if (reasoning) content.push({ type: 'reasoning', text: reasoning });
-            content.push({ type: 'text', text });
-
+            const content: LanguageModelV2Content[] = [{ type: 'text', text }];
             return { content, finishReason, usage, warnings };
         },
     };
