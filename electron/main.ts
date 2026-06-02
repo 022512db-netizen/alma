@@ -3276,6 +3276,10 @@ ipcMain.handle('claude-subscription-get-quota', async () => {
     return claudeSubscriptionService.getUsageQuota();
 });
 
+ipcMain.handle('claude-subscription-get-cli-status', async () => {
+    return claudeSubscriptionService.getCliStatus();
+});
+
 // MCP OAuth IPC handlers
 ipcMain.handle('mcp-oauth-get-status', async (_, serverId: string) => {
     return mcpOAuthManager.getOAuthStatus(serverId);

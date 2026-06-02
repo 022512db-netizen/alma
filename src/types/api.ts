@@ -29,6 +29,7 @@ export interface ModelWithProvider {
         | 'moonshot'
         | 'custom'
         | 'acp'
+        | 'claude-subscription'
         | 'zai-coding-plan'
         | 'kimi-coding-plan';
     /** Custom provider icon: an @lobehub/icons brand id; only set for custom providers */

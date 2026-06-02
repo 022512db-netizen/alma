@@ -501,6 +501,13 @@ export interface ClaudeSubscriptionQuota {
     };
 }
 
+export interface ClaudeSubscriptionCliStatus {
+    installed: boolean;
+    binaryPath: string | null;
+    loggedIn: boolean;
+    version: string | null;
+}
+
 // Expose Claude Subscribe (Pro/Max) OAuth API
 contextBridge.exposeInMainWorld('claudeSubscription', {
     getAuthUrl: () => ipcRenderer.invoke('claude-subscription-get-auth-url') as Promise<ClaudeSubscriptionAuthUrl>,
@@ -517,6 +524,7 @@ contextBridge.exposeInMainWorld('claudeSubscription', {
     getModels: () => ipcRenderer.invoke('claude-subscription-get-models') as Promise<ClaudeSubscriptionModel[]>,
     getUserProfile: () => ipcRenderer.invoke('claude-subscription-get-user-profile') as Promise<{ email?: string; name?: string }>,
     getQuota: () => ipcRenderer.invoke('claude-subscription-get-quota') as Promise<ClaudeSubscriptionQuota>,
+    getCliStatus: () => ipcRenderer.invoke('claude-subscription-get-cli-status') as Promise<ClaudeSubscriptionCliStatus>,
 });
 
 // MCP OAuth types

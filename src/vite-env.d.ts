@@ -86,6 +86,13 @@ interface ClaudeSubscriptionQuota {
     };
 }
 
+interface ClaudeSubscriptionCliStatus {
+    installed: boolean;
+    binaryPath: string | null;
+    loggedIn: boolean;
+    version: string | null;
+}
+
 interface WhisperStatus {
     initialized: boolean;
     currentModel: string | null;
@@ -183,6 +190,7 @@ interface Window {
         getModels: () => Promise<ClaudeSubscriptionModel[]>;
         getUserProfile: () => Promise<{ email?: string; name?: string }>;
         getQuota: () => Promise<ClaudeSubscriptionQuota>;
+        getCliStatus: () => Promise<ClaudeSubscriptionCliStatus>;
     };
     whisper?: {
         getStatus: () => Promise<WhisperStatus>;

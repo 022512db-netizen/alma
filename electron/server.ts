@@ -161,6 +161,7 @@ import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
+import { createClaudeCliModel } from './claude-cli-model';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
@@ -6246,49 +6247,17 @@ export class APIServer {
                     break;
                 }
                 case 'claude-subscription': {
-                    // Claude Pro/Max subscription - fetch models using OAuth Bearer token
-                    try {
-                        const accessToken = await claudeSubscriptionService.getAccessToken();
-                        const modelFetchHeaders = {
-                            authorization: `Bearer ${accessToken}`,
-                            'anthropic-version': '2023-06-01',
-                            'anthropic-beta': 'oauth-2025-04-20,claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
-                            'Content-Type': 'application/json',
-                        };
-                        console.log('[ClaudeSubscription] Fetching models with headers:', {
-                            hasAuthorization: !!modelFetchHeaders.authorization,
-                            anthropicBeta: modelFetchHeaders['anthropic-beta'],
-                        });
-                        // Use networkFetch to respect proxy settings
-                        const response = await networkFetch('https://api.anthropic.com/v1/models', {
-                            headers: modelFetchHeaders,
-                        });
-
-                        if (response.ok) {
-                            const data = await response.json();
-                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
-                            modelsWithCapabilities = await Promise.all(
-                                modelIds.map(async (id: string) => ({
-                                    id,
-                                    name: id,
-                                    capabilities: await getModelCapabilitiesForApi(id, 'anthropic'),
-                                }))
-                            );
-                        } else {
-                            const errorText = await response.text().catch(() => response.statusText);
-                            console.error('[ClaudeSubscription] Failed to fetch models:', response.status, errorText);
-                            return res.status(response.status).json({
-                                error: `Failed to fetch models: ${response.status} ${response.statusText}`,
-                                details: errorText,
-                            });
-                        }
-                    } catch (error) {
-                        console.error('[ClaudeSubscription] Error fetching models:', error);
-                        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-                        return res.status(500).json({
-                            error: `Failed to fetch models: ${errorMessage}`,
-                        });
-                    }
+                    // Claude Pro/Max subscription is served via the local `claude` CLI,
+                    // so the model list is the static catalog the CLI supports rather
+                    // than an OAuth-authenticated /v1/models fetch.
+                    const subscriptionModels = claudeSubscriptionService.getAvailableModels();
+                    modelsWithCapabilities = await Promise.all(
+                        subscriptionModels.map(async model => ({
+                            id: model.id,
+                            name: model.name,
+                            capabilities: await getModelCapabilitiesForApi(model.id, 'anthropic'),
+                        }))
+                    );
                     break;
                 }
                 case 'azure': {
@@ -7193,97 +7162,10 @@ export class APIServer {
                 break;
             }
             case 'claude-subscription': {
-                // Claude Subscription (Pro/Max) uses OAuth tokens with Anthropic API
-                // Exactly matches opencode-anthropic-auth implementation
-
-                // Custom fetch wrapper exactly like opencode-anthropic-auth
-                // IMPORTANT: Get fresh token on EVERY request (like opencode does)
-                const claudeSubscriptionFetch: typeof fetch = async (input, init) => {
-                    // Get fresh access token on every request (exactly like opencode)
-                    const accessToken = await claudeSubscriptionService.getAccessToken();
-
-                    // Merge OAuth beta headers with any existing beta headers
-                    const incomingBeta = (init?.headers as Record<string, string>)?.['anthropic-beta'] || '';
-                    const incomingBetasList = incomingBeta
-                        .split(',')
-                        .map(b => b.trim())
-                        .filter(Boolean);
-
-                    const mergedBetas = [
-                        ...new Set([
-                            'oauth-2025-04-20',
-                            'claude-code-20250219',
-                            'interleaved-thinking-2025-05-14',
-                            'fine-grained-tool-streaming-2025-05-14',
-                            ...incomingBetasList,
-                        ]),
-                    ].join(',');
-
-                    // Build headers exactly like opencode does
-                    const headers: Record<string, string> = {
-                        ...(init?.headers as Record<string, string>),
-                        authorization: `Bearer ${accessToken}`,
-                        'anthropic-beta': mergedBetas,
-                    };
-                    // Remove x-api-key header (SDK adds it but OAuth doesn't use it)
-                    delete headers['x-api-key'];
-                    // Override user-agent to match OpenCode's Bun runtime
-                    headers['user-agent'] = 'ai-sdk/anthropic/2.0.50 ai-sdk/provider-utils/3.0.18 runtime/bun/1.3.5';
-
-                    // Modify body to match OpenCode's format
-                    let modifiedInit = init;
-                    if (init?.body) {
-                        try {
-                            const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
-                            const bodyObj = JSON.parse(bodyStr);
-
-                            // Prepend Claude Code system message (required for OAuth)
-                            if (bodyObj.system && Array.isArray(bodyObj.system)) {
-                                bodyObj.system.unshift({
-                                    type: 'text',
-                                    text: "You are Claude Code, Anthropic's official CLI for Claude.",
-                                    cache_control: { type: 'ephemeral' },
-                                });
-                            } else if (typeof bodyObj.system === 'string') {
-                                bodyObj.system = [
-                                    {
-                                        type: 'text',
-                                        text: "You are Claude Code, Anthropic's official CLI for Claude.",
-                                        cache_control: { type: 'ephemeral' },
-                                    },
-                                    {
-                                        type: 'text',
-                                        text: bodyObj.system,
-                                    },
-                                ];
-                            }
-
-                            modifiedInit = {
-                                ...init,
-                                body: JSON.stringify(bodyObj),
-                            };
-                        } catch (e) {
-                            console.log('[ClaudeSubscription] Failed to modify body:', e);
-                        }
-                    }
-
-                    // Use networkFetch to respect proxy settings
-                    return openaiNetworkFetch(input, {
-                        ...modifiedInit,
-                        headers,
-                    });
-                };
-
-                const anthropic = createAnthropic({
-                    // Empty string - exactly like opencode
-                    apiKey: '',
-                    fetch: claudeSubscriptionFetch,
-                    // Pass headers to createAnthropic like opencode does via CUSTOM_LOADERS
-                    headers: {
-                        'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
-                    },
-                });
-                model = anthropic(modelId);
+                // Claude Subscription (Pro/Max) is served by driving the local `claude`
+                // CLI binary — the only path that bills against the subscription since
+                // Anthropic blocked HTTP "cloaking" on 2026-04-04. See claude-cli-model.ts.
+                model = createClaudeCliModel(modelId);
                 break;
             }
             case 'azure': {

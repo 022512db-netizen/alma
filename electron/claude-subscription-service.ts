@@ -1,8 +1,25 @@
 import { app, safeStorage, shell } from 'electron';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { networkFetch } from './network';
+import { findClaudeBinary } from './claude-cli-model';
+
+const execFileAsync = promisify(execFile);
+
+export interface ClaudeCliStatus {
+    /** Whether the `claude` binary was found on the system. */
+    installed: boolean;
+    /** Resolved path to the `claude` binary, if found. */
+    binaryPath: string | null;
+    /** Best-effort detection of whether the CLI has stored login credentials. */
+    loggedIn: boolean;
+    /** `claude --version` output, if available. */
+    version: string | null;
+}
 
 // Claude OAuth configuration for Pro/Max subscriptions
 // Based on opencode-anthropic-auth implementation
@@ -787,6 +804,54 @@ class ClaudeSubscriptionService {
             console.error('[ClaudeSubscription] Failed to get usage quota:', err);
             return {};
         }
+    }
+
+    /**
+     * Detect whether the local `claude` CLI is installed and logged in.
+     *
+     * The Claude Subscription provider now drives the real `claude` binary (the
+     * only path that bills against the Pro/Max subscription since Anthropic blocked
+     * HTTP cloaking on 2026-04-04), so authentication is the CLI's own login state
+     * (`~/.claude` credentials / macOS keychain) rather than Alma's OAuth tokens.
+     */
+    async getCliStatus(): Promise<ClaudeCliStatus> {
+        const binaryPath = findClaudeBinary();
+        if (!binaryPath) {
+            return { installed: false, binaryPath: null, loggedIn: false, version: null };
+        }
+
+        let version: string | null = null;
+        try {
+            const { stdout } = await execFileAsync(binaryPath, ['--version'], { timeout: 10_000 });
+            version = stdout.trim() || null;
+        } catch {
+            /* version probe failed — still report installed */
+        }
+
+        return { installed: true, binaryPath, loggedIn: await this.detectCliLogin(), version };
+    }
+
+    /** Best-effort check for stored Claude Code credentials across platforms. */
+    private async detectCliLogin(): Promise<boolean> {
+        // macOS stores credentials in the login keychain.
+        if (process.platform === 'darwin') {
+            try {
+                await execFileAsync('security', ['find-generic-password', '-s', 'Claude Code-credentials'], { timeout: 5_000 });
+                return true;
+            } catch {
+                // fall through to file-based check (covers `setup-token` / non-keychain setups)
+            }
+        }
+        const credentialPaths = [path.join(os.homedir(), '.claude', '.credentials.json'), path.join(os.homedir(), '.config', 'claude', '.credentials.json')];
+        for (const p of credentialPaths) {
+            try {
+                if (fs.existsSync(p)) return true;
+            } catch {
+                /* skip */
+            }
+        }
+        // Treat the CLAUDE_CODE_OAUTH_TOKEN env (setup-token) as logged in too.
+        return !!process.env.CLAUDE_CODE_OAUTH_TOKEN;
     }
 
     /**
