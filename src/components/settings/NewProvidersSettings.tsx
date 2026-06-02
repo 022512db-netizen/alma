@@ -2996,15 +2996,12 @@ export function NewProvidersSettings() {
                                                     />
                                                 </div>
 
-                                                {(provider.type === 'custom' || provider.type === 'plugin') && (
+                                                {provider.type === 'custom' && (
                                                     <div>
                                                         <label className="block text-sm font-medium mb-2">Icon</label>
                                                         <ProviderIconPicker
                                                             value={provider.icon}
                                                             onChange={iconId => handleProviderIconChange(provider.id, iconId)}
-                                                            defaultIcon={
-                                                                provider.type === 'plugin' ? <Plug className="size-5 shrink-0 text-foreground/40" /> : undefined
-                                                            }
                                                         />
                                                     </div>
                                                 )}
@@ -3719,6 +3716,16 @@ export function NewProvidersSettings() {
                                         {/* Scrollable content area */}
                                         <div className="flex-1 min-h-0 overflow-y-auto mt-4 -mx-1 px-1">
                                             {provider.description && <p className="text-sm text-muted-foreground">{provider.description}</p>}
+
+                                            {/* Icon picker */}
+                                            <div className="mt-4">
+                                                <label className="block text-sm font-medium mb-2">Icon</label>
+                                                <ProviderIconPicker
+                                                    value={provider.icon}
+                                                    onChange={iconId => handleProviderIconChange(provider.id, iconId)}
+                                                    defaultIcon={<Plug className="size-5 shrink-0 text-foreground/40" />}
+                                                />
+                                            </div>
 
                                             {/* Multi-Account Section */}
                                             {provider.supportsMultiAccount && provider.isAuthenticated && (
