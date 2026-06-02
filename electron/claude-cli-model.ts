@@ -4,14 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import * as pty from 'node-pty';
 import type {
-    LanguageModelV2,
-    LanguageModelV2CallOptions,
-    LanguageModelV2CallWarning,
-    LanguageModelV2Content,
-    LanguageModelV2FinishReason,
-    LanguageModelV2Prompt,
-    LanguageModelV2StreamPart,
-    LanguageModelV2Usage,
+    LanguageModelV3,
+    LanguageModelV3CallOptions,
+    LanguageModelV3Content,
+    LanguageModelV3FinishReason,
+    LanguageModelV3Prompt,
+    LanguageModelV3StreamPart,
+    LanguageModelV3Usage,
+    SharedV3Warning,
 } from '@ai-sdk/provider';
 
 /**
@@ -336,7 +336,7 @@ interface RenderedPrompt {
     system: string;
     promptText: string;
     hasAttachments: boolean;
-    warnings: LanguageModelV2CallWarning[];
+    warnings: SharedV3Warning[];
 }
 
 function dataToBuffer(data: unknown): Buffer | null {
@@ -363,9 +363,9 @@ function extForMedia(mediaType: string): string {
     return 'bin';
 }
 
-function renderPrompt(prompt: LanguageModelV2Prompt, attachDir: string): RenderedPrompt {
+function renderPrompt(prompt: LanguageModelV3Prompt, attachDir: string): RenderedPrompt {
     const systemParts: string[] = [];
-    const warnings: LanguageModelV2CallWarning[] = [];
+    const warnings: SharedV3Warning[] = [];
     let attachIdx = 0;
     let hasAttachments = false;
 
@@ -384,7 +384,7 @@ function renderPrompt(prompt: LanguageModelV2Prompt, attachDir: string): Rendere
         if (msg.role === 'tool') {
             const text = msg.content
                 .map(p => {
-                    const output = p.output as { type?: string; value?: unknown } | undefined;
+                    const output = p.type === 'tool-result' ? (p.output as { type?: string; value?: unknown } | undefined) : undefined;
                     const value = output && 'value' in output ? output.value : output;
                     return typeof value === 'string' ? value : JSON.stringify(value);
                 })
@@ -401,12 +401,20 @@ function renderPrompt(prompt: LanguageModelV2Prompt, attachDir: string): Rendere
                     const isImage = mediaType.startsWith('image/');
                     const isPdf = mediaType === 'application/pdf';
                     if (!isImage && !isPdf) {
-                        warnings.push({ type: 'other', message: `Attachment (${mediaType || 'unknown type'}) is not supported and was skipped.` });
+                        warnings.push({
+                            type: 'unsupported',
+                            feature: 'attachment',
+                            details: `Attachment (${mediaType || 'unknown type'}) is not supported and was skipped.`,
+                        });
                         continue;
                     }
                     const buf = dataToBuffer((part as { data?: unknown }).data);
                     if (!buf) {
-                        warnings.push({ type: 'other', message: `Could not read attachment data (${mediaType}); it was skipped.` });
+                        warnings.push({
+                            type: 'unsupported',
+                            feature: 'attachment',
+                            details: `Could not read attachment data (${mediaType}); it was skipped.`,
+                        });
                         continue;
                     }
                     const file = path.join(attachDir, `att-${attachIdx++}.${extForMedia(mediaType)}`);
@@ -419,7 +427,7 @@ function renderPrompt(prompt: LanguageModelV2Prompt, attachDir: string): Rendere
                         seg.push(`(Read the ${isPdf ? 'PDF document' : 'image'} file at this path to view it: ${file})`);
                         hasAttachments = true;
                     } catch {
-                        warnings.push({ type: 'other', message: `Failed to write attachment to disk; it was skipped.` });
+                        warnings.push({ type: 'unsupported', feature: 'attachment', details: `Failed to write attachment to disk; it was skipped.` });
                     }
                 }
             }
@@ -435,23 +443,29 @@ function renderPrompt(prompt: LanguageModelV2Prompt, attachDir: string): Rendere
     return { system: systemParts.join('\n\n') || DEFAULT_SYSTEM_PROMPT, promptText: out.join('\n\n'), hasAttachments, warnings };
 }
 
-function mapFinishReason(stopReason: string | null | undefined, subtype?: string): LanguageModelV2FinishReason {
+function mapFinishReason(stopReason: string | null | undefined, subtype?: string): LanguageModelV3FinishReason {
+    let unified: LanguageModelV3FinishReason['unified'];
     if (subtype && subtype.startsWith('error')) {
-        return subtype.includes('max_turns') ? 'length' : 'error';
+        unified = subtype.includes('max_turns') ? 'length' : 'error';
+    } else {
+        switch (stopReason) {
+            case 'max_tokens':
+                unified = 'length';
+                break;
+            case 'tool_use':
+                unified = 'tool-calls';
+                break;
+            case 'refusal':
+                unified = 'content-filter';
+                break;
+            case 'end_turn':
+            case 'stop_sequence':
+            default:
+                unified = 'stop';
+                break;
+        }
     }
-    switch (stopReason) {
-        case 'end_turn':
-        case 'stop_sequence':
-            return 'stop';
-        case 'max_tokens':
-            return 'length';
-        case 'tool_use':
-            return 'tool-calls';
-        case 'refusal':
-            return 'content-filter';
-        default:
-            return 'stop';
-    }
+    return { unified, raw: stopReason ?? subtype ?? undefined };
 }
 
 interface ClaudeUsage {
@@ -461,19 +475,19 @@ interface ClaudeUsage {
     cache_creation_input_tokens?: number;
 }
 
-function mapUsage(u: ClaudeUsage | undefined): LanguageModelV2Usage {
-    const input = u?.input_tokens ?? 0;
+function mapUsage(u: ClaudeUsage | undefined): LanguageModelV3Usage {
+    const noCache = u?.input_tokens ?? 0;
+    const cacheRead = u?.cache_read_input_tokens ?? 0;
+    const cacheWrite = u?.cache_creation_input_tokens ?? 0;
     const output = u?.output_tokens ?? 0;
     return {
-        inputTokens: input,
-        outputTokens: output,
-        totalTokens: input + output,
-        cachedInputTokens: u?.cache_read_input_tokens,
+        inputTokens: { total: noCache + cacheRead + cacheWrite, noCache, cacheRead, cacheWrite },
+        outputTokens: { total: output, text: output, reasoning: undefined },
     };
 }
 
 /** Parse the session transcript for the final assistant text + aggregated usage. */
-function parseTranscript(transcriptPath: string): { text: string; usage: LanguageModelV2Usage; stopReason?: string } | null {
+function parseTranscript(transcriptPath: string): { text: string; usage: LanguageModelV3Usage; stopReason?: string } | null {
     let raw: string;
     try {
         raw = fs.readFileSync(transcriptPath, 'utf8');
@@ -483,7 +497,8 @@ function parseTranscript(transcriptPath: string): { text: string; usage: Languag
     let text = '';
     let inTok = 0;
     let outTok = 0;
-    let cacheTok = 0;
+    let cacheRead = 0;
+    let cacheWrite = 0;
     let stopReason: string | undefined;
     for (const line of raw.split('\n')) {
         const t = line.trim();
@@ -504,7 +519,8 @@ function parseTranscript(transcriptPath: string): { text: string; usage: Languag
                 if (u) {
                     inTok += u.input_tokens ?? 0;
                     outTok += u.output_tokens ?? 0;
-                    cacheTok += u.cache_read_input_tokens ?? 0;
+                    cacheRead += u.cache_read_input_tokens ?? 0;
+                    cacheWrite += u.cache_creation_input_tokens ?? 0;
                 }
                 if (o.message.stop_reason) stopReason = o.message.stop_reason;
             } else if (o.type === 'result') {
@@ -514,7 +530,11 @@ function parseTranscript(transcriptPath: string): { text: string; usage: Languag
             /* skip */
         }
     }
-    return { text, usage: { inputTokens: inTok, outputTokens: outTok, totalTokens: inTok + outTok, cachedInputTokens: cacheTok }, stopReason };
+    return {
+        text,
+        usage: mapUsage({ input_tokens: inTok, output_tokens: outTok, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite }),
+        stopReason,
+    };
 }
 
 // Terminal-capability query responder (so Ink starts) — exact replies validated
@@ -560,8 +580,8 @@ const STOP_TIMEOUT_MS = 300_000;
  * Drive interactive `claude` in a PTY and translate the streaming response into
  * AI SDK stream parts.
  */
-function runClaude(modelId: string, options: LanguageModelV2CallOptions): ReadableStream<LanguageModelV2StreamPart> {
-    return new ReadableStream<LanguageModelV2StreamPart>({
+function runClaude(modelId: string, options: LanguageModelV3CallOptions): ReadableStream<LanguageModelV3StreamPart> {
+    return new ReadableStream<LanguageModelV3StreamPart>({
         start(controller) {
             const claudePath = findClaudeBinary();
             if (!claudePath) {
@@ -612,8 +632,9 @@ function runClaude(modelId: string, options: LanguageModelV2CallOptions): Readab
             const { system, promptText, hasAttachments, warnings } = renderPrompt(options.prompt, reqDir);
             if (options.tools && options.tools.length > 0) {
                 warnings.push({
-                    type: 'other',
-                    message: `Claude Subscription (CLI) runs as a chat model; ${options.tools.length} caller tool definition(s) are ignored.`,
+                    type: 'unsupported',
+                    feature: 'tools',
+                    details: `Claude Subscription (CLI) runs as a chat model; ${options.tools.length} caller tool definition(s) are ignored.`,
                 });
             }
 
@@ -742,7 +763,7 @@ function runClaude(modelId: string, options: LanguageModelV2CallOptions): Readab
 
             const finalize = (transcriptPath: string | null) => {
                 if (finished) return;
-                let usage: LanguageModelV2Usage = mapUsage(undefined);
+                let usage: LanguageModelV3Usage = mapUsage(undefined);
                 let stopReason: string | undefined;
                 if (transcriptPath) {
                     // Retry: the transcript flushes slightly after Stop.
@@ -851,29 +872,29 @@ function runClaude(modelId: string, options: LanguageModelV2CallOptions): Readab
 }
 
 /**
- * Create an AI SDK LanguageModelV2 backed by the local interactive `claude` CLI.
+ * Create an AI SDK LanguageModelV3 backed by the local interactive `claude` CLI.
  * Returned by getAIModel()'s `claude-subscription` case; downstream
  * streamText/generateText consume it unchanged.
  */
-export function createClaudeCliModel(modelId: string): LanguageModelV2 {
+export function createClaudeCliModel(modelId: string): LanguageModelV3 {
     return {
-        specificationVersion: 'v2',
+        specificationVersion: 'v3',
         provider: PROVIDER,
         modelId,
         supportedUrls: {},
 
-        async doStream(options: LanguageModelV2CallOptions) {
+        async doStream(options: LanguageModelV3CallOptions) {
             return { stream: runClaude(modelId, options) };
         },
 
-        async doGenerate(options: LanguageModelV2CallOptions) {
+        async doGenerate(options: LanguageModelV3CallOptions) {
             const stream = runClaude(modelId, options);
             const reader = stream.getReader();
 
             let text = '';
-            const warnings: LanguageModelV2CallWarning[] = [];
-            let finishReason: LanguageModelV2FinishReason = 'stop';
-            let usage: LanguageModelV2Usage = mapUsage(undefined);
+            const warnings: SharedV3Warning[] = [];
+            let finishReason: LanguageModelV3FinishReason = mapFinishReason('end_turn');
+            let usage: LanguageModelV3Usage = mapUsage(undefined);
             let streamError: unknown;
 
             for (;;) {
@@ -900,7 +921,7 @@ export function createClaudeCliModel(modelId: string): LanguageModelV2 {
 
             if (streamError) throw streamError;
 
-            const content: LanguageModelV2Content[] = [{ type: 'text', text }];
+            const content: LanguageModelV3Content[] = [{ type: 'text', text }];
             return { content, finishReason, usage, warnings };
         },
     };
