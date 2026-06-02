@@ -51,6 +51,7 @@ import {
     Clock,
     Database,
     Info,
+    Plug,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
@@ -2995,12 +2996,15 @@ export function NewProvidersSettings() {
                                                     />
                                                 </div>
 
-                                                {provider.type === 'custom' && (
+                                                {(provider.type === 'custom' || provider.type === 'plugin') && (
                                                     <div>
                                                         <label className="block text-sm font-medium mb-2">Icon</label>
                                                         <ProviderIconPicker
                                                             value={provider.icon}
                                                             onChange={iconId => handleProviderIconChange(provider.id, iconId)}
+                                                            defaultIcon={
+                                                                provider.type === 'plugin' ? <Plug className="size-5 shrink-0 text-foreground/40" /> : undefined
+                                                            }
                                                         />
                                                     </div>
                                                 )}

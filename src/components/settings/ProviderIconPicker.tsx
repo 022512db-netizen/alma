@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Blocks, ChevronDown, Loader2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -11,9 +11,11 @@ interface ProviderIconPickerProps {
     value?: string | null;
     onChange: (iconId: string | null) => void;
     className?: string;
+    /** Glyph shown for the "default icon" state (no brand icon picked). Defaults to <Blocks />. */
+    defaultIcon?: ReactNode;
 }
 
-export function ProviderIconPicker({ value, onChange, className }: ProviderIconPickerProps) {
+export function ProviderIconPicker({ value, onChange, className, defaultIcon }: ProviderIconPickerProps) {
     const [open, setOpen] = useState(false);
     const [list, setList] = useState<ProviderIconMeta[] | null>(() => getCachedProviderIconData()?.list ?? null);
     const [search, setSearch] = useState('');
@@ -39,19 +41,13 @@ export function ProviderIconPicker({ value, onChange, className }: ProviderIconP
 
     const selectedTitle = useMemo(() => list?.find(i => i.id === value)?.title ?? value, [list, value]);
 
+    const defaultGlyph = defaultIcon ?? <Blocks className="size-5 shrink-0 text-foreground/40" />;
+
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
                 <Button type="button" variant="outline" className={cn('h-10 w-full justify-start gap-2 font-normal', className)}>
-                    {value ? (
-                        <ProviderBrandIcon
-                            iconId={value}
-                            className="size-5 shrink-0 text-foreground/70"
-                            fallback={<Blocks className="size-5 shrink-0 text-foreground/40" />}
-                        />
-                    ) : (
-                        <Blocks className="size-5 shrink-0 text-foreground/40" />
-                    )}
+                    {value ? <ProviderBrandIcon iconId={value} className="size-5 shrink-0 text-foreground/70" fallback={defaultGlyph} /> : defaultGlyph}
                     <span className="flex-1 truncate text-left">{value ? selectedTitle : 'Default icon'}</span>
                     <ChevronDown className="size-4 shrink-0 opacity-50" />
                 </Button>
@@ -88,7 +84,7 @@ export function ProviderIconPicker({ value, onChange, className }: ProviderIconP
                                     !value && 'border-primary bg-primary/10'
                                 )}
                             >
-                                <Blocks className="size-5 text-foreground/40" />
+                                {defaultGlyph}
                             </button>
                             {filtered.map(item => (
                                 <button

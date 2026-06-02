@@ -4698,7 +4698,9 @@ export class APIServer {
                     authType: info.authType as 'none' | 'api-key' | 'oauth',
                     isAuthenticated: info.isAuthenticated,
                     description: info.description,
-                    icon: info.icon,
+                    // User-picked icon (from the icon picker) takes precedence over the
+                    // plugin manifest's default icon.
+                    icon: this.getPluginProviderCustomIcon(info.id) ?? info.icon,
                     // Multi-account support
                     supportsMultiAccount: info.supportsMultiAccount,
                     accounts: info.accounts,
@@ -4776,6 +4778,59 @@ export class APIServer {
             this.broadcastSettingsSync('settings_updated', result);
         } catch (error) {
             console.error(`Failed to save enabled models for plugin provider ${providerId}:`, error);
+            throw error;
+        } finally {
+            releaseLock();
+        }
+    }
+
+    /**
+     * Storage key for a plugin provider's user-picked icon.
+     * Plugin providers aren't stored in the DB, so their custom icon lives in app settings.
+     */
+    private getPluginProviderIconKey(providerId: string): string {
+        return `plugin-provider-icon:${providerId}`;
+    }
+
+    /**
+     * Get the user-picked icon (an @lobehub/icons brand id) for a plugin provider.
+     * Returns null when the user hasn't overridden the manifest icon.
+     */
+    private getPluginProviderCustomIcon(providerId: string): string | null {
+        try {
+            const settings = databaseService.getSettings();
+            if (!settings?.settingsData) return null;
+            const parsed = JSON.parse(settings.settingsData);
+            const stored = parsed[this.getPluginProviderIconKey(providerId)];
+            return typeof stored === 'string' && stored.length > 0 ? stored : null;
+        } catch (error) {
+            console.error(`Failed to get custom icon for plugin provider ${providerId}:`, error);
+            return null;
+        }
+    }
+
+    /**
+     * Save (or clear, when icon is null) the user-picked icon for a plugin provider.
+     * Uses the settings lock to avoid races with other settings writes.
+     */
+    private async savePluginProviderCustomIcon(providerId: string, icon: string | null): Promise<void> {
+        const releaseLock = await this.acquireSettingsLock();
+        try {
+            const settings = databaseService.getSettings();
+            const parsed = settings?.settingsData ? JSON.parse(settings.settingsData) : {};
+
+            const key = this.getPluginProviderIconKey(providerId);
+            if (icon === null || icon === '') {
+                delete parsed[key];
+            } else {
+                parsed[key] = icon;
+            }
+
+            const savedSettings = databaseService.saveSettings(JSON.stringify(parsed));
+            const result = JSON.parse(savedSettings.settingsData);
+            this.broadcastSettingsSync('settings_updated', result);
+        } catch (error) {
+            console.error(`Failed to save custom icon for plugin provider ${providerId}:`, error);
             throw error;
         } finally {
             releaseLock();
@@ -4986,6 +5041,16 @@ export class APIServer {
         try {
             const { id } = req.params;
             const updates = req.body;
+
+            // Plugin providers aren't stored in the DB. The only mutable field exposed via this
+            // route is the user-picked icon, which lives in app settings.
+            if (providerRegistry.isPluginProvider(id)) {
+                if ('icon' in updates) {
+                    await this.savePluginProviderCustomIcon(id, updates.icon ?? null);
+                }
+                this.broadcastProviderSync('provider_updated', { id });
+                return res.json({ id, ...updates });
+            }
 
             // Check if baseURL is changing - if so, we need to clear the models cache
             const oldProvider = databaseService.getProviderByIdFromDatabaseOnly(id);
@@ -5292,6 +5357,7 @@ export class APIServer {
                 providerId: string;
                 providerName: string;
                 providerType: string;
+                providerIcon: string | null;
                 id: string;
                 name: string;
                 capabilities: Record<string, unknown>;
@@ -5313,6 +5379,9 @@ export class APIServer {
                         // Get all available models to merge capabilities
                         const allModels = await providerRegistry.getModels(info.id);
 
+                        // User-picked icon takes precedence over the plugin manifest icon.
+                        const providerIcon = this.getPluginProviderCustomIcon(info.id) ?? info.icon ?? null;
+
                         for (const enabledModelId of enabledModels) {
                             // Find the full model info from available models
                             const fullModelInfo = allModels.find(m => m.id === enabledModelId);
@@ -5321,6 +5390,7 @@ export class APIServer {
                                 providerId: info.id,
                                 providerName: info.name,
                                 providerType: 'plugin',
+                                providerIcon,
                                 id: enabledModelId,
                                 name: fullModelInfo?.name || enabledModelId,
                                 capabilities: {

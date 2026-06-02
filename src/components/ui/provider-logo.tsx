@@ -47,14 +47,12 @@ export function ProviderLogo({ providerType, className, icon }: ProviderLogoProp
 
     const iconClassName = cn('size-4 shrink-0 text-foreground/40', className);
 
-    // Custom providers get a user-selectable brand icon plus a "*" marker that
-    // distinguishes them from the official provider whose icon they may borrow.
-    if (providerType === 'custom') {
-        const base = icon ? (
-            <ProviderBrandIcon iconId={icon} className={iconClassName} fallback={<Blocks className={iconClassName} />} />
-        ) : (
-            <Blocks className={iconClassName} />
-        );
+    // Custom and plugin providers get a user-selectable brand icon plus a "*" marker that
+    // distinguishes them from the official provider whose icon they may borrow. They differ
+    // only in the fallback glyph shown when no icon is set.
+    if (providerType === 'custom' || providerType === 'plugin') {
+        const fallback = providerType === 'plugin' ? <Plug className={iconClassName} /> : <Blocks className={iconClassName} />;
+        const base = icon ? <ProviderBrandIcon iconId={icon} className={iconClassName} fallback={fallback} /> : fallback;
         return (
             <span className="relative inline-flex shrink-0">
                 {base}
@@ -96,8 +94,6 @@ export function ProviderLogo({ providerType, className, icon }: ProviderLogoProp
             return <ZAICodingPlanIcon className={iconClassName} />;
         case 'kimi-coding-plan':
             return <KimiCodingPlanIcon className={iconClassName} />;
-        case 'plugin':
-            return <Plug className={iconClassName} />;
         default:
             return <Blocks className={iconClassName} />;
     }
