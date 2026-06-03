@@ -4,6 +4,7 @@ description: Orchestrate many tool calls efficiently by writing code instead of 
 allowed-tools:
   - run_script
   - Bash
+always-inject: true
 ---
 
 # Programmatic Tool Calling (run_script)
