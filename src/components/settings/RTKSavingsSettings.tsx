@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import useSWR from 'swr';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { rtkApiClient, type RtkStatsResponse, type RtkDayStats } from '@/services';
+import { rtkApiClient, type RtkStatsResponse, type RtkDayStats, type PtcStatsResponse } from '@/services';
 import { useI18n } from '@/hooks';
-import { Zap, TrendingDown, Clock, Terminal, ArrowDownToLine, ArrowUpFromLine, Sparkles } from 'lucide-react';
+import { Zap, TrendingDown, Clock, Terminal, ArrowDownToLine, ArrowUpFromLine, Sparkles, Code2, Layers } from 'lucide-react';
 import { Tooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
 
@@ -151,6 +151,7 @@ export function RTKSavingsSettings() {
     if (!hasData) {
         return (
             <div className="space-y-6">
+                <PtcSavingsCard />
                 <Card>
                     <CardContent className="flex flex-col items-center justify-center py-16">
                         <Zap className="h-12 w-12 text-muted-foreground/40 mb-4" />
@@ -166,6 +167,8 @@ export function RTKSavingsSettings() {
 
     return (
         <div className="space-y-6">
+            <PtcSavingsCard />
+
             {/* Hero — efficiency gauge + headline stats */}
             <Card>
                 <CardHeader>
@@ -294,6 +297,53 @@ export function RTKSavingsSettings() {
                 </Card>
             )}
         </div>
+    );
+}
+
+// Programmatic Tool Calling (run_script) savings — tokens kept out of model context.
+function PtcSavingsCard() {
+    const { t } = useI18n();
+    const { data } = useSWR<PtcStatsResponse>('ptc-stats', () => rtkApiClient.getPtcStats(), {
+        revalidateOnFocus: false,
+        dedupingInterval: 10000,
+    });
+
+    if (!data?.available) return null;
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                    <Code2 size={18} className="text-emerald-500" />
+                    {t('settings.rtk.ptcTitle')}
+                </CardTitle>
+                <CardDescription>{t('settings.rtk.ptcDesc')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    <MetricCard
+                        icon={<Zap size={16} className="text-emerald-500" />}
+                        label={t('settings.rtk.ptcTokensSaved')}
+                        value={formatNumber(data.totalSavedTokens)}
+                    />
+                    <MetricCard
+                        icon={<Sparkles size={16} className="text-cyan-500" />}
+                        label={t('settings.rtk.ptcRuns')}
+                        value={formatNumber(data.totalRuns)}
+                    />
+                    <MetricCard
+                        icon={<Layers size={16} className="text-blue-500" />}
+                        label={t('settings.rtk.ptcToolCalls')}
+                        value={formatNumber(data.totalToolCalls)}
+                    />
+                    <MetricCard
+                        icon={<TrendingDown size={16} className="text-violet-500" />}
+                        label={t('settings.rtk.ptcResultTokens')}
+                        value={formatNumber(data.totalResultTokens)}
+                    />
+                </div>
+            </CardContent>
+        </Card>
     );
 }
 

@@ -19,6 +19,8 @@ export interface PtcToolCallRecord {
     ok: boolean;
     durationMs: number;
     error?: string;
+    /** Estimated tokens of the tool result — kept out of the model's context by PTC. */
+    resultTokens?: number;
 }
 
 export interface PtcSessionContext {

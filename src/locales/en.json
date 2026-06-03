@@ -1178,7 +1178,13 @@
             "saved": "Saved",
             "reduction": "Reduction",
             "noData": "No savings data yet",
-            "noDataDesc": "RTK will automatically compress tool output when Alma runs commands. Start a conversation and the savings will show up here."
+            "noDataDesc": "RTK will automatically compress tool output when Alma runs commands. Start a conversation and the savings will show up here.",
+            "ptcTitle": "Programmatic Tool Calling",
+            "ptcDesc": "Tokens kept out of the model's context by run_script (tool results processed in the sandbox)",
+            "ptcTokensSaved": "Tokens Saved",
+            "ptcRuns": "Scripts Run",
+            "ptcToolCalls": "Tool Calls",
+            "ptcResultTokens": "Results Processed"
         },
         "security": {
             "title": "Security",

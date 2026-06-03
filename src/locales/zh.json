@@ -1178,7 +1178,13 @@
             "saved": "已节省",
             "reduction": "压缩率",
             "noData": "暂无节省数据",
-            "noDataDesc": "当 Alma 执行命令时，RTK 会自动压缩工具输出。开始一段对话，节省数据就会显示在这里。"
+            "noDataDesc": "当 Alma 执行命令时，RTK 会自动压缩工具输出。开始一段对话，节省数据就会显示在这里。",
+            "ptcTitle": "编程式工具调用",
+            "ptcDesc": "run_script 在沙箱中处理工具结果，从而避免进入模型上下文所节省的 token",
+            "ptcTokensSaved": "节省 Token",
+            "ptcRuns": "脚本运行次数",
+            "ptcToolCalls": "工具调用次数",
+            "ptcResultTokens": "已处理结果"
         },
         "security": {
             "title": "安全",

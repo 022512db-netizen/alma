@@ -1084,7 +1084,13 @@
             "saved": "節約",
             "reduction": "圧縮率",
             "noData": "節約データがありません",
-            "noDataDesc": "Alma がコマンドを実行すると、RTK が自動的にツール出力を圧縮します。会話を開始すると、節約データがここに表示されます。"
+            "noDataDesc": "Alma がコマンドを実行すると、RTK が自動的にツール出力を圧縮します。会話を開始すると、節約データがここに表示されます。",
+            "ptcTitle": "プログラム的ツール呼び出し",
+            "ptcDesc": "run_script がサンドボックス内でツール結果を処理し、モデルのコンテキストに入らずに節約したトークン",
+            "ptcTokensSaved": "節約トークン",
+            "ptcRuns": "スクリプト実行回数",
+            "ptcToolCalls": "ツール呼び出し回数",
+            "ptcResultTokens": "処理済み結果"
         },
         "security": {
             "title": "セキュリティ",

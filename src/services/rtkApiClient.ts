@@ -51,6 +51,24 @@ export interface RtkStatsResponse {
     recent: RtkRecentCommand[];
 }
 
+// Programmatic Tool Calling (run_script) savings
+export interface PtcDayStats {
+    date: string;
+    runs: number;
+    toolCalls: number;
+    savedTokens: number;
+}
+
+export interface PtcStatsResponse {
+    available: boolean;
+    totalRuns: number;
+    totalToolCalls: number;
+    totalResultTokens: number;
+    totalStdoutTokens: number;
+    totalSavedTokens: number;
+    daily: PtcDayStats[];
+}
+
 // ---------------------------------------------------------------------------
 // Client
 // ---------------------------------------------------------------------------
@@ -72,6 +90,13 @@ class RtkApiClient {
     async getStats(): Promise<RtkStatsResponse> {
         const base = await this.ensureBaseURL();
         const resp = await fetch(`${base}/api/rtk/stats`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return resp.json();
+    }
+
+    async getPtcStats(): Promise<PtcStatsResponse> {
+        const base = await this.ensureBaseURL();
+        const resp = await fetch(`${base}/api/ptc/stats`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         return resp.json();
     }

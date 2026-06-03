@@ -177,7 +177,15 @@ import * as githubService from './githubService';
 import * as conflictResolver from './conflictResolver';
 import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
-import { shouldCompact, estimateTotalContextTokens, isOverflow, computeTotalContextTokens, type TokenUsage, OUTPUT_TOKEN_MAX } from './token-counter';
+import {
+    shouldCompact,
+    estimateTotalContextTokens,
+    isOverflow,
+    computeTotalContextTokens,
+    estimateTokensFromText,
+    type TokenUsage,
+    OUTPUT_TOKEN_MAX,
+} from './token-counter';
 import { compactContext, fallbackCompaction, compactModelMessages, getKeepIndexByTurns, type CompactionResult } from './context-compactor';
 import { getModelCapabilities, getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
@@ -2886,6 +2894,17 @@ export class APIServer {
                     byCommand: [],
                     recent: [],
                 });
+            }
+        });
+
+        // PTC savings stats — tokens kept out of model context by run_script
+        this.app.get('/api/ptc/stats', async (_req, res) => {
+            try {
+                const { ptcStats } = await import('./tools/ptcStats');
+                res.json({ available: true, ...ptcStats.get() });
+            } catch (error) {
+                console.error('[PTC Stats] Failed to get stats:', error);
+                res.json({ available: false, totalRuns: 0, totalToolCalls: 0, totalResultTokens: 0, totalStdoutTokens: 0, totalSavedTokens: 0, daily: [] });
             }
         });
 
@@ -7901,7 +7920,10 @@ export class APIServer {
             }
 
             const durationMs = performance.now() - started;
-            if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args, ok: true, durationMs });
+            // Estimate the tokens of this result — they stay in the sandbox, not the model's context.
+            const resultText = typeof result === 'string' ? result : JSON.stringify(result ?? '');
+            const resultTokens = estimateTokensFromText(resultText);
+            if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args, ok: true, durationMs, resultTokens });
             return res.status(200).json({ result });
         } catch (err) {
             return res.status(500).json({ error: err instanceof Error ? err.message : 'invoke failed' });

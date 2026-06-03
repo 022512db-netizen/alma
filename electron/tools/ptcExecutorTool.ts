@@ -22,9 +22,11 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { bunSandbox } from '../bunSandbox';
 import { ptcSessionManager } from './ptcSession';
+import { ptcStats } from './ptcStats';
 import { toolHooksContext } from './toolHooks';
 import { requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
+import { estimateTokensFromText } from '../token-counter';
 
 // ESM: derive __dirname (electron main is "type": "module")
 const __ptcDirname = path.dirname(fileURLToPath(import.meta.url));
@@ -212,6 +214,12 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                 const live = ptcSessionManager.destroy(session.id);
                 const calls = live?.calls ?? [];
 
+                // Savings: tool-result tokens consumed in the sandbox vs. the stdout returned to the model.
+                const resultTokens = calls.reduce((sum, c) => sum + (c.resultTokens ?? 0), 0);
+                const stdoutTokens = estimateTokensFromText(result.stdout || '');
+                const savedTokens = Math.max(0, resultTokens - stdoutTokens);
+                ptcStats.recordRun({ toolCalls: calls.length, resultTokens, stdoutTokens });
+
                 return {
                     success: result.success,
                     stdout: result.stdout,
@@ -219,7 +227,8 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                     exitCode: result.exitCode,
                     error: result.error,
                     toolCalls: calls.map(c => ({ name: c.name, ok: c.ok, durationMs: Math.round(c.durationMs), error: c.error })),
-                    note: 'Only stdout is shown to you; intermediate tool results stayed in the sandbox.',
+                    savedTokens,
+                    note: `Only stdout is shown to you; ${calls.length} tool result(s) (~${resultTokens} tokens) stayed in the sandbox, saving ~${savedTokens} context tokens.`,
                 };
             } catch (err) {
                 ptcSessionManager.destroy(session.id);
