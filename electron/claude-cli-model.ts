@@ -258,6 +258,12 @@ function isChromeLine(l: string): boolean {
         l.includes('Claude in Chrome') ||
         l.includes('Resume this session') ||
         /for agents\s*$/.test(l) ||
+        // bottom-bar indicators: effort selector ("◉ xhigh · /effort"), permission mode
+        /^\s*◉/.test(l) ||
+        /·\s*\/effort\b/.test(l) ||
+        /\bbypass permissions\b/i.test(l) ||
+        /⏵⏵/.test(l) ||
+        // status / spinner line (rotating glyph + content signals)
         /^\s*[✻✽✺✶✷✸✢✳✦✣✤✥❉❋✲∗*]\s/u.test(l) ||
         /\bfor \d+s\b/.test(l) ||
         /running stop hook/i.test(l) ||
