@@ -1,0 +1,230 @@
+/**
+ * Programmatic Tool Calling (PTC) — the `run_script` executor tool.
+ *
+ * This is the single, provider-agnostic primitive that brings PTC to EVERY model
+ * (OpenAI, Gemini, Anthropic, plugins). The model writes a short JS/TS program;
+ * it runs in the Bun sandbox and calls Alma's other tools as functions via the
+ * loopback invoke endpoint (skill-first: the same path `alma tool call` uses).
+ * Only what the program prints to stdout returns to the model — intermediate
+ * tool results stay in the sandbox, so large/iterative tool workflows cost a
+ * fraction of the tokens and latency of round-tripping each call through the model.
+ *
+ * Security: `run_script` requests approval once (showing the code), exactly like
+ * the Bash tool, and is auto-approved when `security.autoApproveToolRequests` is
+ * on. Nested tool calls still flow through each tool's own `execute` (so e.g. a
+ * dangerous Bash call made from inside the sandbox is still gated by Bash).
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { tool, zodSchema } from 'ai';
+import { z } from 'zod';
+import { bunSandbox } from '../bunSandbox';
+import { ptcSessionManager } from './ptcSession';
+import { toolHooksContext } from './toolHooks';
+import { requestToolApproval } from '../tool-approval';
+import { ToolPermissionDeniedError } from './toolErrors';
+
+// ESM: derive __dirname (electron main is "type": "module")
+const __ptcDirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Tools that make no sense to call from inside the sandbox (UI-only, meta, or
+// the executor itself). Everything else the conversation has access to is callable.
+const PTC_TOOL_DENYLIST = new Set(['run_script', 'ToolSearch', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart']);
+
+const runScriptInputSchema = z.object({
+    code: z
+        .string()
+        .min(1)
+        .describe(
+            'A self-contained JS/TS program. Call tools with `await almaTool("toolName", {args})`. console.log ONLY the final result you need — intermediate tool output stays in the sandbox and is not shown to you.'
+        ),
+    language: z.enum(['typescript', 'javascript']).optional().describe('Defaults to typescript.'),
+    timeout_ms: z.number().int().positive().max(600_000).optional().describe('Max run time. Defaults to 120000.'),
+});
+
+export interface PtcExecutorOptions {
+    apiBaseUrl?: string;
+    almaBin?: string;
+}
+
+function resolveAlmaBin(explicit?: string): string {
+    if (explicit && fs.existsSync(explicit)) return explicit;
+    const candidates = [
+        explicit,
+        process.env.ALMA_BIN,
+        path.join(process.cwd(), 'bin', 'alma'),
+        path.join(__ptcDirname, '..', '..', 'bin', 'alma'),
+        path.join(__ptcDirname, '..', '..', '..', 'bin', 'alma'),
+    ].filter(Boolean) as string[];
+    for (const c of candidates) {
+        try {
+            if (fs.existsSync(c)) return c;
+        } catch {
+            /* ignore */
+        }
+    }
+    return 'alma';
+}
+
+/**
+ * Build the preamble injected before the model's code. It defines the helpers the
+ * sandboxed program uses to reach Alma's tools.
+ */
+function buildPreamble(): string {
+    return `// ===== Alma PTC preamble (injected) =====
+import { execSync as __almaExec } from 'node:child_process';
+const __ALMA_API = process.env.ALMA_API_URL || 'http://localhost:23001';
+const __PTC_SESSION = process.env.ALMA_PTC_SESSION || '';
+const __PTC_TOKEN = process.env.ALMA_PTC_TOKEN || '';
+const __ALMA_BIN = process.env.ALMA_BIN || 'alma';
+
+/** Call an Alma tool by name. Returns its (already cleaned) result. */
+async function almaTool(name, args = {}) {
+  const resp = await fetch(__ALMA_API + '/api/tools/invoke', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, args, session: __PTC_SESSION, token: __PTC_TOKEN }),
+  });
+  let data = null;
+  try { data = await resp.json(); } catch (_) {}
+  if (!resp.ok || !data || data.error) {
+    throw new Error('almaTool(' + name + ') failed: ' + ((data && data.error) || ('HTTP ' + resp.status)));
+  }
+  return data.result;
+}
+
+/** Discover the tools you can call (name, description, JSON schema). */
+async function listTools() {
+  const url = __ALMA_API + '/api/tools/list?session=' + encodeURIComponent(__PTC_SESSION) + '&token=' + encodeURIComponent(__PTC_TOKEN);
+  const resp = await fetch(url);
+  return await resp.json();
+}
+
+/** Run a shell command and return its stdout (string). */
+function sh(cmd, opts = {}) {
+  return __almaExec(cmd, { encoding: 'utf8', env: process.env, maxBuffer: 64 * 1024 * 1024, ...opts });
+}
+
+/** Run an \`alma\` CLI subcommand, e.g. alma('tool list'). Returns stdout. */
+function alma(subcmd) {
+  return sh(__ALMA_BIN + ' ' + subcmd);
+}
+
+globalThis.almaTool = almaTool;
+globalThis.listTools = listTools;
+globalThis.sh = sh;
+globalThis.alma = alma;
+// ===== end preamble =====
+`;
+}
+
+function buildDescription(toolNames: string[]): string {
+    const names = toolNames.filter(n => !PTC_TOOL_DENYLIST.has(n));
+    const preview = names.slice(0, 60).join(', ');
+    const more = names.length > 60 ? `, …(+${names.length - 60} more — use await listTools())` : '';
+    return [
+        'Run a short JS/TS program in a sandbox that can call your other tools as functions. Use this instead of calling tools one-by-one when you need to: loop over many items, filter/aggregate large tool results, chain dependent calls, or stop early — it is far cheaper and faster because intermediate tool results stay in the sandbox and never enter your context.',
+        '',
+        'Inside the program you have:',
+        '  • await almaTool(name, argsObject) → call any available tool, returns its result',
+        '  • await listTools() → discover tool names + JSON schemas',
+        '  • sh(cmd) → run a shell command, returns stdout',
+        '  • alma(subcmd) → run the `alma` CLI, e.g. alma("browser tabs")',
+        '',
+        'CRITICAL: console.log ONLY the final answer/data you actually need. Everything you print is returned to you; everything else is discarded. Do the filtering/aggregation in code.',
+        '',
+        `Callable tools: ${preview}${more}`,
+        '',
+        'Example:',
+        '  const ids = ["a","b","c"];',
+        '  const out = [];',
+        '  for (const id of ids) {',
+        '    const r = await almaTool("Read", { file_path: `/tmp/${id}.json` });',
+        '    if (r.includes("ERROR")) out.push(id);',
+        '  }',
+        '  console.log(JSON.stringify(out));',
+    ].join('\n');
+}
+
+/**
+ * Create the `run_script` tool, closing over the sibling tools it may call.
+ * @param siblingTools the full resolved tool map for this request (run_script is filtered out)
+ */
+export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opts: PtcExecutorOptions = {}): unknown {
+    const apiBaseUrl = opts.apiBaseUrl || process.env.ALMA_API_URL || 'http://localhost:23001';
+    const almaBin = resolveAlmaBin(opts.almaBin);
+    const toolNames = Object.keys(siblingTools);
+
+    return tool({
+        description: buildDescription(toolNames),
+        inputSchema: zodSchema(runScriptInputSchema),
+        execute: async (input, options) => {
+            const { code, language, timeout_ms } = input as z.infer<typeof runScriptInputSchema>;
+            const toolCallId = (options as { toolCallId?: string })?.toolCallId || `run_script-${Date.now()}`;
+            const ctx = toolHooksContext.getContext();
+
+            // --- approval (single review point; auto-approved when the setting is on) ---
+            const codePreview = code.length > 4000 ? `${code.slice(0, 4000)}\n…(truncated)` : code;
+            const approval = await requestToolApproval({
+                source: 'ptc',
+                title: 'Allow run_script (programmatic tool calling)?',
+                message: ['This will run code that can call your tools:', '', codePreview].join('\n'),
+                confirmLabel: 'Allow',
+                cancelLabel: 'Deny',
+                type: 'warning',
+                threadId: ctx?.threadId,
+                metadata: { toolCallId, source: ctx?.source },
+            });
+            if (!approval.approved) {
+                throw new ToolPermissionDeniedError(
+                    approval.denyReason ? `[run_script] Denied by user: ${approval.denyReason}` : '[run_script] Denied by user.'
+                );
+            }
+
+            // --- session: scope which tools the sandbox may invoke ---
+            const exposedTools: Record<string, unknown> = {};
+            for (const [name, t] of Object.entries(siblingTools)) {
+                if (!PTC_TOOL_DENYLIST.has(name)) exposedTools[name] = t;
+            }
+            const session = ptcSessionManager.create(exposedTools, {
+                threadId: ctx?.threadId || 'ptc',
+                messageId: ctx?.messageId || 'ptc',
+                source: 'ptc-sandbox',
+            });
+
+            try {
+                const fullCode = `${buildPreamble()}\n${code}\n`;
+                const result = await bunSandbox.executeAndWait({
+                    code: fullCode,
+                    language: language || 'typescript',
+                    timeout: timeout_ms ?? 120_000,
+                    allowNetwork: true,
+                    env: {
+                        ALMA_API_URL: apiBaseUrl,
+                        ALMA_PTC_SESSION: session.id,
+                        ALMA_PTC_TOKEN: session.token,
+                        ALMA_BIN: almaBin,
+                    },
+                });
+
+                const live = ptcSessionManager.destroy(session.id);
+                const calls = live?.calls ?? [];
+
+                return {
+                    success: result.success,
+                    stdout: result.stdout,
+                    stderr: result.stderr || undefined,
+                    exitCode: result.exitCode,
+                    error: result.error,
+                    toolCalls: calls.map(c => ({ name: c.name, ok: c.ok, durationMs: Math.round(c.durationMs), error: c.error })),
+                    note: 'Only stdout is shown to you; intermediate tool results stayed in the sandbox.',
+                };
+            } catch (err) {
+                ptcSessionManager.destroy(session.id);
+                throw err;
+            }
+        },
+    });
+}

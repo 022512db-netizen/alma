@@ -141,6 +141,8 @@ export interface AppSettings {
         developerMode: boolean;
         customCss?: string;
         customJs?: string;
+        /** Programmatic Tool Calling: let any model orchestrate tools via the run_script sandbox. Defaults to true. */
+        programmaticToolCalling?: boolean;
     };
 
     // Keybinding settings

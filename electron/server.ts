@@ -72,6 +72,8 @@ import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './data
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
+import { ptcSessionManager } from './tools/ptcSession';
+import { createPtcExecutorTool } from './tools/ptcExecutorTool';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
@@ -2457,6 +2459,10 @@ export class APIServer {
         this.app.get('/api/tool-model', this.getToolModel.bind(this));
         this.app.get('/api/tool-model/memory', this.getMemoryToolModelEndpoint.bind(this));
         this.app.post('/api/tool-model/test', this.testToolModel.bind(this));
+
+        // Programmatic Tool Calling (PTC) — tool invoke/list for the sandbox + `alma tool` CLI
+        this.app.post('/api/tools/invoke', this.invokePtcTool.bind(this));
+        this.app.get('/api/tools/list', this.listPtcTools.bind(this));
 
         // Chrome Relay routes
         this.app.get('/api/chrome-relay/status', (_req, res) => {
@@ -7815,6 +7821,129 @@ export class APIServer {
         return tools;
     }
 
+    /**
+     * Whether Programmatic Tool Calling (the `run_script` executor) is enabled.
+     * Controlled by settings.advanced.programmaticToolCalling; defaults to ON.
+     */
+    private isPtcEnabled(): boolean {
+        try {
+            const row = databaseService.getSettings();
+            if (!row?.settingsData) return true;
+            const parsed = JSON.parse(row.settingsData);
+            return parsed?.advanced?.programmaticToolCalling !== false;
+        } catch {
+            return true;
+        }
+    }
+
+    /** The base URL the sandbox uses to reach this API server (loopback). */
+    private getApiBaseUrl(): string {
+        return process.env.ALMA_API_URL || `http://localhost:${this.port}`;
+    }
+
+    /**
+     * Inject the `run_script` PTC executor into a resolved tool map (in place),
+     * closing over the sibling tools it may call. No-op when PTC is disabled or
+     * there are no other tools worth orchestrating.
+     */
+    private injectPtcExecutor(tools: Record<string, any>): void {
+        if (!this.isPtcEnabled()) return;
+        if (tools.run_script) return;
+        const siblingCount = Object.keys(tools).length;
+        if (siblingCount === 0) return;
+        try {
+            tools.run_script = createPtcExecutorTool({ ...tools }, { apiBaseUrl: this.getApiBaseUrl() });
+        } catch (err) {
+            console.error('[PTC] Failed to create run_script executor:', err);
+        }
+    }
+
+    /**
+     * POST /api/tools/invoke — execute a single tool by name.
+     * Session mode (sandbox): body { name, args, session, token } scoped to the PTC session's tools.
+     * Ad-hoc mode (CLI/skills): body { name, args } resolves against all available tools.
+     */
+    private async invokePtcTool(req: express.Request, res: express.Response) {
+        try {
+            const { name, args, session: sessionId, token } = req.body || {};
+            if (!name || typeof name !== 'string') {
+                return res.status(400).json({ error: 'Tool name is required' });
+            }
+
+            let tools: Record<string, any>;
+            let ctx = { threadId: 'cli', messageId: 'cli', source: 'ptc-cli' as string | undefined };
+
+            if (sessionId || token) {
+                const sess = ptcSessionManager.verify(sessionId, token);
+                if (!sess) return res.status(401).json({ error: 'Invalid PTC session or token' });
+                tools = sess.tools as Record<string, any>;
+                ctx = { threadId: sess.context.threadId, messageId: sess.context.messageId, source: sess.context.source };
+            } else {
+                tools = this.resolveAllAvailableTools();
+            }
+
+            const toolObj = tools[name];
+            if (!toolObj || typeof toolObj.execute !== 'function') {
+                return res.status(404).json({ error: `Tool not found or not invocable: ${name}` });
+            }
+
+            const started = performance.now();
+            let result: unknown;
+            try {
+                result = await toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source }, () =>
+                    toolObj.execute(args ?? {}, { toolCallId: `ptc-${name}-${Date.now()}` })
+                );
+            } catch (execErr) {
+                const durationMs = performance.now() - started;
+                const message = execErr instanceof Error ? execErr.message : String(execErr);
+                if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args, ok: false, durationMs, error: message });
+                return res.status(200).json({ error: message });
+            }
+
+            const durationMs = performance.now() - started;
+            if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args, ok: true, durationMs });
+            return res.status(200).json({ result });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : 'invoke failed' });
+        }
+    }
+
+    /**
+     * GET /api/tools/list — list invocable tools (name, description, JSON schema).
+     * Session mode when ?session=&token= provided; otherwise all available tools.
+     */
+    private async listPtcTools(req: express.Request, res: express.Response) {
+        try {
+            const sessionId = req.query.session as string | undefined;
+            const token = req.query.token as string | undefined;
+
+            let tools: Record<string, any>;
+            if (sessionId || token) {
+                const sess = ptcSessionManager.verify(sessionId, token);
+                if (!sess) return res.status(401).json({ error: 'Invalid PTC session or token' });
+                tools = sess.tools as Record<string, any>;
+            } else {
+                tools = this.resolveAllAvailableTools();
+            }
+
+            const list = Object.entries(tools)
+                .filter(([name, t]) => name !== 'run_script' && t && typeof (t as any).execute === 'function')
+                .map(([name, t]) => {
+                    const tool = t as any;
+                    let schema: unknown;
+                    try {
+                        schema = tool.inputSchema?.jsonSchema ?? tool.inputSchema ?? undefined;
+                    } catch {
+                        schema = undefined;
+                    }
+                    return { name, description: tool.description || '', inputSchema: schema };
+                });
+            return res.status(200).json({ tools: list });
+        } catch (err) {
+            return res.status(500).json({ error: err instanceof Error ? err.message : 'list failed' });
+        }
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     private resolveToolSelection(toolKeys?: string[] | null, _threadId?: string): Record<string, any> | undefined {
         console.log('[Tools] resolveToolSelection called with toolKeys:', toolKeys);
@@ -7931,6 +8060,8 @@ export class APIServer {
 
         const finalTools = Object.fromEntries(toolEntries);
         APIServer.normalizeToolSchemas(finalTools);
+        // PTC: expose the run_script executor so any model can call tools programmatically.
+        this.injectPtcExecutor(finalTools);
         console.log('[Tools] Final tools being passed to LLM:', Object.keys(finalTools));
         return finalTools;
     }
@@ -7975,6 +8106,8 @@ export class APIServer {
 
         const allTools = Object.fromEntries(toolEntries);
         APIServer.normalizeToolSchemas(allTools);
+        // PTC: expose the run_script executor so any model can call tools programmatically.
+        this.injectPtcExecutor(allTools);
         console.log('[Tools] All available tools loaded:', Object.keys(allTools).length, 'tools');
         return allTools;
     }
@@ -13606,6 +13739,10 @@ ${memoryList}`;
                         activeToolsSet.add('widgetRenderer');
                         activeToolsSet.add('pieChart');
                         activeToolsSet.add('barChart');
+                        // PTC: keep run_script available so the model can orchestrate tools programmatically
+                        if (this.isPtcEnabled() && selectedTools && 'run_script' in selectedTools) {
+                            activeToolsSet.add('run_script');
+                        }
                         initialActiveTools = Array.from(activeToolsSet);
                         console.log('[Tools] Using activeTools for initial filtering:', initialActiveTools);
                     }
@@ -14456,6 +14593,10 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             activeToolsSet.add('widgetRenderer');
                             activeToolsSet.add('pieChart');
                             activeToolsSet.add('barChart');
+                            // PTC: keep run_script available (parity with the resolveAllAvailableTools site)
+                            if (this.isPtcEnabled() && selectedTools && 'run_script' in selectedTools) {
+                                activeToolsSet.add('run_script');
+                            }
                             initialActiveTools = Array.from(activeToolsSet);
                             console.log('[Skills] Updated initialActiveTools:', initialActiveTools.length, 'tools');
                         } else {

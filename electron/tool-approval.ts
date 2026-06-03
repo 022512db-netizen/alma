@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron';
 import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
 
-export type ToolApprovalSource = 'bash' | 'acp';
+export type ToolApprovalSource = 'bash' | 'acp' | 'ptc';
 export type ToolApprovalDecisionReason = 'approved' | 'rejected' | 'timeout' | 'no-window';
 export type ToolApprovalAction = 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
 

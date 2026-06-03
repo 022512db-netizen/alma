@@ -256,6 +256,9 @@ Usage:
   alma skill update                    Check and update installed skills
   alma skill uninstall <name>          Remove an installed skill
 
+  alma tool list                       List invocable tools (name, description, JSON schema)
+  alma tool call <name> [jsonArgs]     Invoke a tool directly, e.g. alma tool call Read '{"file_path":"/tmp/x"}'
+
   alma heartbeat [status]               Heartbeat agent status
   alma heartbeat config                 Show heartbeat config
   alma heartbeat enable                 Enable heartbeat
@@ -344,6 +347,56 @@ Usage:
 Environment:
   ALMA_API_URL    API base URL (default: http://localhost:23001)`);
         return;
+    }
+
+    // ── Tools (Programmatic Tool Calling) ───────────────────
+    // Inside a run_script sandbox, ALMA_PTC_SESSION/ALMA_PTC_TOKEN scope the call
+    // to that session's tools; outside, calls resolve against all available tools.
+    if (cmd === 'tool') {
+        const subcmd = args[1];
+        const ptcSession = process.env.ALMA_PTC_SESSION;
+        const ptcToken = process.env.ALMA_PTC_TOKEN;
+
+        if (subcmd === 'list') {
+            const qs = ptcSession ? `?session=${encodeURIComponent(ptcSession)}&token=${encodeURIComponent(ptcToken || '')}` : '';
+            const data = await api('GET', `/api/tools/list${qs}`);
+            prettyPrint(data.tools ?? data);
+            return;
+        }
+
+        if (subcmd === 'call') {
+            const name = args[2];
+            if (!name) {
+                console.error('Usage: alma tool call <name> [jsonArgs]');
+                process.exit(1);
+            }
+            let toolArgs = {};
+            if (args[3] !== undefined) {
+                try {
+                    toolArgs = JSON.parse(args[3]);
+                } catch {
+                    console.error(`Error: args must be valid JSON. Got: ${args[3]}`);
+                    process.exit(1);
+                }
+            }
+            const body = { name, args: toolArgs };
+            if (ptcSession) {
+                body.session = ptcSession;
+                body.token = ptcToken;
+            }
+            const data = await api('POST', '/api/tools/invoke', body);
+            if (data && data.error) {
+                console.error(`Error: ${data.error}`);
+                process.exit(1);
+            }
+            const result = data && 'result' in data ? data.result : data;
+            if (typeof result === 'string') console.log(result);
+            else console.log(JSON.stringify(result));
+            return;
+        }
+
+        console.error('Usage: alma tool <list|call>');
+        process.exit(1);
     }
 
     // ── Status ──────────────────────────────────────────────
