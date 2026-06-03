@@ -25,23 +25,21 @@ import type {
  * subscription. So we drive the real interactive TUI (the approach demonstrated
  * by github.com/smithersai/claude-p).
  *
- * Response TEXT comes from the clean transcript JSONL that claude writes to
- * ~/.claude/projects/<cwd>/<session>.jsonl — NOT from scraping the TUI. (Scraping
- * the rendered screen interleaves the answer with system-prompt / panel content on
- * overlapping screen cells and is impossible to reliably de-interleave; the
- * transcript is the model's exact output.) TRADE-OFF: the transcript is written
- * once when the turn completes, so this is per-MESSAGE, not per-token — the reply
- * appears, clean and complete, after generation finishes. A minimal VT emulator is
- * still run, but only to detect the workspace-trust dialog and whether the prompt
- * was submitted (the submit watchdog).
+ * Streaming: the response is scraped LIVE from the Ink TUI via a minimal VT screen
+ * emulator and emitted as text-deltas (token-ish streaming). The key trick that makes
+ * the scrape CLEAN: the ENTIRE conversation (system + every turn) is passed via
+ * `--system-prompt` (a CLI arg) and the TUI is typed only a one-line trigger
+ * ("Respond now."). Typing the real 30k-token prompt would make the input box render
+ * across many rows whose redraw overlaps the response area in the VT grid, interleaving
+ * the answer with input-box text (garbled). A one-line input keeps the box tiny so the
+ * scraped `⏺` block is the clean answer. TRADE-OFF: the streamed text is the TUI's
+ * RENDERED form — Markdown emphasis markers (`**bold**`) are lost and code blocks/tables
+ * are decorated; prose + lists reconstruct well. Token usage + completion come from the
+ * Stop hook + transcript JSONL (also a clean fallback if the scrape yields nothing).
  *
- * To keep the typed TUI input small (the whole 30k-token conversation would be slow
- * to type and unreliable to submit), the system prompt + prior turns are passed via
- * `--system-prompt` (a CLI arg) and only the latest user turn is typed.
- *
- * Multimodal: image/PDF parts are written to a per-request temp dir and their
- * absolute paths are inlined into the typed turn; the `Read` tool (enabled only
- * when attachments are present) loads them. Text content is otherwise tool-free.
+ * Multimodal: image/PDF parts are written to a per-request temp dir and their absolute
+ * paths are appended to the trigger; the `Read` tool (enabled only when attachments are
+ * present) loads them. Text content is otherwise tool-free.
  */
 
 const PROVIDER = 'claude-subscription';
@@ -246,9 +244,89 @@ function createScreen(rows: number, cols: number): Screen {
     return { feed, text };
 }
 
-// The assistant-answer marker in claude's TUI. Used only to detect that generation
-// has started (response TEXT itself comes from the clean transcript, not the screen).
+// The assistant-answer marker in claude's TUI.
 const RESPONSE_MARKER = '⏺';
+
+// A line that is TUI chrome (input box, status spinner, tool-result gutter) rather
+// than response content. Detected by content so the rotating spinner glyph and the
+// resting status line are both caught; the bullet "•" is NEVER matched.
+function isChromeLine(l: string): boolean {
+    return (
+        /^\s*[─━╭╮╰╯│┌┐└┘]/.test(l) ||
+        /^\s*❯/.test(l) ||
+        /^\s*⎿/.test(l) ||
+        l.includes('Claude in Chrome') ||
+        l.includes('Resume this session') ||
+        /for agents\s*$/.test(l) ||
+        /^\s*[✻✽✺✶✷✸✢✳✦✣✤✥❉❋✲∗*]\s/u.test(l) ||
+        /\bfor \d+s\b/.test(l) ||
+        /running stop hook/i.test(l) ||
+        /esc to interrupt/i.test(l) ||
+        /\(\s*\d+s\s*·/.test(l) ||
+        /·\s*↓?\s*\d[\d.,]*\s*tokens/i.test(l) ||
+        /\w+…\s*\(/.test(l)
+    );
+}
+
+const TOOL_VERB =
+    /^(Read|Reading|Search|Searching|Bash|Run|Running|Fetch|Fetching|Write|Writing|Edit|Editing|List|Listing|Glob|Globbing|Grep|Grepping|Update|Updating|Create|Creating|Web|Task|Launch|Launching)\b/;
+
+/**
+ * Extract the last assistant *text* block from the reconstructed screen and de-wrap
+ * it. Because the typed input is only a one-line trigger (the whole conversation is
+ * in --system-prompt), the input box no longer overlaps the response, so the `⏺`
+ * block is the clean answer.
+ */
+function extractResponse(screenText: string): string {
+    const lines = screenText.split('\n');
+    const blocks: string[][] = [];
+    let cur: string[] | null = null;
+    for (const l of lines) {
+        if (l.startsWith(RESPONSE_MARKER)) {
+            if (cur) blocks.push(cur);
+            cur = [l];
+            continue;
+        }
+        if (cur) {
+            if (isChromeLine(l)) {
+                blocks.push(cur);
+                cur = null;
+                continue;
+            }
+            cur.push(l);
+        }
+    }
+    if (cur) blocks.push(cur);
+
+    const textBlocks = blocks.filter(b => {
+        const first = b[0].replace(new RegExp(`^${RESPONSE_MARKER}\\s?`), '').trim();
+        if (/^[A-Z][\w-]*\(/.test(first)) return false; // ToolName(...)
+        if (TOOL_VERB.test(first)) return false; // tool status verb
+        if (/…\s*$/.test(first) && first.length < 45) return false; // short "…" status
+        return true;
+    });
+    const chosen = textBlocks[textBlocks.length - 1];
+    if (!chosen) return '';
+
+    const norm = chosen.map((l, i) => (i === 0 ? l.replace(new RegExp(`^${RESPONSE_MARKER}\\s?`), '') : l.replace(/^\s{0,2}/, '')));
+    const isNewBlock = (t: string) => /^([•‣◦]|\d+[.)]|[-*])\s/.test(t) || /^#{1,6}\s/.test(t) || /^>\s/.test(t);
+    const result: string[] = [];
+    for (const l of norm) {
+        const t = l.trim();
+        if (t === '') {
+            if (result.length && result[result.length - 1] !== '') result.push('');
+            continue;
+        }
+        const prev = result[result.length - 1];
+        if (result.length === 0 || prev === '' || isNewBlock(t)) result.push(t);
+        else result[result.length - 1] = `${prev} ${t}`;
+    }
+    return result
+        .join('\n')
+        .replace(/[^\S\n]{3,}/g, ' ') // collapse 3+ spaces (TUI alignment padding artifacts)
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
 
 // ---------------------------------------------------------------------------
 // Prompt rendering: history → system prompt, latest turn typed; write image/PDF
@@ -362,39 +440,38 @@ function renderPrompt(prompt: LanguageModelV3Prompt, attachDir: string): Rendere
 
     const label = (m: ConvMsg) => (m.role === 'assistant' ? 'Assistant' : 'Human');
 
-    // Only the final user turn is TYPED into the TUI; all prior turns + the system
-    // prompt go via `--system-prompt` (a CLI arg). Typing the whole (often 30k-token)
-    // conversation would be slow and unreliable to submit. Response TEXT comes from the
-    // clean transcript JSONL, not the scraped TUI, so the typed input size no longer
-    // affects correctness — it just needs to carry the latest turn + attachment paths.
+    // CRITICAL: the ENTIRE conversation (system + every turn) goes via `--system-prompt`
+    // (a CLI arg); the TUI is fed only a one-line trigger ("Respond now."). Typing the
+    // real (often 30k-token) prompt makes the input box render across many rows whose
+    // redraw OVERLAPS the response area in the VT grid, interleaving the answer with
+    // input-box text (garbled scrape). A one-line input keeps the box tiny so the
+    // scraped response stays clean. Attachments are written from the last turn and
+    // their Read-paths appended to the trigger so the model loads them.
     let lastUserIdx = -1;
     for (let i = 0; i < conv.length; i++) if (conv[i].role === 'user') lastUserIdx = i;
     if (lastUserIdx < 0) lastUserIdx = conv.length - 1;
 
-    const historyMsgs = conv.slice(0, lastUserIdx);
-    const typedMsgs = conv.slice(lastUserIdx);
-
-    const historyText = historyMsgs
-        .map(m => {
-            const t = renderMessage(m, false);
+    // Render every turn into the conversation transcript. The last turn writes its
+    // attachments to disk (writeAttachments=true) so we can reference their paths.
+    const convText = conv
+        .map((m, i) => {
+            const t = renderMessage(m, i === lastUserIdx);
             return t ? `${label(m)}: ${t}` : '';
         })
         .filter(Boolean)
         .join('\n\n');
 
-    const typedText = typedMsgs
-        .map(m => {
-            const t = renderMessage(m, true);
-            if (!t) return '';
-            return typedMsgs.length > 1 ? `${label(m)}: ${t}` : t;
-        })
-        .filter(Boolean)
-        .join('\n\n');
-
     let system = systemParts.join('\n\n');
-    if (historyText) system = `${system}${system ? '\n\n' : ''}# Conversation so far\n${historyText}`;
+    if (convText) {
+        const lastLabel = label(conv[lastUserIdx]);
+        system = `${system}${system ? '\n\n' : ''}# Conversation\n${convText}\n\nRespond to the most recent ${lastLabel} message above. Output only your reply, nothing else.`;
+    }
 
-    return { system: system || DEFAULT_SYSTEM_PROMPT, promptText: typedText || 'Respond now.', hasAttachments, warnings };
+    // The typed trigger. Append attachment Read-paths so the model loads them.
+    const attachRefs = hasAttachments ? (convText.match(/\(Read the[^)]*\)/g) || []).join(' ') : '';
+    const promptText = attachRefs ? `Respond now. ${attachRefs}` : 'Respond now.';
+
+    return { system: system || DEFAULT_SYSTEM_PROMPT, promptText, hasAttachments, warnings };
 }
 
 function mapFinishReason(stopReason: string | null | undefined, subtype?: string): LanguageModelV3FinishReason {
@@ -658,11 +735,28 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
 
             controller.enqueue({ type: 'stream-start', warnings });
 
-            // Response TEXT comes from the clean transcript JSONL — NOT the scraped TUI.
-            // The TUI render interleaves the response with system-prompt / panel content
-            // on overlapping screen cells, which is impossible to reliably de-interleave;
-            // the transcript is the model's exact output. Emit it in small chunks at the
-            // end for a streaming feel (the transcript is written once, when complete).
+            // Stream the response by scraping the TUI. Because the typed input is only a
+            // one-line trigger (the whole conversation is in --system-prompt), the input
+            // box does NOT overlap the response, so the scraped `⏺` block is clean. We
+            // emit the growing suffix (common-prefix diff) as text-deltas — live token-ish
+            // streaming. TRADE-OFF: the text is the TUI's rendered form (Markdown emphasis
+            // markers lost, code blocks/tables decorated); prose + lists reconstruct well.
+            const pumpResponse = () => {
+                if (finished) return;
+                const full = extractResponse(screen.text());
+                if (!full || !full.startsWith(emitted)) return; // wait for stable growth
+                const delta = full.slice(emitted.length);
+                if (!delta) return;
+                if (!textOpen) {
+                    controller.enqueue({ type: 'text-start', id: textId });
+                    textOpen = true;
+                }
+                controller.enqueue({ type: 'text-delta', id: textId, delta });
+                emitted = full;
+            };
+
+            // Fallback: stream the clean transcript text once (used only if the scrape
+            // produced nothing).
             const emitClean = (text: string) => {
                 if (!text || emitted) return;
                 if (!textOpen) {
@@ -708,6 +802,7 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                         }
                     }, 300);
                 }
+                if (typed) pumpResponse();
             });
 
             child.onExit(() => {
@@ -718,6 +813,7 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
 
             const finalize = (transcriptPath: string | null) => {
                 if (finished) return;
+                pumpResponse(); // flush any last scraped delta
                 let usage: LanguageModelV3Usage = mapUsage(undefined);
                 let stopReason: string | undefined;
                 if (transcriptPath) {
@@ -727,7 +823,7 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                         if (parsed && parsed.text) {
                             usage = parsed.usage;
                             stopReason = parsed.stopReason;
-                            emitClean(parsed.text);
+                            emitClean(parsed.text); // fallback only (no-op if scrape already emitted)
                             break;
                         }
                         const until = Date.now() + 50;
@@ -800,6 +896,7 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                     }
                 }
                 if (stopping) {
+                    pumpResponse();
                     // Finalize once the PTY has been quiet for a beat (transcript flushed).
                     if (Date.now() - lastDataTs > 400) {
                         finalize(stopTp);
