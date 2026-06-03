@@ -839,17 +839,23 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                             if (!emitted) {
                                 emitClean(parsed.text);
                             } else {
-                                const emittedNoWs = emitted.replace(/\s/g, '');
-                                const fullNoWs = parsed.text.replace(/\s/g, '');
-                                if (fullNoWs.length > emittedNoWs.length && fullNoWs.startsWith(emittedNoWs)) {
-                                    // walk the raw transcript past `emittedNoWs.length` non-ws chars
-                                    let nonWs = 0;
+                                // Compare ignoring whitespace AND markdown markers: the scrape
+                                // is the TUI's RENDERED form (e.g. `**bold**` → plain, headings
+                                // lose `#`), while the transcript keeps raw markdown. Strip both
+                                // of `* _ ` ~ # >` + whitespace before the prefix check.
+                                const INSIG = /[\s*_`~#>]/;
+                                const strip = (s: string) => s.replace(/[\s*_`~#>]/g, '');
+                                const emittedSig = strip(emitted);
+                                const fullSig = strip(parsed.text);
+                                if (fullSig.length > emittedSig.length && fullSig.startsWith(emittedSig)) {
+                                    // walk the raw transcript past `emittedSig.length` significant chars
+                                    let sig = 0;
                                     let pos = 0;
-                                    while (pos < parsed.text.length && nonWs < emittedNoWs.length) {
-                                        if (!/\s/.test(parsed.text[pos])) nonWs++;
+                                    while (pos < parsed.text.length && sig < emittedSig.length) {
+                                        if (!INSIG.test(parsed.text[pos])) sig++;
                                         pos++;
                                     }
-                                    const tail = parsed.text.slice(pos);
+                                    const tail = parsed.text.slice(pos).replace(/^[*_`~]+/, ''); // drop stray closing markers
                                     if (tail.trim()) {
                                         if (!textOpen) {
                                             controller.enqueue({ type: 'text-start', id: textId });
