@@ -25,16 +25,22 @@ import type {
  * subscription. So we drive the real interactive TUI (the approach demonstrated
  * by github.com/smithersai/claude-p).
  *
- * The interactive TUI's clean data channel (the transcript JSONL) is written
- * once-per-message (no token streaming). To get token-level streaming we run a
- * minimal VT screen emulator over the PTY output and diff the rendered response
- * region. TRADE-OFF: the streamed text is the TUI's *rendered* form — Markdown
- * emphasis markers (`**bold**`) are lost and code blocks/tables are decorated;
- * prose + bullet lists reconstruct closely. Completion + token usage come from
- * the Stop hook + transcript.
+ * Response TEXT comes from the clean transcript JSONL that claude writes to
+ * ~/.claude/projects/<cwd>/<session>.jsonl — NOT from scraping the TUI. (Scraping
+ * the rendered screen interleaves the answer with system-prompt / panel content on
+ * overlapping screen cells and is impossible to reliably de-interleave; the
+ * transcript is the model's exact output.) TRADE-OFF: the transcript is written
+ * once when the turn completes, so this is per-MESSAGE, not per-token — the reply
+ * appears, clean and complete, after generation finishes. A minimal VT emulator is
+ * still run, but only to detect the workspace-trust dialog and whether the prompt
+ * was submitted (the submit watchdog).
+ *
+ * To keep the typed TUI input small (the whole 30k-token conversation would be slow
+ * to type and unreliable to submit), the system prompt + prior turns are passed via
+ * `--system-prompt` (a CLI arg) and only the latest user turn is typed.
  *
  * Multimodal: image/PDF parts are written to a per-request temp dir and their
- * absolute paths are inlined into the typed prompt; the `Read` tool (enabled only
+ * absolute paths are inlined into the typed turn; the `Read` tool (enabled only
  * when attachments are present) loads them. Text content is otherwise tool-free.
  */
 
@@ -43,8 +49,8 @@ const PROVIDER = 'claude-subscription';
 /** Replaces the heavyweight default Claude Code persona (keeps behaviour + tokens minimal). */
 const DEFAULT_SYSTEM_PROMPT = 'You are Claude, a helpful AI assistant.';
 
-// PTY geometry: wide columns minimise hard-wrapping of the response (better text
-// fidelity); tall rows avoid the response scrolling out of the emulated screen.
+// PTY geometry. Text comes from the transcript, so this only affects the VT used
+// for trust/submit detection; a roomy size keeps the input box recognisable.
 const PTY_COLS = 400;
 const PTY_ROWS = 1000;
 
@@ -91,8 +97,9 @@ function buildPath(): string {
 }
 
 // ---------------------------------------------------------------------------
-// Minimal VT screen emulator — reconstructs the on-screen text from the PTY
-// byte stream so we can extract & diff the streaming response region.
+// Minimal VT screen emulator — reconstructs the on-screen text from the PTY byte
+// stream. Used only to detect the trust dialog and whether the typed prompt was
+// submitted (the submit watchdog); response text comes from the transcript.
 // ---------------------------------------------------------------------------
 interface Screen {
     feed(s: string): void;
@@ -239,97 +246,12 @@ function createScreen(rows: number, cols: number): Screen {
     return { feed, text };
 }
 
-// ---------------------------------------------------------------------------
-// Response-region extraction from the reconstructed screen.
-// claude's TUI renders each assistant turn after a `⏺` marker; tool calls also
-// use `⏺ ToolName(...)`. The trailing input box / status spinner bound the region.
-// ---------------------------------------------------------------------------
+// The assistant-answer marker in claude's TUI. Used only to detect that generation
+// has started (response TEXT itself comes from the clean transcript, not the screen).
 const RESPONSE_MARKER = '⏺';
 
-function isChromeLine(l: string): boolean {
-    return (
-        // structural chrome: input box borders, prompt caret, tool-result gutter
-        /^\s*[─━╭╮╰╯│┌┐└┘]/.test(l) ||
-        /^\s*❯/.test(l) ||
-        /^\s*⎿/.test(l) ||
-        l.includes('Claude in Chrome') ||
-        l.includes('Resume this session') ||
-        /for agents\s*$/.test(l) ||
-        // status / spinner line — both the live spinner ("✽ Working… (3s · ↑N tokens ·
-        // esc to interrupt)") and the resting line ("✻ Sautéed for 1s"). The glyph
-        // rotates across a star-like set; we match those leading glyphs (NEVER the
-        // bullet "•", which is response content) plus content signals as backup.
-        /^\s*[✻✽✺✶✷✸✢✳✦✣✤✥❉❋✲∗*]\s/u.test(l) ||
-        /\bfor \d+s\b/.test(l) ||
-        /running stop hook/i.test(l) ||
-        /esc to interrupt/i.test(l) ||
-        /\(\s*\d+s\s*·/.test(l) ||
-        /·\s*↓?\s*\d[\d.,]*\s*tokens/i.test(l) ||
-        /\w+…\s*\(/.test(l)
-    );
-}
-
-/** Extract the last assistant *text* block (skipping tool-call blocks) and de-wrap it. */
-function extractResponse(screenText: string): string {
-    const lines = screenText.split('\n');
-    const blocks: string[][] = [];
-    let cur: string[] | null = null;
-    for (const l of lines) {
-        if (l.startsWith(RESPONSE_MARKER)) {
-            if (cur) blocks.push(cur);
-            cur = [l];
-            continue;
-        }
-        if (cur) {
-            if (isChromeLine(l)) {
-                blocks.push(cur);
-                cur = null;
-                continue;
-            }
-            cur.push(l);
-        }
-    }
-    if (cur) blocks.push(cur);
-
-    // Drop tool-call / tool-status blocks: "⏺ Read(/path)", "⏺ Reading 1 file…",
-    // "⏺ Searching…", etc. Only genuine prose answer blocks remain.
-    const TOOL_VERB =
-        /^(Read|Reading|Search|Searching|Bash|Run|Running|Fetch|Fetching|Write|Writing|Edit|Editing|List|Listing|Glob|Globbing|Grep|Grepping|Update|Updating|Create|Creating|Web|Task|Launch|Launching)\b/;
-    const textBlocks = blocks.filter(b => {
-        const first = b[0].replace(new RegExp(`^${RESPONSE_MARKER}\\s?`), '').trim();
-        if (/^[A-Z][\w-]*\(/.test(first)) return false; // ToolName(...)
-        if (TOOL_VERB.test(first)) return false; // tool status verb
-        if (/…\s*$/.test(first) && first.length < 45) return false; // short "…" status
-        return true;
-    });
-    const chosen = textBlocks[textBlocks.length - 1];
-    if (!chosen) return '';
-
-    // Strip the marker / 2-space continuation indent, then de-wrap: a hard-wrapped
-    // continuation line (plain prose) joins onto the previous line, but list items,
-    // numbered items and headings keep their own line, and blank lines separate
-    // paragraphs. This reverses the TUI's width-wrapping without merging list items.
-    const norm = chosen.map((l, i) => (i === 0 ? l.replace(new RegExp(`^${RESPONSE_MARKER}\\s?`), '') : l.replace(/^\s{0,2}/, '')));
-    const isNewBlock = (t: string) => /^([•‣◦]|\d+[.)]|[-*])\s/.test(t) || /^#{1,6}\s/.test(t) || /^>\s/.test(t);
-    const result: string[] = [];
-    for (const l of norm) {
-        const t = l.trim();
-        if (t === '') {
-            if (result.length && result[result.length - 1] !== '') result.push('');
-            continue;
-        }
-        const prev = result[result.length - 1];
-        if (result.length === 0 || prev === '' || isNewBlock(t)) result.push(t);
-        else result[result.length - 1] = `${prev} ${t}`;
-    }
-    return result
-        .join('\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-}
-
 // ---------------------------------------------------------------------------
-// Prompt rendering: flatten history to a single typed message; write image/PDF
+// Prompt rendering: history → system prompt, latest turn typed; write image/PDF
 // attachments to disk and inline their absolute paths.
 // ---------------------------------------------------------------------------
 interface RenderedPrompt {
@@ -373,14 +295,13 @@ function renderPrompt(prompt: LanguageModelV3Prompt, attachDir: string): Rendere
     for (const m of prompt) {
         if (m.role === 'system' && m.content) systemParts.push(m.content);
     }
-    const multiTurn = conv.length > 1;
 
-    const out: string[] = [];
-    let firstTurn = true;
-    for (const msg of conv) {
-        const label = msg.role === 'assistant' ? 'Assistant' : 'Human';
+    type ConvMsg = (typeof conv)[number];
+    // Render one message to plain text. `writeAttachments` controls whether file
+    // parts are written to disk + referenced for the Read tool (only for the typed
+    // turn) vs. summarised as a placeholder (for history that goes into the prompt).
+    const renderMessage = (msg: ConvMsg, writeAttachments: boolean): string => {
         const seg: string[] = [];
-
         if (msg.role === 'tool') {
             const text = msg.content
                 .map(p => {
@@ -401,11 +322,17 @@ function renderPrompt(prompt: LanguageModelV3Prompt, attachDir: string): Rendere
                     const isImage = mediaType.startsWith('image/');
                     const isPdf = mediaType === 'application/pdf';
                     if (!isImage && !isPdf) {
-                        warnings.push({
-                            type: 'unsupported',
-                            feature: 'attachment',
-                            details: `Attachment (${mediaType || 'unknown type'}) is not supported and was skipped.`,
-                        });
+                        if (writeAttachments)
+                            warnings.push({
+                                type: 'unsupported',
+                                feature: 'attachment',
+                                details: `Attachment (${mediaType || 'unknown type'}) is not supported and was skipped.`,
+                            });
+                        continue;
+                    }
+                    if (!writeAttachments) {
+                        // Prior-turn attachment — reference as context, don't re-Read it.
+                        seg.push(`[${isPdf ? 'PDF' : 'image'} attachment]`);
                         continue;
                     }
                     const buf = dataToBuffer((part as { data?: unknown }).data);
@@ -420,10 +347,8 @@ function renderPrompt(prompt: LanguageModelV3Prompt, attachDir: string): Rendere
                     const file = path.join(attachDir, `att-${attachIdx++}.${extForMedia(mediaType)}`);
                     try {
                         fs.writeFileSync(file, buf);
-                        // Phrase the path so the model uses the Read tool to view it (the
-                        // interactive CLI has no native attachment channel). A natural
-                        // "read the file at <path>" reliably triggers Read; a bracketed
-                        // "[Attached: path]" does not and can hang the turn.
+                        // A natural "read the file at <path>" reliably triggers the Read
+                        // tool; a bracketed "[Attached: path]" does not and can hang the turn.
                         seg.push(`(Read the ${isPdf ? 'PDF document' : 'image'} file at this path to view it: ${file})`);
                         hasAttachments = true;
                     } catch {
@@ -432,15 +357,44 @@ function renderPrompt(prompt: LanguageModelV3Prompt, attachDir: string): Rendere
                 }
             }
         }
+        return seg.join('\n').trim();
+    };
 
-        const segText = seg.join('\n').trim();
-        if (!segText) continue;
-        out.push(multiTurn ? `${label}: ${segText}` : segText);
-        firstTurn = false;
-    }
-    void firstTurn;
+    const label = (m: ConvMsg) => (m.role === 'assistant' ? 'Assistant' : 'Human');
 
-    return { system: systemParts.join('\n\n') || DEFAULT_SYSTEM_PROMPT, promptText: out.join('\n\n'), hasAttachments, warnings };
+    // Only the final user turn is TYPED into the TUI; all prior turns + the system
+    // prompt go via `--system-prompt` (a CLI arg). Typing the whole (often 30k-token)
+    // conversation would be slow and unreliable to submit. Response TEXT comes from the
+    // clean transcript JSONL, not the scraped TUI, so the typed input size no longer
+    // affects correctness — it just needs to carry the latest turn + attachment paths.
+    let lastUserIdx = -1;
+    for (let i = 0; i < conv.length; i++) if (conv[i].role === 'user') lastUserIdx = i;
+    if (lastUserIdx < 0) lastUserIdx = conv.length - 1;
+
+    const historyMsgs = conv.slice(0, lastUserIdx);
+    const typedMsgs = conv.slice(lastUserIdx);
+
+    const historyText = historyMsgs
+        .map(m => {
+            const t = renderMessage(m, false);
+            return t ? `${label(m)}: ${t}` : '';
+        })
+        .filter(Boolean)
+        .join('\n\n');
+
+    const typedText = typedMsgs
+        .map(m => {
+            const t = renderMessage(m, true);
+            if (!t) return '';
+            return typedMsgs.length > 1 ? `${label(m)}: ${t}` : t;
+        })
+        .filter(Boolean)
+        .join('\n\n');
+
+    let system = systemParts.join('\n\n');
+    if (historyText) system = `${system}${system ? '\n\n' : ''}# Conversation so far\n${historyText}`;
+
+    return { system: system || DEFAULT_SYSTEM_PROMPT, promptText: typedText || 'Respond now.', hasAttachments, warnings };
 }
 
 function mapFinishReason(stopReason: string | null | undefined, subtype?: string): LanguageModelV3FinishReason {
@@ -704,19 +658,21 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
 
             controller.enqueue({ type: 'stream-start', warnings });
 
-            // Emit any newly-rendered response text as a delta (common-prefix diff).
-            const pumpResponse = () => {
-                if (finished) return;
-                const full = extractResponse(screen.text());
-                if (!full || !full.startsWith(emitted)) return; // wait for stable growth
-                const delta = full.slice(emitted.length);
-                if (!delta) return;
+            // Response TEXT comes from the clean transcript JSONL — NOT the scraped TUI.
+            // The TUI render interleaves the response with system-prompt / panel content
+            // on overlapping screen cells, which is impossible to reliably de-interleave;
+            // the transcript is the model's exact output. Emit it in small chunks at the
+            // end for a streaming feel (the transcript is written once, when complete).
+            const emitClean = (text: string) => {
+                if (!text || emitted) return;
                 if (!textOpen) {
                     controller.enqueue({ type: 'text-start', id: textId });
                     textOpen = true;
                 }
-                controller.enqueue({ type: 'text-delta', id: textId, delta });
-                emitted = full;
+                for (const chunk of text.match(/[\s\S]{1,48}/g) || [text]) {
+                    controller.enqueue({ type: 'text-delta', id: textId, delta: chunk });
+                }
+                emitted = text;
             };
 
             const readEvents = (): { event: string; payload: string }[] => {
@@ -752,7 +708,6 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                         }
                     }, 300);
                 }
-                if (typed) pumpResponse();
             });
 
             child.onExit(() => {
@@ -766,31 +721,21 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                 let usage: LanguageModelV3Usage = mapUsage(undefined);
                 let stopReason: string | undefined;
                 if (transcriptPath) {
-                    // Retry: the transcript flushes slightly after Stop.
+                    // Retry: the transcript flushes slightly after the Stop hook fires.
                     for (let attempt = 0; attempt < 40; attempt++) {
                         const parsed = parseTranscript(transcriptPath);
                         if (parsed && parsed.text) {
                             usage = parsed.usage;
                             stopReason = parsed.stopReason;
-                            // Fallback: if the screen scrape produced nothing, stream the clean text once.
-                            if (!emitted && parsed.text) {
-                                if (!textOpen) {
-                                    controller.enqueue({ type: 'text-start', id: textId });
-                                    textOpen = true;
-                                }
-                                controller.enqueue({ type: 'text-delta', id: textId, delta: parsed.text });
-                                emitted = parsed.text;
-                            }
+                            emitClean(parsed.text);
                             break;
                         }
-                        // brief synchronous backoff
                         const until = Date.now() + 50;
                         while (Date.now() < until) {
-                            /* spin */
+                            /* brief synchronous backoff */
                         }
                     }
                 }
-                pumpResponse();
                 finished = true;
                 if (textOpen) controller.enqueue({ type: 'text-end', id: textId });
                 controller.enqueue({ type: 'finish', finishReason: mapFinishReason(stopReason), usage });
@@ -855,8 +800,7 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                     }
                 }
                 if (stopping) {
-                    pumpResponse();
-                    // Finalize once the screen has been quiet for a beat (render complete).
+                    // Finalize once the PTY has been quiet for a beat (transcript flushed).
                     if (Date.now() - lastDataTs > 400) {
                         finalize(stopTp);
                         return;
