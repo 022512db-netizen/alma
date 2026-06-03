@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as pty from 'node-pty';
 import type {
+    JSONValue,
     LanguageModelV3,
     LanguageModelV3CallOptions,
     LanguageModelV3Content,
@@ -13,6 +14,7 @@ import type {
     LanguageModelV3Usage,
     SharedV3Warning,
 } from '@ai-sdk/provider';
+import { MCP_SERVER_NAME, writeMcpBridgeScript } from './claude-mcp-bridge';
 
 /**
  * Claude Subscription provider backed by the local `claude` CLI binary, driven
@@ -523,8 +525,43 @@ function mapUsage(u: ClaudeUsage | undefined): LanguageModelV3Usage {
     };
 }
 
-/** Parse the session transcript for the final assistant text + aggregated usage. */
-function parseTranscript(transcriptPath: string): { text: string; usage: LanguageModelV3Usage; stopReason?: string } | null {
+/** A provider-executed tool call recovered from the transcript (claude ran the whole loop in-session). */
+interface TranscriptToolCall {
+    toolCallId: string;
+    toolName: string; // the bare Alma tool name (mcp__alma__ prefix stripped)
+    input: unknown;
+    result: NonNullable<JSONValue>;
+    isError: boolean;
+}
+
+/** Best-effort: parse a JSON string back to a value, else return the raw string. */
+function coerceJson(s: string): JSONValue {
+    try {
+        return JSON.parse(s) as JSONValue;
+    } catch {
+        return s;
+    }
+}
+
+/** Extract a tool_result's payload (string or `[{type:'text',text}]`) into a JSONValue. */
+function extractToolResult(content: unknown): NonNullable<JSONValue> {
+    if (typeof content === 'string') return content ? (coerceJson(content) ?? content) : '';
+    if (Array.isArray(content)) {
+        const text = content
+            .filter(
+                (c): c is { type: string; text: string } =>
+                    !!c && (c as { type?: string }).type === 'text' && typeof (c as { text?: unknown }).text === 'string'
+            )
+            .map(c => c.text)
+            .join('');
+        const v = coerceJson(text);
+        return v ?? '';
+    }
+    return (content as JSONValue) ?? '';
+}
+
+/** Parse the session transcript for the final assistant text + usage + provider-executed tool calls. */
+function parseTranscript(transcriptPath: string): { text: string; usage: LanguageModelV3Usage; stopReason?: string; toolCalls: TranscriptToolCall[] } | null {
     let raw: string;
     try {
         raw = fs.readFileSync(transcriptPath, 'utf8');
@@ -537,21 +574,52 @@ function parseTranscript(transcriptPath: string): { text: string; usage: Languag
     let cacheRead = 0;
     let cacheWrite = 0;
     let stopReason: string | undefined;
+    const toolCalls: TranscriptToolCall[] = [];
+    const byId = new Map<string, TranscriptToolCall>();
+    const MCP_PREFIX = `mcp__${MCP_SERVER_NAME}__`;
     for (const line of raw.split('\n')) {
         const t = line.trim();
         if (!t) continue;
         try {
             const o = JSON.parse(t) as {
                 type?: string;
-                message?: { content?: Array<{ type?: string; text?: string }>; usage?: ClaudeUsage; stop_reason?: string | null };
+                message?: {
+                    content?: Array<{
+                        type?: string;
+                        text?: string;
+                        id?: string;
+                        name?: string;
+                        input?: unknown;
+                        tool_use_id?: string;
+                        content?: unknown;
+                        is_error?: boolean;
+                    }>;
+                    usage?: ClaudeUsage;
+                    stop_reason?: string | null;
+                };
                 stop_reason?: string | null;
             };
             if (o.type === 'assistant' && o.message) {
-                const txt = (o.message.content || [])
+                const blocks = o.message.content || [];
+                const txt = blocks
                     .filter(c => c.type === 'text' && c.text)
                     .map(c => c.text as string)
                     .join('');
                 if (txt) text = txt; // last assistant text wins
+                // Provider-executed tool calls (only our MCP-bridged tools; skip claude's own Read for attachments).
+                for (const c of blocks) {
+                    if (c.type === 'tool_use' && c.id && typeof c.name === 'string' && c.name.startsWith(MCP_PREFIX)) {
+                        const tc: TranscriptToolCall = {
+                            toolCallId: c.id,
+                            toolName: c.name.slice(MCP_PREFIX.length),
+                            input: c.input ?? {},
+                            result: '',
+                            isError: false,
+                        };
+                        toolCalls.push(tc);
+                        byId.set(c.id, tc);
+                    }
+                }
                 const u = o.message.usage;
                 if (u) {
                     inTok += u.input_tokens ?? 0;
@@ -560,6 +628,16 @@ function parseTranscript(transcriptPath: string): { text: string; usage: Languag
                     cacheWrite += u.cache_creation_input_tokens ?? 0;
                 }
                 if (o.message.stop_reason) stopReason = o.message.stop_reason;
+            } else if (o.type === 'user' && o.message && Array.isArray(o.message.content)) {
+                for (const c of o.message.content) {
+                    if (c.type === 'tool_result' && c.tool_use_id) {
+                        const tc = byId.get(c.tool_use_id);
+                        if (tc) {
+                            tc.result = extractToolResult(c.content);
+                            tc.isError = !!c.is_error;
+                        }
+                    }
+                }
             } else if (o.type === 'result') {
                 if (o.stop_reason) stopReason = o.stop_reason;
             }
@@ -571,6 +649,7 @@ function parseTranscript(transcriptPath: string): { text: string; usage: Languag
         text,
         usage: mapUsage({ input_tokens: inTok, output_tokens: outTok, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite }),
         stopReason,
+        toolCalls,
     };
 }
 
@@ -589,7 +668,39 @@ function terminalReplies(data: string): string {
     /* eslint-enable no-control-regex */
 }
 
-function buildArgs(modelId: string, system: string, settings: string, hasAttachments: boolean): string[] {
+interface ToolBridge {
+    scriptPath: string; // the stdio MCP server script (writeMcpBridgeScript)
+    toolsFile: string; // JSON file with [{name, description, inputSchema}]
+    threadId: string; // loopback execution context
+}
+
+function buildArgs(modelId: string, system: string, settings: string, hasAttachments: boolean, toolBridge: ToolBridge | null): string[] {
+    let mcpConfig = '{"mcpServers":{}}';
+    // Only the Read tool (for image/PDF attachments); otherwise a pure chat model.
+    let allowedTools = hasAttachments ? 'Read' : '';
+    if (toolBridge) {
+        // Expose Alma's selected tools as a stdio MCP server. claude calls them
+        // natively (`mcp__alma__<tool>`); the bridge proxies to Alma's loopback.
+        mcpConfig = JSON.stringify({
+            mcpServers: {
+                [MCP_SERVER_NAME]: {
+                    command: process.execPath,
+                    args: [toolBridge.scriptPath],
+                    env: {
+                        // Run the Electron binary as plain Node so it executes the script.
+                        ELECTRON_RUN_AS_NODE: '1',
+                        ALMA_API_URL: `http://127.0.0.1:${process.env.ALMA_API_PORT || '23001'}`,
+                        ALMA_TOOLS_FILE: toolBridge.toolsFile,
+                        ALMA_THREAD_ID: toolBridge.threadId,
+                    },
+                },
+            },
+        });
+        // Allow every tool from the alma MCP server (+ Read when attachments present).
+        const allow = [`mcp__${MCP_SERVER_NAME}`];
+        if (hasAttachments) allow.push('Read');
+        allowedTools = allow.join(' ');
+    }
     return [
         '--settings',
         settings,
@@ -600,12 +711,11 @@ function buildArgs(modelId: string, system: string, settings: string, hasAttachm
         system,
         '--strict-mcp-config',
         '--mcp-config',
-        '{"mcpServers":{}}',
+        mcpConfig,
         '--setting-sources',
         '',
-        // Only the Read tool (for image/PDF attachments); otherwise a pure chat model.
         '--allowedTools',
-        hasAttachments ? 'Read' : '',
+        allowedTools,
     ];
 }
 
@@ -617,7 +727,7 @@ const STOP_TIMEOUT_MS = 300_000;
  * Drive interactive `claude` in a PTY and translate the streaming response into
  * AI SDK stream parts.
  */
-function runClaude(modelId: string, options: LanguageModelV3CallOptions): ReadableStream<LanguageModelV3StreamPart> {
+function runClaude(modelId: string, options: LanguageModelV3CallOptions, cliOpts: { threadId?: string } = {}): ReadableStream<LanguageModelV3StreamPart> {
     return new ReadableStream<LanguageModelV3StreamPart>({
         start(controller) {
             const claudePath = findClaudeBinary();
@@ -667,16 +777,41 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
             });
 
             const { system, promptText, hasAttachments, warnings } = renderPrompt(options.prompt, reqDir);
-            if (options.tools && options.tools.length > 0) {
-                warnings.push({
-                    type: 'unsupported',
-                    feature: 'tools',
-                    details: `Claude Subscription (CLI) runs as a chat model; ${options.tools.length} caller tool definition(s) are ignored.`,
-                });
+
+            // Tool calling: expose the caller's function tools as a stdio MCP server so
+            // claude can invoke them natively and run the whole tool loop inside its own
+            // session. The tools execute via Alma's loopback (POST /api/tools/invoke).
+            const functionTools = (options.tools || []).filter((t): t is Extract<typeof t, { type: 'function' }> => t.type === 'function');
+            const toolNames = new Set(functionTools.map(t => t.name));
+            let toolBridge: ToolBridge | null = null;
+            const toolsEnabled = functionTools.length > 0;
+            if (toolsEnabled) {
+                try {
+                    const toolsFile = path.join(reqDir, 'tools.json');
+                    fs.writeFileSync(
+                        toolsFile,
+                        JSON.stringify(
+                            functionTools.map(t => ({
+                                name: t.name,
+                                description: t.description || '',
+                                inputSchema: t.inputSchema && (t.inputSchema as { type?: string }).type ? t.inputSchema : { type: 'object', properties: {} },
+                            }))
+                        )
+                    );
+                    const scriptPath = writeMcpBridgeScript(reqDir);
+                    toolBridge = { scriptPath, toolsFile, threadId: cliOpts.threadId || 'claude-subscription' };
+                } catch (e) {
+                    warnings.push({
+                        type: 'unsupported',
+                        feature: 'tools',
+                        details: `Failed to set up the Alma tool bridge: ${e instanceof Error ? e.message : String(e)}. Tools will be unavailable for this turn.`,
+                    });
+                    toolBridge = null;
+                }
             }
 
             const screen = createScreen(PTY_ROWS, PTY_COLS);
-            const child = pty.spawn(claudePath, buildArgs(modelId, system, settings, hasAttachments), {
+            const child = pty.spawn(claudePath, buildArgs(modelId, system, settings, hasAttachments, toolBridge), {
                 name: 'xterm-256color',
                 cols: PTY_COLS,
                 rows: PTY_ROWS,
@@ -749,6 +884,11 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
             // markers lost, code blocks/tables decorated); prose + lists reconstruct well.
             const pumpResponse = () => {
                 if (finished) return;
+                // With tools, claude renders tool-call/result blocks interleaved with prose;
+                // scraping that cleanly is unreliable. Instead we stay quiet during the turn
+                // and emit ordered tool-call/tool-result + final text from the transcript at
+                // finalize (correct ordering: tools first, then the answer).
+                if (toolBridge) return;
                 const full = extractResponse(screen.text());
                 if (!full || !full.startsWith(emitted)) return; // wait for stable growth
                 const delta = full.slice(emitted.length);
@@ -773,6 +913,31 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                     controller.enqueue({ type: 'text-delta', id: textId, delta: chunk });
                 }
                 emitted = text;
+            };
+
+            // Emit recovered tool calls as provider-executed V3 parts. `providerExecuted:true`
+            // tells the AI SDK NOT to re-run them (claude already executed them in-session);
+            // `dynamic:true` marks them as runtime/MCP tools. UI shows tool cards without
+            // double execution. Emitted before the final text so cards precede the answer.
+            const emitToolParts = (calls: TranscriptToolCall[]) => {
+                for (const tc of calls) {
+                    controller.enqueue({
+                        type: 'tool-call',
+                        toolCallId: tc.toolCallId,
+                        toolName: tc.toolName,
+                        input: JSON.stringify(tc.input ?? {}),
+                        providerExecuted: true,
+                        dynamic: !toolNames.has(tc.toolName),
+                    });
+                    controller.enqueue({
+                        type: 'tool-result',
+                        toolCallId: tc.toolCallId,
+                        toolName: tc.toolName,
+                        result: tc.result,
+                        isError: tc.isError || undefined,
+                        dynamic: !toolNames.has(tc.toolName),
+                    });
+                }
             };
 
             const readEvents = (): { event: string; payload: string }[] => {
@@ -826,9 +991,11 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                     // Retry: the transcript flushes slightly after the Stop hook fires.
                     for (let attempt = 0; attempt < 40; attempt++) {
                         const parsed = parseTranscript(transcriptPath);
-                        if (parsed && parsed.text) {
+                        if (parsed && (parsed.text || parsed.toolCalls.length > 0)) {
                             usage = parsed.usage;
                             stopReason = parsed.stopReason;
+                            // Surface provider-executed tool calls (cards) before the final text.
+                            if (parsed.toolCalls.length > 0) emitToolParts(parsed.toolCalls);
                             // Reconcile the live scrape against the authoritative transcript.
                             // The scrape can stall on LONG responses (the `⏺` block scrolls
                             // off the emulated screen, so the diff diverges) — leaving only
@@ -959,7 +1126,7 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
  * Returned by getAIModel()'s `claude-subscription` case; downstream
  * streamText/generateText consume it unchanged.
  */
-export function createClaudeCliModel(modelId: string): LanguageModelV3 {
+export function createClaudeCliModel(modelId: string, opts: { threadId?: string } = {}): LanguageModelV3 {
     return {
         specificationVersion: 'v3',
         provider: PROVIDER,
@@ -967,15 +1134,16 @@ export function createClaudeCliModel(modelId: string): LanguageModelV3 {
         supportedUrls: {},
 
         async doStream(options: LanguageModelV3CallOptions) {
-            return { stream: runClaude(modelId, options) };
+            return { stream: runClaude(modelId, options, opts) };
         },
 
         async doGenerate(options: LanguageModelV3CallOptions) {
-            const stream = runClaude(modelId, options);
+            const stream = runClaude(modelId, options, opts);
             const reader = stream.getReader();
 
             let text = '';
             const warnings: SharedV3Warning[] = [];
+            const toolParts: LanguageModelV3Content[] = [];
             let finishReason: LanguageModelV3FinishReason = mapFinishReason('end_turn');
             let usage: LanguageModelV3Usage = mapUsage(undefined);
             let streamError: unknown;
@@ -989,6 +1157,26 @@ export function createClaudeCliModel(modelId: string): LanguageModelV3 {
                         break;
                     case 'text-delta':
                         text += value.delta;
+                        break;
+                    case 'tool-call':
+                        toolParts.push({
+                            type: 'tool-call',
+                            toolCallId: value.toolCallId,
+                            toolName: value.toolName,
+                            input: value.input,
+                            providerExecuted: value.providerExecuted,
+                            dynamic: value.dynamic,
+                        });
+                        break;
+                    case 'tool-result':
+                        toolParts.push({
+                            type: 'tool-result',
+                            toolCallId: value.toolCallId,
+                            toolName: value.toolName,
+                            result: value.result,
+                            isError: value.isError,
+                            dynamic: value.dynamic,
+                        });
                         break;
                     case 'finish':
                         finishReason = value.finishReason;
@@ -1004,7 +1192,8 @@ export function createClaudeCliModel(modelId: string): LanguageModelV3 {
 
             if (streamError) throw streamError;
 
-            const content: LanguageModelV3Content[] = [{ type: 'text', text }];
+            // Tool parts first (they precede the answer), then the final text.
+            const content: LanguageModelV3Content[] = [...toolParts, { type: 'text', text }];
             return { content, finishReason, usage, warnings };
         },
     };

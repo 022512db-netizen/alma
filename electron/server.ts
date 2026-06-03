@@ -7190,7 +7190,8 @@ export class APIServer {
                 // Claude Subscription (Pro/Max) is served by driving the local `claude`
                 // CLI binary — the only path that bills against the subscription since
                 // Anthropic blocked HTTP "cloaking" on 2026-04-04. See claude-cli-model.ts.
-                model = createClaudeCliModel(modelId);
+                // Pass the threadId so MCP-bridged tool calls execute in the right thread.
+                model = createClaudeCliModel(modelId, { threadId: options?.threadId });
                 break;
             }
             case 'azure': {
@@ -7884,7 +7885,7 @@ export class APIServer {
      */
     private async invokePtcTool(req: express.Request, res: express.Response) {
         try {
-            const { name, args, session: sessionId, token } = req.body || {};
+            const { name, args, session: sessionId, token, context } = req.body || {};
             if (!name || typeof name !== 'string') {
                 return res.status(400).json({ error: 'Tool name is required' });
             }
@@ -7898,7 +7899,16 @@ export class APIServer {
                 tools = sess.tools as Record<string, any>;
                 ctx = { threadId: sess.context.threadId, messageId: sess.context.messageId, source: sess.context.source };
             } else {
-                tools = this.resolveAllAvailableTools();
+                // Ad-hoc mode: an optional `context` (e.g. from the claude-subscription MCP
+                // bridge) carries the real threadId so tools resolve + execute in that thread.
+                if (context && typeof context === 'object') {
+                    ctx = {
+                        threadId: typeof context.threadId === 'string' && context.threadId ? context.threadId : 'cli',
+                        messageId: typeof context.messageId === 'string' && context.messageId ? context.messageId : 'cli',
+                        source: typeof context.source === 'string' ? context.source : 'ptc-cli',
+                    };
+                }
+                tools = this.resolveAllAvailableTools(ctx.threadId === 'cli' ? undefined : ctx.threadId);
             }
 
             const toolObj = tools[name];
