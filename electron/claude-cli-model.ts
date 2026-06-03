@@ -829,7 +829,37 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions): Readab
                         if (parsed && parsed.text) {
                             usage = parsed.usage;
                             stopReason = parsed.stopReason;
-                            emitClean(parsed.text); // fallback only (no-op if scrape already emitted)
+                            // Reconcile the live scrape against the authoritative transcript.
+                            // The scrape can stall on LONG responses (the `⏺` block scrolls
+                            // off the emulated screen, so the diff diverges) — leaving only
+                            // the first part streamed. If what was streamed is a prefix of the
+                            // clean transcript (ignoring whitespace — the scrape de-wraps and
+                            // the transcript keeps exact newlines), emit the transcript's tail
+                            // to complete it without duplicating.
+                            if (!emitted) {
+                                emitClean(parsed.text);
+                            } else {
+                                const emittedNoWs = emitted.replace(/\s/g, '');
+                                const fullNoWs = parsed.text.replace(/\s/g, '');
+                                if (fullNoWs.length > emittedNoWs.length && fullNoWs.startsWith(emittedNoWs)) {
+                                    // walk the raw transcript past `emittedNoWs.length` non-ws chars
+                                    let nonWs = 0;
+                                    let pos = 0;
+                                    while (pos < parsed.text.length && nonWs < emittedNoWs.length) {
+                                        if (!/\s/.test(parsed.text[pos])) nonWs++;
+                                        pos++;
+                                    }
+                                    const tail = parsed.text.slice(pos);
+                                    if (tail.trim()) {
+                                        if (!textOpen) {
+                                            controller.enqueue({ type: 'text-start', id: textId });
+                                            textOpen = true;
+                                        }
+                                        controller.enqueue({ type: 'text-delta', id: textId, delta: tail });
+                                        emitted = parsed.text;
+                                    }
+                                }
+                            }
                             break;
                         }
                         const until = Date.now() + 50;
