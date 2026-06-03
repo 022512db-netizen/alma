@@ -47,8 +47,8 @@ const PROVIDER = 'claude-subscription';
 /** Replaces the heavyweight default Claude Code persona (keeps behaviour + tokens minimal). */
 const DEFAULT_SYSTEM_PROMPT = 'You are Claude, a helpful AI assistant.';
 
-// PTY geometry. Text comes from the transcript, so this only affects the VT used
-// for trust/submit detection; a roomy size keeps the input box recognisable.
+// PTY geometry. Wide cols reduce hard-wrapping of the scraped response; tall rows
+// keep the response from scrolling out of the emulated screen.
 const PTY_COLS = 400;
 const PTY_ROWS = 1000;
 
@@ -96,8 +96,8 @@ function buildPath(): string {
 
 // ---------------------------------------------------------------------------
 // Minimal VT screen emulator — reconstructs the on-screen text from the PTY byte
-// stream. Used only to detect the trust dialog and whether the typed prompt was
-// submitted (the submit watchdog); response text comes from the transcript.
+// stream so the response region can be scraped/diffed for streaming, and so the
+// trust dialog + submit state can be detected.
 // ---------------------------------------------------------------------------
 interface Screen {
     feed(s: string): void;
