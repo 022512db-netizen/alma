@@ -33,6 +33,9 @@ function FileResourceCard({ resource }: { resource: AssistantEndResource & { typ
     const Icon = FILE_TYPE_ICONS[kind] ?? FileIcon;
 
     const subtitle = useMemo(() => {
+        // A model-extracted one-line description ("数据清洗后的最终报告") beats any
+        // derived label — the icon + extension already convey the file type.
+        if (resource.description) return resource.description;
         // Documents get a typed subtitle ("Document · DOCX"); everything else
         // falls back to the parent directory — that's more useful for code/configs
         // than just the bare extension.
@@ -60,7 +63,7 @@ function FileResourceCard({ resource }: { resource: AssistantEndResource & { typ
             if (idx > 0) return path.slice(0, idx);
         }
         return null;
-    }, [ext, kind, path, t]);
+    }, [resource.description, ext, kind, path, t]);
 
     const openDefault = useCallback(() => {
         if (!path) return;
@@ -198,7 +201,7 @@ function WebsiteResourceCard({ resource }: { resource: AssistantEndResource & { 
                     <span className="truncate text-sm font-medium text-foreground" title={url}>
                         {title}
                     </span>
-                    <span className="truncate text-xs text-muted-foreground">{t('chat.endResource.websiteSubtitle')}</span>
+                    <span className="truncate text-xs text-muted-foreground">{resource.description ?? t('chat.endResource.websiteSubtitle')}</span>
                 </div>
                 <div className="pointer-events-auto flex shrink-0 items-stretch self-center overflow-hidden rounded-md border border-border bg-card text-xs">
                     <button

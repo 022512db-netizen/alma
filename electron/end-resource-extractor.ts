@@ -130,9 +130,10 @@ CRITICAL RULES:
 6. Languages: the assistant message may be in any language (English / Chinese / Japanese / etc). Read it natively.
 7. Do not invent paths. Every path you output should be either explicitly stated in the assistant's text or evident from the tool calls.
 8. Maximum ${MAX_RESOURCES} paths. If more, pick the ones the assistant emphasizes as the deliverable.
+9. For each resource, also write a "description": ONE short sentence (max ~12 words) telling the user what this file is / why they'd open it. Base it on the assistant's text, not guesses. Write it in the SAME language as the assistant's message. No trailing period needed. If you can't say anything beyond the filename, omit the field.
 
 OUTPUT FORMAT (strict JSON):
-{ "resources": [ { "path": "/absolute/path/to/file" }, ... ] }
+{ "resources": [ { "path": "/absolute/path/to/file", "description": "..." }, ... ] }
 
 If nothing qualifies, return: { "resources": [] }
 
@@ -142,14 +143,14 @@ Assistant text: "I wrote a small Python script (\`/tmp/gen.py\`) and ran it to p
 Tool calls:
 - [write] /tmp/gen.py
 - [bash] python /tmp/gen.py
-→ { "resources": [ { "path": "/tmp/report.docx" } ] }
+→ { "resources": [ { "path": "/tmp/report.docx", "description": "The generated report, ready to review" } ] }
 
 Assistant text: "改好了，已经把 src/foo.md、src/bar.md 都加上了 frontmatter。"
 Tool calls:
 - [edit] src/foo.md
 - [edit] src/bar.md
 Workspace root: /Users/me/proj
-→ { "resources": [ { "path": "/Users/me/proj/src/foo.md" }, { "path": "/Users/me/proj/src/bar.md" } ] }
+→ { "resources": [ { "path": "/Users/me/proj/src/foo.md", "description": "已添加 frontmatter" }, { "path": "/Users/me/proj/src/bar.md", "description": "已添加 frontmatter" } ] }
 
 Assistant text: "Here's how the algorithm works..." (no tool calls, just explanation)
 → { "resources": [] }
@@ -180,7 +181,7 @@ Return strict JSON.`;
         return [];
     }
 
-    let parsedJson: { resources?: Array<{ path?: unknown; title?: unknown }> };
+    let parsedJson: { resources?: Array<{ path?: unknown; title?: unknown; description?: unknown }> };
     try {
         const jsonMatch = rawText.match(/\{[\s\S]*\}/);
         parsedJson = jsonMatch ? JSON.parse(jsonMatch[0]) : JSON.parse(rawText);
@@ -219,7 +220,8 @@ Return strict JSON.`;
         seen.add(p);
 
         const title = typeof candidate.title === 'string' && candidate.title.trim() ? candidate.title.trim() : undefined;
-        validated.push({ type: 'file', path: p, ...(title ? { title } : {}) });
+        const description = typeof candidate.description === 'string' && candidate.description.trim() ? candidate.description.trim() : undefined;
+        validated.push({ type: 'file', path: p, ...(title ? { title } : {}), ...(description ? { description } : {}) });
     }
 
     if (validated.length > 0) {

@@ -160,6 +160,8 @@ export interface AssistantEndResource {
     target?: string;
     /** Optional human title (overrides derived basename / website title) */
     title?: string;
+    /** Optional one-line summary of what this resource is / why the user should open it */
+    description?: string;
 }
 
 export interface ChatMessageMetadata {
