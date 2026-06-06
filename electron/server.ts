@@ -17724,6 +17724,11 @@ Never:
                     const formData = new FormData();
                     formData.append('model', modelId);
                     formData.append('prompt', prompt);
+                    // OpenAI requires `image[]` array syntax when sending multiple
+                    // images; repeating a bare `image` field returns 400
+                    // "Duplicate parameter: 'image'". Keep `image` for the
+                    // single-image case for proxy compatibility.
+                    const imageField = referenceImages.length > 1 ? 'image[]' : 'image';
                     referenceImages.forEach((dataUrl, i) => {
                         const commaIdx = dataUrl.indexOf(',');
                         const meta = commaIdx > 0 ? dataUrl.slice(0, commaIdx) : '';
@@ -17732,7 +17737,7 @@ Never:
                         const mediaType = mimeMatch?.[1] || 'image/png';
                         const ext = mediaType.split('/')[1] || 'png';
                         const blob = new Blob([Buffer.from(b64, 'base64')], { type: mediaType });
-                        formData.append('image', blob, `reference-${i}.${ext}`);
+                        formData.append(imageField, blob, `reference-${i}.${ext}`);
                     });
                     console.log(`[ImageGeneration] POST ${baseURL}/images/edits (multipart, ${referenceImages.length} ref image(s))`);
                     response = await openaiNetworkFetch(`${baseURL}/images/edits`, {
