@@ -291,8 +291,11 @@ export function Chat({
     const [skillExtractionByMessageId, setSkillExtractionByMessageId] = useState<
         Map<string, { stage: SkillExtractionStage; message: string; extractedSkill?: ExtractedSkillInfo }>
     >(new Map());
-    // Image generation placeholder state
-    const [isImageGenerating, setIsImageGenerating] = useState(false);
+    // Image generation placeholder state. Tracks WHICH thread is generating an
+    // image (not a bare boolean) so the placeholder never leaks into other
+    // threads when switching, and reappears when switching back mid-generation.
+    const [imageGeneratingThreadId, setImageGeneratingThreadId] = useState<string | null>(null);
+    const isImageGenerating = imageGeneratingThreadId != null && imageGeneratingThreadId === threadId;
     // Context compaction state
     const [isCompacting, setIsCompacting] = useState(false);
     const [compactionInfo, setCompactionInfo] = useState<{ compactedCount: number; savedTokens: number } | null>(null);
@@ -1503,6 +1506,12 @@ export function Chat({
                 // Always update threadStates for any thread's generation status
                 // This ensures we have accurate state when switching back to that thread
                 saveThreadState(threadData.id, { isLoading: threadData.isGenerating });
+                // Clear the image placeholder for whichever thread finished generating,
+                // even if it's not the currently viewed one — otherwise switching away
+                // during image generation leaves the placeholder stuck forever.
+                if (!threadData.isGenerating) {
+                    setImageGeneratingThreadId(prev => (prev === threadData.id ? null : prev));
+                }
 
                 if (threadData.id !== threadId) return;
                 handleIsLoadingChange(threadData.isGenerating);
@@ -1522,13 +1531,15 @@ export function Chat({
                     // flows (e.g., image generation), the message stays in the active path,
                     // so we must clear it here to avoid permanently hiding the new response.
                     setRetryingMessageId(null);
-                    setIsImageGenerating(false);
                 }
             } else if (message.type === 'generation_error' || message.type === 'error') {
                 const errorData = message.data as { threadId?: string; error: string };
                 // Always update threadStates for any thread's generation error
                 if (errorData.threadId) {
                     saveThreadState(errorData.threadId, { isLoading: false });
+                    // Clear the image placeholder for the failed thread even when
+                    // it's not the currently viewed one
+                    setImageGeneratingThreadId(prev => (prev === errorData.threadId ? null : prev));
                 }
                 if (errorData.threadId && errorData.threadId !== threadId) return;
                 const errorText = errorData.error?.trim() ? errorData.error : t('errors.generationError');
@@ -1537,7 +1548,6 @@ export function Chat({
                 handleIsLoadingChange(false);
                 // Clear retryingMessageId on error to avoid hiding all messages permanently
                 setRetryingMessageId(null);
-                setIsImageGenerating(false);
                 // Clear tool analysis, skill analysis and memory retrieval state on error
                 setToolAnalysisStage(null);
                 setToolAnalysisMessage(null);
@@ -1549,10 +1559,10 @@ export function Chat({
                 setMemoryRetrievalMessage(null);
                 setRetrievedMemories([]);
             } else if (message.type === 'image_generating') {
+                // Record which thread is generating regardless of the current view,
+                // so the placeholder follows the correct thread on switches
                 const imgData = message.data as { threadId: string };
-                if (imgData.threadId === threadId) {
-                    setIsImageGenerating(true);
-                }
+                setImageGeneratingThreadId(imgData.threadId);
             } else if (message.type === 'tool_analysis_progress') {
                 const progressData = message.data as ToolAnalysisProgressData;
                 if (progressData.threadId !== threadId) return;
