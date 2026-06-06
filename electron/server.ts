@@ -17618,10 +17618,11 @@ Never:
                 throw new Error('No prompt provided for image generation');
             }
 
-            // Extract reference images from the user message as base64 data URLs
+            // Extract reference images from a message's parts as base64 data URLs
             const referenceImages: string[] = [];
-            if (lastUserMsg?.parts) {
-                for (const part of lastUserMsg.parts) {
+            const collectImagesFromParts = (parts: UIMessage['parts'] | undefined): void => {
+                if (!parts) return;
+                for (const part of parts) {
                     if (part.type === 'file' && (part as any).mediaType?.startsWith('image/')) {
                         const url = (part as any).url as string;
                         const mediaType = (part as any).mediaType || 'image/png';
@@ -17640,6 +17641,26 @@ Never:
                                 }
                             }
                         }
+                    }
+                }
+            };
+            collectImagesFromParts(lastUserMsg?.parts);
+
+            // If the current message has no images, fall back to the most recent
+            // message in history that contains one (usually the assistant's last
+            // generated image). This makes follow-ups like "再高清一点" /
+            // "change the background" edit the previous image via /images/edits
+            // instead of generating an unrelated image from the bare prompt text.
+            if (referenceImages.length === 0) {
+                for (let i = messages.length - 1; i >= 0; i--) {
+                    const msg = messages[i];
+                    if (msg === lastUserMsg) continue;
+                    collectImagesFromParts(msg.parts);
+                    if (referenceImages.length > 0) {
+                        console.log(
+                            `[ImageGeneration] No images in current message; using ${referenceImages.length} reference image(s) from prior ${msg.role} message`
+                        );
+                        break;
                     }
                 }
             }
