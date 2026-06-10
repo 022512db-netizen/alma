@@ -969,7 +969,7 @@ export const PromptInputToolbar = ({ className, ...props }: PromptInputToolbarPr
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>;
 
 export const PromptInputTools = ({ className, ...props }: PromptInputToolsProps) => (
-    <div className={cn('flex items-center gap-1 min-w-0 py-1 -my-1 overflow-hidden', '[&_button:first-child]:rounded-bl-xl', className)} {...props} />
+    <div className={cn('flex items-center gap-1 min-w-0 p-1 -m-1 overflow-hidden', '[&_button:first-child]:rounded-bl-xl', className)} {...props} />
 );
 
 export type PromptInputButtonProps = ComponentProps<typeof Button>;
