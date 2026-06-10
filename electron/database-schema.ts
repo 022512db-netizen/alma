@@ -1146,3 +1146,90 @@ export const threadLabels = sqliteTable('thread_labels', {
 
 export type ThreadLabel = InferSelectModel<typeof threadLabels>;
 export type NewThreadLabel = InferInsertModel<typeof threadLabels>;
+
+// ============================================================================
+// Agent Operation Tracing Schema (first-class execution traces)
+// ============================================================================
+// One Execution Snapshot per generation turn (agent_op_traces), plus one row
+// per step (agent_op_trace_steps). The trace is a non-droppable side-effect of
+// streaming: the op row is born in the 'running'/'unrecorded' state the moment a
+// generation starts, and each step's real provider finish reason is written from
+// onStepFinish — independent of the fragile post-generation result.steps await.
+// This guarantees a turn can never end with a silently empty record.
+
+// How the turn-end reason was obtained — so a real provider 'end_turn' is never
+// confused with a fallback we had to synthesize.
+//   'pending'     — op created, no step finished yet
+//   'step'        — captured from a step's rawFinishReason (authoritative)
+//   'finish'      — captured from onFinish
+//   'abort'       — generation aborted by user/system
+//   'error'       — generation errored before any reason was recorded
+//   'unrecorded'  — finalized but no reason was ever observed (data genuinely lost)
+export type TurnEndReasonSource = 'pending' | 'step' | 'finish' | 'abort' | 'error' | 'unrecorded';
+
+// Lifecycle status of the whole operation.
+export type AgentOpTraceStatus = 'running' | 'completed' | 'aborted' | 'error';
+
+export const agentOpTraces = sqliteTable('agent_op_traces', {
+    id: text('id').primaryKey(), // op id, deterministic: `op_${messageId}`
+    messageId: text('message_id').notNull(), // assistant message storage id (threadId--uiId)
+    threadId: text('thread_id').notNull(),
+    surface: text('surface').notNull().default('chat'), // 'chat' | 'subagent' | other entry points
+    model: text('model'), // providerId:modelId (best-effort)
+    providerId: text('provider_id'),
+    status: text('status').$type<AgentOpTraceStatus>().notNull().default('running'),
+    // 1:1 raw provider finish reason (e.g. 'end_turn', 'stop', 'MAX_TOKENS') or the
+    // literal 'unrecorded' sentinel. Never fabricated.
+    turnEndReason: text('turn_end_reason').notNull().default('unrecorded'),
+    turnEndReasonNormalized: text('turn_end_reason_normalized'), // AI SDK FinishReason
+    turnEndReasonSource: text('turn_end_reason_source').$type<TurnEndReasonSource>().notNull().default('pending'),
+    stepCount: integer('step_count').notNull().default(0),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    cachedInputTokens: integer('cached_input_tokens').notNull().default(0),
+    cacheWriteInputTokens: integer('cache_write_input_tokens').notNull().default(0),
+    reasoningTokens: integer('reasoning_tokens').notNull().default(0),
+    totalTokens: integer('total_tokens').notNull().default(0),
+    contextTokens: integer('context_tokens').notNull().default(0), // last step input tokens = context size
+    durationMs: integer('duration_ms').notNull().default(0),
+    errorName: text('error_name'),
+    errorMessage: text('error_message'),
+    providerResponseId: text('provider_response_id'),
+    metadata: text('metadata', { mode: 'json' }).$type<Record<string, unknown>>(),
+    startedAt: text('started_at').notNull(),
+    endedAt: text('ended_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type AgentOpTrace = InferSelectModel<typeof agentOpTraces>;
+export type NewAgentOpTrace = InferInsertModel<typeof agentOpTraces>;
+
+export const agentOpTraceSteps = sqliteTable('agent_op_trace_steps', {
+    id: text('id').primaryKey(), // `${opId}__${seq}`
+    opId: text('op_id').notNull(),
+    messageId: text('message_id').notNull(),
+    threadId: text('thread_id').notNull(),
+    seq: integer('seq').notNull(), // monotonic per op (survives retries / restarts)
+    stepNumber: integer('step_number').notNull(), // SDK stepNumber (resets across restarts)
+    stepType: text('step_type').notNull(), // 'call_llm' | 'call_tool' (llm step that produced tool calls)
+    rawFinishReason: text('raw_finish_reason'),
+    finishReason: text('finish_reason'),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    cachedInputTokens: integer('cached_input_tokens').notNull().default(0),
+    cacheWriteInputTokens: integer('cache_write_input_tokens').notNull().default(0),
+    reasoningTokens: integer('reasoning_tokens').notNull().default(0),
+    totalTokens: integer('total_tokens').notNull().default(0),
+    toolCallCount: integer('tool_call_count').notNull().default(0),
+    toolNames: text('tool_names', { mode: 'json' }).$type<string[]>(), // tool names called this step
+    textPreview: text('text_preview'), // first ~200 chars of step text (like the article's Output line)
+    warnings: text('warnings', { mode: 'json' }).$type<string[]>(),
+    providerResponseId: text('provider_response_id'),
+    durationMs: integer('duration_ms').notNull().default(0), // boundary-to-boundary wall clock
+    metadata: text('metadata', { mode: 'json' }).$type<Record<string, unknown>>(),
+    createdAt: text('created_at').notNull(),
+});
+
+export type AgentOpTraceStep = InferSelectModel<typeof agentOpTraceSteps>;
+export type NewAgentOpTraceStep = InferInsertModel<typeof agentOpTraceSteps>;

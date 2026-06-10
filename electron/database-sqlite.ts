@@ -88,6 +88,12 @@ import {
     threadLabels,
     type ThreadLabel,
     type NewThreadLabel,
+    agentOpTraces,
+    type AgentOpTrace,
+    type NewAgentOpTrace,
+    agentOpTraceSteps,
+    type AgentOpTraceStep,
+    type NewAgentOpTraceStep,
     threadDiffStatsCache,
     type ThreadDiffStatsCache,
     type NewThreadDiffStatsCache,
@@ -634,6 +640,71 @@ export class DatabaseService {
             )
         `;
 
+        // Agent Operation Tracing: one Execution Snapshot per generation turn.
+        // The op row is created the instant a generation starts (status 'running',
+        // reason 'unrecorded'); per-step truth is written from onStepFinish. This is
+        // a non-droppable side-effect of streaming, so a turn can never end with a
+        // silently empty record (the bug this infra was built to kill).
+        const createAgentOpTracesTable = `
+            CREATE TABLE IF NOT EXISTS agent_op_traces (
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                surface TEXT NOT NULL DEFAULT 'chat',
+                model TEXT,
+                provider_id TEXT,
+                status TEXT NOT NULL DEFAULT 'running',
+                turn_end_reason TEXT NOT NULL DEFAULT 'unrecorded',
+                turn_end_reason_normalized TEXT,
+                turn_end_reason_source TEXT NOT NULL DEFAULT 'pending',
+                step_count INTEGER NOT NULL DEFAULT 0,
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+                cache_write_input_tokens INTEGER NOT NULL DEFAULT 0,
+                reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+                total_tokens INTEGER NOT NULL DEFAULT 0,
+                context_tokens INTEGER NOT NULL DEFAULT 0,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                error_name TEXT,
+                error_message TEXT,
+                provider_response_id TEXT,
+                metadata TEXT,
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createAgentOpTraceStepsTable = `
+            CREATE TABLE IF NOT EXISTS agent_op_trace_steps (
+                id TEXT PRIMARY KEY,
+                op_id TEXT NOT NULL,
+                message_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                seq INTEGER NOT NULL,
+                step_number INTEGER NOT NULL,
+                step_type TEXT NOT NULL,
+                raw_finish_reason TEXT,
+                finish_reason TEXT,
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+                cache_write_input_tokens INTEGER NOT NULL DEFAULT 0,
+                reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+                total_tokens INTEGER NOT NULL DEFAULT 0,
+                tool_call_count INTEGER NOT NULL DEFAULT 0,
+                tool_names TEXT,
+                text_preview TEXT,
+                warnings TEXT,
+                provider_response_id TEXT,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                metadata TEXT,
+                created_at TEXT NOT NULL
+            )
+        `;
+
         // Usage records table for optimized usage statistics queries
         const createUsageRecordsTable = `
             CREATE TABLE IF NOT EXISTS usage_records (
@@ -816,6 +887,12 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_usage_records_provider_date ON usage_records(provider_id, date)',
             'CREATE INDEX IF NOT EXISTS idx_usage_records_message_id ON usage_records(message_id)',
             'CREATE INDEX IF NOT EXISTS idx_usage_records_thread_id ON usage_records(thread_id)',
+            // Agent operation tracing indexes
+            'CREATE INDEX IF NOT EXISTS idx_agent_op_traces_message ON agent_op_traces(message_id)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_op_traces_thread ON agent_op_traces(thread_id, started_at DESC)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_op_traces_status ON agent_op_traces(status)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_op_trace_steps_op ON agent_op_trace_steps(op_id, seq)',
+            'CREATE INDEX IF NOT EXISTS idx_agent_op_trace_steps_thread ON agent_op_trace_steps(thread_id)',
             // Activity Recorder indexes
             'CREATE INDEX IF NOT EXISTS idx_activity_sessions_started_at ON activity_sessions(started_at DESC)',
             'CREATE INDEX IF NOT EXISTS idx_activity_sessions_ended_at ON activity_sessions(ended_at DESC)',
@@ -866,6 +943,8 @@ export class DatabaseService {
         this.sqlite.exec(createActivitySnapshotsTable);
         this.sqlite.exec(createActivityOcrFramesTable);
         this.sqlite.exec(createActivitySummariesTable);
+        this.sqlite.exec(createAgentOpTracesTable);
+        this.sqlite.exec(createAgentOpTraceStepsTable);
 
         // Computer Use: per-app approval gate. Matches Codex's
         // computer_use_mcp_app_approval_requested flow — the first time
@@ -6055,6 +6134,88 @@ export class DatabaseService {
         } catch (err) {
             console.error('Error saving usage record:', err);
             return null;
+        }
+    }
+
+    // ========================================================================
+    // Agent Operation Tracing (first-class, non-droppable execution traces)
+    // ========================================================================
+
+    /**
+     * Create the op trace row if it does not exist yet. Idempotent: an existing
+     * row (possibly already advanced by onStepFinish) is never clobbered. This is
+     * called at generation start so a row is guaranteed to exist before any step.
+     */
+    createAgentOpTrace(record: NewAgentOpTrace): void {
+        if (!this.db) return;
+        try {
+            this.db.insert(agentOpTraces).values(record).onConflictDoNothing({ target: agentOpTraces.id }).run();
+        } catch (err) {
+            console.error('[Trace] createAgentOpTrace failed:', err);
+        }
+    }
+
+    /** Patch fields on an existing op trace row (partial update). */
+    updateAgentOpTrace(id: string, patch: Partial<NewAgentOpTrace>): void {
+        if (!this.db) return;
+        try {
+            this.db
+                .update(agentOpTraces)
+                .set({ ...patch, updatedAt: new Date().toISOString() })
+                .where(eq(agentOpTraces.id, id))
+                .run();
+        } catch (err) {
+            console.error('[Trace] updateAgentOpTrace failed:', err);
+        }
+    }
+
+    /** Insert one step row. Idempotent on (op_id, seq) via the deterministic id. */
+    insertAgentOpTraceStep(record: NewAgentOpTraceStep): void {
+        if (!this.db) return;
+        try {
+            this.db.insert(agentOpTraceSteps).values(record).onConflictDoNothing({ target: agentOpTraceSteps.id }).run();
+        } catch (err) {
+            console.error('[Trace] insertAgentOpTraceStep failed:', err);
+        }
+    }
+
+    getAgentOpTrace(id: string): AgentOpTrace | undefined {
+        if (!this.db) return undefined;
+        try {
+            return this.db.select().from(agentOpTraces).where(eq(agentOpTraces.id, id)).get();
+        } catch (err) {
+            console.error('[Trace] getAgentOpTrace failed:', err);
+            return undefined;
+        }
+    }
+
+    getAgentOpTraceByMessageId(messageId: string): AgentOpTrace | undefined {
+        if (!this.db) return undefined;
+        try {
+            return this.db.select().from(agentOpTraces).where(eq(agentOpTraces.messageId, messageId)).get();
+        } catch (err) {
+            console.error('[Trace] getAgentOpTraceByMessageId failed:', err);
+            return undefined;
+        }
+    }
+
+    getAgentOpTraceSteps(opId: string): AgentOpTraceStep[] {
+        if (!this.db) return [];
+        try {
+            return this.db.select().from(agentOpTraceSteps).where(eq(agentOpTraceSteps.opId, opId)).orderBy(agentOpTraceSteps.seq).all();
+        } catch (err) {
+            console.error('[Trace] getAgentOpTraceSteps failed:', err);
+            return [];
+        }
+    }
+
+    getThreadAgentOpTraces(threadId: string, limit = 100): AgentOpTrace[] {
+        if (!this.db) return [];
+        try {
+            return this.db.select().from(agentOpTraces).where(eq(agentOpTraces.threadId, threadId)).orderBy(desc(agentOpTraces.startedAt)).limit(limit).all();
+        } catch (err) {
+            console.error('[Trace] getThreadAgentOpTraces failed:', err);
+            return [];
         }
     }
 

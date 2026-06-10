@@ -148,6 +148,7 @@ import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
 import { CronService } from './services/cronService';
 import { ThreadArchiver } from './services/threadArchiver';
+import { agentTracingService } from './services/agentTracingService';
 import { ActivityRecorderService } from './services/activityRecorderService';
 import { ActivityStore } from './services/activityStore';
 import { ActivityAnalyzer } from './services/activityAnalyzer';
@@ -2448,6 +2449,9 @@ export class APIServer {
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
         this.app.get('/api/threads/:threadId/file-writes', this.getThreadFileWrites.bind(this));
         this.app.get('/api/threads/:threadId/diff-stats', this.getThreadDiffStats.bind(this));
+        // Agent operation traces (first-class execution snapshots)
+        this.app.get('/api/threads/:threadId/traces', this.getThreadTraces.bind(this));
+        this.app.get('/api/messages/:messageId/trace', this.getMessageTrace.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
         this.app.post('/api/messages/:messageId/rollback', this.rollbackToMessage.bind(this));
@@ -9766,6 +9770,40 @@ export class APIServer {
      * Calculate diff stats based on Edit and Write tool calls in the thread
      * Results are cached and invalidated when thread.updatedAt changes
      */
+    // List execution traces (Agent Operation snapshots) for a thread.
+    private getThreadTraces(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const limit = Math.min(Number(req.query.limit) || 100, 500);
+            const traces = agentTracingService.getThreadOperations(threadId, limit);
+            res.json({ traces });
+        } catch (error) {
+            console.error('[Trace] getThreadTraces failed:', error);
+            res.status(500).json({ error: 'Failed to get thread traces' });
+        }
+    }
+
+    // Full trace (op + steps) for a single message. ?format=tree renders the
+    // article-style ASCII Agent Operation tree.
+    private getMessageTrace(req: express.Request, res: express.Response) {
+        try {
+            const { messageId } = req.params;
+            if (req.query.format === 'tree') {
+                res.type('text/plain').send(agentTracingService.formatTree(messageId));
+                return;
+            }
+            const trace = agentTracingService.getOperation(messageId);
+            if (!trace) {
+                res.status(404).json({ error: 'No trace for message' });
+                return;
+            }
+            res.json(trace);
+        } catch (error) {
+            console.error('[Trace] getMessageTrace failed:', error);
+            res.status(500).json({ error: 'Failed to get message trace' });
+        }
+    }
+
     private getThreadDiffStats(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
@@ -15775,15 +15813,30 @@ Never:
                         // Capture the original error which contains detailed info like responseBody
                         onError: ({ error }: any) => {
                             capturedStreamError = error;
+                            // First-class trace: record the error against the op (non-droppable).
+                            agentTracingService.recordError(messageStorageId!, error);
                         },
                         // Track if AttemptCompletion was called (for Gemini retry logic)
                         onStepFinish: (stepResult: any) => {
+                            // First-class trace: authoritative per-step capture (raw finish
+                            // reason + usage), written from inside the stream machinery so it
+                            // can never be lost by the post-gen result.steps timeout.
+                            agentTracingService.recordStep(messageStorageId!, stepResult);
                             if (isGeminiTextModel && stepResult.toolCalls) {
                                 const hasAttemptCompletion = stepResult.toolCalls.some((tc: any) => tc.toolName === 'AttemptCompletion');
                                 if (hasAttemptCompletion) {
                                     console.log('[AttemptCompletion] Model called AttemptCompletion, marking as complete');
                                 }
                             }
+                        },
+                        // First-class trace terminal hooks. These fire from inside the stream
+                        // machinery, independent of the post-gen await, so the op's terminal
+                        // status is stamped even if post-gen processing never runs.
+                        onFinish: () => {
+                            agentTracingService.finalize(messageStorageId!, { status: 'completed' });
+                        },
+                        onAbort: () => {
+                            agentTracingService.finalize(messageStorageId!, { status: 'aborted', fallbackSource: 'abort' });
                         },
                         // prepareStep hook for multi-turn auto compaction and ToolSearch dynamic activation
                         prepareStep: async ({
@@ -16033,6 +16086,17 @@ Never:
                     // This makes "rollback to this user message" semantically clear:
                     // - Restore to state BEFORE this user message's assistant response
                     // - Undo changes from the assistant response and all subsequent messages
+
+                    // First-class trace: create the op row the instant generation starts.
+                    // Born 'running'/'unrecorded' so a turn can never end as a silent blank;
+                    // onStepFinish then writes the real provider finish reason per step.
+                    agentTracingService.start({
+                        messageId: messageStorageId!,
+                        threadId,
+                        surface: 'chat',
+                        model: modelId ? `${providerId}:${modelId}` : null,
+                        providerId: providerId ?? null,
+                    });
 
                     const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
 
@@ -16554,6 +16618,8 @@ Never:
                     // Skip post-generation processing if aborted
                     if (abortController.signal.aborted) {
                         console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
+                        // Finalize the trace as aborted (idempotent — onAbort likely already did).
+                        agentTracingService.finalize(messageStorageId!, { status: 'aborted', fallbackSource: 'abort' });
                         // Clean up streaming DB write timer
                         if (streamingDbWriteTimer) {
                             clearTimeout(streamingDbWriteTimer);
@@ -16829,11 +16895,26 @@ Never:
                     // rawFinishReason is the exact string the provider API returned (e.g. "end_turn", "stop", "MAX_TOKENS")
                     // If rawFinishReason is not available (provider doesn't expose it), leave undefined — don't guess
                     const lastStep = allSteps.length > 0 ? allSteps[allSteps.length - 1] : null;
-                    const turnEndReason: string | undefined = lastStep?.rawFinishReason ?? undefined;
+                    // PRIMARY: result.steps (post-gen). FALLBACK: the durable trace, which
+                    // captured the reason per-step via onStepFinish. This is the core fix for
+                    // the lost-data postmortem — when result.steps times out under a huge
+                    // context, the trace still has the truth, so message metadata is never
+                    // silently blank.
+                    const tracedReason = lastStep?.rawFinishReason == null ? agentTracingService.getLiveTurnEndReason(messageStorageId!) : undefined;
+                    const turnEndReason: string | undefined = lastStep?.rawFinishReason ?? tracedReason?.raw ?? undefined;
                     if (turnEndReason !== undefined) {
                         postGenMetadata.turnEndReason = turnEndReason;
                     }
-                    console.log(`[Stream] Turn end reason for thread ${threadId}: rawFinishReason=${turnEndReason}, finishReason=${lastStep?.finishReason}`);
+                    // Backstop finalize: if no terminal stream hook fired (e.g. abnormal
+                    // completion), stamp the op now. Idempotent — a prior onFinish/onAbort wins.
+                    agentTracingService.finalize(messageStorageId!, {
+                        status: 'completed',
+                        ...(turnEndReason ? { fallbackReason: turnEndReason, fallbackReasonNormalized: lastStep?.finishReason, fallbackSource: 'finish' } : {}),
+                    });
+                    console.log(
+                        `[Stream] Turn end reason for thread ${threadId}: rawFinishReason=${turnEndReason}` +
+                            `${tracedReason ? ' (recovered from trace)' : ''}, finishReason=${lastStep?.finishReason}`
+                    );
 
                     // Apply consolidated content + metadata update (single message_updated event).
                     // Combining content (reasoning/tool fixes) and metadata into one DB write
@@ -17268,6 +17349,7 @@ Never:
                 this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
 
                 if (error instanceof Error && error.name === 'AbortError') {
+                    if (messageStorageId) agentTracingService.finalize(messageStorageId, { status: 'aborted', fallbackSource: 'abort' });
                     return;
                 }
 
@@ -17276,6 +17358,16 @@ Never:
                 // important details from the original API error
                 const errorToFormat = capturedStreamError ?? error;
                 const errorText = this.formatGenerationError(errorToFormat);
+                // Finalize the trace as a terminal error. Reached only after the
+                // retryable/token-limit re-throws above, so this is a true end state.
+                if (messageStorageId) {
+                    const ef: any = errorToFormat;
+                    agentTracingService.finalize(messageStorageId, {
+                        status: 'error',
+                        errorName: (ef?.name as string) ?? 'Error',
+                        errorMessage: errorText,
+                    });
+                }
                 console.error('Broadcasting generation_error via WebSocket', {
                     threadId,
                     hasSourceClient: Boolean(opts?.sourceClient),

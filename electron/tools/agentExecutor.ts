@@ -14,6 +14,7 @@ import type { MessageDelta, UIPart } from '../streaming-delta-types';
 import { toolHooksContext } from './toolHooks';
 import { skillsManager } from '../skills/skillsManager';
 import { databaseService, type MCPServer, type Provider } from '../database-sqlite';
+import { agentTracingService } from '../services/agentTracingService';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
 import { resolveWindowsAcpCommand } from '../acp-utils';
 import { copilotService } from '../copilot-service';
@@ -1522,6 +1523,20 @@ export async function executeAgent(
 
         const executionModel = (await resolvePreferredBuiltinModel(task)) || model;
 
+        // First-class trace for the subagent turn — same non-droppable contract as
+        // the top-level chat path: born 'running'/'unrecorded', truth written per step.
+        const traceMsgId = `sub_${task.id}`;
+        const traceThreadId = threadId ?? task.parentThreadId ?? '';
+        const execModelId = typeof executionModel === 'string' ? executionModel : executionModel.modelId;
+        const execProvider = typeof executionModel === 'string' ? null : executionModel.provider;
+        agentTracingService.start({
+            messageId: traceMsgId,
+            threadId: traceThreadId,
+            surface: 'subagent',
+            model: execModelId ?? null,
+            providerId: execProvider,
+        });
+
         // Execute the agent using streamText.
         const result = streamText({
             model: executionModel,
@@ -1535,6 +1550,10 @@ export async function executeAgent(
             tools,
             stopWhen: stepCountIs(maxSteps),
             abortSignal,
+            onStepFinish: stepResult => agentTracingService.recordStep(traceMsgId, stepResult),
+            onError: ({ error }) => agentTracingService.recordError(traceMsgId, error),
+            onFinish: () => agentTracingService.finalize(traceMsgId, { status: 'completed' }),
+            onAbort: () => agentTracingService.finalize(traceMsgId, { status: 'aborted', fallbackSource: 'abort' }),
         });
 
         if (context && onStreamProgress) {
@@ -1609,6 +1628,13 @@ export async function executeAgent(
             console.warn('[Subagent] Failed to capture final step metadata for hook:', err);
         }
 
+        // Backstop finalize (idempotent — onFinish usually wins). Supplies the
+        // post-gen finish reason as a fallback only if no step ever recorded one.
+        agentTracingService.finalize(traceMsgId, {
+            status: 'completed',
+            ...(subFinishReason ? { fallbackReason: subFinishReason, fallbackReasonNormalized: subFinishReasonNormalized, fallbackSource: 'finish' } : {}),
+        });
+
         fireSubagentDidComplete({
             success: true,
             message: lastMessage ?? undefined,
@@ -1634,6 +1660,14 @@ export async function executeAgent(
         // Check if this was an abort error (generation was stopped)
         const isAbortError = error instanceof Error && (error.name === 'AbortError' || error.message.includes('aborted'));
         const errorMessage = isAbortError ? 'Generation stopped' : error instanceof Error ? error.message : 'Unknown error occurred';
+
+        // Finalize the subagent trace (idempotent). The stream threw before a finish
+        // reason was produced, so abort/error is the honest terminal state.
+        agentTracingService.finalize(`sub_${task.id}`, {
+            status: isAbortError ? 'aborted' : 'error',
+            fallbackSource: isAbortError ? 'abort' : 'error',
+            ...(isAbortError ? {} : { errorName: error instanceof Error ? error.name : 'Error', errorMessage }),
+        });
 
         // Mark stuck tool parts as errored in the last known message so the UI/database
         // doesn't leave them in 'input-available' (Running) state forever.
