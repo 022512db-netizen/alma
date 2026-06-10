@@ -1,14 +1,15 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import useSWR from 'swr';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
 import { useProviders } from '@/hooks';
 import { apiClient, settingsApiService, ModelWithCapabilities } from '@/services';
+import type { FeishuConnectState } from '@/services/settingsApiService';
 import { type ProviderType } from '@/components/ui/provider-logo';
-import { Eye, EyeOff, Bot, Cpu, Globe, Activity, FolderOpen } from 'lucide-react';
+import { Bot, Cpu, Globe, Activity, FolderOpen, QrCode, Loader2, Unlink, RefreshCw } from 'lucide-react';
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 import { ChannelWorkspaceBindings } from './ChannelWorkspaceBindings';
 
@@ -37,12 +38,39 @@ function formatTimeAgo(timestamp: number | null): string {
     return `${days}d ${hours % 24}h ago`;
 }
 
-export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
-    const [showAppSecret, setShowAppSecret] = useState(false);
-    const [status, setStatus] = useState<FeishuStatus | null>(null);
+const PHASE_HINTS: Record<string, string> = {
+    installing: '正在准备飞书 CLI…',
+    pending_scan: '请使用手机打开飞书 App，扫描二维码并确认',
+    finalizing: '正在完成连接…',
+};
 
-    const feishu = settings.feishu || { enabled: false, appId: '', appSecret: '', verificationToken: '', encryptKey: '', defaultModel: '' };
+export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
+    const [status, setStatus] = useState<FeishuStatus | null>(null);
+    const [brand, setBrand] = useState<'feishu' | 'lark'>(settings.feishu?.brand || 'feishu');
+    const [connecting, setConnecting] = useState(false);
+    const [disconnecting, setDisconnecting] = useState(false);
+
+    const feishu = settings.feishu || { enabled: false, defaultModel: '' };
     const { providers } = useProviders();
+
+    // ── Connect state (QR flow) ──
+    const { data: connectState, mutate: refreshConnectState } = useSWR<FeishuConnectState>(
+        feishu.enabled ? ['feishu-connect-state'] : null,
+        () => settingsApiService.getFeishuConnectState(),
+        {
+            revalidateOnFocus: false,
+            refreshInterval: latest => {
+                const phase = latest?.phase;
+                // Poll fast while a connect flow is in flight, slowly otherwise
+                if (phase === 'installing' || phase === 'pending_scan' || phase === 'finalizing') return 2000;
+                return 15000;
+            },
+        }
+    );
+
+    const phase = connectState?.phase ?? 'idle';
+    const isConnected = phase === 'connected';
+    const inFlight = phase === 'installing' || phase === 'pending_scan' || phase === 'finalizing';
 
     // Fetch bot status
     const fetchStatus = useCallback(async () => {
@@ -55,14 +83,14 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
     }, []);
 
     useEffect(() => {
-        if (!feishu.enabled) {
+        if (!feishu.enabled || !isConnected) {
             setStatus(null);
             return;
         }
         fetchStatus();
         const timer = setInterval(fetchStatus, 5000);
         return () => clearInterval(timer);
-    }, [feishu.enabled, fetchStatus]);
+    }, [feishu.enabled, isConnected, fetchStatus]);
 
     // Build model options from enabled providers
     const [providerModels, setProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
@@ -121,11 +149,50 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
         onUpdate({ feishu: { ...feishu, ...updates } });
     };
 
+    const handleStartConnect = async () => {
+        setConnecting(true);
+        try {
+            const state = await settingsApiService.startFeishuConnect(brand);
+            updateFeishu({ brand });
+            refreshConnectState(state, { revalidate: false });
+        } catch {
+            // state poller will surface errors
+        } finally {
+            setConnecting(false);
+        }
+    };
+
+    const handleCancelConnect = async () => {
+        try {
+            await settingsApiService.cancelFeishuConnect();
+            refreshConnectState();
+        } catch {
+            // ignore
+        }
+    };
+
+    const handleDisconnect = async () => {
+        setDisconnecting(true);
+        try {
+            await settingsApiService.disconnectFeishu();
+            refreshConnectState();
+            setStatus(null);
+        } catch {
+            // ignore
+        } finally {
+            setDisconnecting(false);
+        }
+    };
+
     const openLogFile = (logPath: string) => {
         if (logPath) {
             window.systemFile?.showItemInFolder(logPath);
         }
     };
+
+    const appInfo = connectState?.appInfo;
+    const appId: string | undefined = appInfo?.app_id || appInfo?.appId || appInfo?.app?.app_id;
+    const connectedBrand = connectState?.brand === 'lark' ? 'Lark（国际版）' : '飞书';
 
     return (
         <div className="space-y-6">
@@ -140,58 +207,95 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                     <div className="flex items-center justify-between">
                         <div>
                             <Label className="text-sm font-medium">启用飞书机器人</Label>
-                            <p className="text-xs text-muted-foreground mt-0.5">连接 Alma 到飞书进行消息对话</p>
+                            <p className="text-xs text-muted-foreground mt-0.5">连接 Alma 到飞书 / Lark 进行消息对话</p>
                         </div>
                         <Switch checked={feishu.enabled} onCheckedChange={checked => updateFeishu({ enabled: checked })} />
                     </div>
 
                     {feishu.enabled && (
                         <>
-                            <div className="space-y-2">
-                                <Label className="text-sm">App ID</Label>
-                                <Input
-                                    value={feishu.appId}
-                                    onChange={e => updateFeishu({ appId: e.target.value })}
-                                    placeholder="cli_xxxxxxxx"
-                                    className="font-mono text-sm"
-                                />
-                            </div>
-
-                            <div className="space-y-2">
-                                <Label className="text-sm">App Secret</Label>
-                                <div className="flex gap-2">
-                                    <Input
-                                        type={showAppSecret ? 'text' : 'password'}
-                                        value={feishu.appSecret}
-                                        onChange={e => updateFeishu({ appSecret: e.target.value })}
-                                        placeholder="xxxxxxxxxxxxxxxx"
-                                        className="font-mono text-sm"
-                                    />
-                                    <button className="px-2 text-muted-foreground hover:text-foreground" onClick={() => setShowAppSecret(!showAppSecret)}>
-                                        {showAppSecret ? <EyeOff size={16} /> : <Eye size={16} />}
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="space-y-2">
-                                <Label className="text-sm">Verification Token（可选）</Label>
-                                <Input
-                                    value={feishu.verificationToken || ''}
-                                    onChange={e => updateFeishu({ verificationToken: e.target.value })}
-                                    placeholder="用于验证事件来源"
-                                    className="font-mono text-sm"
-                                />
-                            </div>
-
-                            <div className="space-y-2">
-                                <Label className="text-sm">Encrypt Key（可选）</Label>
-                                <Input
-                                    value={feishu.encryptKey || ''}
-                                    onChange={e => updateFeishu({ encryptKey: e.target.value })}
-                                    placeholder="用于解密事件数据"
-                                    className="font-mono text-sm"
-                                />
-                            </div>
+                            {/* Connection (QR scan via lark-cli) */}
+                            <Card className="p-4 bg-muted/30">
+                                {isConnected ? (
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-2">
+                                                <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
+                                                <span className="text-sm font-medium">已连接 · {connectedBrand}</span>
+                                            </div>
+                                            <p className="text-xs text-muted-foreground mt-1 truncate">
+                                                {appId ? `App: ${appId}` : '通过飞书 CLI 已建立连接'}
+                                                {connectState?.cliVersion ? ` · lark-cli v${connectState.cliVersion}` : ''}
+                                            </p>
+                                        </div>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            className="h-7 shrink-0 text-xs gap-1 border-destructive text-destructive hover:bg-destructive hover:text-white"
+                                            onClick={handleDisconnect}
+                                            disabled={disconnecting}
+                                        >
+                                            <Unlink size={12} />
+                                            {disconnecting ? '正在断开…' : '断开连接'}
+                                        </Button>
+                                    </div>
+                                ) : phase === 'pending_scan' && connectState?.qrDataUrl ? (
+                                    <div className="flex flex-col items-center gap-3">
+                                        <img
+                                            src={connectState.qrDataUrl}
+                                            alt="飞书扫码连接二维码"
+                                            className="w-52 h-52 rounded-lg border border-border bg-white"
+                                        />
+                                        <p className="text-sm text-muted-foreground text-center">{PHASE_HINTS.pending_scan}</p>
+                                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                            <Loader2 size={12} className="animate-spin" />
+                                            等待扫码确认…
+                                        </div>
+                                        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleCancelConnect}>
+                                            取消
+                                        </Button>
+                                    </div>
+                                ) : inFlight ? (
+                                    <div className="flex flex-col items-center gap-3 py-4">
+                                        <Loader2 size={20} className="animate-spin text-muted-foreground" />
+                                        <p className="text-sm text-muted-foreground">{PHASE_HINTS[phase] || '处理中…'}</p>
+                                        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleCancelConnect}>
+                                            取消
+                                        </Button>
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-col items-center gap-3 py-2">
+                                        <p className="text-sm text-muted-foreground text-center">扫描一个二维码即可连接，无需手动创建应用或填写任何密钥</p>
+                                        {phase === 'error' && connectState?.error && (
+                                            <p className="text-xs text-destructive text-center break-all max-w-full">{connectState.error}</p>
+                                        )}
+                                        <div className="flex rounded-md border border-input overflow-hidden">
+                                            <button
+                                                className={`px-3 py-1.5 text-xs transition-colors ${brand === 'feishu' ? 'bg-primary text-primary-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground'}`}
+                                                onClick={() => setBrand('feishu')}
+                                            >
+                                                飞书
+                                            </button>
+                                            <button
+                                                className={`px-3 py-1.5 text-xs transition-colors ${brand === 'lark' ? 'bg-primary text-primary-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground'}`}
+                                                onClick={() => setBrand('lark')}
+                                            >
+                                                Lark（国际版）
+                                            </button>
+                                        </div>
+                                        <Button size="sm" className="gap-1.5" onClick={handleStartConnect} disabled={connecting}>
+                                            {connecting ? (
+                                                <Loader2 size={14} className="animate-spin" />
+                                            ) : phase === 'error' ? (
+                                                <RefreshCw size={14} />
+                                            ) : (
+                                                <QrCode size={14} />
+                                            )}
+                                            {phase === 'error' ? '重新生成二维码' : '扫码连接'}
+                                        </Button>
+                                    </div>
+                                )}
+                            </Card>
 
                             {/* Default Model */}
                             <div className="space-y-2">
@@ -210,13 +314,15 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                                 />
                             </div>
 
-                            {/* WebSocket Mode Info */}
+                            {/* Connection Mode Info */}
                             <div className="space-y-2">
                                 <div className="flex items-center gap-2">
                                     <Globe size={16} className="text-muted-foreground" />
                                     <Label className="text-sm font-medium">连接模式</Label>
                                 </div>
-                                <p className="text-xs text-muted-foreground">使用 WebSocket 长连接模式，无需公网 IP 或内网穿透工具。</p>
+                                <p className="text-xs text-muted-foreground">
+                                    基于官方飞书 CLI（lark-cli）的 WebSocket 长连接，自动创建应用与管理凭证，支持飞书与国际版 Lark，无需公网 IP 或内网穿透工具。
+                                </p>
                             </div>
                         </>
                     )}
@@ -224,7 +330,7 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
             </Card>
 
             {/* Bot Status */}
-            {feishu.enabled && status && (
+            {feishu.enabled && isConnected && status && (
                 <Card className="p-5">
                     <div className="flex items-center gap-3 mb-4">
                         <Activity size={20} className="text-muted-foreground" />
@@ -290,41 +396,6 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                             </div>
                         </div>
                     </div>
-                </Card>
-            )}
-
-            {/* Setup Guide */}
-            {feishu.enabled && (
-                <Card className="p-5">
-                    <div className="flex items-center gap-3 mb-4">
-                        <Bot size={20} className="text-muted-foreground" />
-                        <h3 className="text-lg font-medium">配置指南</h3>
-                    </div>
-                    <ol className="text-sm text-muted-foreground space-y-2 list-decimal list-inside">
-                        <li>
-                            前往{' '}
-                            <a
-                                href="#"
-                                onClick={e => {
-                                    e.preventDefault();
-                                    window.systemFile?.openExternal('https://open.feishu.cn/app');
-                                }}
-                                className="text-blue-500 hover:underline"
-                            >
-                                飞书开放平台
-                            </a>{' '}
-                            → 创建企业自建应用
-                        </li>
-                        <li>在「凭证与基础信息」中获取 App ID 和 App Secret</li>
-                        <li>
-                            在「事件订阅」中添加事件：<strong>im.message.receive_v1</strong>（接收消息）
-                        </li>
-                        <li>
-                            在「权限管理」中添加权限：<strong>im:message</strong>（获取与发送消息）、<strong>im:resource</strong>（获取消息中的资源文件）
-                        </li>
-                        <li>发布应用版本并等待审核通过</li>
-                        <li>将机器人添加到群聊或直接发送私聊消息测试</li>
-                    </ol>
                 </Card>
             )}
 

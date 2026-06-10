@@ -12,6 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { FeishuBot, type FeishuSettings } from './feishu-bot';
+import { larkCliManager } from './lark-cli-manager';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 
@@ -91,8 +92,13 @@ export class FeishuBridge {
     }
 
     async start(): Promise<void> {
-        if (!this.settings.enabled || !this.settings.appId || !this.settings.appSecret) {
-            console.log('[FeishuBridge] Feishu not enabled or missing credentials');
+        if (!this.settings.enabled) {
+            console.log('[FeishuBridge] Feishu not enabled');
+            return;
+        }
+        const configured = await larkCliManager.isConfigured().catch(() => false);
+        if (!configured) {
+            console.log('[FeishuBridge] lark-cli not connected yet (scan the QR code in Settings to connect)');
             return;
         }
 

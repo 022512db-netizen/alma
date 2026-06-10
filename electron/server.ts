@@ -143,6 +143,7 @@ import { themeManager } from './plugins/themeManager';
 import { MessageBridge } from './channels/message-bridge';
 import { DiscordBridge } from './channels/discord-bridge';
 import { FeishuBridge } from './channels/feishu-bridge';
+import { larkCliManager } from './channels/lark-cli-manager';
 import { WeixinBridge } from './channels/weixin-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
@@ -3244,6 +3245,55 @@ export class APIServer {
                 if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
                 const ok = await this.discordBridge.setReaction(channelId, messageId, emoji);
                 res.json({ ok });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        // ── Feishu QR-scan connection (lark-cli device flow) ──
+        // Restart the bot automatically once a QR-scan connect flow completes
+        larkCliManager.setOnConnected(() => {
+            this.restartFeishuBot().catch(err => {
+                console.error('[FeishuBot] Failed to restart after connect:', err);
+            });
+        });
+
+        this.app.get('/api/feishu/connect/state', async (_req, res) => {
+            try {
+                const state = await larkCliManager.getState();
+                res.json(state);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/feishu/connect/start', async (req, res) => {
+            try {
+                const brand = req.body?.brand === 'lark' ? 'lark' : 'feishu';
+                const state = await larkCliManager.startConnect(brand);
+                res.json(state);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/feishu/connect/cancel', (_req, res) => {
+            try {
+                larkCliManager.cancelConnect();
+                res.json({ ok: true });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+
+        this.app.post('/api/feishu/disconnect', async (_req, res) => {
+            try {
+                if (this.feishuBridge) {
+                    await this.feishuBridge.stop();
+                    this.feishuBridge = null;
+                }
+                await larkCliManager.disconnect();
+                res.json({ ok: true });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }
@@ -23599,15 +23649,12 @@ ${result.logs}
             if (!settingsRow) return;
             const settings = JSON.parse(settingsRow.settingsData);
             const feishu = settings?.feishu;
-            if (!feishu?.enabled || !feishu?.appId || !feishu?.appSecret) return;
+            if (!feishu?.enabled) return;
 
             this.feishuBridge = new FeishuBridge(
                 {
                     enabled: feishu.enabled,
-                    appId: feishu.appId,
-                    appSecret: feishu.appSecret,
-                    verificationToken: feishu.verificationToken,
-                    encryptKey: feishu.encryptKey,
+                    brand: feishu.brand,
                     defaultModel: feishu.defaultModel,
                 },
                 this.port

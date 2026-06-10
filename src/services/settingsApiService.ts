@@ -1,6 +1,19 @@
 import { AppSettings } from '@/types';
 import { createDefaultManagedAgentsSettings, normalizeManagedAgentsSettings } from '@/lib/managedAgents';
 
+export interface FeishuConnectState {
+    phase: 'idle' | 'installing' | 'pending_scan' | 'finalizing' | 'connected' | 'error';
+    brand: 'feishu' | 'lark';
+    verificationUrl: string | null;
+    qrDataUrl: string | null;
+    error: string | null;
+    configured: boolean;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    appInfo: any | null;
+    cliVersion: string | null;
+    cliPath: string | null;
+}
+
 export interface ProxyTestResult {
     ok: boolean;
     status?: number;
@@ -290,6 +303,44 @@ export class SettingsAPIService {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
         return await response.json();
+    }
+
+    async getFeishuConnectState(): Promise<FeishuConnectState> {
+        await this.ensureInitialized();
+        const response = await fetch(`${this.baseURL}/api/feishu/connect/state`);
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return await response.json();
+    }
+
+    async startFeishuConnect(brand: 'feishu' | 'lark'): Promise<FeishuConnectState> {
+        await this.ensureInitialized();
+        const response = await fetch(`${this.baseURL}/api/feishu/connect/start`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ brand }),
+        });
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return await response.json();
+    }
+
+    async cancelFeishuConnect(): Promise<void> {
+        await this.ensureInitialized();
+        const response = await fetch(`${this.baseURL}/api/feishu/connect/cancel`, { method: 'POST' });
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+    }
+
+    async disconnectFeishu(): Promise<void> {
+        await this.ensureInitialized();
+        const response = await fetch(`${this.baseURL}/api/feishu/disconnect`, { method: 'POST' });
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
     }
 
     async getWeixinStatus(): Promise<{
