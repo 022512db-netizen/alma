@@ -196,6 +196,94 @@ function pickBestImageModel(modelIds) {
     return modelIds[0] || null;
 }
 
+function mimeForImagePath(p) {
+    const ext = p.toLowerCase();
+    if (ext.endsWith('.png')) return 'image/png';
+    if (ext.endsWith('.gif')) return 'image/gif';
+    if (ext.endsWith('.webp')) return 'image/webp';
+    return 'image/jpeg';
+}
+
+// Generate an image via an OpenAI-compatible provider's /v1/images endpoints.
+// Used when `--model provider:modelId` resolves to a non-Google provider
+// (openai, custom, aihubmix, openrouter, volcengine, …). Mirrors the server's
+// image-generation path: /images/edits (multipart) when input images are
+// present, /images/generations (JSON) otherwise. Writes the result to a temp
+// file, prints its path on stdout, and exits the process.
+async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath, referencePaths }) {
+    const baseURL = (provider.baseURL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    // Edit mode: the source image is the input. Generate mode: any --reference images.
+    const inputPaths = sub === 'edit' ? [editPath] : (referencePaths || []).filter(p => _fs.existsSync(p));
+    const headers = {};
+    if (provider.apiKey) headers['Authorization'] = `Bearer ${provider.apiKey}`;
+
+    console.error(`[Image] Using ${provider.name || provider.type} model: ${modelId} (OpenAI-compatible)`);
+
+    let resp;
+    try {
+        if (inputPaths.length > 0) {
+            const formData = new FormData();
+            formData.append('model', modelId);
+            formData.append('prompt', prompt);
+            // OpenAI requires `image[]` array syntax for multiple images; a bare
+            // repeated `image` field returns 400 "Duplicate parameter".
+            const imageField = inputPaths.length > 1 ? 'image[]' : 'image';
+            for (let i = 0; i < inputPaths.length; i++) {
+                const p = inputPaths[i];
+                const mime = mimeForImagePath(p);
+                const ext = mime.split('/')[1] || 'png';
+                const blob = new Blob([_fs.readFileSync(p)], { type: mime });
+                formData.append(imageField, blob, `input-${i}.${ext}`);
+            }
+            console.error(`Generating (edit) via ${baseURL}/images/edits with ${inputPaths.length} input image(s)...`);
+            resp = await fetch(`${baseURL}/images/edits`, { method: 'POST', headers, body: formData });
+        } else {
+            console.error(`Generating via ${baseURL}/images/generations...`);
+            resp = await fetch(`${baseURL}/images/generations`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ model: modelId, prompt }),
+            });
+        }
+    } catch (err) {
+        console.error(`❌ Image request failed: ${err.message || err}`);
+        process.exit(1);
+    }
+
+    if (!resp.ok) {
+        const errorBody = await resp.text().catch(() => resp.statusText);
+        console.error(`❌ API error: ${resp.status} ${errorBody}`);
+        process.exit(1);
+    }
+
+    const data = await resp.json();
+    const item = data.data?.[0];
+    if (!item) {
+        console.error('❌ No image returned from API');
+        process.exit(1);
+    }
+
+    let buffer;
+    if (item.b64_json) {
+        buffer = Buffer.from(item.b64_json, 'base64');
+    } else if (item.url) {
+        const imgResp = await fetch(item.url);
+        if (!imgResp.ok) {
+            console.error(`❌ Failed to download generated image: HTTP ${imgResp.status}`);
+            process.exit(1);
+        }
+        buffer = Buffer.from(await imgResp.arrayBuffer());
+    } else {
+        console.error('❌ API returned no image data (no url or b64_json)');
+        process.exit(1);
+    }
+
+    const outPath = _path.join(_os.tmpdir(), `alma-gen-${Date.now()}-0.png`);
+    _fs.writeFileSync(outPath, buffer);
+    console.log(outPath);
+    process.exit(0);
+}
+
 async function main() {
     const args = process.argv.slice(2);
     const cmd = args[0];
@@ -1164,7 +1252,7 @@ Environment:
             const escapedPrompt = enhancedPrompt.replace(/"/g, '\\"');
             const refArgs = selectedRefs.map(r => `--reference "${r.replace(/"/g, '\\"')}"`).join(' ');
             try {
-                const output = execSync(`node "${almaPath}" image generate "${escapedPrompt}" ${refArgs}`, {
+                const output = execSync(`"${process.execPath}" "${almaPath}" image generate "${escapedPrompt}" ${refArgs}`, {
                     encoding: 'utf-8',
                     timeout: 120_000,
                     maxBuffer: 10 * 1024 * 1024,
@@ -1530,6 +1618,29 @@ Environment:
             if (imgBlockedPatterns.test(prompt)) {
                 console.error('❌ Content boundary: explicit/NSFW image generation is not allowed.');
                 process.exit(1);
+            }
+
+            // Provider routing: when --model is given as `provider:modelId`, resolve
+            // that provider instead of assuming Google. Non-Google providers
+            // (openai/custom/aihubmix/openrouter/volcengine, …) use the OpenAI
+            // /v1/images endpoints; an explicit Google provider falls through to
+            // the Gemini path below with its prefix stripped so model matching works.
+            if (modelOverride && modelOverride.includes(':')) {
+                const sepIdx = modelOverride.indexOf(':');
+                const ovProviderId = modelOverride.slice(0, sepIdx);
+                const ovModelId = modelOverride.slice(sepIdx + 1);
+                const allProviders = (await api('GET', '/api/providers')) || [];
+                const ovProvider = allProviders.find(p => p.id === ovProviderId && p.enabled !== false);
+                if (ovProvider && ovProvider.type === 'google') {
+                    modelOverride = ovModelId; // strip prefix, let the Gemini path handle it
+                } else if (ovProvider) {
+                    await generateImageViaOpenAI(ovProvider, ovModelId, { sub, prompt, editPath, referencePaths });
+                    // generateImageViaOpenAI always exits; the line below is unreachable.
+                } else {
+                    console.error(`❌ Unknown provider in --model: ${ovProviderId}`);
+                    console.error('Run `alma providers` to list configured providers, then use `--model <providerId>:<modelId>`.');
+                    process.exit(1);
+                }
             }
 
             const googleProvider = await getEnabledGoogleProvider();

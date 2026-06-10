@@ -1300,7 +1300,7 @@ export class ActivityRecorderService {
         if (process.platform === 'win32') {
             return new Promise(resolve => {
                 const psCmd =
-                    'powershell -NoProfile -Command "Add-Type \'using System; using System.Diagnostics; using System.Runtime.InteropServices; public class W { [DllImport(\\"user32.dll\\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\\"user32.dll\\")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid); }\'; $p=[IntPtr]::Zero; [W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$p) | Out-Null; (Get-Process -Id $p).ProcessName"';
+                    'powershell -NoProfile -Command "Add-Type \'using System; using System.Diagnostics; using System.Runtime.InteropServices; public class W { [DllImport(\\"user32.dll\\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\\"user32.dll\\")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid); }\'; $p=0; [W]::GetWindowThreadProcessId([W]::GetForegroundWindow(), [ref]$p) | Out-Null; (Get-Process -Id $p).ProcessName"';
                 execFile('powershell.exe', ['-NoProfile', '-Command', psCmd], { timeout: 2500 }, (err, stdout) => {
                     if (!err && stdout) {
                         const name = stdout.trim();

@@ -519,7 +519,25 @@ export class MemoryService {
     async generateEmbedding(text: string, provider: EmbeddingProvider): Promise<number[]> {
         if (provider.type === 'local') {
             const { localEmbeddingService } = await import('./local-embedding-service');
-            return localEmbeddingService.generateEmbedding(text, provider.model);
+            try {
+                return await localEmbeddingService.generateEmbedding(text, provider.model);
+            } catch (err) {
+                // The local embedding model (e.g. bge-small-en-v1.5) downloads from
+                // HuggingFace on first use. When that download/load fails (offline,
+                // CDN blocked, disk full) the underlying error is an opaque
+                // "fetch failed" that silently breaks memory writes — memories never
+                // get stored, so stats stay at 0. Surface an actionable message
+                // instead. We deliberately don't auto-fall back to a remote provider:
+                // the configured local model id won't transfer to OpenAI/Google, and a
+                // different model would produce mismatched-dimension embeddings.
+                const detail = err instanceof Error ? err.message : String(err);
+                throw new Error(
+                    `Local embedding model "${provider.model}" failed to load (${detail}). ` +
+                        `This usually means the model couldn't be downloaded from HuggingFace. ` +
+                        `Check your network, or switch to a remote embedding provider ` +
+                        `(e.g. SiliconFlow BAAI/bge-m3, OpenAI text-embedding-3-small) in Settings → Memory.`
+                );
+            }
         }
         if (provider.type === 'google') {
             return this.generateGoogleEmbedding(text, provider);
