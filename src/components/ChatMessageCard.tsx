@@ -2070,7 +2070,9 @@ const ChatMessageContent = memo(function ChatMessageContent({
                         </div>
                     )}
                     {/* Files/websites this assistant turn touched — derived from tool-Write/Edit parts plus any explicit metadata.endResources. */}
-                    {message.message.role === 'assistant' && allEndResources.length > 0 && !isStreaming && <EndResourceCards resources={allEndResources} />}
+                    {message.message.role === 'assistant' && allEndResources.length > 0 && !isStreaming && (
+                        <EndResourceCards resources={allEndResources} workspacePath={workspacePath} />
+                    )}
                 </MessageContent>
             </Message>
             {imageMenuPortal}

@@ -6,9 +6,24 @@ import { cn } from '@/lib/utils';
 import type { AssistantEndResource } from '../../../electron/database-schema';
 import { fileBasename, fileExtensionLabel, getFileResourceKind } from './fileResourceKind';
 import { FileIcon, FILE_TYPE_ICONS, GlobeIcon } from './fileTypeIcons';
+import { classifyResourceLocation, type ResourceLocation } from './resourceLocation';
 
 interface EndResourceCardProps {
     resource: AssistantEndResource;
+    /** Workspace root used to tag the card as project/temp/global. */
+    workspacePath?: string | null;
+}
+
+const LOCATION_BADGE: Record<ResourceLocation, { i18nKey: string; tone: string }> = {
+    project: { i18nKey: 'chat.endResource.locationProject', tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400' },
+    temp: { i18nKey: 'chat.endResource.locationTemp', tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-500' },
+    global: { i18nKey: 'chat.endResource.locationGlobal', tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
+};
+
+function LocationBadge({ location }: { location: ResourceLocation }) {
+    const { t } = useI18n();
+    const { i18nKey, tone } = LOCATION_BADGE[location];
+    return <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none', tone)}>{t(i18nKey)}</span>;
 }
 
 function copyToClipboard(text: string) {
@@ -21,7 +36,7 @@ function copyToClipboard(text: string) {
     }
 }
 
-function FileResourceCard({ resource }: { resource: AssistantEndResource & { type: 'file' } }) {
+function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndResource & { type: 'file' }; workspacePath: string | null }) {
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [copied, setCopied] = useState(false);
@@ -31,6 +46,7 @@ function FileResourceCard({ resource }: { resource: AssistantEndResource & { typ
     const ext = fileExtensionLabel(path);
     const kind = useMemo(() => getFileResourceKind(path), [path]);
     const Icon = FILE_TYPE_ICONS[kind] ?? FileIcon;
+    const location = useMemo(() => classifyResourceLocation(path, workspacePath), [path, workspacePath]);
 
     const subtitle = useMemo(() => {
         // A model-extracted one-line description ("数据清洗后的最终报告") beats any
@@ -105,8 +121,11 @@ function FileResourceCard({ resource }: { resource: AssistantEndResource & { typ
                     <Icon className="size-6" />
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col text-left">
-                    <span className="truncate text-sm font-medium text-foreground" title={path || filename}>
-                        {filename}
+                    <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-sm font-medium text-foreground" title={path || filename}>
+                            {filename}
+                        </span>
+                        {location && <LocationBadge location={location} />}
                     </span>
                     {subtitle && <span className="truncate text-xs text-muted-foreground">{subtitle}</span>}
                 </div>
@@ -228,10 +247,10 @@ function WebsiteResourceCard({ resource }: { resource: AssistantEndResource & { 
     );
 }
 
-export const EndResourceCard = memo(function EndResourceCard({ resource }: EndResourceCardProps) {
+export const EndResourceCard = memo(function EndResourceCard({ resource, workspacePath = null }: EndResourceCardProps) {
     if (resource.type === 'website') {
         return <WebsiteResourceCard resource={resource as AssistantEndResource & { type: 'website' }} />;
     }
     if (!resource.path) return null;
-    return <FileResourceCard resource={resource as AssistantEndResource & { type: 'file' }} />;
+    return <FileResourceCard resource={resource as AssistantEndResource & { type: 'file' }} workspacePath={workspacePath} />;
 });

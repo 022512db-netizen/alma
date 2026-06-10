@@ -378,7 +378,10 @@
             "spreadsheetFileType": "スプレッドシート · {{extension}}",
             "presentationFileType": "スライド · {{extension}}",
             "imageFileType": "画像 · {{extension}}",
-            "archiveFileType": "アーカイブ · {{extension}}"
+            "archiveFileType": "アーカイブ · {{extension}}",
+            "locationProject": "プロジェクト",
+            "locationTemp": "一時",
+            "locationGlobal": "グローバル"
         },
         "incognito": {
             "button": "シークレットモード",

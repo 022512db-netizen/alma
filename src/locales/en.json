@@ -408,7 +408,10 @@
             "spreadsheetFileType": "Spreadsheet · {{extension}}",
             "presentationFileType": "Slides · {{extension}}",
             "imageFileType": "Image · {{extension}}",
-            "archiveFileType": "Archive · {{extension}}"
+            "archiveFileType": "Archive · {{extension}}",
+            "locationProject": "Project",
+            "locationTemp": "Temp",
+            "locationGlobal": "Global"
         },
         "incognito": {
             "button": "Incognito Mode",

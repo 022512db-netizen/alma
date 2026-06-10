@@ -408,7 +408,10 @@
             "spreadsheetFileType": "电子表格 · {{extension}}",
             "presentationFileType": "幻灯片 · {{extension}}",
             "imageFileType": "图片 · {{extension}}",
-            "archiveFileType": "压缩包 · {{extension}}"
+            "archiveFileType": "压缩包 · {{extension}}",
+            "locationProject": "项目",
+            "locationTemp": "临时",
+            "locationGlobal": "全局"
         },
         "incognito": {
             "button": "隐身模式",
