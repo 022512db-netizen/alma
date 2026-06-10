@@ -44,6 +44,7 @@ import {
     Undo2,
     ShieldAlert,
     ChevronDown,
+    Activity,
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -55,6 +56,8 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import type { AgentOpTraceResult } from '@/services/chatApiClient';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
@@ -2202,6 +2205,28 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const [rollbackMode, setRollbackMode] = useState<'files-only' | 'files-and-messages'>('files-only');
     const [rollingBack, setRollingBack] = useState(false);
     const [rollbackSuccess, setRollbackSuccess] = useState(false);
+    // Trace ("View trace") states — fetched lazily when the dialog opens
+    const [traceDialogOpen, setTraceDialogOpen] = useState(false);
+    const [traceData, setTraceData] = useState<AgentOpTraceResult | null>(null);
+    const [traceLoading, setTraceLoading] = useState(false);
+    const [traceError, setTraceError] = useState<string | null>(null);
+    const loadTrace = useCallback(async () => {
+        setTraceLoading(true);
+        setTraceError(null);
+        try {
+            const result = await chatApiClient.getMessageTrace(message.id);
+            if (!result) {
+                setTraceData(null);
+                setTraceError(t('chat.trace.none'));
+            } else {
+                setTraceData(result);
+            }
+        } catch (err) {
+            setTraceError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setTraceLoading(false);
+        }
+    }, [message.id, t]);
     // Rollback button now shows on USER messages (not assistant messages)
     // "Rollback to this message" = restore state BEFORE the assistant responded to this user message
     const hasSnapshotId = isUser && !!message.metadata?.snapshotId;
@@ -3171,6 +3196,20 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                             {t('chat.messageMenu.rollback')}
                                         </button>
                                     )}
+                                    {!isUser && (
+                                        <button
+                                            role="menuitem"
+                                            className="w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                                            onClick={() => {
+                                                setMenuOpen(false);
+                                                setTraceDialogOpen(true);
+                                                loadTrace();
+                                            }}
+                                        >
+                                            <Activity className="w-3.5 h-3.5 flex-shrink-0" />
+                                            {t('chat.messageMenu.viewTrace')}
+                                        </button>
+                                    )}
                                     <div className="my-1 h-px bg-border" />
                                     <button
                                         role="menuitem"
@@ -3248,6 +3287,113 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+            {/* Trace ("View trace") dialog — the Execution Snapshot for this turn */}
+            <Dialog open={traceDialogOpen} onOpenChange={setTraceDialogOpen}>
+                <DialogContent className="max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Activity className="w-4 h-4" />
+                            {t('chat.trace.title')}
+                        </DialogTitle>
+                    </DialogHeader>
+                    <div className="px-6 pb-2 max-h-[70vh] overflow-y-auto">
+                        {traceLoading ? (
+                            <div className="py-10 text-center text-sm text-muted-foreground">{t('chat.trace.loading')}</div>
+                        ) : traceError || !traceData ? (
+                            <div className="py-10 text-center text-sm text-muted-foreground">{traceError || t('chat.trace.none')}</div>
+                        ) : (
+                            <div className="space-y-3">
+                                {/* Summary header */}
+                                <div className="rounded-lg border bg-muted/30 p-3 space-y-2">
+                                    <div className="flex items-center gap-2 flex-wrap text-ui-sm">
+                                        <span className="font-mono text-xs text-foreground">{traceData.op.model || '—'}</span>
+                                        <span
+                                            className={`ml-auto inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs ${
+                                                traceData.op.status === 'completed'
+                                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                    : traceData.op.status === 'error'
+                                                      ? 'bg-destructive/15 text-destructive'
+                                                      : traceData.op.status === 'aborted'
+                                                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                                        : 'bg-muted text-muted-foreground'
+                                            }`}
+                                        >
+                                            {traceData.op.status}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                        <span className={`inline-block h-2 w-2 rounded-full ${traceReasonDotClass(traceData.op.turnEndReason)}`} />
+                                        <span className="font-mono text-foreground">{traceData.op.turnEndReason}</span>
+                                        <span className="text-muted-foreground/60">({traceData.op.turnEndReasonSource})</span>
+                                        <span className="ml-auto">
+                                            {traceData.op.stepCount} {t('chat.trace.steps')} · {(traceData.op.durationMs / 1000).toFixed(1)}s ·{' '}
+                                            {fmtTok(traceData.op.totalTokens)} tok · ctx {fmtTok(traceData.op.contextTokens)}
+                                        </span>
+                                    </div>
+                                    {traceData.op.errorMessage && (
+                                        <div className="text-xs text-destructive font-mono break-all">{traceData.op.errorMessage}</div>
+                                    )}
+                                </div>
+                                {/* Per-step list */}
+                                <div className="space-y-2">
+                                    {traceData.steps.map(s => (
+                                        <div key={s.id} className="rounded-lg border p-2.5 text-xs">
+                                            <div className="flex items-center gap-2">
+                                                <span className="font-mono text-muted-foreground">#{s.seq}</span>
+                                                <span
+                                                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
+                                                        s.stepType === 'call_tool'
+                                                            ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                                                            : 'bg-muted text-muted-foreground'
+                                                    }`}
+                                                >
+                                                    {s.stepType === 'call_tool' ? <Wrench className="w-3 h-3" /> : <Brain className="w-3 h-3" />}
+                                                    {s.stepType}
+                                                </span>
+                                                {s.rawFinishReason && (
+                                                    <span className="inline-flex items-center gap-1 font-mono text-muted-foreground">
+                                                        <span className={`inline-block h-1.5 w-1.5 rounded-full ${traceReasonDotClass(s.rawFinishReason)}`} />
+                                                        {s.rawFinishReason}
+                                                    </span>
+                                                )}
+                                                <span className="ml-auto text-muted-foreground/70">
+                                                    in {fmtTok(s.inputTokens)} · out {fmtTok(s.outputTokens)} · {(s.durationMs / 1000).toFixed(1)}s
+                                                </span>
+                                            </div>
+                                            {s.toolNames && s.toolNames.length > 0 && (
+                                                <div className="mt-1.5 flex flex-wrap gap-1">
+                                                    {s.toolNames.map((n, i) => (
+                                                        <span key={i} className="rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 px-1.5 py-0.5 font-mono">
+                                                            {n}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {s.textPreview && <div className="mt-1.5 text-muted-foreground line-clamp-2 text-left">{s.textPreview}</div>}
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }, isEqual);
+
+// Map a raw provider finish reason to an indicator color (shared by the trace
+// dialog header and per-step rows). Mirrors the inline logic in the ... menu.
+function traceReasonDotClass(reason: string): string {
+    if (/^(stop|end_turn|STOP|stop_sequence)$/.test(reason)) return 'bg-emerald-500';
+    if (/^(length|max_tokens|MAX_TOKENS)$/.test(reason)) return 'bg-amber-500';
+    if (/^(tool_calls|tool_use|function_call)$/.test(reason)) return 'bg-sky-500';
+    if (/^(content_filter|SAFETY|RECITATION)$/.test(reason)) return 'bg-orange-500';
+    if (/^error$/.test(reason)) return 'bg-destructive';
+    return 'bg-muted-foreground/50';
+}
+
+// Compact token formatter (1480 → "1.5k").
+function fmtTok(n: number): string {
+    return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`;
+}

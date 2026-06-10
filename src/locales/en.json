@@ -203,7 +203,14 @@
             "createdMemories": "Created Memories",
             "deletedMemories": "Deleted Memories",
             "noMemories": "No memories associated",
-            "rollback": "Rollback Files"
+            "rollback": "Rollback Files",
+            "viewTrace": "View Trace"
+        },
+        "trace": {
+            "title": "Execution Trace",
+            "loading": "Loading trace…",
+            "none": "No trace recorded for this message.",
+            "steps": "steps"
         },
         "rollback": {
             "title": "Rollback to this message",

@@ -203,7 +203,14 @@
             "createdMemories": "创建的记忆",
             "deletedMemories": "删除的记忆",
             "noMemories": "无关联记忆",
-            "rollback": "回滚文件"
+            "rollback": "回滚文件",
+            "viewTrace": "查看 Trace"
+        },
+        "trace": {
+            "title": "执行 Trace",
+            "loading": "正在加载 Trace…",
+            "none": "这条消息没有记录 Trace。",
+            "steps": "步"
         },
         "rollback": {
             "title": "回滚到此消息",

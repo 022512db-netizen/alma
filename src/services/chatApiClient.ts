@@ -11,6 +11,59 @@ import {
 } from '@/types';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
+// --- Agent operation tracing (first-class execution snapshots) ---
+export interface AgentOpTrace {
+    id: string;
+    messageId: string;
+    threadId: string;
+    surface: string;
+    model: string | null;
+    providerId: string | null;
+    status: 'running' | 'completed' | 'aborted' | 'error';
+    turnEndReason: string;
+    turnEndReasonNormalized: string | null;
+    turnEndReasonSource: 'pending' | 'step' | 'finish' | 'abort' | 'error' | 'unrecorded';
+    stepCount: number;
+    inputTokens: number;
+    outputTokens: number;
+    cachedInputTokens: number;
+    cacheWriteInputTokens: number;
+    reasoningTokens: number;
+    totalTokens: number;
+    contextTokens: number;
+    durationMs: number;
+    errorName: string | null;
+    errorMessage: string | null;
+    providerResponseId: string | null;
+    startedAt: string;
+    endedAt: string | null;
+}
+export interface AgentOpTraceStep {
+    id: string;
+    opId: string;
+    seq: number;
+    stepNumber: number;
+    stepType: string;
+    rawFinishReason: string | null;
+    finishReason: string | null;
+    inputTokens: number;
+    outputTokens: number;
+    cachedInputTokens: number;
+    cacheWriteInputTokens: number;
+    reasoningTokens: number;
+    totalTokens: number;
+    toolCallCount: number;
+    toolNames: string[] | null;
+    textPreview: string | null;
+    warnings: string[] | null;
+    providerResponseId: string | null;
+    durationMs: number;
+}
+export interface AgentOpTraceResult {
+    op: AgentOpTrace;
+    steps: AgentOpTraceStep[];
+}
+
 class ChatAPIClient {
     private baseURL: string | null = null;
     private threadSyncWs: WebSocket | null = null;
@@ -195,6 +248,16 @@ class ChatAPIClient {
     // Message CRUD operations
     async getMessages(threadId: string): Promise<ChatMessage[]> {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/messages`);
+    }
+
+    // Agent operation trace (Execution Snapshot) for a single assistant message.
+    // Returns null when no trace exists (e.g. message predates the tracing infra).
+    async getMessageTrace(messageId: string): Promise<AgentOpTraceResult | null> {
+        try {
+            return await this.request<AgentOpTraceResult>(`/api/messages/${encodeURIComponent(messageId)}/trace`);
+        } catch {
+            return null;
+        }
     }
 
     async getSubagentMessages(threadId: string): Promise<ChatMessage[]> {
