@@ -26,7 +26,7 @@
  * toggled off by the renderer on hover so dismiss / action buttons remain
  * interactive without the panel ever swallowing background clicks.
  */
-import { app, BrowserWindow, globalShortcut, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen } from 'electron';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AlmaNotification, AlmaNotificationChannels } from '../src/types/notification';
@@ -69,6 +69,14 @@ interface ResolvedNotification extends AlmaNotification {
  */
 interface NotificationThemeSnapshot {
     mode: 'light' | 'dark';
+    /**
+     * The user's raw theme *intent* ('system' | 'light' | 'dark'), as opposed
+     * to the resolved `mode`. Used to drive `nativeTheme.themeSource`: when the
+     * user picks 'system' we must hand 'system' back to the OS rather than
+     * pinning it to the resolved mode — pinning would shadow
+     * `prefers-color-scheme` and break later live OS-appearance switches.
+     */
+    themeSource?: 'system' | 'light' | 'dark';
     cssVars?: Record<string, string>;
     fontFamily?: string;
     fontSize?: number;
@@ -492,6 +500,23 @@ class NotificationsManager {
         // snapshot eagerly on mount, before the next push arrives.
         ipcMain.handle('alma-notification:set-theme', (_evt, snapshot: NotificationThemeSnapshot) => {
             if (snapshot && (snapshot.mode === 'light' || snapshot.mode === 'dark')) {
+                // Drive the whole app's native appearance from Alma's in-app
+                // theme. Transparent windows (main, settings, share, …) sit on
+                // an `electron-liquid-glass` NSVisualEffectView whose material
+                // follows `NSApp.effectiveAppearance`. Without this, a user in
+                // macOS Light mode running Alma's dark theme gets a LIGHT glass
+                // material bleeding through `backdrop-blur` panels (e.g. the
+                // settings sidebar) → washed-out / inverted colors that only a
+                // repaint (toggling a setting) fixed. Forcing themeSource keeps
+                // the native material in lockstep so the first paint is correct,
+                // and existing NSVisualEffectViews re-render their material when
+                // it changes. Guard against redundant churn. Prefer the raw
+                // intent ('system' keeps the OS in control) and fall back to
+                // the resolved mode for older renderers that don't send it.
+                const desiredSource = snapshot.themeSource ?? snapshot.mode;
+                if (nativeTheme.themeSource !== desiredSource) {
+                    nativeTheme.themeSource = desiredSource;
+                }
                 this.setTheme(snapshot);
             }
         });

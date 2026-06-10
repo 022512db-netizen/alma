@@ -832,8 +832,13 @@ contextBridge.exposeInMainWorld('almaNotifications', {
      * BrowserWindow so it can't inherit the main window's `<html>` mutations
      * — this is how it stays in sync with theme switches.
      */
-    setTheme: (snapshot: { mode: 'light' | 'dark'; cssVars?: Record<string, string>; fontFamily?: string; fontSize?: number }) =>
-        ipcRenderer.invoke('alma-notification:set-theme', snapshot) as Promise<void>,
+    setTheme: (snapshot: {
+        mode: 'light' | 'dark';
+        themeSource?: 'system' | 'light' | 'dark';
+        cssVars?: Record<string, string>;
+        fontFamily?: string;
+        fontSize?: number;
+    }) => ipcRenderer.invoke('alma-notification:set-theme', snapshot) as Promise<void>,
 });
 
 // Internal API used by the dedicated `notifications.html` renderer. It needs

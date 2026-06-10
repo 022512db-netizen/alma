@@ -237,10 +237,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
             const fontFamily = computed.getPropertyValue('--ui-font-family').trim() || undefined;
             const fontSizeRaw = computed.getPropertyValue('--ui-root-font-size').trim();
             const fontSize = fontSizeRaw ? parseFloat(fontSizeRaw) : undefined;
-            window.almaNotifications?.setTheme({ mode: effectiveTheme, cssVars, fontFamily, fontSize });
+            window.almaNotifications?.setTheme({ mode: effectiveTheme, themeSource: theme, cssVars, fontFamily, fontSize });
         });
         return () => cancelAnimationFrame(handle);
-    }, [effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, settings?.ui?.fontFamily, settings?.ui?.fontSize, customThemes]);
+    }, [
+        effectiveTheme,
+        theme,
+        settings?.themeConfig?.darkTheme,
+        settings?.themeConfig?.lightTheme,
+        settings?.ui?.fontFamily,
+        settings?.ui?.fontSize,
+        customThemes,
+    ]);
 
     // Listen for plugin theme events from the main process
     useEffect(() => {

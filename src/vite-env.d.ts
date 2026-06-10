@@ -330,7 +330,13 @@ interface Window {
         }) => Promise<string>;
         clearAll: () => Promise<void>;
         test: () => Promise<string>;
-        setTheme: (snapshot: { mode: 'light' | 'dark'; cssVars?: Record<string, string>; fontFamily?: string; fontSize?: number }) => Promise<void>;
+        setTheme: (snapshot: {
+            mode: 'light' | 'dark';
+            themeSource?: 'system' | 'light' | 'dark';
+            cssVars?: Record<string, string>;
+            fontFamily?: string;
+            fontSize?: number;
+        }) => Promise<void>;
     };
     notificationWindow?: {
         onShow: (callback: (notification: unknown) => void) => () => void;
