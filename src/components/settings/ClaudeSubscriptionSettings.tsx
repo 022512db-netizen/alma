@@ -63,6 +63,7 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed, 
     const [isChecking, setIsChecking] = useState(true);
     const [quota, setQuota] = useState<ClaudeSubscriptionQuota | null>(null);
     const [isLoadingQuota, setIsLoadingQuota] = useState(false);
+    const [accountEmail, setAccountEmail] = useState<string | null>(null);
     // Keep latest callbacks/authed flag in refs so the check effect can run once on mount.
     const onAuthSuccessRef = useRef(onAuthSuccess);
     const onLogoutRef = useRef(onLogout);
@@ -97,8 +98,12 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed, 
     const fetchQuota = useCallback(async () => {
         setIsLoadingQuota(true);
         try {
-            const result = await window.claudeSubscription?.getQuota();
-            setQuota(result ?? null);
+            const [quotaResult, profileResult] = await Promise.all([
+                window.claudeSubscription?.getQuota(),
+                window.claudeSubscription?.getUserProfile().catch(() => undefined),
+            ]);
+            setQuota(quotaResult ?? null);
+            setAccountEmail(profileResult?.email ?? null);
         } catch (err) {
             console.error('Failed to fetch Claude usage quota:', err);
             setQuota(null);
@@ -146,6 +151,11 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed, 
                                     </Badge>
                                 ) : null}
                             </div>
+                            {accountEmail ? (
+                                <p className="mt-1 text-left text-xs text-muted-foreground">
+                                    Signed in as <span className="font-medium text-foreground/80">{accountEmail}</span>
+                                </p>
+                            ) : null}
                             <p className="mt-1 text-left text-sm text-muted-foreground">
                                 Requests run through your local <code className="font-mono">claude</code> binary and bill against your Pro/Max subscription.
                                 {status?.version ? ` (${status.version})` : ''}
@@ -153,13 +163,13 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed, 
                         </div>
                         <Button
                             variant="ghost"
-                            size="sm"
+                            size="icon"
                             onClick={() => {
                                 checkStatus();
                                 fetchQuota();
                             }}
                             disabled={isChecking || isLoadingQuota}
-                            className="h-7 w-7 shrink-0 p-0"
+                            className="shrink-0 rounded-lg"
                         >
                             <RefreshCw className={`h-3.5 w-3.5 ${isChecking || isLoadingQuota ? 'animate-spin' : ''}`} />
                         </Button>
