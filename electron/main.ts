@@ -3265,7 +3265,9 @@ ipcMain.handle('claude-subscription-logout', async () => {
 });
 
 ipcMain.handle('claude-subscription-get-models', async () => {
-    return claudeSubscriptionService.getAvailableModels();
+    // Dynamically fetch the live catalog (new models appear automatically);
+    // fetchAvailableModels() falls back to the static catalog on failure.
+    return claudeSubscriptionService.fetchAvailableModels();
 });
 
 ipcMain.handle('claude-subscription-get-user-profile', async () => {

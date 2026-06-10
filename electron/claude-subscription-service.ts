@@ -893,6 +893,65 @@ class ClaudeSubscriptionService {
         ];
     }
 
+    // Short-lived cache so the model list isn't re-fetched on every UI render.
+    private modelsCache: { models: ClaudeModel[]; fetchedAt: number } | null = null;
+    private static readonly MODELS_CACHE_TTL_MS = 5 * 60_000;
+
+    /**
+     * Dynamically fetch the live model catalog from Anthropic's Models API using
+     * the subscription's OAuth token. The local `claude` CLI has no model-list
+     * command, but the OAuth token IS authorized for `GET /v1/models`, which
+     * returns the full live catalog (including brand-new models the static list
+     * would miss). Falls back to the static catalog on any failure (no token,
+     * network error, non-200) so the UI never ends up empty.
+     */
+    async fetchAvailableModels(opts?: { force?: boolean }): Promise<ClaudeModel[]> {
+        if (!opts?.force && this.modelsCache && Date.now() - this.modelsCache.fetchedAt < ClaudeSubscriptionService.MODELS_CACHE_TTL_MS) {
+            return this.modelsCache.models;
+        }
+        try {
+            // buildOAuthHeaders() omits anthropic-version, but /v1/models requires it (400 without).
+            const headers = { ...(await this.buildOAuthHeaders()), 'anthropic-version': '2023-06-01' };
+            const collected: ClaudeModel[] = [];
+            let afterId: string | undefined;
+            // Paginate defensively (has_more / last_id), capped so a bad response can't loop forever.
+            for (let page = 0; page < 20; page++) {
+                const url = new URL(`${CONFIG.API_URLS.API_BASE}/v1/models`);
+                url.searchParams.set('limit', '1000');
+                if (afterId) url.searchParams.set('after_id', afterId);
+                const resp = await networkFetch(url.toString(), { headers });
+                if (!resp.ok) {
+                    const errText = await resp.text().catch(() => '');
+                    console.error('[ClaudeSubscription] /v1/models failed:', resp.status, errText.slice(0, 200));
+                    throw new Error(`models fetch HTTP ${resp.status}`);
+                }
+                const data = (await resp.json()) as {
+                    data?: Array<{ id: string; display_name?: string; max_input_tokens?: number; max_tokens?: number }>;
+                    has_more?: boolean;
+                    last_id?: string;
+                };
+                for (const m of data.data ?? []) {
+                    if (!m?.id) continue;
+                    collected.push({
+                        id: m.id,
+                        name: m.display_name || m.id,
+                        maxInputTokens: m.max_input_tokens,
+                        maxOutputTokens: m.max_tokens,
+                    });
+                }
+                if (!data.has_more || !data.last_id) break;
+                afterId = data.last_id;
+            }
+            if (collected.length === 0) throw new Error('models fetch returned empty list');
+            this.modelsCache = { models: collected, fetchedAt: Date.now() };
+            return collected;
+        } catch (err) {
+            console.error('[ClaudeSubscription] Dynamic model fetch failed, falling back to static catalog:', err);
+            // Serve a stale cache if we have one; otherwise the static catalog.
+            return this.modelsCache?.models ?? this.getAvailableModels();
+        }
+    }
+
     /**
      * Get the Anthropic beta header value for OAuth requests
      */

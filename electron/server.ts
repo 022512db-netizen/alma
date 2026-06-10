@@ -6303,9 +6303,10 @@ export class APIServer {
                 }
                 case 'claude-subscription': {
                     // Claude Pro/Max subscription is served via the local `claude` CLI,
-                    // so the model list is the static catalog the CLI supports rather
-                    // than an OAuth-authenticated /v1/models fetch.
-                    const subscriptionModels = claudeSubscriptionService.getAvailableModels();
+                    // which has no model-list command — but the OAuth token IS authorized
+                    // for GET /v1/models, so we fetch the live catalog dynamically (new
+                    // models appear automatically). Falls back to a static catalog on failure.
+                    const subscriptionModels = await claudeSubscriptionService.fetchAvailableModels();
                     modelsWithCapabilities = await Promise.all(
                         subscriptionModels.map(async model => ({
                             id: model.id,
@@ -6886,7 +6887,9 @@ export class APIServer {
             // Get existing models from database to preserve user-customized capabilities and providerOptions
             const existingAvailableModels = (provider.availableModels || []) as StoredProviderModel[];
             const existingModelsMap = new Map(existingAvailableModels.map(m => [m.id, m]));
-            const manualModels = existingAvailableModels.filter(m => m.isManual);
+            // Require a valid id: drops corrupt/legacy entries (null id/name) that would
+            // otherwise re-perpetuate as blank rows on every fetch.
+            const manualModels = existingAvailableModels.filter(m => m.isManual && typeof m.id === 'string' && m.id.length > 0);
 
             // Merge fetched models with manual models
             // IMPORTANT: Preserve user-customized capabilities and providerOptions from existing models
