@@ -486,19 +486,24 @@ export interface ClaudeSubscriptionModel {
     maxOutputTokens?: number;
 }
 
+export interface ClaudeSubscriptionQuotaWindow {
+    utilization: number;
+    resetsAt: string | null;
+}
+
 export interface ClaudeSubscriptionQuota {
-    daily?: {
-        used: number;
-        reset: string;
-        limit: number;
-        remaining: number;
-    };
-    weekly?: {
-        used: number;
-        reset: string;
-        limit: number;
-        remaining: number;
-    };
+    fiveHour?: ClaudeSubscriptionQuotaWindow;
+    sevenDay?: ClaudeSubscriptionQuotaWindow;
+    sevenDayOpus?: ClaudeSubscriptionQuotaWindow;
+    sevenDaySonnet?: ClaudeSubscriptionQuotaWindow;
+    subscriptionType?: string | null;
+    extraUsage?: {
+        isEnabled: boolean;
+        monthlyLimit: number | null;
+        usedCredits: number | null;
+        utilization: number | null;
+        currency: string | null;
+    } | null;
 }
 
 export interface ClaudeSubscriptionCliStatus {

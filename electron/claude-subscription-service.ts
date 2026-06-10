@@ -78,19 +78,27 @@ export interface ClaudeUserInfo {
     name?: string;
 }
 
+export interface ClaudeQuotaWindow {
+    /** Percentage 0-100 of the rate-limit window already consumed. */
+    utilization: number;
+    /** ISO timestamp when the window resets, if known. */
+    resetsAt: string | null;
+}
+
 export interface ClaudeUsageQuota {
-    daily?: {
-        used: number; // percentage 0-100
-        reset: string; // ISO timestamp
-        limit: number;
-        remaining: number;
-    };
-    weekly?: {
-        used: number;
-        reset: string;
-        limit: number;
-        remaining: number;
-    };
+    fiveHour?: ClaudeQuotaWindow;
+    sevenDay?: ClaudeQuotaWindow;
+    sevenDayOpus?: ClaudeQuotaWindow;
+    sevenDaySonnet?: ClaudeQuotaWindow;
+    /** Subscription tier from the CLI credentials (e.g. "pro", "max"). */
+    subscriptionType?: string | null;
+    extraUsage?: {
+        isEnabled: boolean;
+        monthlyLimit: number | null;
+        usedCredits: number | null;
+        utilization: number | null;
+        currency: string | null;
+    } | null;
 }
 
 export interface ClaudeModel {
@@ -689,12 +697,65 @@ class ClaudeSubscriptionService {
     }
 
     /**
+     * Read the Claude CLI's own OAuth credentials (macOS keychain or
+     * `.credentials.json`). The CLI login is the canonical auth path for this
+     * provider, so account endpoints (profile/usage) should use its token.
+     */
+    private async getCliOAuthCredentials(): Promise<{ accessToken: string; subscriptionType?: string } | null> {
+        const parse = (raw: string): { accessToken: string; subscriptionType?: string } | null => {
+            try {
+                const json = JSON.parse(raw) as {
+                    claudeAiOauth?: { accessToken?: string; expiresAt?: number; subscriptionType?: string };
+                };
+                const oauth = json.claudeAiOauth;
+                if (!oauth?.accessToken) return null;
+                // Skip expired tokens — the CLI refreshes them itself on its next run,
+                // and refreshing here would rotate the refresh token out from under it.
+                if (oauth.expiresAt && oauth.expiresAt <= Date.now() + 60_000) return null;
+                return { accessToken: oauth.accessToken, subscriptionType: oauth.subscriptionType };
+            } catch {
+                return null;
+            }
+        };
+
+        if (process.platform === 'darwin') {
+            try {
+                const { stdout } = await execFileAsync('security', ['find-generic-password', '-s', 'Claude Code-credentials', '-w'], { timeout: 5_000 });
+                const creds = parse(stdout.trim());
+                if (creds) return creds;
+            } catch {
+                // fall through to file-based credentials
+            }
+        }
+        const credentialPaths = [path.join(os.homedir(), '.claude', '.credentials.json'), path.join(os.homedir(), '.config', 'claude', '.credentials.json')];
+        for (const p of credentialPaths) {
+            try {
+                const creds = parse(await fs.promises.readFile(p, 'utf8'));
+                if (creds) return creds;
+            } catch {
+                /* skip */
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Resolve an access token for Anthropic account endpoints (profile/usage):
+     * the CLI's credentials first, then Alma's own stored OAuth tokens.
+     */
+    private async getAccountAccessToken(): Promise<{ token: string; subscriptionType: string | null }> {
+        const cli = await this.getCliOAuthCredentials();
+        if (cli) return { token: cli.accessToken, subscriptionType: cli.subscriptionType ?? null };
+        return { token: await this.getAccessToken(), subscriptionType: null };
+    }
+
+    /**
      * Build standard OAuth headers for Anthropic API requests.
      */
     private async buildOAuthHeaders(): Promise<Record<string, string>> {
-        const accessToken = await this.getAccessToken();
+        const { token } = await this.getAccountAccessToken();
         return {
-            authorization: `Bearer ${accessToken}`,
+            authorization: `Bearer ${token}`,
             'content-type': 'application/json',
             'anthropic-beta': 'oauth-2025-04-20',
             'user-agent': CONFIG.USER_AGENT,
@@ -753,7 +814,13 @@ class ClaudeSubscriptionService {
      */
     async getUsageQuota(): Promise<ClaudeUsageQuota> {
         try {
-            const headers = await this.buildOAuthHeaders();
+            const { token, subscriptionType } = await this.getAccountAccessToken();
+            const headers: Record<string, string> = {
+                authorization: `Bearer ${token}`,
+                'content-type': 'application/json',
+                'anthropic-beta': 'oauth-2025-04-20',
+                'user-agent': CONFIG.USER_AGENT,
+            };
             const resp = await networkFetch('https://api.anthropic.com/api/oauth/usage', { headers });
 
             if (!resp.ok) {
@@ -762,40 +829,41 @@ class ClaudeSubscriptionService {
                 return {};
             }
 
+            type RawWindow = { utilization: number; resets_at: string | null } | null | undefined;
             const data = (await resp.json()) as {
-                five_hour?: { utilization: number; resets_at: string | null };
-                seven_day?: { utilization: number; resets_at: string | null };
-                seven_day_oauth_apps?: { utilization: number; resets_at: string | null } | null;
-                seven_day_opus?: { utilization: number; resets_at: string | null } | null;
-                seven_day_sonnet?: { utilization: number; resets_at: string | null } | null;
+                five_hour?: RawWindow;
+                seven_day?: RawWindow;
+                seven_day_opus?: RawWindow;
+                seven_day_sonnet?: RawWindow;
                 extra_usage?: {
                     is_enabled: boolean;
-                    monthly_limit: number;
-                    used_credits: number;
-                    utilization: number;
-                    currency: string;
+                    monthly_limit: number | null;
+                    used_credits: number | null;
+                    utilization: number | null;
+                    currency: string | null;
                 } | null;
             };
 
             console.log('[ClaudeSubscription] Usage data:', JSON.stringify(data));
 
-            const result: ClaudeUsageQuota = {};
+            const toWindow = (w: RawWindow): ClaudeQuotaWindow | undefined =>
+                w ? { utilization: Math.round(w.utilization), resetsAt: w.resets_at } : undefined;
 
-            if (data.five_hour) {
-                result.daily = {
-                    used: Math.round(data.five_hour.utilization),
-                    reset: data.five_hour.resets_at || '',
-                    limit: 100,
-                    remaining: Math.round(100 - data.five_hour.utilization),
-                };
-            }
+            const result: ClaudeUsageQuota = {
+                fiveHour: toWindow(data.five_hour),
+                sevenDay: toWindow(data.seven_day),
+                sevenDayOpus: toWindow(data.seven_day_opus),
+                sevenDaySonnet: toWindow(data.seven_day_sonnet),
+                subscriptionType,
+            };
 
-            if (data.seven_day) {
-                result.weekly = {
-                    used: Math.round(data.seven_day.utilization),
-                    reset: data.seven_day.resets_at || '',
-                    limit: 100,
-                    remaining: Math.round(100 - data.seven_day.utilization),
+            if (data.extra_usage?.is_enabled) {
+                result.extraUsage = {
+                    isEnabled: true,
+                    monthlyLimit: data.extra_usage.monthly_limit,
+                    usedCredits: data.extra_usage.used_credits,
+                    utilization: data.extra_usage.utilization,
+                    currency: data.extra_usage.currency,
                 };
             }
 
