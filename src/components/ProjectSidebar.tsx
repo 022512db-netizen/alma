@@ -1447,7 +1447,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                         <div
                             ref={listParentRef}
                             className={cn(
-                                'h-full overflow-y-auto overflow-x-hidden pr-0.5 sidebar-scroll-area transition-colors duration-200',
+                                // p-1/-m-1 (and pr-1/-mr-0.5, preserving the 2px scrollbar gutter) expand the
+                                // clip box so row focus rings aren't cut flat at the scroll-container edges.
+                                'h-full overflow-y-auto overflow-x-hidden pl-1 -ml-1 pt-1 -mt-1 pb-1 -mb-1 pr-1 -mr-0.5 sidebar-scroll-area transition-colors duration-200',
                                 isDroppingProject && 'rounded-lg border-2 border-dashed border-primary/40 bg-primary/[0.04]'
                             )}
                             onDragEnter={handleListDragEnter}
