@@ -645,6 +645,32 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
                             modifiedPart = { ...modifiedPart, result: truncateToolOutput(modifiedPart.result) };
                         }
 
+                        // Guard: a tool part's `input` must serialize to a valid object upstream.
+                        // An interrupted stream can leave `input` as a truncated JSON string or a
+                        // non-object, which strict providers reject with
+                        // "tool_use.input: Input should be a valid dictionary" (error 2013).
+                        // Recover a fully-parseable string to an object, otherwise fall back to {}
+                        // (a valid empty dict). Real objects — including {} for parameter-less
+                        // tools — pass through unchanged.
+                        const rawInput = modifiedPart.input;
+                        if (rawInput !== undefined && (typeof rawInput !== 'object' || rawInput === null || Array.isArray(rawInput))) {
+                            let coercedInput: Record<string, unknown> = {};
+                            if (typeof rawInput === 'string' && rawInput.trim()) {
+                                try {
+                                    const parsed = JSON.parse(rawInput);
+                                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                                        coercedInput = parsed;
+                                    }
+                                } catch {
+                                    // truncated / invalid JSON from an interrupted tool call
+                                }
+                            }
+                            console.warn(
+                                `[normalizeMessagesForConversion] Coerced non-object tool input to dict for toolCallId=${modifiedPart.toolCallId ?? '(none)'}`
+                            );
+                            modifiedPart = { ...modifiedPart, input: coercedInput };
+                        }
+
                         // Ensure unique toolCallId
                         if (toolPart.toolCallId) {
                             if (usedToolCallIds.has(toolPart.toolCallId)) {
@@ -7708,27 +7734,22 @@ export class APIServer {
                 //     `127.0.0.1`, so the fetch is refused.
                 // Reading from disk and inlining as base64 makes every provider and
                 // platform behave identically and removes the localhost dependency.
+                //
+                // IMPORTANT: never forward a same-server localhost URL to a provider.
+                // The disk fast-path only works when the binary is physically in
+                // `gallery_cache/` on THIS machine — which is not guaranteed (cloud
+                // sync / multi-device, cache eviction, or images served by a different
+                // local route). When the file isn't on disk we MUST still inline it by
+                // fetching over loopback, otherwise Anthropic (whose `supportedUrls`
+                // matches every http(s) URL) sends the unreachable localhost URL
+                // straight through and the request fails. See PM: image-base64-inline.
                 const fileData = filePart.data;
                 const fileUrl = typeof fileData === 'string' ? fileData : fileData instanceof URL ? fileData.href : undefined;
-                if (fileUrl && !fileUrl.startsWith('data:') && fileUrl.includes('/api/gallery/cache/')) {
-                    try {
-                        const cacheName = fileUrl.split('/api/gallery/cache/')[1]?.split(/[?#]/)[0];
-                        if (cacheName) {
-                            const cachePath = path.join(this.galleryCacheDir, decodeURIComponent(cacheName));
-                            if (fs.existsSync(cachePath)) {
-                                const buf = fs.readFileSync(cachePath);
-                                const mediaType = filePart.mediaType || 'image/png';
-                                newContent.push({
-                                    ...filePart,
-                                    data: `data:${mediaType};base64,${buf.toString('base64')}`,
-                                } as FilePart);
-                                continue;
-                            }
-                            console.warn(`[processFilePartsToText] gallery cache file not found: ${cachePath}`);
-                        }
-                    } catch (e) {
-                        console.error('[processFilePartsToText] Failed to inline gallery cache file:', e);
-                        // Fall through to keep original part
+                if (fileUrl && !fileUrl.startsWith('data:')) {
+                    const inlined = await this.inlineLocalFileUrl(fileUrl, filePart.mediaType);
+                    if (inlined) {
+                        newContent.push({ ...filePart, data: inlined } as FilePart);
+                        continue;
                     }
                 }
 
@@ -7740,6 +7761,59 @@ export class APIServer {
         }
 
         return processedMessages;
+    }
+
+    /**
+     * Resolve a same-server localhost file/image URL to a base64 data URL so it
+     * can be handed to any provider. Returns undefined for URLs that don't point
+     * at this server (those are left untouched for the caller to forward as-is).
+     *
+     * Two-tier resolution:
+     *   1. Fast path — gallery-cache URLs whose binary is on local disk are read
+     *      directly (no HTTP, no IPv6/loopback quirks).
+     *   2. Fallback — any other URL on this server (incl. gallery-cache misses
+     *      from multi-device sync / cache eviction, and alternate image routes)
+     *      is fetched over loopback and inlined. Forced to 127.0.0.1 to dodge the
+     *      `localhost` → IPv6 `::1` mismatch when the server only binds IPv4.
+     */
+    private async inlineLocalFileUrl(fileUrl: string, mediaType?: string): Promise<string | undefined> {
+        try {
+            // 1. Disk fast-path for gallery-cache files.
+            if (fileUrl.includes('/api/gallery/cache/')) {
+                const cacheName = fileUrl.split('/api/gallery/cache/')[1]?.split(/[?#]/)[0];
+                if (cacheName) {
+                    const cachePath = path.join(this.galleryCacheDir, decodeURIComponent(cacheName));
+                    if (fs.existsSync(cachePath)) {
+                        const buf = fs.readFileSync(cachePath);
+                        return `data:${mediaType || 'image/png'};base64,${buf.toString('base64')}`;
+                    }
+                }
+            }
+
+            // 2. Loopback HTTP fallback for any URL served by THIS server.
+            let parsed: URL;
+            try {
+                parsed = new URL(fileUrl);
+            } catch {
+                return undefined;
+            }
+            const isLoopbackHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '::1';
+            if (!isLoopbackHost || parsed.port !== String(this.port)) {
+                return undefined;
+            }
+            const loopbackUrl = `http://127.0.0.1:${this.port}${parsed.pathname}${parsed.search}`;
+            const resp = await fetch(loopbackUrl);
+            if (!resp.ok) {
+                console.warn(`[processFilePartsToText] failed to fetch local file url ${loopbackUrl}: ${resp.status}`);
+                return undefined;
+            }
+            const buf = Buffer.from(await resp.arrayBuffer());
+            const resolvedType = mediaType || resp.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png';
+            return `data:${resolvedType};base64,${buf.toString('base64')}`;
+        } catch (e) {
+            console.error('[processFilePartsToText] Failed to inline local file url:', e);
+            return undefined;
+        }
     }
 
     /**
