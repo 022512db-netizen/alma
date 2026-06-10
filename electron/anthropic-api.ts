@@ -420,6 +420,44 @@ function detectAssistantPrefill(messages: AnthropicMessagesRequestInput['message
     return { hasPrefill: false, prefillContent: null };
 }
 
+// Coerce a tool_use block's `input` into a valid JSON-object string for the
+// OpenAI `function.arguments` field. Conversation history can carry a malformed
+// `input` when an earlier streaming turn was interrupted mid tool-call: the
+// accumulated argument JSON lives in a local during streaming and never gets
+// parsed back into the block, so the persisted block keeps either an empty `{}`
+// or — worse — a truncated raw JSON string. Forwarding a non-object value
+// upstream yields "tool_use.input: Input should be a valid dictionary" (error
+// 2013). Guarantee a dict here. An empty object `{}` is preserved as-is because
+// it is a valid input for parameter-less tools.
+function coerceToolUseArguments(input: unknown): string {
+    if (input && typeof input === 'object' && !Array.isArray(input)) {
+        try {
+            return JSON.stringify(input);
+        } catch {
+            return '{}';
+        }
+    }
+    // A raw (possibly truncated) JSON string left over from an interrupted
+    // stream. Recover it to an object when fully parseable; otherwise drop the
+    // partial args rather than forwarding a non-dict.
+    if (typeof input === 'string') {
+        const trimmed = input.trim();
+        if (trimmed) {
+            try {
+                const parsed = JSON.parse(trimmed);
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    return JSON.stringify(parsed);
+                }
+            } catch {
+                // truncated / invalid JSON from an interrupted tool call
+            }
+        }
+        return '{}';
+    }
+    // null / undefined / number / boolean / array → not a valid tool input dict
+    return '{}';
+}
+
 function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompletionMessageParam[] {
     const messages: ChatCompletionMessageParam[] = [];
 
@@ -531,7 +569,7 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
                             type: 'function',
                             function: {
                                 name: block.name,
-                                arguments: JSON.stringify(block.input),
+                                arguments: coerceToolUseArguments(block.input),
                             },
                         });
                     }
