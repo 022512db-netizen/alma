@@ -3,6 +3,11 @@ productName: Alma
 directories:
   buildResources: build
   output: dist-electron
+# Native deps are already rebuilt for Electron in postinstall via
+# @electron/rebuild 4.x (node-gyp 12, VS 2026 capable). electron-builder
+# 26.0.12's own rebuild path uses an @electron/node-gyp fork that cannot
+# detect Visual Studio 2026 on current GitHub Windows runner images.
+npmRebuild: false
 files:
   - out/**/*
   - '!**/.vite/*'

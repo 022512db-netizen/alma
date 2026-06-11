@@ -206,7 +206,7 @@
     "cmdk": "^1.1.1",
     "drizzle-kit": "^0.31.4",
     "electron": "^38.7.2",
-    "electron-builder": "^26.15.2",
+    "electron-builder": "26.0.12",
     "electron-vite": "^4.0.1",
     "embla-carousel-react": "^8.6.0",
     "eslint": "^8.57.1",
