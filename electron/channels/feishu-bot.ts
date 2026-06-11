@@ -471,7 +471,10 @@ export class FeishuBot {
             const settings = settingsRow
                 ? (JSON.parse(settingsRow.settingsData) as { whisper?: { enabled?: boolean; model?: string; language?: string } })
                 : {};
-            if (settings?.whisper?.enabled === false) return null;
+            // Note: deliberately NOT gated on settings.whisper.enabled — that toggle
+            // governs desktop voice *input*. A channel voice message has no other
+            // way to be understood; without inline transcription the agent falls
+            // into a slow transcode-it-myself tool spiral.
 
             // Local whisper
             try {
