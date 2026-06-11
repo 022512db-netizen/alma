@@ -23708,6 +23708,11 @@ ${result.logs}
 
     private initializeFeishuBot(brand: FeishuBrand = 'feishu'): void {
         try {
+            // Never create a second bridge for the same brand — a duplicate
+            // bridge means a duplicate event consumer and double replies.
+            const existing = brand === 'lark' ? this.larkBridge : this.feishuBridge;
+            if (existing) return;
+
             const settingsRow = databaseService.getSettings();
             if (!settingsRow) return;
             const settings = JSON.parse(settingsRow.settingsData);
@@ -23732,7 +23737,21 @@ ${result.logs}
         }
     }
 
+    // Serialize restarts per brand: concurrent restarts (settings change + QR
+    // connect callback firing together) used to orphan the previous bridge —
+    // its event consumer kept running and every reply was sent twice.
+    private feishuRestartChains: Record<FeishuBrand, Promise<void>> = {
+        feishu: Promise.resolve(),
+        lark: Promise.resolve(),
+    };
+
     async restartFeishuBot(brand: FeishuBrand = 'feishu'): Promise<void> {
+        const run = this.feishuRestartChains[brand].then(() => this.doRestartFeishuBot(brand));
+        this.feishuRestartChains[brand] = run.catch(() => undefined);
+        return run;
+    }
+
+    private async doRestartFeishuBot(brand: FeishuBrand): Promise<void> {
         if (brand === 'lark') {
             if (this.larkBridge) {
                 await this.larkBridge.stop();

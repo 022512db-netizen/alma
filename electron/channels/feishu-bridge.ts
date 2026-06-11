@@ -46,6 +46,8 @@ interface ActiveGeneration {
     isCommitmentFollowup?: boolean;
     isGroupChat?: boolean;
     startTime?: number;
+    /** "Typing" emoji reaction on the user's message while generating (Feishu has no typing API) */
+    typingReactionId?: string;
 }
 
 export class FeishuBridge {
@@ -124,6 +126,7 @@ export class FeishuBridge {
     }
 
     async stop(): Promise<void> {
+        this.cleanupAllGenerations('bridge stop');
         await this.bot?.stop();
         this.bot = null;
         if (this.wsPingTimer) {
@@ -289,6 +292,7 @@ export class FeishuBridge {
         for (const [threadId, gen] of Array.from(this.activeGenerations.entries())) {
             if (gen.generationTimer) clearInterval(gen.generationTimer);
             this.activeGenerations.delete(threadId);
+            this.clearTypingReaction(gen);
         }
     }
 
@@ -297,6 +301,7 @@ export class FeishuBridge {
         if (gen) {
             if (gen.generationTimer) clearInterval(gen.generationTimer);
             this.activeGenerations.delete(threadId);
+            this.clearTypingReaction(gen);
         }
     }
 
@@ -404,6 +409,7 @@ export class FeishuBridge {
                 clearInterval(generationTimer);
                 gen.completed = true;
                 this.activeGenerations.delete(threadId);
+                this.clearTypingReaction(gen);
 
                 // Mark as sent to prevent duplicate delivery from generation_completed
                 this.recentlySentThreads.add(threadId);
@@ -457,6 +463,25 @@ export class FeishuBridge {
                 isGroupChat,
             });
 
+            // Typing indicator: Feishu has no typing API for bots, so react with
+            // the "Typing" emoji on the user's message while we generate, and
+            // remove it once the reply is sent (or the generation fails).
+            if (userMessageId) {
+                this.bot
+                    ?.addReaction(userMessageId, 'Typing')
+                    .then(reactionId => {
+                        if (!reactionId) return;
+                        const g = this.activeGenerations.get(threadId);
+                        if (g && !g.completed) {
+                            g.typingReactionId = reactionId;
+                        } else {
+                            // Generation already finished before the reaction landed
+                            this.bot?.removeReaction(userMessageId, reactionId).catch(() => {});
+                        }
+                    })
+                    .catch(() => {});
+            }
+
             // If the user is replying to a previous message, include the replied content in prompt.
             if (replyToMessageId && this.bot) {
                 const recent = this.bot.getRecentGroupMessages(channelId, 50);
@@ -473,7 +498,7 @@ export class FeishuBridge {
 
             if (!model) {
                 await this.bot?.sendMessage(channelId, '❌ 未配置模型，请在 Alma 设置中选择默认模型');
-                this.activeGenerations.delete(threadId);
+                this.cleanupGeneration(threadId);
                 return;
             }
 
@@ -614,11 +639,11 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 } catch (err) {
                     this.log('[FeishuBridge] WS send error:', err);
                     await this.bot?.sendMessage(channelId, '❌ 发送消息失败，请重试');
-                    this.activeGenerations.delete(threadId);
+                    this.cleanupGeneration(threadId);
                 }
             } else {
                 await this.bot?.sendMessage(channelId, '❌ 内部连接错误，请重试');
-                this.activeGenerations.delete(threadId);
+                this.cleanupGeneration(threadId);
             }
         } catch (err) {
             this.log('[FeishuBridge] handleMessage error:', err instanceof Error ? err.stack || err.message : err);
@@ -865,6 +890,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             gen.completed = true;
             if (gen.generationTimer) clearInterval(gen.generationTimer);
             gen.responseSent = true;
+            this.clearTypingReaction(gen);
 
             // 从数据库获取最终文本（比累积更可靠）
             let finalText = '';
@@ -1058,6 +1084,15 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         }
     }
 
+    /** Remove the "Typing" indicator reaction once a generation finishes. */
+    private clearTypingReaction(gen: ActiveGeneration): void {
+        if (gen.userMessageId && gen.typingReactionId) {
+            const { userMessageId, typingReactionId } = gen;
+            gen.typingReactionId = undefined;
+            this.bot?.removeReaction(userMessageId, typingReactionId).catch(() => {});
+        }
+    }
+
     private async handleGenerationError(data: { threadId: string; error?: string }): Promise<void> {
         const gen = this.activeGenerations.get(data.threadId);
         if (!gen) return;
@@ -1065,6 +1100,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         gen.completed = true;
         if (gen.generationTimer) clearInterval(gen.generationTimer);
         this.activeGenerations.delete(data.threadId);
+        this.clearTypingReaction(gen);
 
         // Errors often carry full stack traces — only surface the message line in chat
         const raw = (data.error || '生成失败').trim();

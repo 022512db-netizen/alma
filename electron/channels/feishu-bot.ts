@@ -522,14 +522,27 @@ export class FeishuBot {
     }
 
     async setReaction(messageId: string, emojiType: string): Promise<boolean> {
+        return (await this.addReaction(messageId, emojiType)) !== null;
+    }
+
+    /** Add an emoji reaction to a message; returns the reaction_id (needed for removal). */
+    async addReaction(messageId: string, emojiType: string): Promise<string | null> {
         try {
-            await this.api('POST', `/open-apis/im/v1/messages/${messageId}/reactions`, {
+            const data = await this.api('POST', `/open-apis/im/v1/messages/${messageId}/reactions`, {
                 data: { reaction_type: { emoji_type: emojiType } },
             });
-            return true;
+            return data?.reaction_id || null;
         } catch (err) {
-            this.log(`${this.logTag} setReaction error:`, err instanceof Error ? err.message : err);
-            return false;
+            this.log(`${this.logTag} addReaction error:`, err instanceof Error ? err.message : err);
+            return null;
+        }
+    }
+
+    async removeReaction(messageId: string, reactionId: string): Promise<void> {
+        try {
+            await this.api('DELETE', `/open-apis/im/v1/messages/${messageId}/reactions/${reactionId}`);
+        } catch (err) {
+            this.log(`${this.logTag} removeReaction error:`, err instanceof Error ? err.message : err);
         }
     }
 
@@ -729,11 +742,30 @@ export class FeishuBot {
         if (this.consumerProcess) {
             const proc = this.consumerProcess;
             this.consumerProcess = null;
+            // Detach handlers first so a lingering process can't keep feeding
+            // events into this bot (a leaked consumer means duplicate replies)
+            try {
+                proc.stdout?.removeAllListeners();
+                proc.stderr?.removeAllListeners();
+                proc.removeAllListeners();
+            } catch {
+                /* ignore */
+            }
             try {
                 proc.kill('SIGTERM');
             } catch {
                 /* ignore */
             }
+            // Escalate to SIGKILL if it ignores SIGTERM
+            const killTimer = setTimeout(() => {
+                try {
+                    if (proc.exitCode === null) proc.kill('SIGKILL');
+                } catch {
+                    /* ignore */
+                }
+            }, 3000);
+            killTimer.unref?.();
+            proc.on('exit', () => clearTimeout(killTimer));
         }
     }
 
