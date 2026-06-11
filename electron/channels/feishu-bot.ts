@@ -283,6 +283,26 @@ export class FeishuBot {
                 text = '[图片]';
             } else if (messageType === 'file') {
                 text = `[文件: ${content.file_name || 'unknown'}]`;
+            } else if (messageType === 'audio') {
+                // 语音消息：下载 opus 音频并转写
+                const fileKey = content.file_key;
+                this.log(`${this.logTag} Audio message received, file_key=${fileKey}, duration=${content.duration}`);
+                let localPath: string | null = null;
+                let transcript: string | null = null;
+                if (fileKey) {
+                    localPath = await this.downloadMessageResource(fileKey, messageId, 'file', 'opus');
+                    if (localPath) {
+                        transcript = await this.transcribeAudio(localPath);
+                        this.log(`${this.logTag} Audio transcription: ${transcript ? transcript.slice(0, 100) : '(failed)'}`);
+                    }
+                }
+                if (transcript) {
+                    text = `[语音] ${transcript}`;
+                } else if (localPath) {
+                    text = `[用户发来一条语音消息，音频已保存到本地: ${localPath}（whisper 转写不可用，可用工具自行转写分析）]`;
+                } else {
+                    text = '[语音消息（音频下载失败）]';
+                }
             } else if (messageType === 'post') {
                 // 富文本消息，提取文本和图片
                 const postContent = this.extractPostContent(content);
@@ -382,16 +402,17 @@ export class FeishuBot {
         return { text: parts.join(' ').trim(), imageKeys };
     }
 
-    // ── Image Download ──
+    // ── Media Download ──
 
-    private async downloadImage(imageKey: string, messageId?: string): Promise<string | null> {
+    /** Download a message resource (image/file/audio) to the media dir via lark-cli. */
+    private async downloadMessageResource(fileKey: string, messageId: string | undefined, type: 'image' | 'file', ext: string): Promise<string | null> {
         try {
             const mediaDir = path.join(os.homedir(), '.config', 'alma', 'groups', 'media');
             if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
-            const fileName = `${this.brand}_${Date.now()}_${imageKey}.jpg`;
+            const fileName = `${this.brand}_${Date.now()}_${fileKey}.${ext}`;
             const localPath = path.join(mediaDir, fileName);
 
-            // For user-sent images, use the message-resource download (relative
+            // For user-sent resources, use the message-resource download (relative
             // output path required by lark-cli — run with cwd = mediaDir)
             if (messageId) {
                 try {
@@ -402,9 +423,9 @@ export class FeishuBot {
                             '--message-id',
                             messageId,
                             '--file-key',
-                            imageKey,
+                            fileKey,
                             '--type',
-                            'image',
+                            type,
                             '--output',
                             fileName,
                             '--as',
@@ -418,11 +439,109 @@ export class FeishuBot {
                 }
             }
 
-            // Fallback: image API (only works for bot-uploaded images)
-            await this.api('GET', `/open-apis/im/v1/images/${imageKey}`, { cwd: mediaDir, output: fileName });
-            return fs.existsSync(localPath) ? localPath : null;
+            if (type === 'image') {
+                // Fallback: image API (only works for bot-uploaded images)
+                await this.api('GET', `/open-apis/im/v1/images/${fileKey}`, { cwd: mediaDir, output: fileName });
+                return fs.existsSync(localPath) ? localPath : null;
+            }
+            return null;
         } catch (err) {
-            this.log(`${this.logTag} Image download error:`, err instanceof Error ? err.message : err);
+            this.log(`${this.logTag} Resource download error:`, err instanceof Error ? err.message : err);
+            return null;
+        }
+    }
+
+    private async downloadImage(imageKey: string, messageId?: string): Promise<string | null> {
+        return this.downloadMessageResource(imageKey, messageId, 'image', 'jpg');
+    }
+
+    // ── Voice Transcription ──
+
+    /**
+     * Transcribe an audio file: local whisper first (respects downloaded models
+     * and the global whisper toggle), then OpenAI Whisper API as fallback.
+     * Mirrors telegram-bot's voice transcription.
+     */
+    private async transcribeAudio(audioPath: string): Promise<string | null> {
+        try {
+            if (!fs.existsSync(audioPath)) return null;
+
+            const { databaseService } = await import('../database-sqlite');
+            const settingsRow = databaseService.getSettings();
+            const settings = settingsRow
+                ? (JSON.parse(settingsRow.settingsData) as { whisper?: { enabled?: boolean; model?: string; language?: string } })
+                : {};
+            if (settings?.whisper?.enabled === false) return null;
+
+            // Local whisper
+            try {
+                const { whisperService } = await import('../whisper-service');
+                const modelId = settings?.whisper?.model || 'base';
+                const language = settings?.whisper?.language || 'auto';
+                if (whisperService.isModelDownloaded(modelId)) {
+                    await whisperService.initialize(modelId, language);
+
+                    const { execFileSync } = await import('child_process');
+                    const tmpWav = path.join(os.tmpdir(), `alma-feishu-stt-${Date.now()}.wav`);
+                    try {
+                        execFileSync('ffmpeg', ['-y', '-i', audioPath, '-ac', '1', '-ar', '16000', '-f', 'wav', tmpWav], {
+                            timeout: 30000,
+                            stdio: 'ignore',
+                        });
+
+                        const wavBuffer = fs.readFileSync(tmpWav);
+                        const dataIdx = wavBuffer.indexOf(Buffer.from('data'));
+                        if (dataIdx > 0) {
+                            const dataSize = wavBuffer.readUInt32LE(dataIdx + 4);
+                            const dataStart = dataIdx + 8;
+                            const pcm = wavBuffer.subarray(dataStart, dataStart + dataSize);
+                            const samples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
+                            const float32 = new Float32Array(samples.length);
+                            for (let i = 0; i < samples.length; i++) float32[i] = samples[i] / 32768;
+
+                            const transcribed = (await whisperService.transcribe(float32, 16000)).trim();
+                            if (transcribed) return transcribed;
+                        }
+                    } finally {
+                        try {
+                            fs.unlinkSync(tmpWav);
+                        } catch {
+                            /* ignore */
+                        }
+                    }
+                }
+            } catch (err) {
+                this.log(`${this.logTag} Local STT failed, trying remote:`, err instanceof Error ? err.message : err);
+            }
+
+            // Remote fallback: OpenAI Whisper API
+            const { databaseService: db } = await import('../database-sqlite');
+            const providers = db.getAllProviders();
+            let apiKey: string | null = null;
+            for (const p of providers) {
+                if (p.type === 'openai' && p.apiKey && p.apiKey !== 'dummy' && !p.baseURL) {
+                    apiKey = p.apiKey;
+                    break;
+                }
+            }
+            if (!apiKey) return null;
+
+            const { networkFetch } = await import('../network');
+            const audioBytes = fs.readFileSync(audioPath);
+            const formData = new FormData();
+            formData.append('file', new Blob([audioBytes], { type: 'audio/ogg' }), 'voice.opus');
+            formData.append('model', 'whisper-1');
+
+            const resp = await networkFetch('https://api.openai.com/v1/audio/transcriptions', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${apiKey}` },
+                body: formData,
+            });
+            if (!resp.ok) return null;
+            const result = (await resp.json()) as { text?: string };
+            return result.text?.trim() || null;
+        } catch (err) {
+            this.log(`${this.logTag} transcribeAudio error:`, err instanceof Error ? err.message : err);
             return null;
         }
     }
