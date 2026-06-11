@@ -1,4 +1,5 @@
-import { type ReactNode, type Ref, type FormEvent, useMemo } from 'react';
+import { type ReactNode, type Ref, type FormEvent, useMemo, useState, useCallback } from 'react';
+import { toast } from 'sonner';
 import {
     PromptInput,
     PromptInputAttachments,
@@ -22,11 +23,32 @@ import type { AttachmentDraft } from '@/lib/attachmentUtils';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { buildModelOptions } from '@/lib/modelUtils';
 import type { ModelWithProvider } from '@/services';
-import { useI18n, useSettings } from '@/hooks';
+import { useI18n, useSettings, usePrompts, useSkills, usePluginCommands } from '@/hooks';
+import { PromptsPicker, type BuiltInCommand, type PickerSelectResult } from '@/components/PromptsPicker';
+import type { ACPAvailableCommand } from '@/types/acp';
+import type { Skill } from '@/types/skill';
 import { cn } from '@/lib/utils';
 
 const DEFAULT_ACCEPT = 'image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv';
 const DEFAULT_MAX_SIZE_MB = 10;
+
+/**
+ * Configuration for the built-in slash-command picker. When provided, the
+ * composer owns the whole "/" mechanic: trigger detection, the candidate
+ * popup (prompts / skills / plugin commands / optional ACP & built-in
+ * commands), plugin command execution and trigger-text cleanup. Pages only
+ * supply the bits that genuinely differ per page:
+ *   • onSubmitContent — how to submit content immediately (prompt chosen, or
+ *     a parameterless command)
+ *   • onSkillSelect   — what choosing a skill means (thread-token toggle on
+ *     Chat, composer skill-selection on Main); returns the new input text
+ */
+export interface SlashPickerConfig {
+    acpCommands?: ACPAvailableCommand[];
+    builtInCommands?: BuiltInCommand[];
+    onSubmitContent: (content: string) => void;
+    onSkillSelect?: (skill: Skill, baseInput: string) => string | void;
+}
 
 export interface ChatComposerProps {
     // Form state
@@ -80,11 +102,14 @@ export interface ChatComposerProps {
     textareaSkillTokens?: SkillToken[];
     onTextareaHeightChange?: (h: number) => void;
 
+    // Built-in slash-command picker (see SlashPickerConfig)
+    slashPicker?: SlashPickerConfig;
+
     // Slots — consumers extend the toolbar without re-implementing it
     toolsExtras?: ReactNode;
     rightExtras?: ReactNode;
     overlay?: ReactNode;
-    children?: ReactNode; // rendered inside the form after the toolbar (slash pickers, etc.)
+    children?: ReactNode; // rendered inside the form after the toolbar (extra pickers, etc.)
 
     // Class hooks
     className?: string;
@@ -150,6 +175,8 @@ export function ChatComposer({
     textareaSkillTokens,
     onTextareaHeightChange,
 
+    slashPicker,
+
     toolsExtras,
     rightExtras,
     overlay,
@@ -160,6 +187,76 @@ export function ChatComposer({
 }: ChatComposerProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
+
+    // ── Slash-command picker (owned by the composer; see SlashPickerConfig) ──
+    const [slashPickerOpen, setSlashPickerOpen] = useState(false);
+    const [slashSearchValue, setSlashSearchValue] = useState('');
+    const { prompts } = usePrompts();
+    const { enabledSkills } = useSkills();
+    const { commands: pluginCommands, executeCommand: executePluginCommand } = usePluginCommands();
+
+    const handleInputChange = useCallback(
+        (value: string) => {
+            onInputChange(value);
+            if (!slashPicker) return;
+            // Trigger when "/" is at start or after whitespace and any candidates exist
+            const match = value.match(/(?:^|\s)\/(\S*)$/);
+            const hasCandidates =
+                prompts.length > 0 ||
+                pluginCommands.length > 0 ||
+                enabledSkills.length > 0 ||
+                (slashPicker.acpCommands?.length ?? 0) > 0 ||
+                (slashPicker.builtInCommands?.length ?? 0) > 0;
+            if (match && hasCandidates) {
+                setSlashSearchValue(match[1] || '');
+                setSlashPickerOpen(true);
+            } else {
+                setSlashPickerOpen(false);
+                setSlashSearchValue('');
+            }
+        },
+        [onInputChange, slashPicker, prompts.length, pluginCommands.length, enabledSkills.length]
+    );
+
+    const handleSlashSelect = useCallback(
+        (result: PickerSelectResult) => {
+            if (!slashPicker) return;
+            // Remove the "/" trigger text
+            const baseInput = input.replace(/(?:^|\s)\/\S*$/, '').trim();
+            setSlashPickerOpen(false);
+            setSlashSearchValue('');
+
+            if (result.type === 'prompt') {
+                // Prompts submit immediately with their content
+                const content = result.prompt.content;
+                slashPicker.onSubmitContent(baseInput ? `${baseInput} ${content}` : content);
+            } else if (result.type === 'plugin-command') {
+                const command = result.command;
+                onInputChange(baseInput);
+                const commandName = command.title || command.id;
+                executePluginCommand(command.id).catch(err => {
+                    toast.error(`${commandName} failed: ${err?.message || 'Unknown error'}`);
+                });
+            } else if (result.type === 'built-in-command') {
+                const commandText = `/${result.command.id}`;
+                slashPicker.onSubmitContent(baseInput ? `${baseInput} ${commandText}` : commandText);
+            } else if (result.type === 'acp-command') {
+                const command = result.command;
+                const commandText = `/${command.name}`;
+                // Commands that expect input get a trailing space for the user to
+                // type into; parameterless ones submit immediately
+                if (command.input?.hint) {
+                    onInputChange(baseInput ? `${baseInput} ${commandText} ` : `${commandText} `);
+                } else {
+                    slashPicker.onSubmitContent(baseInput ? `${baseInput} ${commandText}` : commandText);
+                }
+            } else if (result.type === 'skill') {
+                const next = slashPicker.onSkillSelect?.(result.skill, baseInput);
+                onInputChange(typeof next === 'string' ? next : baseInput);
+            }
+        },
+        [slashPicker, input, onInputChange, executePluginCommand]
+    );
 
     const selectedModelMeta = useMemo(() => {
         if (!selectedModel || !models) return null;
@@ -196,7 +293,7 @@ export function ChatComposer({
                 <PromptInputTextarea
                     ref={textareaRef}
                     value={input}
-                    onChange={e => onInputChange(e.target.value)}
+                    onChange={e => handleInputChange(e.target.value)}
                     onImagePaste={onImagePaste}
                     placeholder={placeholder}
                     disabled={!selectedModel}
@@ -269,6 +366,18 @@ export function ChatComposer({
                         )}
                     </div>
                 </PromptInputToolbar>
+                {slashPicker && (
+                    <PromptsPicker
+                        open={slashPickerOpen}
+                        onOpenChange={setSlashPickerOpen}
+                        onSelect={handleSlashSelect}
+                        searchValue={slashSearchValue}
+                        acpCommands={slashPicker.acpCommands}
+                        pluginCommands={pluginCommands}
+                        builtInCommands={slashPicker.builtInCommands}
+                        skills={enabledSkills}
+                    />
+                )}
                 {children}
             </PromptInput>
         </div>

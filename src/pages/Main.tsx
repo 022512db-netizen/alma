@@ -12,20 +12,8 @@ import { AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/Skil
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { newChatThreadManager as chatThreadManager, ChatThread, ChatMessage, ChatThreadWithMessages } from '@/lib/newChatThreads';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
-import {
-    useI18n,
-    useProviders,
-    useActivitySuggestions,
-    useSettings,
-    useModelsWithSync,
-    useMCPServers,
-    useMCPClientTools,
-    usePrompts,
-    useSkills,
-    usePluginCommands,
-} from '@/hooks';
-import { PromptsPicker, type PickerSelectResult } from '@/components/PromptsPicker';
-import { toast } from 'sonner';
+import { useI18n, useProviders, useActivitySuggestions, useSettings, useModelsWithSync, useMCPServers, useMCPClientTools } from '@/hooks';
+import type { SlashPickerConfig } from '@/components/ChatComposer';
 import { ALL_TOOL_KEYS, AUTO_TOOL_SELECTION, type ExtendedToolSelectionMode } from '@/constants/tools';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom } from '@/atoms/appshot';
@@ -96,13 +84,6 @@ export function Main() {
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
-
-    // Slash-command picker (prompts / skills / plugin commands) — mirrors Chat.tsx
-    const [promptsPickerOpen, setPromptsPickerOpen] = useState(false);
-    const [promptsSearchValue, setPromptsSearchValue] = useState('');
-    const { prompts } = usePrompts();
-    const { enabledSkills } = useSkills();
-    const { commands: pluginCommands, executeCommand: executePluginCommand } = usePluginCommands();
 
     const [selectedModel, setSelectedModel] = useState<string>('');
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>(AUTO_TOOL_SELECTION);
@@ -552,60 +533,28 @@ export function Main() {
         submit(input);
     }, [input, submit]);
 
-    // Detect "/" trigger for the prompts/skills picker — mirrors Chat.tsx
-    const handleInputChange = useCallback(
-        (value: string) => {
-            setInput(value);
-            const match = value.match(/(?:^|\s)\/(\S*)$/);
-            if (match && (prompts.length > 0 || pluginCommands.length > 0 || enabledSkills.length > 0)) {
-                setPromptsSearchValue(match[1] || '');
-                setPromptsPickerOpen(true);
-            } else {
-                setPromptsPickerOpen(false);
-                setPromptsSearchValue('');
-            }
-        },
-        [prompts.length, pluginCommands.length, enabledSkills.length]
-    );
-
-    const handlePromptSelect = useCallback(
-        (result: PickerSelectResult) => {
-            // Remove the "/" trigger text
-            const baseInput = input.replace(/(?:^|\s)\/\S*$/, '').trim();
-            setPromptsPickerOpen(false);
-            setPromptsSearchValue('');
-
-            if (result.type === 'prompt') {
-                // Prompts auto-submit with their content (same as Chat.tsx)
-                const finalContent = baseInput ? `${baseInput} ${result.prompt.content}` : result.prompt.content;
-                setInput(finalContent);
-                submit(finalContent);
-            } else if (result.type === 'plugin-command') {
-                const command = result.command;
-                setInput(baseInput);
-                const commandName = command.title || command.id;
-                executePluginCommand(command.id).catch(err => {
-                    toast.error(`${commandName} failed: ${err?.message || 'Unknown error'}`);
-                });
-            } else if (result.type === 'skill') {
-                // On the new-chat page there is no thread yet — toggle the skill in
-                // the composer's skill selection instead of inserting a text token
-                const skill = result.skill;
+    // Slash-command picker: the composer owns the mechanics (trigger detection,
+    // popup, plugin command execution); we only define what submit/skill mean
+    // on the new-chat page.
+    const slashPicker = useMemo<SlashPickerConfig>(
+        () => ({
+            onSubmitContent: content => {
+                setInput(content);
+                submit(content);
+            },
+            onSkillSelect: (skill, baseInput) => {
+                // No thread yet — toggle the skill in the composer's skill
+                // selection instead of inserting a text token
                 setSelectedSkillIds(prev => {
                     if (prev === AUTO_SKILL_SELECTION || prev == null) return [skill.id];
                     const ids = prev as string[];
                     return ids.includes(skill.id) ? ids : [...ids, skill.id];
                 });
-                setInput(baseInput);
                 setTimeout(() => textAreaRef.current?.focus(), 0);
-            } else {
-                // acp-command / built-in-command don't apply before a thread exists —
-                // just insert the command text and let the user submit
-                const name = result.type === 'acp-command' ? result.command.name : result.command.id;
-                setInput(baseInput ? `${baseInput} /${name}` : `/${name}`);
-            }
-        },
-        [input, submit, executePluginCommand]
+                return baseInput;
+            },
+        }),
+        [submit]
     );
 
     const handlePillClick = (text: string) => {
@@ -755,7 +704,8 @@ export function Main() {
                 >
                     <ChatComposer
                         input={input}
-                        onInputChange={handleInputChange}
+                        onInputChange={setInput}
+                        slashPicker={slashPicker}
                         attachments={attachedFiles}
                         onFileSelect={handleFileSelect}
                         onImagePaste={handleImagePaste}
@@ -793,16 +743,7 @@ export function Main() {
                             // this the swap on navigate flashes.
                             !willLeave && 'bg-muted/40'
                         )}
-                    >
-                        <PromptsPicker
-                            open={promptsPickerOpen}
-                            onOpenChange={setPromptsPickerOpen}
-                            onSelect={handlePromptSelect}
-                            searchValue={promptsSearchValue}
-                            pluginCommands={pluginCommands}
-                            skills={enabledSkills}
-                        />
-                    </ChatComposer>
+                    />
                 </motion.div>
 
                 <motion.div

@@ -22,7 +22,7 @@ import type {
     SkillExtractionProgressData,
     ExtractedSkillInfo,
 } from '@/types/chat';
-import { useI18n, useSettings, usePrompts, useSkills, useMCPServers, useMCPClientTools, useThreadTodos } from '@/hooks';
+import { useI18n, useSettings, useSkills, useMCPServers, useMCPClientTools, useThreadTodos } from '@/hooks';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon } from 'lucide-react';
@@ -32,7 +32,7 @@ import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
 import { composerPrefillAtom } from '@/atoms/composerPrefill';
 import { appshotHiddenContextsAtom, pendingAppshotAtom, serialiseAppshotContexts } from '@/atoms/appshot';
 import { PromptInputTextareaRef } from '@/components/ai-elements/prompt-input';
-import { ChatComposer } from '@/components/ChatComposer';
+import { ChatComposer, type SlashPickerConfig } from '@/components/ChatComposer';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { PendingApprovalCards } from '@/components/PendingApprovalCards';
@@ -55,9 +55,9 @@ import { useChristmas } from '@/contexts/ChristmasContext';
 import { CHRISTMAS_MARKER, SnowAccumulation } from '@/components/ChristmasEffects';
 import { threadStates } from '@/lib/threadState';
 import { cn } from '@/lib/utils';
-import { PromptsPicker, type PickerSelectResult, type BuiltInCommand } from '@/components/PromptsPicker';
+import type { BuiltInCommand } from '@/components/PromptsPicker';
 import { WorkspaceFilesPicker } from '@/components/WorkspaceFilesPicker';
-import { useACPCommands, usePluginCommands } from '@/hooks';
+import { useACPCommands } from '@/hooks';
 import { PluginStatusBarInline } from '@/components/PluginStatusBar';
 import { settingsSyncClient } from '@/lib/settingsSync';
 import { pluginsApiClient } from '@/services/pluginsApiClient';
@@ -447,10 +447,6 @@ export function Chat({
         return unsubscribe;
     }, [threadId]);
 
-    // Prompts picker state
-    const [promptsPickerOpen, setPromptsPickerOpen] = useState(false);
-    const [promptsSearchValue, setPromptsSearchValue] = useState('');
-    const { prompts } = usePrompts();
     const { enabledSkills } = useSkills();
     const enabledSkillsByName = useMemo(() => {
         const map = new Map<string, { id: string; name: string }>();
@@ -506,7 +502,6 @@ export function Chat({
     const { commands: acpCommands } = useACPCommands(threadId ?? null, selectedProviderInfo.providerId, selectedProviderInfo.isAcp);
 
     // Fetch plugin commands
-    const { commands: pluginCommands, executeCommand: executePluginCommand } = usePluginCommands();
 
     // Built-in commands
     const builtInCommands = useMemo<BuiltInCommand[]>(() => [{ id: 'compact', description: t('chat.compact.commandDescription') }], [t]);
@@ -904,17 +899,6 @@ export function Chat({
                 saveThreadState(threadId, { input: value });
             }
 
-            // Detect "/" trigger for prompts picker
-            // Only trigger when "/" is at start or after whitespace, and there are prompts, plugin commands, or built-in commands available
-            const match = value.match(/(?:^|\s)\/(\S*)$/);
-            if (match && (prompts.length > 0 || pluginCommands.length > 0 || builtInCommands.length > 0 || enabledSkills.length > 0)) {
-                setPromptsSearchValue(match[1] || '');
-                setPromptsPickerOpen(true);
-            } else {
-                setPromptsPickerOpen(false);
-                setPromptsSearchValue('');
-            }
-
             // Detect "@" trigger for workspace files picker
             // Only trigger when "@" is at start or after whitespace, and there's a workspace with files
             const atMatch = value.match(/(?:^|\s)@(\S*)$/);
@@ -928,17 +912,7 @@ export function Chat({
 
             syncSlashSelectedSkillsFromInput(value);
         },
-        [
-            threadId,
-            saveThreadState,
-            prompts.length,
-            pluginCommands.length,
-            builtInCommands.length,
-            enabledSkills.length,
-            workspaceId,
-            fileTree.length,
-            syncSlashSelectedSkillsFromInput,
-        ]
+        [threadId, saveThreadState, workspaceId, fileTree.length, syncSlashSelectedSkillsFromInput]
     );
 
     const handleSkillsChange = useCallback(
@@ -950,88 +924,27 @@ export function Chat({
         [threadId]
     );
 
-    // Handle prompt/command selection from picker
-    const handlePromptSelect = useCallback(
-        (result: PickerSelectResult) => {
-            // Remove the "/" trigger text
-            const baseInput = input.replace(/(?:^|\s)\/\S*$/, '').trim();
-
-            if (result.type === 'prompt') {
-                // For prompts: replace with content and auto-submit
-                const prompt = result.prompt;
-                const finalContent = baseInput ? `${baseInput} ${prompt.content}` : prompt.content;
-
-                // Store the content in ref for immediate use by sendMessage
-                pendingPromptContentRef.current = finalContent;
-                setInput(finalContent);
-                setPromptsPickerOpen(false);
-                setPromptsSearchValue('');
-
-                // Auto-submit after a short delay to ensure UI updates
+    // Slash-command picker: ChatComposer owns the mechanics (trigger detection,
+    // popup, plugin command execution, trigger-text cleanup); this config only
+    // defines what submit / skill selection mean on the thread page.
+    const slashPicker = useMemo<SlashPickerConfig>(
+        () => ({
+            acpCommands,
+            builtInCommands,
+            onSubmitContent: content => {
+                // Store the content in ref for immediate use by sendMessage,
+                // then auto-submit once the UI has the new value
+                pendingPromptContentRef.current = content;
+                setInput(content);
                 setTimeout(() => {
                     const form = document.querySelector('form[data-slot="prompt-input"]');
                     if (form) {
                         form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
                     }
                 }, 50);
-            } else if (result.type === 'acp-command') {
-                // For ACP commands: insert command text
-                const command = result.command;
-                const commandText = `/${command.name}`;
-
-                // If command expects input, add trailing space and don't auto-submit
-                // If command has no input, auto-submit immediately
-                const hasInputHint = Boolean(command.input?.hint);
-                const finalContent = baseInput ? `${baseInput} ${commandText}${hasInputHint ? ' ' : ''}` : `${commandText}${hasInputHint ? ' ' : ''}`;
-
-                setInput(finalContent);
-                setPromptsPickerOpen(false);
-                setPromptsSearchValue('');
-
-                if (!hasInputHint) {
-                    // Auto-submit commands that don't require input
-                    pendingPromptContentRef.current = finalContent;
-                    setTimeout(() => {
-                        const form = document.querySelector('form[data-slot="prompt-input"]');
-                        if (form) {
-                            form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-                        }
-                    }, 50);
-                }
-                // If has input hint, user will type the input and submit manually
-            } else if (result.type === 'plugin-command') {
-                // For plugin commands: execute immediately
-                const command = result.command;
-                setInput(baseInput); // Clear the /command text
-                setPromptsPickerOpen(false);
-                setPromptsSearchValue('');
-
-                // Execute the plugin command silently (no loading toast for interactive commands)
-                const commandName = command.title || command.id;
-                executePluginCommand(command.id).catch(err => {
-                    toast.error(`${commandName} failed: ${err?.message || 'Unknown error'}`);
-                });
-            } else if (result.type === 'built-in-command') {
-                // For built-in commands: insert command text and auto-submit
-                const command = result.command;
-                const commandText = `/${command.id}`;
-                const finalContent = baseInput ? `${baseInput} ${commandText}` : commandText;
-
-                pendingPromptContentRef.current = finalContent;
-                setInput(finalContent);
-                setPromptsPickerOpen(false);
-                setPromptsSearchValue('');
-
-                // Auto-submit after a short delay
-                setTimeout(() => {
-                    const form = document.querySelector('form[data-slot="prompt-input"]');
-                    if (form) {
-                        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-                    }
-                }, 50);
-            } else if (result.type === 'skill') {
-                // For skills: toggle token in input, and keep thread-level skill selection in sync
-                const skill = result.skill;
+            },
+            onSkillSelect: (skill, baseInput) => {
+                // Toggle token in input, and keep thread-level skill selection in sync
                 const currentSkillIds = currentThread?.skillIds;
                 const isAutoMode = currentSkillIds === AUTO_SKILL_SELECTION || currentSkillIds == null;
                 const skillTokenText = `<${skill.name}>`;
@@ -1065,32 +978,23 @@ export function Chat({
                 handleSkillsChange(updatedIds);
 
                 // Insert/remove skill token inline based on toggle state
-                const skillToken = `<${skill.name}>`;
                 let finalContent = baseInput;
-
                 if (enabled) {
                     if (!skillTokenWithBoundary.test(baseInput)) {
-                        const insertedToken = baseInput ? `${baseInput} ${skillToken}` : skillToken;
+                        const insertedToken = baseInput ? `${baseInput} ${skillTokenText}` : skillTokenText;
                         finalContent = `${insertedToken} `;
                     } else if (baseInput) {
                         finalContent = baseInput.endsWith(' ') ? baseInput : `${baseInput} `;
                     } else {
-                        finalContent = `${skillToken} `;
+                        finalContent = `${skillTokenText} `;
                     }
                 } else {
-                    const skillTokenGlobalWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillToken.trim())}(?=\\s|$)`, 'g');
-                    const strippedInput = baseInput
+                    const skillTokenGlobalWithBoundary = new RegExp(`(?:^|\\s)${escapeRegExp(skillTokenText.trim())}(?=\\s|$)`, 'g');
+                    finalContent = baseInput
                         .replace(skillTokenGlobalWithBoundary, ' ')
                         .replace(/\s{2,}/g, ' ')
                         .trim();
-                    finalContent = strippedInput;
                 }
-
-                // Use handleInputChange instead of setInput to persist to threadState
-                // (prevents state restoration from reverting the skill token text)
-                handleInputChange(finalContent);
-                setPromptsPickerOpen(false);
-                setPromptsSearchValue('');
 
                 // Focus textarea and move cursor to end
                 setTimeout(() => {
@@ -1100,9 +1004,13 @@ export function Chat({
                         textAreaRef.current.setSelectionRange(len, len);
                     }
                 }, 0);
-            }
-        },
-        [input, executePluginCommand, currentThread?.skillIds, handleSkillsChange, handleInputChange]
+
+                // Returned value is applied via onInputChange (handleInputChange),
+                // which persists to threadState and syncs slash-selected skills
+                return finalContent;
+            },
+        }),
+        [acpCommands, builtInCommands, currentThread?.skillIds, handleSkillsChange]
     );
 
     // Handle file selection from workspace files picker
@@ -2732,6 +2640,7 @@ export function Chat({
                 <ChatComposer
                     input={input}
                     onInputChange={handleInputChange}
+                    slashPicker={slashPicker}
                     attachments={attachedFiles}
                     onFileSelect={handleFileSelect}
                     onImagePaste={handleImagePaste}
@@ -2803,16 +2712,6 @@ export function Chat({
                     }
                     rightExtras={<DebugPanelToggle />}
                 >
-                    <PromptsPicker
-                        open={promptsPickerOpen}
-                        onOpenChange={setPromptsPickerOpen}
-                        onSelect={handlePromptSelect}
-                        searchValue={promptsSearchValue}
-                        acpCommands={acpCommands}
-                        pluginCommands={pluginCommands}
-                        builtInCommands={builtInCommands}
-                        skills={enabledSkills}
-                    />
                     <WorkspaceFilesPicker
                         open={filesPickerOpen}
                         onOpenChange={setFilesPickerOpen}
