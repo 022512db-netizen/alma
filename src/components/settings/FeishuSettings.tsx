@@ -13,9 +13,13 @@ import { Bot, Cpu, Globe, Activity, FolderOpen, QrCode, Loader2, Unlink, Refresh
 import { SafePromptInputModelCombobox, type ModelOption } from '@/components/ai-elements/prompt-input';
 import { ChannelWorkspaceBindings } from './ChannelWorkspaceBindings';
 
+type FeishuBrand = 'feishu' | 'lark';
+
 interface FeishuSettingsProps {
     settings: AppSettings;
     onUpdate: (updates: Partial<AppSettings>) => void;
+    /** 'feishu' = 飞书 (CN, default), 'lark' = Lark international. Independent connections. */
+    brand?: FeishuBrand;
 }
 
 interface FeishuStatus {
@@ -38,25 +42,28 @@ function formatTimeAgo(timestamp: number | null): string {
     return `${days}d ${hours % 24}h ago`;
 }
 
-const PHASE_HINTS: Record<string, string> = {
-    installing: '正在准备飞书 CLI…',
-    pending_scan: '请使用手机打开飞书 App，扫描二维码并确认',
-    finalizing: '正在完成连接…',
-};
+export function FeishuSettings({ settings, onUpdate, brand = 'feishu' }: FeishuSettingsProps) {
+    const isLark = brand === 'lark';
+    const brandName = isLark ? 'Lark' : '飞书';
+    const appName = isLark ? 'Lark' : '飞书';
 
-export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
+    const PHASE_HINTS: Record<string, string> = {
+        installing: `正在准备 ${brandName} CLI…`,
+        pending_scan: `请使用手机打开 ${appName} App，扫描二维码并确认`,
+        finalizing: '正在完成连接…',
+    };
+
     const [status, setStatus] = useState<FeishuStatus | null>(null);
-    const [brand, setBrand] = useState<'feishu' | 'lark'>(settings.feishu?.brand || 'feishu');
     const [connecting, setConnecting] = useState(false);
     const [disconnecting, setDisconnecting] = useState(false);
 
-    const feishu = settings.feishu || { enabled: false, defaultModel: '' };
+    const channel = (isLark ? settings.lark : settings.feishu) || { enabled: false, defaultModel: '' };
     const { providers } = useProviders();
 
     // ── Connect state (QR flow) ──
     const { data: connectState, mutate: refreshConnectState } = useSWR<FeishuConnectState>(
-        feishu.enabled ? ['feishu-connect-state'] : null,
-        () => settingsApiService.getFeishuConnectState(),
+        channel.enabled ? ['feishu-connect-state', brand] : null,
+        () => settingsApiService.getFeishuConnectState(brand),
         {
             revalidateOnFocus: false,
             refreshInterval: latest => {
@@ -75,22 +82,22 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
     // Fetch bot status
     const fetchStatus = useCallback(async () => {
         try {
-            const s = await settingsApiService.getFeishuStatus();
+            const s = await settingsApiService.getFeishuStatus(brand);
             setStatus(s);
         } catch {
             setStatus(null);
         }
-    }, []);
+    }, [brand]);
 
     useEffect(() => {
-        if (!feishu.enabled || !isConnected) {
+        if (!channel.enabled || !isConnected) {
             setStatus(null);
             return;
         }
         fetchStatus();
         const timer = setInterval(fetchStatus, 5000);
         return () => clearInterval(timer);
-    }, [feishu.enabled, isConnected, fetchStatus]);
+    }, [channel.enabled, isConnected, fetchStatus]);
 
     // Build model options from enabled providers
     const [providerModels, setProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
@@ -145,15 +152,18 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
         return options;
     }, [providers, providerModels]);
 
-    const updateFeishu = (updates: Partial<typeof feishu>) => {
-        onUpdate({ feishu: { ...feishu, ...updates } });
+    const updateChannel = (updates: Partial<typeof channel>) => {
+        if (isLark) {
+            onUpdate({ lark: { ...channel, ...updates } });
+        } else {
+            onUpdate({ feishu: { ...channel, ...updates } });
+        }
     };
 
     const handleStartConnect = async () => {
         setConnecting(true);
         try {
             const state = await settingsApiService.startFeishuConnect(brand);
-            updateFeishu({ brand });
             refreshConnectState(state, { revalidate: false });
         } catch {
             // state poller will surface errors
@@ -164,7 +174,7 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
 
     const handleCancelConnect = async () => {
         try {
-            await settingsApiService.cancelFeishuConnect();
+            await settingsApiService.cancelFeishuConnect(brand);
             refreshConnectState();
         } catch {
             // ignore
@@ -174,7 +184,7 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
     const handleDisconnect = async () => {
         setDisconnecting(true);
         try {
-            await settingsApiService.disconnectFeishu();
+            await settingsApiService.disconnectFeishu(brand);
             refreshConnectState();
             setStatus(null);
         } catch {
@@ -191,28 +201,27 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
     };
 
     const appInfo = connectState?.appInfo;
-    const appId: string | undefined = appInfo?.app_id || appInfo?.appId || appInfo?.app?.app_id;
-    const connectedBrand = connectState?.brand === 'lark' ? 'Lark（国际版）' : '飞书';
+    const appId: string | undefined = appInfo?.appId || appInfo?.app_id || appInfo?.app?.app_id;
 
     return (
         <div className="space-y-6">
-            {/* Feishu Bot Section */}
+            {/* Bot Section */}
             <Card className="p-5">
                 <div className="flex items-center gap-3 mb-4">
                     <Bot size={20} className="text-muted-foreground" />
-                    <h3 className="text-lg font-medium">飞书机器人</h3>
+                    <h3 className="text-lg font-medium">{brandName} 机器人</h3>
                 </div>
 
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <div>
-                            <Label className="text-sm font-medium">启用飞书机器人</Label>
-                            <p className="text-xs text-muted-foreground mt-0.5">连接 Alma 到飞书 / Lark 进行消息对话</p>
+                            <Label className="text-sm font-medium">启用 {brandName} 机器人</Label>
+                            <p className="text-xs text-muted-foreground mt-0.5">连接 Alma 到 {isLark ? 'Lark（国际版）' : '飞书'} 进行消息对话</p>
                         </div>
-                        <Switch checked={feishu.enabled} onCheckedChange={checked => updateFeishu({ enabled: checked })} />
+                        <Switch checked={channel.enabled} onCheckedChange={checked => updateChannel({ enabled: checked })} />
                     </div>
 
-                    {feishu.enabled && (
+                    {channel.enabled && (
                         <>
                             {/* Connection (QR scan via lark-cli) */}
                             <Card className="p-4 bg-muted/30">
@@ -221,10 +230,10 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                                         <div className="min-w-0">
                                             <div className="flex items-center gap-2">
                                                 <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
-                                                <span className="text-sm font-medium">已连接 · {connectedBrand}</span>
+                                                <span className="text-sm font-medium">已连接 · {isLark ? 'Lark（国际版）' : '飞书'}</span>
                                             </div>
                                             <p className="text-xs text-muted-foreground mt-1 truncate">
-                                                {appId ? `App: ${appId}` : '通过飞书 CLI 已建立连接'}
+                                                {appId ? `App: ${appId}` : `通过 ${brandName} CLI 已建立连接`}
                                                 {connectState?.cliVersion ? ` · lark-cli v${connectState.cliVersion}` : ''}
                                             </p>
                                         </div>
@@ -243,7 +252,7 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                                     <div className="flex flex-col items-center gap-3">
                                         <img
                                             src={connectState.qrDataUrl}
-                                            alt="飞书扫码连接二维码"
+                                            alt={`${brandName} 扫码连接二维码`}
                                             className="w-52 h-52 rounded-lg border border-border bg-white"
                                         />
                                         <p className="text-sm text-muted-foreground text-center">{PHASE_HINTS.pending_scan}</p>
@@ -269,20 +278,6 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                                         {phase === 'error' && connectState?.error && (
                                             <p className="text-xs text-destructive text-center break-all max-w-full">{connectState.error}</p>
                                         )}
-                                        <div className="flex rounded-md border border-input overflow-hidden">
-                                            <button
-                                                className={`px-3 py-1.5 text-xs transition-colors ${brand === 'feishu' ? 'bg-primary text-primary-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground'}`}
-                                                onClick={() => setBrand('feishu')}
-                                            >
-                                                飞书
-                                            </button>
-                                            <button
-                                                className={`px-3 py-1.5 text-xs transition-colors ${brand === 'lark' ? 'bg-primary text-primary-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground'}`}
-                                                onClick={() => setBrand('lark')}
-                                            >
-                                                Lark（国际版）
-                                            </button>
-                                        </div>
                                         <Button size="sm" className="gap-1.5" onClick={handleStartConnect} disabled={connecting}>
                                             {connecting ? (
                                                 <Loader2 size={14} className="animate-spin" />
@@ -303,10 +298,10 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                                     <Cpu size={16} className="text-muted-foreground" />
                                     <Label className="text-sm font-medium">默认模型</Label>
                                 </div>
-                                <p className="text-xs text-muted-foreground">飞书对话使用的 AI 模型。未设置时使用全局默认模型。</p>
+                                <p className="text-xs text-muted-foreground">{brandName} 对话使用的 AI 模型。未设置时使用全局默认模型。</p>
                                 <SafePromptInputModelCombobox
-                                    value={feishu.defaultModel || settings.chat?.defaultModel || ''}
-                                    onValueChange={value => updateFeishu({ defaultModel: value })}
+                                    value={channel.defaultModel || settings.chat?.defaultModel || ''}
+                                    onValueChange={value => updateChannel({ defaultModel: value })}
                                     models={modelOptions}
                                     placeholder="选择模型..."
                                     showLabel
@@ -321,7 +316,8 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                                     <Label className="text-sm font-medium">连接模式</Label>
                                 </div>
                                 <p className="text-xs text-muted-foreground">
-                                    基于官方飞书 CLI（lark-cli）的 WebSocket 长连接，自动创建应用与管理凭证，支持飞书与国际版 Lark，无需公网 IP 或内网穿透工具。
+                                    基于官方 {brandName} CLI（lark-cli）的 WebSocket 长连接，自动创建应用与管理凭证，无需公网 IP 或内网穿透工具。
+                                    {isLark ? '与飞书（中国版）的连接相互独立，可同时使用。' : '与 Lark（国际版）的连接相互独立，可同时使用。'}
                                 </p>
                             </div>
                         </>
@@ -330,7 +326,7 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
             </Card>
 
             {/* Bot Status */}
-            {feishu.enabled && isConnected && status && (
+            {channel.enabled && isConnected && status && (
                 <Card className="p-5">
                     <div className="flex items-center gap-3 mb-4">
                         <Activity size={20} className="text-muted-foreground" />
@@ -399,11 +395,11 @@ export function FeishuSettings({ settings, onUpdate }: FeishuSettingsProps) {
                 </Card>
             )}
 
-            {feishu.enabled && (
+            {channel.enabled && (
                 <ChannelWorkspaceBindings
-                    platform="feishu"
-                    bindings={feishu.channelWorkspaceMap || {}}
-                    onChange={map => updateFeishu({ channelWorkspaceMap: map })}
+                    platform={brand}
+                    bindings={channel.channelWorkspaceMap || {}}
+                    onChange={map => updateChannel({ channelWorkspaceMap: map })}
                     channelLabel="Chat ID"
                     channelPlaceholder="e.g. oc_xxxxx"
                 />

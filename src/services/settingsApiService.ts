@@ -290,7 +290,7 @@ export class SettingsAPIService {
         return await response.json();
     }
 
-    async getFeishuStatus(): Promise<{
+    async getFeishuStatus(brand: 'feishu' | 'lark' = 'feishu'): Promise<{
         running: boolean;
         startedAt: number | null;
         lastEventTime: number | null;
@@ -298,16 +298,16 @@ export class SettingsAPIService {
         bridgeLogFile: string;
     }> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/feishu/status`);
+        const response = await fetch(`${this.baseURL}/api/feishu/status?brand=${brand}`);
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
         return await response.json();
     }
 
-    async getFeishuConnectState(): Promise<FeishuConnectState> {
+    async getFeishuConnectState(brand: 'feishu' | 'lark' = 'feishu'): Promise<FeishuConnectState> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/feishu/connect/state`);
+        const response = await fetch(`${this.baseURL}/api/feishu/connect/state?brand=${brand}`);
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
@@ -327,17 +327,25 @@ export class SettingsAPIService {
         return await response.json();
     }
 
-    async cancelFeishuConnect(): Promise<void> {
+    async cancelFeishuConnect(brand: 'feishu' | 'lark' = 'feishu'): Promise<void> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/feishu/connect/cancel`, { method: 'POST' });
+        const response = await fetch(`${this.baseURL}/api/feishu/connect/cancel`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ brand }),
+        });
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
     }
 
-    async disconnectFeishu(): Promise<void> {
+    async disconnectFeishu(brand: 'feishu' | 'lark' = 'feishu'): Promise<void> {
         await this.ensureInitialized();
-        const response = await fetch(`${this.baseURL}/api/feishu/disconnect`, { method: 'POST' });
+        const response = await fetch(`${this.baseURL}/api/feishu/disconnect`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ brand }),
+        });
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }

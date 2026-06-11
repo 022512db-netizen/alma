@@ -235,10 +235,9 @@ export interface AppSettings {
         ignoreNonMentionMessages?: boolean; // Only respond when @mentioned, replied to, or DMed
     };
 
-    // Feishu (飞书) settings — connection is via lark-cli QR scan, no manual credentials
+    // Feishu (飞书, CN) settings — connection is via lark-cli QR scan, no manual credentials
     feishu?: {
         enabled: boolean;
-        brand?: 'feishu' | 'lark'; // feishu (CN) or lark (international)
         /** @deprecated Legacy manual credentials, no longer used */
         appId?: string;
         /** @deprecated Legacy manual credentials, no longer used */
@@ -247,6 +246,13 @@ export interface AppSettings {
         verificationToken?: string;
         /** @deprecated */
         encryptKey?: string;
+        defaultModel?: string;
+        channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
+    };
+
+    // Lark (international) settings — independent connection from Feishu (CN)
+    lark?: {
+        enabled: boolean;
         defaultModel?: string;
         channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
     };

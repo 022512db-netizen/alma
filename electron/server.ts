@@ -143,7 +143,7 @@ import { themeManager } from './plugins/themeManager';
 import { MessageBridge } from './channels/message-bridge';
 import { DiscordBridge } from './channels/discord-bridge';
 import { FeishuBridge } from './channels/feishu-bridge';
-import { larkCliManager } from './channels/lark-cli-manager';
+import { getLarkCliManager, type FeishuBrand } from './channels/lark-cli-manager';
 import { WeixinBridge } from './channels/weixin-bridge';
 import { channelMappingService } from './channels/channel-mapping';
 import { HeartbeatService } from './services/heartbeatService';
@@ -1783,10 +1783,11 @@ export class APIServer {
     private messageBridge: MessageBridge | null = null;
     private discordBridge: DiscordBridge | null = null;
     private feishuBridge: FeishuBridge | null = null;
+    private larkBridge: FeishuBridge | null = null;
     private weixinBridge: WeixinBridge | null = null;
 
     /** Detect platform for a chatId by checking channel_mappings */
-    private detectPlatformForChatId(chatId: string): 'telegram' | 'discord' | 'feishu' | 'weixin' {
+    private detectPlatformForChatId(chatId: string): 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin' {
         try {
             const sqlite = databaseService.getSqlite();
             if (sqlite) {
@@ -1795,6 +1796,7 @@ export class APIServer {
                     | undefined;
                 if (row?.platform === 'discord') return 'discord';
                 if (row?.platform === 'feishu') return 'feishu';
+                if (row?.platform === 'lark') return 'lark';
                 if (row?.platform === 'weixin') return 'weixin';
             }
         } catch {
@@ -3083,7 +3085,7 @@ export class APIServer {
         this.app.get('/api/channels/:platform', (req, res) => {
             try {
                 const platform = req.params.platform;
-                if (!['telegram', 'discord', 'feishu'].includes(platform)) {
+                if (!['telegram', 'discord', 'feishu', 'lark'].includes(platform)) {
                     return res.status(400).json({ error: 'Invalid platform' });
                 }
                 const channels = databaseService.getDistinctChannels(platform);
@@ -3250,17 +3252,24 @@ export class APIServer {
             }
         });
 
-        // ── Feishu QR-scan connection (lark-cli device flow) ──
-        // Restart the bot automatically once a QR-scan connect flow completes
-        larkCliManager.setOnConnected(() => {
-            this.restartFeishuBot().catch(err => {
-                console.error('[FeishuBot] Failed to restart after connect:', err);
-            });
-        });
+        // ── Feishu / Lark QR-scan connection (lark-cli device flow) ──
+        // Each brand has its own lark-cli profile, so both can be connected at once.
+        // `?brand=lark` / `{brand:'lark'}` targets the international tenant; default is feishu.
+        const feishuBrandOf = (raw: unknown): FeishuBrand => (raw === 'lark' ? 'lark' : 'feishu');
+        const feishuBridgeOf = (brand: FeishuBrand): FeishuBridge | null => (brand === 'lark' ? this.larkBridge : this.feishuBridge);
 
-        this.app.get('/api/feishu/connect/state', async (_req, res) => {
+        // Restart the right bot automatically once a QR-scan connect flow completes
+        for (const brand of ['feishu', 'lark'] as const) {
+            getLarkCliManager(brand).setOnConnected(() => {
+                this.restartFeishuBot(brand).catch(err => {
+                    console.error(`[${brand === 'lark' ? 'LarkBot' : 'FeishuBot'}] Failed to restart after connect:`, err);
+                });
+            });
+        }
+
+        this.app.get('/api/feishu/connect/state', async (req, res) => {
             try {
-                const state = await larkCliManager.getState();
+                const state = await getLarkCliManager(feishuBrandOf(req.query.brand)).getState();
                 res.json(state);
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
@@ -3269,39 +3278,42 @@ export class APIServer {
 
         this.app.post('/api/feishu/connect/start', async (req, res) => {
             try {
-                const brand = req.body?.brand === 'lark' ? 'lark' : 'feishu';
-                const state = await larkCliManager.startConnect(brand);
+                const state = await getLarkCliManager(feishuBrandOf(req.body?.brand)).startConnect();
                 res.json(state);
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }
         });
 
-        this.app.post('/api/feishu/connect/cancel', (_req, res) => {
+        this.app.post('/api/feishu/connect/cancel', (req, res) => {
             try {
-                larkCliManager.cancelConnect();
+                getLarkCliManager(feishuBrandOf(req.body?.brand)).cancelConnect();
                 res.json({ ok: true });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }
         });
 
-        this.app.post('/api/feishu/disconnect', async (_req, res) => {
+        this.app.post('/api/feishu/disconnect', async (req, res) => {
             try {
-                if (this.feishuBridge) {
-                    await this.feishuBridge.stop();
-                    this.feishuBridge = null;
+                const brand = feishuBrandOf(req.body?.brand);
+                const bridge = feishuBridgeOf(brand);
+                if (bridge) {
+                    await bridge.stop();
+                    if (brand === 'lark') this.larkBridge = null;
+                    else this.feishuBridge = null;
                 }
-                await larkCliManager.disconnect();
+                await getLarkCliManager(brand).disconnect();
                 res.json({ ok: true });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
             }
         });
 
-        // ── Feishu status endpoint ──
-        this.app.get('/api/feishu/status', (_req, res) => {
-            if (!this.feishuBridge) {
+        // ── Feishu / Lark status endpoint ──
+        this.app.get('/api/feishu/status', (req, res) => {
+            const bridge = feishuBridgeOf(feishuBrandOf(req.query.brand));
+            if (!bridge) {
                 return res.json({
                     running: false,
                     startedAt: null,
@@ -3310,18 +3322,28 @@ export class APIServer {
                     bridgeLogFile: '',
                 });
             }
-            res.json(this.feishuBridge.getStatus());
+            res.json(bridge.getStatus());
         });
 
-        // ── Feishu group send endpoint ──
+        // ── Feishu / Lark group send endpoint ──
+        // Without an explicit brand, route by which bridge knows the chat (falls back to feishu).
+        const resolveFeishuBridgeForChat = (chatId: string, rawBrand: unknown): FeishuBridge | null => {
+            if (rawBrand === 'lark' || rawBrand === 'feishu') return feishuBridgeOf(rawBrand);
+            const platform = this.detectPlatformForChatId(chatId);
+            if (platform === 'lark') return this.larkBridge;
+            if (platform === 'feishu') return this.feishuBridge;
+            return this.feishuBridge ?? this.larkBridge;
+        };
+
         this.app.post('/api/feishu/chats/:chatId/send', async (req, res) => {
             try {
                 const chatId = req.params.chatId;
-                const { message } = req.body;
+                const { message, brand } = req.body;
                 if (!chatId) return res.status(400).json({ error: 'Invalid chatId' });
                 if (!message) return res.status(400).json({ error: 'Message required' });
-                if (!this.feishuBridge) return res.status(400).json({ error: 'Feishu bot not active' });
-                const messageId = await this.feishuBridge.sendMessage(chatId, message);
+                const bridge = resolveFeishuBridgeForChat(chatId, brand);
+                if (!bridge) return res.status(400).json({ error: 'Feishu bot not active' });
+                const messageId = await bridge.sendMessage(chatId, message);
                 res.json({ ok: true, messageId });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
@@ -3330,11 +3352,12 @@ export class APIServer {
 
         this.app.post('/api/feishu/send-photo', async (req, res) => {
             try {
-                const { chatId, filePath, caption } = req.body;
+                const { chatId, filePath, caption, brand } = req.body;
                 if (!chatId) return res.status(400).json({ error: 'chatId required' });
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
-                if (!this.feishuBridge) return res.status(400).json({ error: 'Feishu bot not active' });
-                const messageId = await this.feishuBridge.sendPhoto(chatId, filePath, caption);
+                const bridge = resolveFeishuBridgeForChat(chatId, brand);
+                if (!bridge) return res.status(400).json({ error: 'Feishu bot not active' });
+                const messageId = await bridge.sendPhoto(chatId, filePath, caption);
                 res.json({ ok: !!messageId, messageId });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
@@ -3343,11 +3366,12 @@ export class APIServer {
 
         this.app.post('/api/feishu/send-file', async (req, res) => {
             try {
-                const { chatId, filePath, caption } = req.body;
+                const { chatId, filePath, caption, brand } = req.body;
                 if (!chatId) return res.status(400).json({ error: 'chatId required' });
                 if (!filePath) return res.status(400).json({ error: 'filePath required' });
-                if (!this.feishuBridge) return res.status(400).json({ error: 'Feishu bot not active' });
-                const messageId = await this.feishuBridge.sendFile(chatId, filePath, caption);
+                const bridge = resolveFeishuBridgeForChat(chatId, brand);
+                if (!bridge) return res.status(400).json({ error: 'Feishu bot not active' });
+                const messageId = await bridge.sendFile(chatId, filePath, caption);
                 res.json({ ok: !!messageId, messageId });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
@@ -3357,11 +3381,12 @@ export class APIServer {
         this.app.post('/api/feishu/messages/:messageId/reaction', async (req, res) => {
             try {
                 const { messageId } = req.params;
-                const { emoji } = req.body;
+                const { emoji, brand } = req.body;
                 if (!messageId) return res.status(400).json({ error: 'Invalid messageId' });
                 if (!emoji) return res.status(400).json({ error: 'emoji required' });
-                if (!this.feishuBridge) return res.status(400).json({ error: 'Feishu bot not active' });
-                const ok = await this.feishuBridge.setReaction(messageId, emoji);
+                const bridge = brand === 'lark' || brand === 'feishu' ? feishuBridgeOf(brand) : (this.feishuBridge ?? this.larkBridge);
+                if (!bridge) return res.status(400).json({ error: 'Feishu bot not active' });
+                const ok = await bridge.setReaction(messageId, emoji);
                 res.json({ ok });
             } catch (error: any) {
                 res.status(500).json({ error: error.message });
@@ -3478,6 +3503,12 @@ export class APIServer {
                     const messageId = await this.discordBridge.sendPhoto(rawChatId, filePath, caption);
                     return res.json({ ok: true, messageId });
                 }
+                if (platform === 'feishu' || platform === 'lark') {
+                    const bridge = platform === 'lark' ? this.larkBridge : this.feishuBridge;
+                    if (!bridge) return res.status(400).json({ error: `${platform === 'lark' ? 'Lark' : 'Feishu'} bot not active` });
+                    const messageId = await bridge.sendPhoto(rawChatId, filePath, caption);
+                    return res.json({ ok: true, messageId });
+                }
                 if (platform === 'weixin') {
                     return res.status(400).json({ error: 'WeChat does not support sending photos via this endpoint' });
                 }
@@ -3505,6 +3536,12 @@ export class APIServer {
                     const messageId = await this.discordBridge.sendFile(rawChatId, filePath, caption);
                     return res.json({ ok: true, messageId });
                 }
+                if (platform === 'feishu' || platform === 'lark') {
+                    const bridge = platform === 'lark' ? this.larkBridge : this.feishuBridge;
+                    if (!bridge) return res.status(400).json({ error: `${platform === 'lark' ? 'Lark' : 'Feishu'} bot not active` });
+                    const messageId = await bridge.sendFile(rawChatId, filePath, caption);
+                    return res.json({ ok: true, messageId });
+                }
                 if (platform === 'weixin') {
                     return res.status(400).json({ error: 'WeChat does not support sending documents via this endpoint' });
                 }
@@ -3529,6 +3566,12 @@ export class APIServer {
                 if (platform === 'discord') {
                     if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
                     const messageId = await this.discordBridge.sendFile(rawChatId, filePath, caption);
+                    return res.json({ ok: true, messageId });
+                }
+                if (platform === 'feishu' || platform === 'lark') {
+                    const bridge = platform === 'lark' ? this.larkBridge : this.feishuBridge;
+                    if (!bridge) return res.status(400).json({ error: `${platform === 'lark' ? 'Lark' : 'Feishu'} bot not active` });
+                    const messageId = await bridge.sendFile(rawChatId, filePath, caption);
                     return res.json({ ok: true, messageId });
                 }
                 if (platform === 'weixin') {
@@ -3956,6 +3999,12 @@ export class APIServer {
                 if (platform === 'discord') {
                     if (!this.discordBridge) return res.status(400).json({ error: 'Discord bot not active' });
                     const messageId = await this.discordBridge.sendFile(rawChatId, filePath, undefined);
+                    return res.json({ ok: true, messageId });
+                }
+                if (platform === 'feishu' || platform === 'lark') {
+                    const bridge = platform === 'lark' ? this.larkBridge : this.feishuBridge;
+                    if (!bridge) return res.status(400).json({ error: `${platform === 'lark' ? 'Lark' : 'Feishu'} bot not active` });
+                    const messageId = await bridge.sendFile(rawChatId, filePath, undefined);
                     return res.json({ ok: true, messageId });
                 }
                 if (platform === 'weixin') {
@@ -10956,8 +11005,15 @@ export class APIServer {
 
             // Restart Feishu bot if feishu settings changed
             if (mergedSettings.feishu) {
-                this.restartFeishuBot().catch(err => {
+                this.restartFeishuBot('feishu').catch(err => {
                     console.error('[FeishuBot] Failed to restart:', err);
+                });
+            }
+
+            // Restart Lark (international) bot if lark settings changed
+            if (mergedSettings.lark) {
+                this.restartFeishuBot('lark').catch(err => {
+                    console.error('[LarkBot] Failed to restart:', err);
                 });
             }
 
@@ -19164,8 +19220,9 @@ Never:
                         }
                     }, 30_000).unref?.();
 
-                    // Start Feishu bot if enabled
-                    this.initializeFeishuBot();
+                    // Start Feishu / Lark bots if enabled
+                    this.initializeFeishuBot('feishu');
+                    this.initializeFeishuBot('lark');
 
                     // Start WeChat bot if enabled
                     this.initializeWeixinBot();
@@ -19364,6 +19421,12 @@ Never:
         if (this.feishuBridge) {
             await this.feishuBridge.stop();
             this.feishuBridge = null;
+        }
+
+        // Stop Lark (international) bot
+        if (this.larkBridge) {
+            await this.larkBridge.stop();
+            this.larkBridge = null;
         }
 
         // Stop heartbeat, cron, and activity recorder services
@@ -23643,36 +23706,43 @@ ${result.logs}
         this.initializeDiscordBot();
     }
 
-    private initializeFeishuBot(): void {
+    private initializeFeishuBot(brand: FeishuBrand = 'feishu'): void {
         try {
             const settingsRow = databaseService.getSettings();
             if (!settingsRow) return;
             const settings = JSON.parse(settingsRow.settingsData);
-            const feishu = settings?.feishu;
-            if (!feishu?.enabled) return;
+            const channel = brand === 'lark' ? settings?.lark : settings?.feishu;
+            if (!channel?.enabled) return;
 
-            this.feishuBridge = new FeishuBridge(
+            const bridge = new FeishuBridge(
                 {
-                    enabled: feishu.enabled,
-                    brand: feishu.brand,
-                    defaultModel: feishu.defaultModel,
+                    enabled: channel.enabled,
+                    brand,
+                    defaultModel: channel.defaultModel,
                 },
                 this.port
             );
-            this.feishuBridge.start().catch(err => {
-                console.error('[FeishuBot] Failed to start:', err);
+            if (brand === 'lark') this.larkBridge = bridge;
+            else this.feishuBridge = bridge;
+            bridge.start().catch(err => {
+                console.error(`[${brand === 'lark' ? 'LarkBot' : 'FeishuBot'}] Failed to start:`, err);
             });
         } catch (err) {
-            console.error('[FeishuBot] Init error:', err);
+            console.error(`[${brand === 'lark' ? 'LarkBot' : 'FeishuBot'}] Init error:`, err);
         }
     }
 
-    async restartFeishuBot(): Promise<void> {
-        if (this.feishuBridge) {
+    async restartFeishuBot(brand: FeishuBrand = 'feishu'): Promise<void> {
+        if (brand === 'lark') {
+            if (this.larkBridge) {
+                await this.larkBridge.stop();
+                this.larkBridge = null;
+            }
+        } else if (this.feishuBridge) {
             await this.feishuBridge.stop();
             this.feishuBridge = null;
         }
-        this.initializeFeishuBot();
+        this.initializeFeishuBot(brand);
     }
 
     // ── WeChat (微信) Bot ─────────────────────────────
@@ -23735,7 +23805,8 @@ ${result.logs}
                 const telegramGroups = (this.messageBridge?.getGroupChatStatus() ?? []).map(g => ({ ...g, platform: 'telegram' as const }));
                 const discordGroups = this.discordBridge?.getGroupChatStatus() ?? [];
                 const feishuGroups = this.feishuBridge?.getGroupChatStatus() ?? [];
-                return [...telegramGroups, ...discordGroups, ...feishuGroups];
+                const larkGroups = this.larkBridge?.getGroupChatStatus() ?? [];
+                return [...telegramGroups, ...discordGroups, ...feishuGroups, ...larkGroups];
             });
             this.heartbeatService.setClearGroupSkipped((chatId: number | string) => {
                 // Route to the right bridge based on chatId type
@@ -23745,6 +23816,7 @@ ${result.logs}
                     // String chatId — could be Discord or Feishu, clear from both
                     this.discordBridge?.clearGroupSkipped(chatId);
                     this.feishuBridge?.clearGroupSkipped(chatId);
+                    this.larkBridge?.clearGroupSkipped(chatId);
                 }
             });
 

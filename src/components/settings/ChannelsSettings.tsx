@@ -13,10 +13,11 @@ interface ChannelsSettingsProps {
 export function ChannelsSettings({ settings, onUpdate }: ChannelsSettingsProps) {
     return (
         <Tabs defaultValue="telegram" className="w-full">
-            <TabsList className="grid w-full grid-cols-4">
+            <TabsList className="grid w-full grid-cols-5">
                 <TabsTrigger value="telegram">Telegram</TabsTrigger>
                 <TabsTrigger value="discord">Discord</TabsTrigger>
                 <TabsTrigger value="feishu">飞书</TabsTrigger>
+                <TabsTrigger value="lark">Lark</TabsTrigger>
                 <TabsTrigger value="weixin">WeChat</TabsTrigger>
             </TabsList>
             <TabsContent value="telegram" className="mt-4">
@@ -26,7 +27,10 @@ export function ChannelsSettings({ settings, onUpdate }: ChannelsSettingsProps) 
                 <DiscordSettings settings={settings} onUpdate={onUpdate} />
             </TabsContent>
             <TabsContent value="feishu" className="mt-4">
-                <FeishuSettings settings={settings} onUpdate={onUpdate} />
+                <FeishuSettings settings={settings} onUpdate={onUpdate} brand="feishu" />
+            </TabsContent>
+            <TabsContent value="lark" className="mt-4">
+                <FeishuSettings settings={settings} onUpdate={onUpdate} brand="lark" />
             </TabsContent>
             <TabsContent value="weixin" className="mt-4">
                 <WeixinSettings settings={settings} onUpdate={onUpdate} />

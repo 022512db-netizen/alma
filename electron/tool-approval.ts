@@ -147,7 +147,7 @@ function shouldSkipApprovalForChannelSource(input: ToolApprovalRequestInput): bo
     if (!source) {
         return false;
     }
-    return source.startsWith('telegram') || source === 'discord' || source === 'feishu' || source === 'cron' || source === 'heartbeat';
+    return source.startsWith('telegram') || source === 'discord' || source === 'feishu' || source === 'lark' || source === 'cron' || source === 'heartbeat';
 }
 
 function shouldSkipApprovalForCronThread(threadId?: string): boolean {
@@ -172,7 +172,12 @@ function shouldSkipApprovalForThread(threadId?: string): boolean {
     try {
         const activeMapping = channelMappingService.getMappingByThreadId(threadId);
         if (activeMapping) {
-            return activeMapping.platform === 'telegram' || activeMapping.platform === 'discord' || activeMapping.platform === 'feishu';
+            return (
+                activeMapping.platform === 'telegram' ||
+                activeMapping.platform === 'discord' ||
+                activeMapping.platform === 'feishu' ||
+                activeMapping.platform === 'lark'
+            );
         }
 
         // Fallback to historical mapping (inactive included) so channel threads keep the
@@ -182,7 +187,7 @@ function shouldSkipApprovalForThread(threadId?: string): boolean {
             return false;
         }
 
-        return anyMapping.platform === 'telegram' || anyMapping.platform === 'discord' || anyMapping.platform === 'feishu';
+        return anyMapping.platform === 'telegram' || anyMapping.platform === 'discord' || anyMapping.platform === 'feishu' || anyMapping.platform === 'lark';
     } catch (error) {
         console.warn('[ToolApproval] Failed to inspect thread-channel mapping:', error);
         return false;

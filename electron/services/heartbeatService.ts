@@ -78,7 +78,7 @@ export class HeartbeatService {
     private getGroupStatus:
         | (() => Array<{
               chatId: number | string;
-              platform?: 'telegram' | 'discord' | 'feishu';
+              platform?: 'telegram' | 'discord' | 'feishu' | 'lark';
               skippedCount: number;
               recentMessages: Array<{ from: string; text: string; isBot: boolean; timestamp: number }>;
               lastBotReply: number | null;

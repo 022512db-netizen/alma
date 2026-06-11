@@ -61,6 +61,9 @@ mac:
     - from: vendor/rtk/darwin-${arch}
       to: rtk
       filter:
+    - from: vendor/lark-cli/darwin-${arch}
+      to: lark-cli
+      filter:
         - "**/*"
     - from: caltool/CalTool.app
       to: CalTool.app
@@ -100,6 +103,9 @@ win:
     - from: vendor/rtk/win32-${arch}
       to: rtk
       filter:
+    - from: vendor/lark-cli/win32-${arch}
+      to: lark-cli
+      filter:
         - "**/*"
   icon: public/AppIcons/alma.ico
   target:
@@ -124,6 +130,9 @@ linux:
         - "**/*"
     - from: vendor/rtk/linux-${arch}
       to: rtk
+      filter:
+    - from: vendor/lark-cli/linux-${arch}
+      to: lark-cli
       filter:
         - "**/*"
   icon: public/AppIcons/alma.png

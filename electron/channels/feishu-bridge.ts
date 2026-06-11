@@ -12,17 +12,17 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { FeishuBot, type FeishuSettings } from './feishu-bot';
-import { larkCliManager } from './lark-cli-manager';
+import { getLarkCliManager, type FeishuBrand } from './lark-cli-manager';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 
-function debugLog(msg: string, ...args: unknown[]) {
+function fileLog(logName: string, msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
     try {
         const logDir = path.join(os.tmpdir(), 'alma-logs');
         if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
         const date = new Date().toISOString().slice(0, 10);
-        const logFile = path.join(logDir, `feishu-bridge-${date}.log`);
+        const logFile = path.join(logDir, `${logName}-${date}.log`);
         fs.appendFileSync(logFile, line);
     } catch {
         /* ignore */
@@ -53,6 +53,9 @@ export class FeishuBridge {
     private ws: WebSocket | null = null;
     private settings: FeishuSettings;
     private port: number;
+    /** Channel platform key: 'feishu' (CN) or 'lark' (international) */
+    private readonly platform: FeishuBrand;
+    private readonly logName: string;
     private activeGenerations = new Map<string, ActiveGeneration>();
     private recentlySentThreads = new Set<string>();
     private reconnectTimer: NodeJS.Timeout | null = null;
@@ -68,7 +71,11 @@ export class FeishuBridge {
     constructor(settings: FeishuSettings, port: number) {
         this.settings = settings;
         this.port = port;
+        this.platform = settings.brand === 'lark' ? 'lark' : 'feishu';
+        this.logName = this.platform === 'lark' ? 'lark-bridge' : 'feishu-bridge';
     }
+
+    private log = (msg: string, ...args: unknown[]) => fileLog(this.logName, msg, ...args);
 
     private getOwnerInfo(): { name: string; feishuId: string } {
         const info = { name: '', feishuId: '' };
@@ -96,7 +103,9 @@ export class FeishuBridge {
             console.log('[FeishuBridge] Feishu not enabled');
             return;
         }
-        const configured = await larkCliManager.isConfigured().catch(() => false);
+        const configured = await getLarkCliManager(this.platform)
+            .isConfigured()
+            .catch(() => false);
         if (!configured) {
             console.log('[FeishuBridge] lark-cli not connected yet (scan the QR code in Settings to connect)');
             return;
@@ -159,7 +168,7 @@ export class FeishuBridge {
             logFile: '',
         };
         const date = new Date().toISOString().slice(0, 10);
-        const bridgeLogFile = path.join(os.tmpdir(), 'alma-logs', `feishu-bridge-${date}.log`);
+        const bridgeLogFile = path.join(os.tmpdir(), 'alma-logs', `${this.logName}-${date}.log`);
         return { ...botStatus, bridgeLogFile };
     }
 
@@ -200,12 +209,12 @@ export class FeishuBridge {
         if (this.healthCheckTimer) clearInterval(this.healthCheckTimer);
         this.healthCheckTimer = setInterval(async () => {
             if (this.bot && !this.bot.isRunning()) {
-                debugLog('[FeishuBridge] Bot died unexpectedly, restarting...');
+                this.log('[FeishuBridge] Bot died unexpectedly, restarting...');
                 try {
                     await this.bot.start();
-                    debugLog('[FeishuBridge] Bot restarted successfully');
+                    this.log('[FeishuBridge] Bot restarted successfully');
                 } catch (err) {
-                    debugLog('[FeishuBridge] Failed to restart bot:', err instanceof Error ? err.message : err);
+                    this.log('[FeishuBridge] Failed to restart bot:', err instanceof Error ? err.message : err);
                 }
             }
         }, 30_000);
@@ -223,7 +232,7 @@ export class FeishuBridge {
         this.ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws/threads`);
 
         this.ws.on('open', () => {
-            debugLog('[FeishuBridge] WebSocket connected');
+            this.log('[FeishuBridge] WebSocket connected');
             this.reconnectAttempts = 0;
             this.consecutiveWsErrors = 0;
             this.startPing();
@@ -234,19 +243,19 @@ export class FeishuBridge {
                 const msg = JSON.parse(data.toString());
                 this.handleWsMessage(msg);
             } catch (err) {
-                debugLog('[FeishuBridge] WS parse error:', err);
+                this.log('[FeishuBridge] WS parse error:', err);
             }
         });
 
         this.ws.on('close', () => {
-            debugLog('[FeishuBridge] WebSocket disconnected');
+            this.log('[FeishuBridge] WebSocket disconnected');
             this.stopPing();
             this.cleanupAllGenerations('WebSocket disconnected');
             this.scheduleReconnect();
         });
 
         this.ws.on('error', err => {
-            debugLog('[FeishuBridge] WebSocket error:', err.message);
+            this.log('[FeishuBridge] WebSocket error:', err.message);
         });
     }
 
@@ -271,7 +280,7 @@ export class FeishuBridge {
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
         const delay = Math.min(FeishuBridge.BASE_RECONNECT_DELAY_MS * Math.pow(2, this.reconnectAttempts), FeishuBridge.MAX_RECONNECT_DELAY_MS);
         this.reconnectAttempts++;
-        debugLog(`[FeishuBridge] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+        this.log(`[FeishuBridge] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
         this.reconnectTimer = setTimeout(() => this.connectWebSocket(), delay);
     }
 
@@ -302,7 +311,7 @@ export class FeishuBridge {
         replyToMessageId?: string
     ): Promise<void> {
         const isGroupChat = !!isGroup;
-        debugLog('[FeishuBridge] handleMessage', { channelId, userId, text: text.substring(0, 100), replyToMessageId, imagePaths: imagePaths || [] });
+        this.log('[FeishuBridge] handleMessage', { channelId, userId, text: text.substring(0, 100), replyToMessageId, imagePaths: imagePaths || [] });
 
         // Log user message
         this.appendChatLog(channelId, username || userId, text, false, Date.now(), userMessageId);
@@ -314,7 +323,7 @@ export class FeishuBridge {
             const plainText = text.replace(/\[msg:[^\]]*\]\s*/g, '').trim();
             const nsfwSelfiePattern = /nsfw.*自拍|nsfw.*selfie|自拍.*nsfw|selfie.*nsfw/i;
             if (isOwner && nsfwSelfiePattern.test(plainText)) {
-                debugLog('[FeishuBridge] NSFW selfie request detected from owner in DM, using local model');
+                this.log('[FeishuBridge] NSFW selfie request detected from owner in DM, using local model');
                 try {
                     const { execSync } = await import('child_process');
                     const prompt =
@@ -332,7 +341,7 @@ export class FeishuBridge {
                         return;
                     }
                 } catch (err) {
-                    debugLog('[FeishuBridge] NSFW selfie local generation failed:', err instanceof Error ? err.message : err);
+                    this.log('[FeishuBridge] NSFW selfie local generation failed:', err instanceof Error ? err.message : err);
                 }
             }
         }
@@ -340,16 +349,16 @@ export class FeishuBridge {
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-            const feishuDefaultModel = settings?.feishu?.defaultModel;
+            const feishuDefaultModel = (this.platform === 'lark' ? settings?.lark?.defaultModel : settings?.feishu?.defaultModel) as string | undefined;
             const defaultModel = feishuDefaultModel || settings?.chat?.defaultModel;
 
             const mappingUserId = isGroupChat ? 'group' : userId;
-            const channelWorkspaceId = getWorkspaceIdForChannel('feishu', channelId);
+            const channelWorkspaceId = getWorkspaceIdForChannel(this.platform, channelId);
             // eslint-disable-next-line prefer-const
-            let { threadId, isNew } = await channelMappingService.getOrCreateMapping('feishu', channelId, mappingUserId, defaultModel, channelWorkspaceId);
+            let { threadId, isNew } = await channelMappingService.getOrCreateMapping(this.platform, channelId, mappingUserId, defaultModel, channelWorkspaceId);
 
             if (isNew) {
-                databaseService.updateThread(threadId, { title: `Feishu: ${username || channelId}` });
+                databaseService.updateThread(threadId, { title: `${this.platform === 'lark' ? 'Lark' : 'Feishu'}: ${username || channelId}` });
             }
 
             // Lazy update: if workspace binding changed, update existing thread
@@ -363,7 +372,7 @@ export class FeishuBridge {
             // 如果当前线程正在生成，创建新线程
             if (this.activeGenerations.has(threadId)) {
                 const busyThreadId = threadId;
-                debugLog('[FeishuBridge] Thread busy, creating new thread. Busy:', busyThreadId);
+                this.log('[FeishuBridge] Thread busy, creating new thread. Busy:', busyThreadId);
 
                 const newThread = databaseService.createThread(
                     username ? `Feishu: ${username}` : 'Feishu Chat',
@@ -372,7 +381,7 @@ export class FeishuBridge {
                     undefined,
                     busyThreadId
                 );
-                channelMappingService.setActiveThread('feishu', channelId, mappingUserId, newThread.id);
+                channelMappingService.setActiveThread(this.platform, channelId, mappingUserId, newThread.id);
                 threadId = newThread.id;
                 text = `[System: Previous thread (${busyThreadId}) is still processing.]\n\n${text}`;
             }
@@ -391,7 +400,7 @@ export class FeishuBridge {
                 const timeoutMs = gen.toolStatus.length > 0 ? IDLE_TIMEOUT_TOOL : IDLE_TIMEOUT_BASE;
                 if (idleMs < timeoutMs) return;
 
-                debugLog(`[FeishuBridge] Generation idle timeout for thread: ${threadId}`);
+                this.log(`[FeishuBridge] Generation idle timeout for thread: ${threadId}`);
                 clearInterval(generationTimer);
                 gen.completed = true;
                 this.activeGenerations.delete(threadId);
@@ -416,19 +425,19 @@ export class FeishuBridge {
                             const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
                             if (completionPart) {
                                 recovered = completionPart.output.result;
-                                debugLog(`[FeishuBridge] Idle timeout recovery: extracted text from AttemptCompletion, length=${recovered.length}`);
+                                this.log(`[FeishuBridge] Idle timeout recovery: extracted text from AttemptCompletion, length=${recovered.length}`);
                             }
                         }
                         if (recovered) {
                             const sent = await this.bot?.sendMessage(channelId, recovered);
                             if (!sent) {
-                                debugLog('[FeishuBridge] Idle timeout: sendMessage failed, retrying without replyTo...');
+                                this.log('[FeishuBridge] Idle timeout: sendMessage failed, retrying without replyTo...');
                                 await this.bot?.sendMessage(channelId, recovered).catch(() => {});
                             }
                         }
                     }
                 } catch (err) {
-                    debugLog('[FeishuBridge] Idle timeout recovery error:', err);
+                    this.log('[FeishuBridge] Idle timeout recovery error:', err);
                 }
             }, 30_000);
 
@@ -476,7 +485,7 @@ export class FeishuBridge {
                     : ownerInfo.name
                       ? `\n\nOWNER IDENTITY: Your owner is "${ownerInfo.name}". No Feishu ID configured in USER.md — add feishu_id to the frontmatter for secure owner identification.`
                       : '';
-                const platformHint = `[System: The user is chatting via Feishu (飞书) (chatId: ${channelId}). You live on the user's ${osName} computer. Feishu is just the communication channel. You have full access to the OS.${ownerHint}
+                const platformHint = `[System: The user is chatting via ${this.platform === 'lark' ? 'Lark' : 'Feishu (飞书)'} (chatId: ${channelId}). You live on the user's ${osName} computer. Feishu is just the communication channel. You have full access to the OS.${ownerHint}
 
 FEISHU CHANNEL — You have file sending capability: any absolute file path to a file that appears in your text reply will be AUTOMATICALLY extracted and sent as a Feishu attachment if the bridge supports it. Do NOT say you cannot send files — try including the file path in your reply text.
 
@@ -598,12 +607,12 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                                 model,
                                 userMessage: { role: 'user', parts },
                                 ephemeralContext: ephemeralContext || undefined,
-                                source: 'feishu',
+                                source: this.platform,
                             },
                         })
                     );
                 } catch (err) {
-                    debugLog('[FeishuBridge] WS send error:', err);
+                    this.log('[FeishuBridge] WS send error:', err);
                     await this.bot?.sendMessage(channelId, '❌ 发送消息失败，请重试');
                     this.activeGenerations.delete(threadId);
                 }
@@ -612,7 +621,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 this.activeGenerations.delete(threadId);
             }
         } catch (err) {
-            debugLog('[FeishuBridge] handleMessage error:', err instanceof Error ? err.stack || err.message : err);
+            this.log('[FeishuBridge] handleMessage error:', err instanceof Error ? err.stack || err.message : err);
             await this.bot?.sendMessage(channelId, '❌ 出错了，请重试').catch(() => {});
         }
     }
@@ -637,13 +646,20 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     const title = args || 'New Chat';
                     const settingsRow = databaseService.getSettings();
                     const settings_ = settingsRow ? JSON.parse(settingsRow.settingsData) : {};
-                    const defaultModel = settings_?.feishu?.defaultModel || settings_?.chat?.defaultModel;
+                    const defaultModel =
+                        (this.platform === 'lark' ? settings_?.lark?.defaultModel : settings_?.feishu?.defaultModel) || settings_?.chat?.defaultModel;
 
-                    const currentMapping = channelMappingService.getActiveMapping('feishu', channelId, userId);
+                    const currentMapping = channelMappingService.getActiveMapping(this.platform, channelId, userId);
                     const parentThreadId = currentMapping?.threadId;
 
-                    const thread = databaseService.createThread(title, defaultModel, getWorkspaceIdForChannel('feishu', channelId), undefined, parentThreadId);
-                    channelMappingService.setActiveThread('feishu', channelId, userId, thread.id);
+                    const thread = databaseService.createThread(
+                        title,
+                        defaultModel,
+                        getWorkspaceIdForChannel(this.platform, channelId),
+                        undefined,
+                        parentThreadId
+                    );
+                    channelMappingService.setActiveThread(this.platform, channelId, userId, thread.id);
                     const parentHint = parentThreadId ? `（继承自 ${parentThreadId.slice(0, 8)}…）` : '';
                     await this.bot?.sendMessage(channelId, `✅ 新对话已创建: "${title}"${parentHint}`);
                     break;
@@ -673,7 +689,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                     this.handleMessage(channelId, userId, `/${command} ${args}`.trim(), undefined, undefined);
             }
         } catch (err) {
-            debugLog('[FeishuBridge] handleCommand error:', err);
+            this.log('[FeishuBridge] handleCommand error:', err);
             await this.bot?.sendMessage(channelId, '❌ 命令执行失败').catch(() => {});
         }
     }
@@ -767,12 +783,12 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                         }
                         alreadySent.add(fp);
                     } catch (err) {
-                        debugLog(`[FeishuBridge] Failed to send tool result file ${fp}:`, err);
+                        this.log(`[FeishuBridge] Failed to send tool result file ${fp}:`, err);
                     }
                 }
             }
         } catch (err) {
-            debugLog('[FeishuBridge] sendFilesFromToolResults error:', err);
+            this.log('[FeishuBridge] sendFilesFromToolResults error:', err);
         }
     }
 
@@ -793,7 +809,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 if (!sqlite) return;
                 const row = sqlite
                     .prepare('SELECT external_chat_id FROM channel_mappings WHERE platform = ? AND thread_id = ? AND is_active = 1 LIMIT 1')
-                    .get('feishu', data.threadId) as { external_chat_id: string } | undefined;
+                    .get(this.platform, data.threadId) as { external_chat_id: string } | undefined;
                 if (!row) return;
 
                 const messages = databaseService.getMessagesByThreadId(data.threadId);
@@ -810,18 +826,18 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                         const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
                         if (completionPart) {
                             text = completionPart.output.result;
-                            debugLog(`[FeishuBridge] Fallback recovery: extracted text from AttemptCompletion, length=${text.length}`);
+                            this.log(`[FeishuBridge] Fallback recovery: extracted text from AttemptCompletion, length=${text.length}`);
                         }
                     }
                     if (text) {
                         const sent = await this.bot?.sendMessage(row.external_chat_id, text);
                         if (!sent) {
-                            debugLog('[FeishuBridge] Fallback recovery: sendMessage failed for chat:', row.external_chat_id);
+                            this.log('[FeishuBridge] Fallback recovery: sendMessage failed for chat:', row.external_chat_id);
                         }
                     }
                 }
             } catch (err) {
-                debugLog('[FeishuBridge] Fallback recovery error:', err);
+                this.log('[FeishuBridge] Fallback recovery error:', err);
             }
             return;
         }
@@ -841,7 +857,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         if (enableCommitmentFollowup && !gen.hadToolCalls && !gen.isCommitmentFollowup && responseText.length > 0) {
             hasCommitment = await this.detectCommitment(responseText);
             if (hasCommitment) {
-                debugLog('[FeishuBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
+                this.log('[FeishuBridge] Commitment detected without tool calls, will inject follow-up. Text:', responseText.substring(0, 80));
             }
         }
 
@@ -867,7 +883,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                         const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
                         if (completionPart) {
                             finalText = completionPart.output.result;
-                            debugLog(`[FeishuBridge] handleGenerationCompleted: DB finalText from AttemptCompletion, length=${finalText.length}`);
+                            this.log(`[FeishuBridge] handleGenerationCompleted: DB finalText from AttemptCompletion, length=${finalText.length}`);
                         }
                     }
                 }
@@ -913,10 +929,10 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 let sent = await this.bot?.sendMessage(gen.channelId, cleanedText, replyTo);
                 if (!sent) {
                     // Retry once without replyTo (replyTo target may be invalid)
-                    debugLog('[FeishuBridge] sendMessage failed, retrying without replyTo...');
+                    this.log('[FeishuBridge] sendMessage failed, retrying without replyTo...');
                     sent = await this.bot?.sendMessage(gen.channelId, cleanedText).catch(() => null);
                     if (!sent) {
-                        debugLog('[FeishuBridge] sendMessage retry also failed for channel:', gen.channelId);
+                        this.log('[FeishuBridge] sendMessage retry also failed for channel:', gen.channelId);
                     }
                 }
             }
@@ -934,7 +950,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             // Also send files found in tool results (like Telegram bridge does)
             await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths));
         } catch (err) {
-            debugLog('[FeishuBridge] handleGenerationCompleted error:', err);
+            this.log('[FeishuBridge] handleGenerationCompleted error:', err);
             if (gen.accumulatedText?.trim()) {
                 await this.bot?.sendMessage(gen.channelId, gen.accumulatedText).catch(() => {});
             }
@@ -948,7 +964,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
 
         // === Follow-up: force execution of detected commitments ===
         if (hasCommitment && this.ws?.readyState === WebSocket.OPEN) {
-            debugLog('[FeishuBridge] Injecting commitment follow-up for thread:', data.threadId);
+            this.log('[FeishuBridge] Injecting commitment follow-up for thread:', data.threadId);
             await new Promise(r => setTimeout(r, 800));
             this.ws.send(
                 JSON.stringify({
@@ -1034,10 +1050,10 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             });
 
             const answer = result.text?.trim().toUpperCase();
-            debugLog('[FeishuBridge] Commitment detection result:', answer, 'for:', responseText.substring(0, 50));
+            this.log('[FeishuBridge] Commitment detection result:', answer, 'for:', responseText.substring(0, 50));
             return answer === 'YES';
         } catch (err) {
-            debugLog('[FeishuBridge] Commitment detection error:', err instanceof Error ? err.message : err);
+            this.log('[FeishuBridge] Commitment detection error:', err instanceof Error ? err.message : err);
             return false;
         }
     }

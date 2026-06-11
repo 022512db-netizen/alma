@@ -18,7 +18,7 @@ interface KnownChannel {
 }
 
 interface ChannelWorkspaceBindingsProps {
-    platform: 'telegram' | 'discord' | 'feishu' | 'weixin';
+    platform: 'telegram' | 'discord' | 'feishu' | 'lark' | 'weixin';
     bindings: Record<string, string>;
     onChange: (map: Record<string, string>) => void;
     channelLabel: string;

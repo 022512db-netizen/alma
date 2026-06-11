@@ -10,18 +10,20 @@
  *
  * Credentials are provisioned by scanning a single QR code (see
  * lark-cli-manager.ts); no app_id/app_secret is stored in Alma.
+ * Feishu (CN) and Lark (international) run as independent bot instances,
+ * each scoped to its own lark-cli profile.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { spawn, ChildProcess } from 'child_process';
-import { larkCliManager } from './lark-cli-manager';
+import { getLarkCliManager, type LarkCliManager, type FeishuBrand } from './lark-cli-manager';
 
 export interface FeishuSettings {
     enabled: boolean;
     /** Brand of the connected tenant: feishu (CN) or lark (international) */
-    brand?: 'feishu' | 'lark';
+    brand?: FeishuBrand;
     /** @deprecated Legacy manual credentials — connection now uses lark-cli QR flow */
     appId?: string;
     /** @deprecated Legacy manual credentials — connection now uses lark-cli QR flow */
@@ -43,13 +45,13 @@ interface GroupMessage {
     userId?: string;
 }
 
-function debugLog(msg: string, ...args: unknown[]) {
+function fileLog(logName: string, msg: string, ...args: unknown[]) {
     const line = `${new Date().toISOString()} ${msg} ${args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')}\n`;
     try {
         const logDir = path.join(os.tmpdir(), 'alma-logs');
         if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
         const date = new Date().toISOString().slice(0, 10);
-        const logFile = path.join(logDir, `feishu-bot-${date}.log`);
+        const logFile = path.join(logDir, `${logName}-${date}.log`);
         fs.appendFileSync(logFile, line);
     } catch {
         /* ignore */
@@ -58,6 +60,11 @@ function debugLog(msg: string, ...args: unknown[]) {
 }
 
 export class FeishuBot {
+    private readonly brand: FeishuBrand;
+    private readonly manager: LarkCliManager;
+    private readonly logName: string;
+    private readonly stateFile: string;
+    private readonly logTag: string;
     private botOpenId: string | null = null;
     private running = false;
     private startedAt: number | null = null;
@@ -76,7 +83,6 @@ export class FeishuBot {
     private processedEvents: Set<string> = new Set(); // 去重
     private static readonly GROUP_HISTORY_MAX = 50;
     private static readonly GROUP_HISTORY_TTL_MS = 2 * 60 * 60 * 1000;
-    private static readonly STATE_FILE = path.join(os.homedir(), '.config', 'alma', 'groups', 'feishu-state.json');
     private stateSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
     private onMessage: (
@@ -92,7 +98,7 @@ export class FeishuBot {
     private onCommand: (chatId: string, userId: string, command: string, args: string) => void;
 
     constructor(
-        _settings: FeishuSettings,
+        settings: FeishuSettings,
         opts: {
             onMessage: (
                 chatId: string,
@@ -107,9 +113,20 @@ export class FeishuBot {
             onCommand: (chatId: string, userId: string, command: string, args: string) => void;
         }
     ) {
+        this.brand = settings.brand === 'lark' ? 'lark' : 'feishu';
+        this.manager = getLarkCliManager(this.brand);
+        this.logName = this.brand === 'lark' ? 'lark-bot' : 'feishu-bot';
+        this.logTag = this.brand === 'lark' ? '[LarkBot]' : '[FeishuBot]';
+        this.stateFile = path.join(os.homedir(), '.config', 'alma', 'groups', `${this.brand}-state.json`);
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
         this.loadState();
+    }
+
+    private log = (msg: string, ...args: unknown[]) => fileLog(this.logName, msg, ...args);
+
+    getBrand(): FeishuBrand {
+        return this.brand;
     }
 
     // ── lark-cli helpers ──
@@ -124,7 +141,7 @@ export class FeishuBot {
         if (opts.params) args.push('--params', JSON.stringify(opts.params));
         if (opts.data) args.push('--data', JSON.stringify(opts.data));
         if (opts.output) args.push('--output', opts.output);
-        const res = await larkCliManager.run(args, { cwd: opts.cwd, timeoutMs: opts.timeoutMs ?? 60_000 });
+        const res = await this.manager.run(args, { cwd: opts.cwd, timeoutMs: opts.timeoutMs ?? 60_000 });
         if (opts.output) {
             if (res.code !== 0) throw new Error(`lark-cli api ${method} ${apiPath} failed: ${(res.stderr || res.stdout).slice(0, 300)}`);
             return null;
@@ -134,12 +151,12 @@ export class FeishuBot {
 
     /** Run a lark-cli shortcut command (e.g. `im +messages-send ...`) and return the response data. */
     private async shortcut(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<any> {
-        const res = await larkCliManager.run(args, { cwd: opts.cwd, timeoutMs: opts.timeoutMs ?? 120_000 });
+        const res = await this.manager.run(args, { cwd: opts.cwd, timeoutMs: opts.timeoutMs ?? 120_000 });
         return this.parseApiResult(res.code, res.stdout, res.stderr, args.slice(0, 2).join(' '));
     }
 
     private parseApiResult(code: number, stdout: string, stderr: string, label: string): any {
-        const parsed = larkCliManager.parseJson(stdout) ?? larkCliManager.parseJson(stderr);
+        const parsed = this.manager.parseJson(stdout) ?? this.manager.parseJson(stderr);
         if (parsed && parsed.ok === false) {
             const msg = parsed.error?.message || JSON.stringify(parsed.error || parsed).slice(0, 300);
             throw new Error(`lark-cli ${label} failed: ${msg}`);
@@ -164,7 +181,7 @@ export class FeishuBot {
 
         const eventId: string = ev.event_id || `${messageId}_${ev.timestamp || ''}`;
         if (this.processedEvents.has(eventId)) {
-            debugLog('[FeishuBot] Duplicate event ignored:', eventId);
+            this.log(`${this.logTag} Duplicate event ignored:`, eventId);
             return;
         }
         this.processedEvents.add(eventId);
@@ -202,7 +219,7 @@ export class FeishuBot {
                 };
             }
         } catch (err) {
-            debugLog('[FeishuBot] Failed to fetch full message, using flattened event:', err instanceof Error ? err.message : err);
+            this.log(`${this.logTag} Failed to fetch full message, using flattened event:`, err instanceof Error ? err.message : err);
         }
 
         if (!event) {
@@ -231,8 +248,8 @@ export class FeishuBot {
 
         if (!sender || !message) return;
 
-        debugLog(
-            `[FeishuBot] Received message: type=${message.message_type}, chatType=${message.chat_type}, chatId=${message.chat_id}, content=${message.content?.substring(0, 200)}`
+        this.log(
+            `${this.logTag} Received message: type=${message.message_type}, chatType=${message.chat_type}, chatId=${message.chat_id}, content=${message.content?.substring(0, 200)}`
         );
 
         // 忽略机器人自己的消息
@@ -257,10 +274,10 @@ export class FeishuBot {
             } else if (messageType === 'image') {
                 // 下载图片
                 const imageKey = content.image_key;
-                debugLog(`[FeishuBot] Image message received, image_key=${imageKey}`);
+                this.log(`${this.logTag} Image message received, image_key=${imageKey}`);
                 if (imageKey) {
                     const localPath = await this.downloadImage(imageKey, messageId);
-                    debugLog(`[FeishuBot] Image downloaded: ${localPath}`);
+                    this.log(`${this.logTag} Image downloaded: ${localPath}`);
                     if (localPath) imagePaths.push(localPath);
                 }
                 text = '[图片]';
@@ -271,9 +288,9 @@ export class FeishuBot {
                 const postContent = this.extractPostContent(content);
                 text = postContent.text;
                 for (const imgKey of postContent.imageKeys) {
-                    debugLog(`[FeishuBot] Post image found, image_key=${imgKey}`);
+                    this.log(`${this.logTag} Post image found, image_key=${imgKey}`);
                     const localPath = await this.downloadImage(imgKey, messageId);
-                    debugLog(`[FeishuBot] Post image downloaded: ${localPath}`);
+                    this.log(`${this.logTag} Post image downloaded: ${localPath}`);
                     if (localPath) imagePaths.push(localPath);
                 }
                 if (!text && imagePaths.length > 0) text = '[图片]';
@@ -371,7 +388,7 @@ export class FeishuBot {
         try {
             const mediaDir = path.join(os.homedir(), '.config', 'alma', 'groups', 'media');
             if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
-            const fileName = `feishu_${Date.now()}_${imageKey}.jpg`;
+            const fileName = `${this.brand}_${Date.now()}_${imageKey}.jpg`;
             const localPath = path.join(mediaDir, fileName);
 
             // For user-sent images, use the message-resource download (relative
@@ -397,7 +414,7 @@ export class FeishuBot {
                     );
                     if (fs.existsSync(localPath)) return localPath;
                 } catch (err) {
-                    debugLog('[FeishuBot] message-resource download failed:', err instanceof Error ? err.message : err);
+                    this.log(`${this.logTag} message-resource download failed:`, err instanceof Error ? err.message : err);
                 }
             }
 
@@ -405,34 +422,59 @@ export class FeishuBot {
             await this.api('GET', `/open-apis/im/v1/images/${imageKey}`, { cwd: mediaDir, output: fileName });
             return fs.existsSync(localPath) ? localPath : null;
         } catch (err) {
-            debugLog('[FeishuBot] Image download error:', err instanceof Error ? err.message : err);
+            this.log(`${this.logTag} Image download error:`, err instanceof Error ? err.message : err);
             return null;
         }
     }
 
     // ── Send Methods ──
 
+    // Feishu rejects text messages over ~150KB ("The length of the message
+    // content reaches its limit") — split long replies into chunks.
+    private static readonly MAX_TEXT_CHUNK_CHARS = 20_000;
+
+    private splitTextForSend(text: string): string[] {
+        const max = FeishuBot.MAX_TEXT_CHUNK_CHARS;
+        if (text.length <= max) return [text];
+        const chunks: string[] = [];
+        let rest = text;
+        while (rest.length > max) {
+            // Prefer breaking at a newline near the limit so content stays readable
+            let cut = rest.lastIndexOf('\n', max);
+            if (cut < max * 0.5) cut = max;
+            chunks.push(rest.slice(0, cut));
+            rest = rest.slice(cut);
+        }
+        if (rest.trim().length > 0) chunks.push(rest);
+        return chunks;
+    }
+
     async sendMessage(chatId: string, text: string, replyToMessageId?: string): Promise<string | null> {
         try {
-            let data: any;
-            if (replyToMessageId) {
-                data = await this.api('POST', `/open-apis/im/v1/messages/${replyToMessageId}/reply`, {
-                    data: { msg_type: 'text', content: JSON.stringify({ text }) },
-                });
-            } else {
-                data = await this.api('POST', '/open-apis/im/v1/messages', {
-                    params: { receive_id_type: 'chat_id' },
-                    data: { receive_id: chatId, msg_type: 'text', content: JSON.stringify({ text }) },
-                });
+            const chunks = this.splitTextForSend(text);
+            let sentMessageId: string | null = null;
+            for (let i = 0; i < chunks.length; i++) {
+                let data: any;
+                // Only the first chunk is sent as a reply; the rest follow as plain messages
+                if (replyToMessageId && i === 0) {
+                    data = await this.api('POST', `/open-apis/im/v1/messages/${replyToMessageId}/reply`, {
+                        data: { msg_type: 'text', content: JSON.stringify({ text: chunks[i] }) },
+                    });
+                } else {
+                    data = await this.api('POST', '/open-apis/im/v1/messages', {
+                        params: { receive_id_type: 'chat_id' },
+                        data: { receive_id: chatId, msg_type: 'text', content: JSON.stringify({ text: chunks[i] }) },
+                    });
+                }
+                sentMessageId = data?.message_id || sentMessageId;
             }
 
-            const sentMessageId = data?.message_id || null;
             this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, undefined, sentMessageId || undefined);
             this.lastBotReplyTime.set(chatId, Date.now());
             this.saveState();
             return sentMessageId;
         } catch (err) {
-            debugLog('[FeishuBot] sendMessage error:', err instanceof Error ? err.message : err);
+            this.log(`${this.logTag} sendMessage error:`, err instanceof Error ? err.message : err);
             return null;
         }
     }
@@ -453,7 +495,7 @@ export class FeishuBot {
             this.addToGroupHistory(chatId, 'Alma', caption || '[photo]', true);
             return data?.message_id || null;
         } catch (err) {
-            debugLog('[FeishuBot] sendPhoto error:', err instanceof Error ? err.message : err);
+            this.log(`${this.logTag} sendPhoto error:`, err instanceof Error ? err.message : err);
             return null;
         }
     }
@@ -470,10 +512,10 @@ export class FeishuBot {
             }
 
             this.addToGroupHistory(chatId, 'Alma', caption || `[file: ${fileName}]`, true);
-            debugLog(`[FeishuBot] File sent: ${fileName}`);
+            this.log(`${this.logTag} File sent: ${fileName}`);
             return data?.message_id || null;
         } catch (err) {
-            debugLog('[FeishuBot] sendFile error:', err instanceof Error ? err.message : err);
+            this.log(`${this.logTag} sendFile error:`, err instanceof Error ? err.message : err);
             // Fallback to text message with filename
             return this.sendMessage(chatId, caption ? `${caption}\n📎 ${fileName}` : `📎 ${fileName}`);
         }
@@ -486,7 +528,7 @@ export class FeishuBot {
             });
             return true;
         } catch (err) {
-            debugLog('[FeishuBot] setReaction error:', err instanceof Error ? err.message : err);
+            this.log(`${this.logTag} setReaction error:`, err instanceof Error ? err.message : err);
             return false;
         }
     }
@@ -518,7 +560,7 @@ export class FeishuBot {
 
     getGroupChatStatus(): Array<{
         chatId: string;
-        platform: 'feishu';
+        platform: FeishuBrand;
         skippedCount: number;
         recentMessages: GroupMessage[];
         lastBotReply: number | null;
@@ -528,7 +570,7 @@ export class FeishuBot {
         const now = Date.now();
         const result: Array<{
             chatId: string;
-            platform: 'feishu';
+            platform: FeishuBrand;
             skippedCount: number;
             recentMessages: GroupMessage[];
             lastBotReply: number | null;
@@ -546,7 +588,7 @@ export class FeishuBot {
 
             result.push({
                 chatId: channelId,
-                platform: 'feishu',
+                platform: this.brand,
                 skippedCount: skipped.length,
                 recentMessages: history.slice(-10),
                 lastBotReply,
@@ -565,8 +607,8 @@ export class FeishuBot {
 
     private loadState(): void {
         try {
-            if (!fs.existsSync(FeishuBot.STATE_FILE)) return;
-            const raw = JSON.parse(fs.readFileSync(FeishuBot.STATE_FILE, 'utf-8'));
+            if (!fs.existsSync(this.stateFile)) return;
+            const raw = JSON.parse(fs.readFileSync(this.stateFile, 'utf-8'));
             const now = Date.now();
 
             if (raw.lastBotReplyTime) {
@@ -583,9 +625,9 @@ export class FeishuBot {
                     }
                 }
             }
-            debugLog(`[FeishuBot] Loaded state: ${this.lastBotReplyTime.size} reply times, ${this.groupHistory.size} histories`);
+            this.log(`${this.logTag} Loaded state: ${this.lastBotReplyTime.size} reply times, ${this.groupHistory.size} histories`);
         } catch (err) {
-            debugLog('[FeishuBot] Failed to load state:', err);
+            this.log(`${this.logTag} Failed to load state:`, err);
         }
     }
 
@@ -593,7 +635,7 @@ export class FeishuBot {
         if (this.stateSaveTimer) clearTimeout(this.stateSaveTimer);
         this.stateSaveTimer = setTimeout(() => {
             try {
-                const dir = path.dirname(FeishuBot.STATE_FILE);
+                const dir = path.dirname(this.stateFile);
                 if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
                 const state = {
@@ -601,9 +643,9 @@ export class FeishuBot {
                     groupHistory: Object.fromEntries(Array.from(this.groupHistory.entries()).map(([k, v]) => [k, v.slice(-30)])),
                     savedAt: new Date().toISOString(),
                 };
-                fs.writeFileSync(FeishuBot.STATE_FILE, JSON.stringify(state, null, 2));
+                fs.writeFileSync(this.stateFile, JSON.stringify(state, null, 2));
             } catch (err) {
-                debugLog('[FeishuBot] Failed to save state:', err);
+                this.log(`${this.logTag} Failed to save state:`, err);
             }
         }, 2000);
     }
@@ -612,15 +654,15 @@ export class FeishuBot {
 
     private startEventConsumer(): void {
         if (!this.running) return;
-        const cli = larkCliManager.findCli();
+        const cli = this.manager.findCli();
         if (!cli) {
-            debugLog('[FeishuBot] lark-cli not found, cannot consume events');
+            this.log(`${this.logTag} lark-cli not found, cannot consume events`);
             return;
         }
 
         this.stopEventConsumer();
 
-        const child = spawn(cli, ['event', 'consume', 'im.message.receive_v1', '--as', 'bot', '--quiet'], {
+        const child = spawn(cli, [...this.manager.profileArgs(), 'event', 'consume', 'im.message.receive_v1', '--as', 'bot', '--quiet'], {
             env: (() => {
                 const env = { ...process.env };
                 delete env.OPENCLAW_HOME;
@@ -643,28 +685,28 @@ export class FeishuBot {
                     const ev = JSON.parse(line);
                     // Healthy stream — reset restart backoff
                     this.consumerRestartDelayMs = 5_000;
-                    this.handleConsumeEvent(ev).catch(err => debugLog('[FeishuBot] Event handling error:', err instanceof Error ? err.message : err));
+                    this.handleConsumeEvent(ev).catch(err => this.log(`${this.logTag} Event handling error:`, err instanceof Error ? err.message : err));
                 } catch {
-                    debugLog('[FeishuBot] Non-JSON consumer line:', line.slice(0, 200));
+                    this.log(`${this.logTag} Non-JSON consumer line:`, line.slice(0, 200));
                 }
             }
         });
         child.stderr?.on('data', (d: Buffer) => {
             const msg = d.toString().trim();
-            if (msg) debugLog('[FeishuBot] consumer stderr:', msg.slice(0, 500));
+            if (msg) this.log(`${this.logTag} consumer stderr:`, msg.slice(0, 500));
         });
 
         child.on('error', err => {
-            debugLog('[FeishuBot] consumer spawn error:', err.message);
+            this.log(`${this.logTag} consumer spawn error:`, err.message);
             this.scheduleConsumerRestart();
         });
         child.on('exit', code => {
             if (this.consumerProcess === child) this.consumerProcess = null;
-            debugLog(`[FeishuBot] Event consumer exited with code ${code}`);
+            this.log(`${this.logTag} Event consumer exited with code ${code}`);
             this.scheduleConsumerRestart();
         });
 
-        debugLog('[FeishuBot] Event consumer started (im.message.receive_v1)');
+        this.log(`${this.logTag} Event consumer started (im.message.receive_v1)`);
     }
 
     private scheduleConsumerRestart(): void {
@@ -672,7 +714,7 @@ export class FeishuBot {
         if (this.consumerRestartTimer) return;
         const delay = this.consumerRestartDelayMs;
         this.consumerRestartDelayMs = Math.min(this.consumerRestartDelayMs * 2, FeishuBot.MAX_CONSUMER_RESTART_DELAY_MS);
-        debugLog(`[FeishuBot] Restarting event consumer in ${delay}ms`);
+        this.log(`${this.logTag} Restarting event consumer in ${delay}ms`);
         this.consumerRestartTimer = setTimeout(() => {
             this.consumerRestartTimer = null;
             this.startEventConsumer();
@@ -706,7 +748,7 @@ export class FeishuBot {
 
             // Consumer process died and restart loop stalled? Kick it.
             if (!this.consumerProcess && !this.consumerRestartTimer) {
-                debugLog('[FeishuBot] Event consumer not running, restarting...');
+                this.log(`${this.logTag} Event consumer not running, restarting...`);
                 this.startEventConsumer();
                 return;
             }
@@ -721,23 +763,23 @@ export class FeishuBot {
             }
 
             // Long silence — verify connectivity with a lightweight API call
-            debugLog(`[FeishuBot] No events for ${Math.round(silenceMs / 1000)}s, checking connectivity...`);
+            this.log(`${this.logTag} No events for ${Math.round(silenceMs / 1000)}s, checking connectivity...`);
             try {
                 const data = await this.api('GET', '/open-apis/bot/v3/info', { timeoutMs: 20_000 });
                 if (data?.bot || data) {
                     this.consecutiveHealthFailures = 0;
-                    debugLog('[FeishuBot] Health check passed (API reachable, connection likely idle)');
+                    this.log(`${this.logTag} Health check passed (API reachable, connection likely idle)`);
                     return;
                 }
                 this.consecutiveHealthFailures++;
             } catch (err) {
                 this.consecutiveHealthFailures++;
-                debugLog(`[FeishuBot] Health check failed: ${err instanceof Error ? err.message : err}, failures=${this.consecutiveHealthFailures}`);
+                this.log(`${this.logTag} Health check failed: ${err instanceof Error ? err.message : err}, failures=${this.consecutiveHealthFailures}`);
             }
 
             // After 3 consecutive failures, restart the event consumer
             if (this.consecutiveHealthFailures >= 3) {
-                debugLog('[FeishuBot] 3 consecutive health check failures, restarting event consumer...');
+                this.log(`${this.logTag} 3 consecutive health check failures, restarting event consumer...`);
                 this.consecutiveHealthFailures = 0;
                 this.startEventConsumer();
             }
@@ -757,16 +799,16 @@ export class FeishuBot {
             const bot = data?.bot || data;
             if (bot?.open_id) {
                 this.botOpenId = bot.open_id;
-                debugLog(`[FeishuBot] Bot info: ${bot.app_name || ''} (open_id: ${this.botOpenId})`);
+                this.log(`${this.logTag} Bot info: ${bot.app_name || ''} (open_id: ${this.botOpenId})`);
             }
         } catch (err) {
-            debugLog('[FeishuBot] Failed to get bot info:', err instanceof Error ? err.message : err);
+            this.log(`${this.logTag} Failed to get bot info:`, err instanceof Error ? err.message : err);
         }
 
         this.startEventConsumer();
         this.startHealthCheck();
 
-        debugLog('[FeishuBot] Started via lark-cli event bus (health check enabled)');
+        this.log(`${this.logTag} Started via lark-cli event bus (health check enabled)`);
     }
 
     async stop(): Promise<void> {
@@ -777,16 +819,12 @@ export class FeishuBot {
             this.healthCheckTimer = null;
         }
 
+        // Note: do NOT run `lark-cli event stop` here — the event bus daemon is
+        // shared across profiles and stopping it would kill the other brand's
+        // event stream. Killing our consumer child is enough.
         this.stopEventConsumer();
 
-        // Stop the CLI's background event bus daemon as well
-        try {
-            await larkCliManager.run(['event', 'stop'], { timeoutMs: 15_000 });
-        } catch {
-            /* ignore */
-        }
-
-        debugLog('[FeishuBot] Stopped');
+        this.log(`${this.logTag} Stopped`);
     }
 
     isRunning(): boolean {
@@ -808,7 +846,7 @@ export class FeishuBot {
         logFile: string;
     } {
         const date = new Date().toISOString().slice(0, 10);
-        const logFile = path.join(os.tmpdir(), 'alma-logs', `feishu-bot-${date}.log`);
+        const logFile = path.join(os.tmpdir(), 'alma-logs', `${this.logName}-${date}.log`);
         return {
             running: this.running,
             startedAt: this.startedAt,
