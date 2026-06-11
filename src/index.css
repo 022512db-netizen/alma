@@ -102,6 +102,24 @@
     animation: project-row-enter 0.22s cubic-bezier(0.25, 1, 0.5, 1) forwards;
 }
 
+/* Exit animation for rows of a collapsing project group (phase 1 of the
+   two-phase collapse — rows are removed from the virtualized list only
+   after this finishes). */
+@keyframes project-row-exit {
+    from {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(-5px);
+    }
+}
+
+.project-row-exit {
+    animation: project-row-exit 0.16s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
 @keyframes indeterminate {
     0% {
         transform: translateX(-100%);

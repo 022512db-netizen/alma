@@ -650,16 +650,18 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     // expanding feel smooth instead of an abrupt pop-in.
     const recentlyExpandedRef = useRef<{ id: string; at: number } | null>(null);
 
-    const toggleProjectCollapse = useCallback(
-        (workspaceId: string) => {
+    // Collapse is two-phase: rows can't height-animate out of a virtualized
+    // list, so we first play an exit animation on the group's rows (they stay
+    // in the list, marked by collapsingGroup), then actually remove them.
+    const [collapsingGroup, setCollapsingGroup] = useState<string | null>(null);
+    const collapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const PROJECT_COLLAPSE_EXIT_MS = 260;
+
+    const applyCollapsedChange = useCallback(
+        (mutate: (next: Set<string>) => void) => {
             setCollapsedProjects(prev => {
                 const next = new Set(prev);
-                if (next.has(workspaceId)) {
-                    next.delete(workspaceId);
-                    recentlyExpandedRef.current = { id: workspaceId, at: Date.now() };
-                } else {
-                    next.add(workspaceId);
-                }
+                mutate(next);
                 // Save to settings
                 const sections: Record<string, boolean> = {};
                 next.forEach(id => {
@@ -677,6 +679,45 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
             });
         },
         [settings?.ui, updateSettings]
+    );
+
+    const toggleProjectCollapse = useCallback(
+        (workspaceId: string) => {
+            // Re-click while this group's exit animation is playing → cancel the collapse
+            if (collapsingGroup === workspaceId) {
+                if (collapseTimerRef.current) {
+                    clearTimeout(collapseTimerRef.current);
+                    collapseTimerRef.current = null;
+                }
+                setCollapsingGroup(null);
+                return;
+            }
+            // A different group is mid-collapse → flush it immediately
+            if (collapsingGroup) {
+                if (collapseTimerRef.current) {
+                    clearTimeout(collapseTimerRef.current);
+                    collapseTimerRef.current = null;
+                }
+                const flushId = collapsingGroup;
+                setCollapsingGroup(null);
+                applyCollapsedChange(next => next.add(flushId));
+            }
+
+            if (collapsedProjects.has(workspaceId)) {
+                // Expand: immediate, rows play the entrance animation
+                recentlyExpandedRef.current = { id: workspaceId, at: Date.now() };
+                applyCollapsedChange(next => next.delete(workspaceId));
+            } else {
+                // Collapse: play the exit animation first, then remove the rows
+                setCollapsingGroup(workspaceId);
+                collapseTimerRef.current = setTimeout(() => {
+                    collapseTimerRef.current = null;
+                    setCollapsingGroup(null);
+                    applyCollapsedChange(next => next.add(workspaceId));
+                }, PROJECT_COLLAPSE_EXIT_MS);
+            }
+        },
+        [collapsingGroup, collapsedProjects, applyCollapsedChange]
     );
 
     // Create new thread in workspace
@@ -1224,7 +1265,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     };
 
     const renderProjectGroupHeader = (workspaceId: string, workspace: Workspace | null, sticky = false) => {
-        const isGroupCollapsed = collapsedProjects.has(workspaceId);
+        const isGroupCollapsed = collapsedProjects.has(workspaceId) || collapsingGroup === workspaceId;
         const workspaceName = getWorkspaceDisplayName(workspace);
         const workspaceLetter = getWorkspaceLetter(workspace);
         const groupThreadCount = groupThreadCounts.get(workspaceId) ?? 0;
@@ -1504,7 +1545,12 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                     className="absolute left-0 top-0 w-full pl-[18px] pb-0.5"
                                                     style={{ transform: `translateY(${virtualRow.start}px)` }}
                                                 >
-                                                    <div className="px-2.5 py-1 text-[11px] text-muted-foreground/65 italic">
+                                                    <div
+                                                        className={cn(
+                                                            'px-2.5 py-1 text-[11px] text-muted-foreground/65 italic',
+                                                            collapsingGroup === item.workspaceId && 'project-row-exit'
+                                                        )}
+                                                    >
                                                         {t('sidebar.project.noThreads', { defaultValue: 'No threads yet' })}
                                                     </div>
                                                 </div>
@@ -1513,10 +1559,17 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
 
                                         // Thread item
                                         const { thread } = item;
-                                        // Staggered entrance for rows of a just-expanded group
+                                        // Staggered entrance for rows of a just-expanded group;
+                                        // staggered exit while the group is collapsing (phase 1)
+                                        const isExiting = collapsingGroup === item.workspaceId;
                                         const expandedAnim = recentlyExpandedRef.current;
-                                        const isEntering = !!expandedAnim && expandedAnim.id === item.workspaceId && Date.now() - expandedAnim.at < 450;
-                                        const enterDelayMs = isEntering ? Math.min(item.indexInGroup, 12) * 18 : 0;
+                                        const isEntering =
+                                            !isExiting && !!expandedAnim && expandedAnim.id === item.workspaceId && Date.now() - expandedAnim.at < 450;
+                                        const rowAnimDelayMs = isEntering
+                                            ? Math.min(item.indexInGroup, 12) * 18
+                                            : isExiting
+                                              ? Math.min(item.indexInGroup, 8) * 12
+                                              : 0;
                                         const isDeleting = deletingThreadIds.has(thread.id);
                                         const snapshot = deletionSnapshotsRef.current.get(thread.id);
                                         const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
@@ -1538,8 +1591,8 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                     transform is the virtualizer's row position and must not
                                                     be animated */}
                                                 <div
-                                                    className={cn(isEntering && 'project-row-enter')}
-                                                    style={isEntering ? { animationDelay: `${enterDelayMs}ms` } : undefined}
+                                                    className={cn(isEntering && 'project-row-enter', isExiting && 'project-row-exit')}
+                                                    style={isEntering || isExiting ? { animationDelay: `${rowAnimDelayMs}ms` } : undefined}
                                                 >
                                                     <ContextMenu
                                                         modal={false}
