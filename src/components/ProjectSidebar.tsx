@@ -171,7 +171,7 @@ interface ProjectGroup {
 type VirtualItem =
     | { type: 'group-header'; workspaceId: string; workspace: Workspace | null }
     | { type: 'group-empty'; workspaceId: string }
-    | { type: 'thread'; thread: ChatThread; workspaceId: string };
+    | { type: 'thread'; thread: ChatThread; workspaceId: string; indexInGroup: number };
 const PROJECT_GROUP_HEADER_HEIGHT = 34;
 const PROJECT_EMPTY_ROW_HEIGHT = 28;
 const PROJECT_THREAD_ROW_HEIGHT = 42;
@@ -644,12 +644,19 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
     }, [editingThreadId]);
 
     // Toggle project collapse
+    // The group the user just expanded, so its rows play a staggered entrance
+    // animation. The virtualized list inserts rows instantly (no height
+    // animation is possible), so the entrance animation is what makes
+    // expanding feel smooth instead of an abrupt pop-in.
+    const recentlyExpandedRef = useRef<{ id: string; at: number } | null>(null);
+
     const toggleProjectCollapse = useCallback(
         (workspaceId: string) => {
             setCollapsedProjects(prev => {
                 const next = new Set(prev);
                 if (next.has(workspaceId)) {
                     next.delete(workspaceId);
+                    recentlyExpandedRef.current = { id: workspaceId, at: Date.now() };
                 } else {
                     next.add(workspaceId);
                 }
@@ -863,8 +870,8 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                 if (group.threads.length === 0) {
                     items.push({ type: 'group-empty', workspaceId });
                 } else {
-                    group.threads.forEach(thread => {
-                        items.push({ type: 'thread', thread, workspaceId });
+                    group.threads.forEach((thread, indexInGroup) => {
+                        items.push({ type: 'thread', thread, workspaceId, indexInGroup });
                     });
                 }
             }
@@ -1506,6 +1513,10 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
 
                                         // Thread item
                                         const { thread } = item;
+                                        // Staggered entrance for rows of a just-expanded group
+                                        const expandedAnim = recentlyExpandedRef.current;
+                                        const isEntering = !!expandedAnim && expandedAnim.id === item.workspaceId && Date.now() - expandedAnim.at < 450;
+                                        const enterDelayMs = isEntering ? Math.min(item.indexInGroup, 12) * 18 : 0;
                                         const isDeleting = deletingThreadIds.has(thread.id);
                                         const snapshot = deletionSnapshotsRef.current.get(thread.id);
                                         const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
@@ -1523,219 +1534,232 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                 className="absolute left-0 top-0 w-full pl-[18px] pb-1"
                                                 style={{ transform: `translateY(${virtualRow.start}px)` }}
                                             >
-                                                <ContextMenu
-                                                    modal={false}
-                                                    onOpenChange={open => {
-                                                        // Prevent context menu from opening while rename input is active
-                                                        // to avoid Radix focus management stealing focus from the input
-                                                        if (open && editingThreadId === thread.id) {
-                                                            return;
-                                                        }
-                                                    }}
+                                                {/* Animation lives on an inner wrapper — the outer div's
+                                                    transform is the virtualizer's row position and must not
+                                                    be animated */}
+                                                <div
+                                                    className={cn(isEntering && 'project-row-enter')}
+                                                    style={isEntering ? { animationDelay: `${enterDelayMs}ms` } : undefined}
                                                 >
-                                                    <ContextMenuTrigger asChild disabled={editingThreadId === thread.id}>
-                                                        <div
-                                                            data-thread-id={thread.id}
-                                                            className={cn(
-                                                                'group relative fleeting',
-                                                                isHighlighted && 'highlight',
-                                                                isDeleting && 'pointer-events-none'
-                                                            )}
-                                                        >
-                                                            {isSelectionMode ? (
-                                                                <div
-                                                                    className={cn(
-                                                                        'w-full flex items-center gap-2 py-0.5 px-2.5 rounded-md cursor-pointer transition-colors duration-150 select-none border',
-                                                                        selectedThreadIds.has(thread.id)
-                                                                            ? 'border-border/35 bg-foreground/[0.05]'
-                                                                            : 'border-transparent hover:border-border/30 hover:bg-foreground/[0.03]'
-                                                                    )}
-                                                                    onClick={() => handleSelectionToggle(thread)}
-                                                                >
-                                                                    <Checkbox
-                                                                        checked={selectedThreadIds.has(thread.id)}
-                                                                        onCheckedChange={() => handleSelectionToggle(thread)}
-                                                                        onClick={e => e.stopPropagation()}
-                                                                    />
-                                                                    <div className="flex-1 text-left min-w-0">
-                                                                        <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
-                                                                            {thread.isFavorited && (
-                                                                                <Star size={11} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
-                                                                            )}
-                                                                            <span className="truncate">
-                                                                                {thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
-                                                                            </span>
-                                                                            {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
-                                                                        </div>
-                                                                        {pendingApprovalCount > 0 && (
-                                                                            <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75">
-                                                                                {pendingApprovalCount > 1
-                                                                                    ? `${pendingApprovalCount} permission requests pending`
-                                                                                    : 'Permission request pending'}
-                                                                            </div>
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                            ) : (
-                                                                <>
-                                                                    <Button
-                                                                        variant="ghost"
+                                                    <ContextMenu
+                                                        modal={false}
+                                                        onOpenChange={open => {
+                                                            // Prevent context menu from opening while rename input is active
+                                                            // to avoid Radix focus management stealing focus from the input
+                                                            if (open && editingThreadId === thread.id) {
+                                                                return;
+                                                            }
+                                                        }}
+                                                    >
+                                                        <ContextMenuTrigger asChild disabled={editingThreadId === thread.id}>
+                                                            <div
+                                                                data-thread-id={thread.id}
+                                                                className={cn(
+                                                                    'group relative fleeting',
+                                                                    isHighlighted && 'highlight',
+                                                                    isDeleting && 'pointer-events-none'
+                                                                )}
+                                                            >
+                                                                {isSelectionMode ? (
+                                                                    <div
                                                                         className={cn(
-                                                                            'w-full justify-start h-auto py-[3px] px-2.5 overflow-hidden transition-all duration-200 rounded-lg border',
-                                                                            collapsed && 'justify-center px-2 pr-2',
-                                                                            isActive
-                                                                                ? 'border-border/25 bg-foreground/[0.055] text-foreground'
-                                                                                : 'border-transparent text-sidebar-foreground/80 hover:border-border/15 hover:bg-foreground/[0.025]'
+                                                                            'w-full flex items-center gap-2 py-0.5 px-2.5 rounded-md cursor-pointer transition-colors duration-150 select-none border',
+                                                                            selectedThreadIds.has(thread.id)
+                                                                                ? 'border-border/35 bg-foreground/[0.05]'
+                                                                                : 'border-transparent hover:border-border/30 hover:bg-foreground/[0.03]'
                                                                         )}
-                                                                        onClick={() => {
-                                                                            if (editingThreadId !== thread.id) {
-                                                                                navigate(`/chat/${thread.id}`);
-                                                                            }
-                                                                        }}
+                                                                        onClick={() => handleSelectionToggle(thread)}
                                                                     >
-                                                                        {!collapsed && (
-                                                                            <div className="flex-1 text-left min-w-0 pr-3">
-                                                                                <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
-                                                                                    {thread.isFavorited && (
-                                                                                        <Star
-                                                                                            size={11}
-                                                                                            className="text-amber-500/50 fill-amber-500/50 flex-shrink-0"
-                                                                                        />
-                                                                                    )}
-                                                                                    {editingThreadId === thread.id ? (
-                                                                                        <input
-                                                                                            ref={renameInputRef}
-                                                                                            type="text"
-                                                                                            value={editingTitle}
-                                                                                            onChange={e => setEditingTitle(e.target.value)}
-                                                                                            onKeyDown={e => {
-                                                                                                e.stopPropagation();
-                                                                                                if (e.key === 'Enter') {
-                                                                                                    e.preventDefault();
-                                                                                                    void handleRenameSubmit();
-                                                                                                } else if (e.key === 'Escape') {
-                                                                                                    e.preventDefault();
-                                                                                                    handleRenameCancel();
-                                                                                                }
-                                                                                            }}
-                                                                                            onBlur={() => {
-                                                                                                setTimeout(() => {
-                                                                                                    if (!editingThreadIdRef.current) return;
-                                                                                                    const el = renameInputRef.current;
-                                                                                                    if (document.activeElement === el) return;
-                                                                                                    if (el && isRenameFocusedRef.current) {
-                                                                                                        el.focus();
-                                                                                                        return;
-                                                                                                    }
-                                                                                                    if (isRenameFocusedRef.current) {
-                                                                                                        void handleRenameSubmit();
-                                                                                                    }
-                                                                                                }, 150);
-                                                                                            }}
-                                                                                            onClick={e => e.stopPropagation()}
-                                                                                            onMouseDown={e => e.stopPropagation()}
-                                                                                            onPointerDown={e => e.stopPropagation()}
-                                                                                            onContextMenu={e => e.stopPropagation()}
-                                                                                            className="w-full bg-transparent border-none outline-none text-[12.5px] font-medium p-0 m-0 focus:ring-0"
-                                                                                        />
-                                                                                    ) : (
-                                                                                        <ThreadTitle
-                                                                                            title={
-                                                                                                thread.title === 'New Chat' ? t('chat.newChat') : thread.title
-                                                                                            }
-                                                                                            isGenerating={generatingTitleThreadIds.has(thread.id)}
-                                                                                            newTitle={titleGeneratedMap.get(thread.id)}
-                                                                                            onAnimationComplete={() => clearTitleGenerated(thread.id)}
-                                                                                        />
-                                                                                    )}
-                                                                                    {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
-                                                                                </div>
-                                                                                <div className="text-[10px] text-muted-foreground/55 mt-px flex items-center gap-1 tracking-[0.01em]">
-                                                                                    <span className="truncate">
-                                                                                        {relativeTime && <span>{relativeTime}</span>}
-                                                                                        {thread.isGenerating && (
-                                                                                            <>
-                                                                                                <span className="text-muted-foreground/30"> · </span>
-                                                                                                <span className="text-primary/65 font-medium">
-                                                                                                    {t('sidebar.project.working')}
-                                                                                                </span>
-                                                                                            </>
-                                                                                        )}
-                                                                                    </span>
-                                                                                    <DiffStatsBadge threadId={thread.id} />
-                                                                                </div>
-                                                                                {pendingApprovalCount > 0 && (
-                                                                                    <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75 tracking-[0.01em]">
-                                                                                        {pendingApprovalCount > 1
-                                                                                            ? `${pendingApprovalCount} permission requests pending`
-                                                                                            : 'Permission request pending'}
-                                                                                    </div>
+                                                                        <Checkbox
+                                                                            checked={selectedThreadIds.has(thread.id)}
+                                                                            onCheckedChange={() => handleSelectionToggle(thread)}
+                                                                            onClick={e => e.stopPropagation()}
+                                                                        />
+                                                                        <div className="flex-1 text-left min-w-0">
+                                                                            <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
+                                                                                {thread.isFavorited && (
+                                                                                    <Star
+                                                                                        size={11}
+                                                                                        className="text-amber-500/50 fill-amber-500/50 flex-shrink-0"
+                                                                                    />
                                                                                 )}
+                                                                                <span className="truncate">
+                                                                                    {thread.title === 'New Chat' ? t('chat.newChat') : thread.title}
+                                                                                </span>
+                                                                                {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
                                                                             </div>
-                                                                        )}
-                                                                    </Button>
-                                                                    {!collapsed &&
-                                                                        (thread.isGenerating ? (
-                                                                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
-                                                                                <span className="w-1.5 h-1.5 rounded-full bg-primary/50 animate-pulse" />
-                                                                                <span className="absolute w-2.5 h-2.5 rounded-full bg-primary/15 animate-ping" />
-                                                                            </span>
-                                                                        ) : (
-                                                                            <button
-                                                                                className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/40 hover:text-destructive/75 opacity-0 group-hover:opacity-100 transition-all duration-200 p-1 rounded-md"
-                                                                                onClick={e => {
-                                                                                    e.stopPropagation();
-                                                                                    if (e.shiftKey) {
-                                                                                        handleThreadDelete(thread, isActive);
-                                                                                    } else {
-                                                                                        setDeleteConfirmThread({ thread, isActive });
-                                                                                    }
-                                                                                }}
-                                                                                title={t('common.delete')}
-                                                                            >
-                                                                                <CircleX size={13} />
-                                                                            </button>
-                                                                        ))}
-                                                                </>
-                                                            )}
-                                                        </div>
-                                                    </ContextMenuTrigger>
-                                                    <ContextMenuContent className="w-48">
-                                                        <ContextMenuItem onClick={() => handleRenameClick(thread)} className="gap-2">
-                                                            <Pencil size={14} />
-                                                            {t('sidebar.contextMenu.rename')}
-                                                        </ContextMenuItem>
-                                                        <ContextMenuItem onClick={() => handleFavoriteToggle(thread)} className="gap-2">
-                                                            <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />
-                                                            {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}
-                                                        </ContextMenuItem>
-                                                        {thread.isFavorited && (
-                                                            <ContextMenuItem onClick={() => handleFavoritePinToggle(thread)} className="gap-2">
-                                                                <Star
-                                                                    size={14}
-                                                                    className={
-                                                                        thread.isFavoritePinned ? 'text-amber-500 fill-amber-500' : 'text-muted-foreground'
-                                                                    }
-                                                                />
-                                                                {thread.isFavoritePinned
-                                                                    ? t('sidebar.contextMenu.unpinFavorite')
-                                                                    : t('sidebar.contextMenu.pinFavorite')}
+                                                                            {pendingApprovalCount > 0 && (
+                                                                                <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75">
+                                                                                    {pendingApprovalCount > 1
+                                                                                        ? `${pendingApprovalCount} permission requests pending`
+                                                                                        : 'Permission request pending'}
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                ) : (
+                                                                    <>
+                                                                        <Button
+                                                                            variant="ghost"
+                                                                            className={cn(
+                                                                                'w-full justify-start h-auto py-[3px] px-2.5 overflow-hidden transition-all duration-200 rounded-lg border',
+                                                                                collapsed && 'justify-center px-2 pr-2',
+                                                                                isActive
+                                                                                    ? 'border-border/25 bg-foreground/[0.055] text-foreground'
+                                                                                    : 'border-transparent text-sidebar-foreground/80 hover:border-border/15 hover:bg-foreground/[0.025]'
+                                                                            )}
+                                                                            onClick={() => {
+                                                                                if (editingThreadId !== thread.id) {
+                                                                                    navigate(`/chat/${thread.id}`);
+                                                                                }
+                                                                            }}
+                                                                        >
+                                                                            {!collapsed && (
+                                                                                <div className="flex-1 text-left min-w-0 pr-3">
+                                                                                    <div className="truncate text-[12.5px] font-medium flex items-center gap-1.5 leading-snug tracking-[0.005em]">
+                                                                                        {thread.isFavorited && (
+                                                                                            <Star
+                                                                                                size={11}
+                                                                                                className="text-amber-500/50 fill-amber-500/50 flex-shrink-0"
+                                                                                            />
+                                                                                        )}
+                                                                                        {editingThreadId === thread.id ? (
+                                                                                            <input
+                                                                                                ref={renameInputRef}
+                                                                                                type="text"
+                                                                                                value={editingTitle}
+                                                                                                onChange={e => setEditingTitle(e.target.value)}
+                                                                                                onKeyDown={e => {
+                                                                                                    e.stopPropagation();
+                                                                                                    if (e.key === 'Enter') {
+                                                                                                        e.preventDefault();
+                                                                                                        void handleRenameSubmit();
+                                                                                                    } else if (e.key === 'Escape') {
+                                                                                                        e.preventDefault();
+                                                                                                        handleRenameCancel();
+                                                                                                    }
+                                                                                                }}
+                                                                                                onBlur={() => {
+                                                                                                    setTimeout(() => {
+                                                                                                        if (!editingThreadIdRef.current) return;
+                                                                                                        const el = renameInputRef.current;
+                                                                                                        if (document.activeElement === el) return;
+                                                                                                        if (el && isRenameFocusedRef.current) {
+                                                                                                            el.focus();
+                                                                                                            return;
+                                                                                                        }
+                                                                                                        if (isRenameFocusedRef.current) {
+                                                                                                            void handleRenameSubmit();
+                                                                                                        }
+                                                                                                    }, 150);
+                                                                                                }}
+                                                                                                onClick={e => e.stopPropagation()}
+                                                                                                onMouseDown={e => e.stopPropagation()}
+                                                                                                onPointerDown={e => e.stopPropagation()}
+                                                                                                onContextMenu={e => e.stopPropagation()}
+                                                                                                className="w-full bg-transparent border-none outline-none text-[12.5px] font-medium p-0 m-0 focus:ring-0"
+                                                                                            />
+                                                                                        ) : (
+                                                                                            <ThreadTitle
+                                                                                                title={
+                                                                                                    thread.title === 'New Chat'
+                                                                                                        ? t('chat.newChat')
+                                                                                                        : thread.title
+                                                                                                }
+                                                                                                isGenerating={generatingTitleThreadIds.has(thread.id)}
+                                                                                                newTitle={titleGeneratedMap.get(thread.id)}
+                                                                                                onAnimationComplete={() => clearTitleGenerated(thread.id)}
+                                                                                            />
+                                                                                        )}
+                                                                                        {isBranchMerged && <MergedThreadBadge title={mergedBadgeLabel} />}
+                                                                                    </div>
+                                                                                    <div className="text-[10px] text-muted-foreground/55 mt-px flex items-center gap-1 tracking-[0.01em]">
+                                                                                        <span className="truncate">
+                                                                                            {relativeTime && <span>{relativeTime}</span>}
+                                                                                            {thread.isGenerating && (
+                                                                                                <>
+                                                                                                    <span className="text-muted-foreground/30"> · </span>
+                                                                                                    <span className="text-primary/65 font-medium">
+                                                                                                        {t('sidebar.project.working')}
+                                                                                                    </span>
+                                                                                                </>
+                                                                                            )}
+                                                                                        </span>
+                                                                                        <DiffStatsBadge threadId={thread.id} />
+                                                                                    </div>
+                                                                                    {pendingApprovalCount > 0 && (
+                                                                                        <div className="truncate text-[10px] mt-px text-primary/70 dark:text-primary/75 tracking-[0.01em]">
+                                                                                            {pendingApprovalCount > 1
+                                                                                                ? `${pendingApprovalCount} permission requests pending`
+                                                                                                : 'Permission request pending'}
+                                                                                        </div>
+                                                                                    )}
+                                                                                </div>
+                                                                            )}
+                                                                        </Button>
+                                                                        {!collapsed &&
+                                                                            (thread.isGenerating ? (
+                                                                                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center">
+                                                                                    <span className="w-1.5 h-1.5 rounded-full bg-primary/50 animate-pulse" />
+                                                                                    <span className="absolute w-2.5 h-2.5 rounded-full bg-primary/15 animate-ping" />
+                                                                                </span>
+                                                                            ) : (
+                                                                                <button
+                                                                                    className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/40 hover:text-destructive/75 opacity-0 group-hover:opacity-100 transition-all duration-200 p-1 rounded-md"
+                                                                                    onClick={e => {
+                                                                                        e.stopPropagation();
+                                                                                        if (e.shiftKey) {
+                                                                                            handleThreadDelete(thread, isActive);
+                                                                                        } else {
+                                                                                            setDeleteConfirmThread({ thread, isActive });
+                                                                                        }
+                                                                                    }}
+                                                                                    title={t('common.delete')}
+                                                                                >
+                                                                                    <CircleX size={13} />
+                                                                                </button>
+                                                                            ))}
+                                                                    </>
+                                                                )}
+                                                            </div>
+                                                        </ContextMenuTrigger>
+                                                        <ContextMenuContent className="w-48">
+                                                            <ContextMenuItem onClick={() => handleRenameClick(thread)} className="gap-2">
+                                                                <Pencil size={14} />
+                                                                {t('sidebar.contextMenu.rename')}
                                                             </ContextMenuItem>
-                                                        )}
-                                                        <ContextMenuSeparator />
-                                                        <ContextMenuItem onClick={() => enterSelectionMode(thread.id)} className="gap-2">
-                                                            <CheckSquare size={14} />
-                                                            {t('sidebar.contextMenu.selectMode')}
-                                                        </ContextMenuItem>
-                                                        <ContextMenuItem
-                                                            onClick={() => setDeleteConfirmThread({ thread, isActive })}
-                                                            className="gap-2 text-destructive focus:text-destructive"
-                                                        >
-                                                            <Trash2 size={14} />
-                                                            {t('sidebar.contextMenu.delete')}
-                                                        </ContextMenuItem>
-                                                    </ContextMenuContent>
-                                                </ContextMenu>
+                                                            <ContextMenuItem onClick={() => handleFavoriteToggle(thread)} className="gap-2">
+                                                                <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />
+                                                                {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}
+                                                            </ContextMenuItem>
+                                                            {thread.isFavorited && (
+                                                                <ContextMenuItem onClick={() => handleFavoritePinToggle(thread)} className="gap-2">
+                                                                    <Star
+                                                                        size={14}
+                                                                        className={
+                                                                            thread.isFavoritePinned ? 'text-amber-500 fill-amber-500' : 'text-muted-foreground'
+                                                                        }
+                                                                    />
+                                                                    {thread.isFavoritePinned
+                                                                        ? t('sidebar.contextMenu.unpinFavorite')
+                                                                        : t('sidebar.contextMenu.pinFavorite')}
+                                                                </ContextMenuItem>
+                                                            )}
+                                                            <ContextMenuSeparator />
+                                                            <ContextMenuItem onClick={() => enterSelectionMode(thread.id)} className="gap-2">
+                                                                <CheckSquare size={14} />
+                                                                {t('sidebar.contextMenu.selectMode')}
+                                                            </ContextMenuItem>
+                                                            <ContextMenuItem
+                                                                onClick={() => setDeleteConfirmThread({ thread, isActive })}
+                                                                className="gap-2 text-destructive focus:text-destructive"
+                                                            >
+                                                                <Trash2 size={14} />
+                                                                {t('sidebar.contextMenu.delete')}
+                                                            </ContextMenuItem>
+                                                        </ContextMenuContent>
+                                                    </ContextMenu>
+                                                </div>
                                             </div>
                                         );
                                     })}
