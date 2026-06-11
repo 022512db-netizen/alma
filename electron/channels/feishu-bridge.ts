@@ -1066,7 +1066,12 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         if (gen.generationTimer) clearInterval(gen.generationTimer);
         this.activeGenerations.delete(data.threadId);
 
-        await this.bot?.sendMessage(gen.channelId, `❌ 错误: ${data.error || '生成失败'}`).catch(() => {});
+        // Errors often carry full stack traces — only surface the message line in chat
+        const raw = (data.error || '生成失败').trim();
+        const firstLine = raw.split('\n').find(l => l.trim() && !l.trim().startsWith('at ')) || raw.split('\n')[0];
+        const summary = firstLine.trim().slice(0, 500);
+        const hint = /authentication|token|unauthorized|401|signing in/i.test(raw) ? '\n💡 模型提供商登录已失效，请在 Alma 设置 → 模型提供商 中重新登录。' : '';
+        await this.bot?.sendMessage(gen.channelId, `❌ 错误: ${summary}${hint}`).catch(() => {});
     }
 
     /**
