@@ -368,6 +368,12 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         // they can see the reply already, so don't double-up with a toast.
         if (BrowserWindow.getFocusedWindow()) return;
 
+        // Channel-driven threads (Telegram/Discord/Feishu/Lark/WeChat) deliver
+        // the reply inside that app — the user is chatting there, so a desktop
+        // toast would just be a duplicate ping.
+        const channelMapping = channelMappingService.getMappingByThreadId(threadId) || channelMappingService.getAnyMappingByThreadId(threadId);
+        if (channelMapping) return;
+
         const finalMessage = databaseService.getMessageById(messageStorageId);
         const parts = finalMessage?.message?.parts;
         const assistantText = Array.isArray(parts)
