@@ -1784,6 +1784,7 @@ export class APIServer {
             message: { id: string; role: 'assistant'; parts: any[] };
             parentToolCallId: string;
             lastSeq: number;
+            lastDbWriteMs: number;
         }
     >();
     private messageBridge: MessageBridge | null = null;
@@ -1870,7 +1871,7 @@ export class APIServer {
         const meta = (thread.metadata || {}) as Record<string, unknown>;
         const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
         const parentId = activePath.length > 0 ? activePath[activePath.length - 1] : null;
-        const [savedMsg] = databaseService.addMessage(threadId, uiMessage, {
+        const [savedMsg] = databaseService.addMessage(threadId, this.persistUIMessageImages(uiMessage), {
             parentId,
             appendToActivePath: true,
         });
@@ -2188,7 +2189,7 @@ export class APIServer {
      * Safe to re-run — extractAndPersistImages's existsSync guard keeps it
      * idempotent.
      */
-    private runLegacyImageMigrationOnce(limit: number): void {
+    private async runLegacyImageMigrationOnce(limit: number): Promise<void> {
         const start = Date.now();
         // CONFIRMED OOM ROOT CAUSE: the previous implementation called
         // `findMessagesWithLegacyBase64Images(limit)` which `SELECT *`-ed
@@ -2220,6 +2221,10 @@ export class APIServer {
             } catch (e) {
                 console.error(`[ImageMigration] row ${id} failed:`, e);
             }
+            // Yield between rows: each step decodes + writes one image synchronously,
+            // and back-to-back they freeze the main process (and every window) for
+            // the whole sweep. The pause lets IPC/HTTP/WS handlers interleave.
+            await new Promise(resolve => setImmediate(resolve));
         }
         console.log(`[ImageMigration] swept ${ids.length} candidate row(s), rewrote ${rewritten}, took ${Date.now() - start}ms`);
     }
@@ -2238,6 +2243,16 @@ export class APIServer {
                 const filePart = part as { type: 'file'; url?: string; mediaType?: string };
                 if (filePart.mediaType?.includes('image')) {
                     const currentImageIndex = imageIndex++;
+
+                    // Parts already pointing at this server's gallery-cache URL are done —
+                    // bail out before the cache lookup. Without this short-circuit every GET
+                    // of an already-migrated thread reported `modified = true` and (with
+                    // persistToDb) re-ran a full row UPDATE + gallery sync + FTS rebuild per
+                    // image message — the "opening an image thread always freezes" bug.
+                    // URLs with a stale port still fall through and get rewritten once.
+                    if (filePart.url?.includes(`localhost:${this.port}/api/gallery/cache/`)) {
+                        return part;
+                    }
 
                     // Check gallery_images cache first
                     const cacheId = `${message.id}-${currentImageIndex}`;
@@ -2274,6 +2289,16 @@ export class APIServer {
                             };
                         }
                     }
+                } else if (this.isPersistableInlineFilePart(part)) {
+                    // Non-image binary attachments (PDF, audio, …) stored as base64
+                    // also bloat the row and every GET/broadcast that touches it.
+                    // Same treatment: move the binary to gallery_cache, keep a URL.
+                    // (Text-like and DOCX parts are excluded — see the predicate.)
+                    const cacheUrl = this.persistInlineDataUrlToCache(part.url, part.mediaType);
+                    if (cacheUrl) {
+                        modified = true;
+                        return { ...filePart, url: cacheUrl };
+                    }
                 }
             }
             return part;
@@ -2302,6 +2327,103 @@ export class APIServer {
         }
 
         return rewritten;
+    }
+
+    // Memo of data-URL → gallery-cache URL conversions. Hot paths (throttled
+    // streaming snapshots persist the same accumulated message every second)
+    // must decode a given image exactly once per process, not once per write.
+    // Keyed by length + head + tail so the multi-MB string itself is never hashed.
+    private dataUrlToCacheUrlMemo = new Map<string, string>();
+
+    private memoKeyForDataUrl(dataUrl: string): string {
+        const len = dataUrl.length;
+        return `${len}:${dataUrl.slice(0, 64)}:${len > 128 ? dataUrl.slice(len - 64) : ''}`;
+    }
+
+    /**
+     * A file part qualifies for base64 → gallery_cache extraction when it is a
+     * binary data: URL. Text-like and DOCX parts must KEEP their data: URL —
+     * processFilePartsToText extracts their text by decoding that URL, and
+     * converting them would silently turn extracted-text prompts into raw
+     * binary file parts.
+     */
+    private isPersistableInlineFilePart(p: unknown): p is { type: 'file'; url: string; mediaType: string } {
+        const fp = p as { type?: string; url?: string; mediaType?: string } | null;
+        if (fp?.type !== 'file' || typeof fp.mediaType !== 'string' || typeof fp.url !== 'string' || !fp.url.startsWith('data:')) {
+            return false;
+        }
+        const mt = fp.mediaType.toLowerCase();
+        if (mt === 'application/json' || mt.startsWith('text/') || /\+json$/.test(mt)) return false;
+        if (mt === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return false;
+        return true;
+    }
+
+    /**
+     * Decode a base64 data: URL once, write the binary to gallery_cache with a
+     * content-hashed filename (idempotent, dedupes identical payloads), and
+     * return the HTTP URL. Memoized so hot paths never re-decode. Returns
+     * undefined when the URL is not base64 or persisting fails.
+     */
+    private persistInlineDataUrlToCache(dataUrl: string, mediaType: string): string | undefined {
+        const memoKey = this.memoKeyForDataUrl(dataUrl);
+        const memoized = this.dataUrlToCacheUrlMemo.get(memoKey);
+        if (memoized) return memoized;
+
+        const base64Marker = ';base64,';
+        const markerIdx = dataUrl.indexOf(base64Marker);
+        if (markerIdx === -1) return undefined;
+        let buffer: Buffer;
+        try {
+            buffer = Buffer.from(dataUrl.slice(markerIdx + base64Marker.length), 'base64');
+        } catch {
+            return undefined;
+        }
+        const ext =
+            AttachmentImageExtensions[mediaType.toLowerCase()] ||
+            mediaType
+                .split('/')[1]
+                ?.replace(/[^a-z0-9]/gi, '')
+                .slice(0, 8) ||
+            'bin';
+        const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16);
+        const filename = `inline-${hash}.${ext}`;
+        const filePath = path.join(this.galleryCacheDir, filename);
+        try {
+            if (!fs.existsSync(filePath)) {
+                fs.mkdirSync(this.galleryCacheDir, { recursive: true });
+                fs.writeFileSync(filePath, buffer);
+            }
+        } catch (err) {
+            console.error('[persistInlineDataUrlToCache] failed to persist inline file:', err);
+            return undefined;
+        }
+        const cacheUrl = `http://localhost:${this.port}/api/gallery/cache/${filename}`;
+        if (this.dataUrlToCacheUrlMemo.size > 256) this.dataUrlToCacheUrlMemo.clear();
+        this.dataUrlToCacheUrlMemo.set(memoKey, cacheUrl);
+        return cacheUrl;
+    }
+
+    /**
+     * Rewrite binary data:-URL file parts (images, PDFs, audio, …) in a
+     * UIMessage to gallery_cache HTTP URLs BEFORE the message is persisted or
+     * broadcast, so multi-MB base64 strings never reach SQLite, the FTS
+     * indexer, or WebSocket clients. Returns the original object when there is
+     * nothing to rewrite.
+     */
+    private persistUIMessageImages(uiMessage: UIMessage): UIMessage {
+        const parts = uiMessage.parts;
+        if (!parts) return uiMessage;
+
+        if (!parts.some(p => this.isPersistableInlineFilePart(p))) return uiMessage;
+
+        const newParts = parts.map(part => {
+            if (!this.isPersistableInlineFilePart(part)) return part;
+            const cacheUrl = this.persistInlineDataUrlToCache(part.url, part.mediaType);
+            if (!cacheUrl) return part;
+            return { ...part, url: cacheUrl };
+        });
+
+        return { ...uiMessage, parts: newParts as typeof parts };
     }
 
     private formatGenerationError(error: unknown): string {
@@ -9116,7 +9238,7 @@ export class APIServer {
         }
     }
 
-    private getThread(req: express.Request, res: express.Response) {
+    private async getThread(req: express.Request, res: express.Response) {
         try {
             const startTime = Date.now();
             const { id } = req.params;
@@ -9141,7 +9263,17 @@ export class APIServer {
             // Extract images to HTTP URLs to reduce response size. Persist back to DB
             // so legacy rows containing base64 are migrated lazily on first read.
             const extractStart = Date.now();
-            const messagesWithExtractedImages = thread.messages.map(m => this.extractAndPersistImages(m, { persistToDb: true }));
+            const messagesWithExtractedImages: typeof thread.messages = [];
+            for (const m of thread.messages) {
+                const rewritten = this.extractAndPersistImages(m, { persistToDb: true });
+                messagesWithExtractedImages.push(rewritten);
+                if (rewritten !== m) {
+                    // This row just did a synchronous base64 decode + disk write +
+                    // DB rewrite. Yield between heavy rows so a legacy image thread
+                    // doesn't freeze the main process for the whole sweep.
+                    await new Promise(resolve => setImmediate(resolve));
+                }
+            }
             const extractTime = Date.now() - extractStart;
             const totalTime = Date.now() - startTime;
             console.log(`[getThread] id=${id} dbTime=${dbTime}ms extractTime=${extractTime}ms totalTime=${totalTime}ms messageCount=${thread.messages.length}`);
@@ -9305,7 +9437,7 @@ export class APIServer {
                 const meta = (thread?.metadata || {}) as Record<string, unknown>;
                 const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
 
-                databaseService.addMessage(newThread.id, uiMessage, {
+                databaseService.addMessage(newThread.id, this.persistUIMessageImages(uiMessage), {
                     parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
                     slotId: null,
                     depth: activePath.length,
@@ -10178,15 +10310,16 @@ export class APIServer {
                     },
                     parentToolCallId: addedPayload.context.parentToolCallId,
                     lastSeq: 0,
+                    lastDbWriteMs: 0,
                 });
 
                 databaseService.addMessage(
                     threadId,
-                    {
+                    this.persistUIMessageImages({
                         id: addedPayload.context.subagentMessageId,
                         role: 'assistant',
                         parts: addedPayload.message.parts || [],
-                    },
+                    }),
                     {
                         parentToolCallId: addedPayload.context.parentToolCallId,
                         metadata: {
@@ -10220,6 +10353,7 @@ export class APIServer {
                     },
                     parentToolCallId: deltaPayload.context.parentToolCallId,
                     lastSeq: 0,
+                    lastDbWriteMs: 0,
                 };
                 this.subagentAccumulators.set(accKey, acc);
             }
@@ -10233,12 +10367,24 @@ export class APIServer {
                 acc.lastSeq = delta.seq;
             }
 
+            // Throttle DB writes like the main stream loop does: the UI is already
+            // live via the delta broadcast above; persisting the full accumulated
+            // message (row UPDATE + gallery sync + FTS rebuild) on EVERY delta batch
+            // stalls the main process on long subagent outputs. The completed event
+            // below always persists the final message, so at most ~1s of tail is at
+            // risk on a hard crash — same trade-off as the main stream.
+            const nowMs = Date.now();
+            if (nowMs - acc.lastDbWriteMs < 1000) {
+                return;
+            }
+            acc.lastDbWriteMs = nowMs;
+
             const dbMessageId = `${threadId}--${accKey}`;
             try {
-                databaseService.updateMessageContent(dbMessageId, truncateMessageForStorage(acc.message));
+                databaseService.updateMessageContent(dbMessageId, this.persistUIMessageImages(truncateMessageForStorage(acc.message)));
             } catch (error) {
                 try {
-                    databaseService.addMessage(threadId, truncateMessageForStorage(acc.message), {
+                    databaseService.addMessage(threadId, this.persistUIMessageImages(truncateMessageForStorage(acc.message)), {
                         parentToolCallId: acc.parentToolCallId,
                         metadata: {
                             subagentTaskId: deltaPayload.context.taskId,
@@ -10259,12 +10405,12 @@ export class APIServer {
 
         if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
             try {
-                databaseService.updateMessageContent(dbMessageId, truncateMessageForStorage(completedPayload.finalMessage));
+                databaseService.updateMessageContent(dbMessageId, this.persistUIMessageImages(truncateMessageForStorage(completedPayload.finalMessage)));
                 console.log('[Server] Saved final subagent message:', dbMessageId);
             } catch (error) {
                 console.error('[Server] Failed to save final subagent message:', error);
                 try {
-                    databaseService.addMessage(threadId, truncateMessageForStorage(completedPayload.finalMessage), {
+                    databaseService.addMessage(threadId, this.persistUIMessageImages(truncateMessageForStorage(completedPayload.finalMessage)), {
                         parentToolCallId: completedPayload.context.parentToolCallId,
                         metadata: {
                             subagentTaskId: completedPayload.context.taskId,
@@ -13050,11 +13196,14 @@ ${memoryList}`;
 
         // Step 1: If new message mode, save the user message to the database
         if (userMessage) {
-            const uiMessage: UIMessage = {
+            // Convert inline base64 images to gallery_cache URLs up front so the
+            // DB row, FTS index, WS broadcast, and downstream prompt assembly
+            // never carry multi-MB strings (the main "submit freezes the app" cause).
+            const uiMessage: UIMessage = this.persistUIMessageImages({
                 id: `user-${Date.now()}`,
                 role: userMessage.role,
                 parts: userMessage.parts,
-            };
+            });
 
             let userInsertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
                 appendToActivePath: true,
@@ -16682,7 +16831,7 @@ Never:
                             // The latest uiMessage is always captured so the final state is never lost.
                             const now = Date.now();
                             const doDbWrite = () => {
-                                databaseService.addMessage(threadId, truncateMessageForStorage(uiMessage), insertOptions);
+                                databaseService.addMessage(threadId, this.persistUIMessageImages(truncateMessageForStorage(uiMessage)), insertOptions);
                                 lastStreamingDbWriteTime = Date.now();
                                 pendingStreamingDbWrite = null;
 
@@ -16723,7 +16872,11 @@ Never:
 
                             // FIRST MESSAGE: Need to insert to DB first to get proper structure
                             // Truncate tool outputs to prevent OOM when loading thread later
-                            const [message, exists] = databaseService.addMessage(threadId, truncateMessageForStorage(uiMessage), insertOptions);
+                            const [message, exists] = databaseService.addMessage(
+                                threadId,
+                                this.persistUIMessageImages(truncateMessageForStorage(uiMessage)),
+                                insertOptions
+                            );
                             let m = message;
                             const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
                             if (!isReasoning && prevIsReasoning) {
@@ -17113,10 +17266,10 @@ Never:
 
                     let updatedMessage: ChatMessage | undefined;
                     if (hasContentChange && hasMetadataChange) {
-                        const updatedContent = { ...preUpdateMessage!.message, parts: fixedParts! } as UIMessage;
+                        const updatedContent = this.persistUIMessageImages({ ...preUpdateMessage!.message, parts: fixedParts! } as UIMessage);
                         updatedMessage = databaseService.updateMessageContentAndMetadata(messageStorageId, updatedContent, postGenMetadata);
                     } else if (hasContentChange) {
-                        const updatedContent = { ...preUpdateMessage!.message, parts: fixedParts! } as UIMessage;
+                        const updatedContent = this.persistUIMessageImages({ ...preUpdateMessage!.message, parts: fixedParts! } as UIMessage);
                         updatedMessage = databaseService.updateMessageContent(messageStorageId, updatedContent);
                     } else if (hasMetadataChange) {
                         updatedMessage = databaseService.updateMessageMetadata(messageStorageId, postGenMetadata);
@@ -18122,8 +18275,10 @@ Never:
                 ],
             };
 
-            // Use the same insertOptions as normal chat flow (handles retry branching correctly)
-            const [savedMsg] = databaseService.addMessage(threadId, finalMessage, insertOptions);
+            // Use the same insertOptions as normal chat flow (handles retry branching correctly).
+            // persistUIMessageImages rewrites the generated image's data URL to a
+            // gallery_cache URL so neither the DB row nor the broadcast carries base64.
+            const [savedMsg] = databaseService.addMessage(threadId, this.persistUIMessageImages(finalMessage), insertOptions);
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMsg));
         } catch (error: any) {
             console.error(`[ImageGeneration] Failed to generate image:`, error);
@@ -19219,11 +19374,9 @@ Never:
                     // Deferred 30s so the user sees the UI come up first; if
                     // there's more than 200 left, the next launch picks them up.
                     setTimeout(() => {
-                        try {
-                            this.runLegacyImageMigrationOnce(200);
-                        } catch (e) {
+                        this.runLegacyImageMigrationOnce(200).catch(e => {
                             console.error('[ImageMigration] background sweep failed:', e);
-                        }
+                        });
                     }, 30_000).unref?.();
 
                     // Start Feishu / Lark bots if enabled

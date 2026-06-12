@@ -7,7 +7,7 @@ import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, Chat
 import { ConversationTimeline } from '@/components/ConversationTimeline';
 import { VirtualizedMessageList, VirtualizedMessageListHandle } from '@/components/VirtualizedMessageList';
 import { AgentCrewPanel } from '@/components/AgentCrewPanel';
-import { chatApiClient } from '@/services';
+import { apiClient, chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
 import type {
     ToolAnalysisStage,
@@ -1104,14 +1104,20 @@ export function Chat({
                 if (!r?.success || !r.dataUrl) return;
                 const safeApp = (shot.app.name || 'app').replace(/[^A-Za-z0-9_-]+/g, '_');
                 const fname = `appshot-${safeApp}-${shot.requestId}.jpg`;
-                let file: File;
+                let file = new File([], fname, { type: 'image/jpeg' });
+                // Upload to gallery_cache so the attachment carries a small HTTP
+                // URL — embedding the multi-MB base64 screenshot in the message
+                // payload froze the whole app at submit time.
+                let attachmentUrl = r.dataUrl;
                 try {
                     const bytes = await (await fetch(r.dataUrl)).blob();
                     file = new File([bytes], fname, { type: 'image/jpeg' });
+                    const { url } = await apiClient.uploadAttachmentImage(bytes);
+                    attachmentUrl = url;
                 } catch {
-                    file = new File([], fname, { type: 'image/jpeg' });
+                    // Fall back to the data URL attachment
                 }
-                handleFileSelect(file, r.dataUrl, 'image/jpeg', shot.imagePath);
+                handleFileSelect(file, attachmentUrl, 'image/jpeg', shot.imagePath);
                 // Focus the composer so the user can start typing the
                 // prompt immediately as the shot lands — saves a click.
                 textAreaRef.current?.focus();

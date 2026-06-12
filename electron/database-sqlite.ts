@@ -2118,34 +2118,44 @@ export class DatabaseService {
      */
     private extractTextFromMessageJson(messageJson: string): string {
         try {
-            const msg = JSON.parse(messageJson);
-            const segments =
-                (Array.isArray(msg?.parts) ? (msg.parts as Array<{ type: string; text?: string }>) : undefined) ||
-                (Array.isArray(msg?.content) ? (msg.content as Array<{ type: string; text?: string }>) : undefined);
-
-            if (!segments) return '';
-
-            return segments
-                .map(part => {
-                    if (typeof part !== 'object' || part === null) return '';
-                    if (part.type === 'text' && typeof part.text === 'string') return part.text;
-                    return '';
-                })
-                .filter(Boolean)
-                .join('\n');
+            return this.extractTextFromMessageObject(JSON.parse(messageJson));
         } catch {
             return '';
         }
     }
 
     /**
+     * Extract plain text from an already-parsed message for FTS indexing.
+     * Hot write paths must pass the object directly — serializing the message
+     * just to re-parse it costs two O(payload) passes, which is multi-MB when
+     * the message embeds base64 images.
+     */
+    private extractTextFromMessageObject(msg: unknown): string {
+        const m = msg as { parts?: unknown; content?: unknown } | null;
+        const segments =
+            (Array.isArray(m?.parts) ? (m.parts as Array<{ type: string; text?: string }>) : undefined) ||
+            (Array.isArray(m?.content) ? (m.content as Array<{ type: string; text?: string }>) : undefined);
+
+        if (!segments) return '';
+
+        return segments
+            .map(part => {
+                if (typeof part !== 'object' || part === null) return '';
+                if (part.type === 'text' && typeof part.text === 'string') return part.text;
+                return '';
+            })
+            .filter(Boolean)
+            .join('\n');
+    }
+
+    /**
      * Update FTS index when a message is added or updated.
      */
-    private updateFtsForMessage(messageId: string, threadId: string, messageJson: string): void {
+    private updateFtsForMessage(messageId: string, threadId: string, message: UIMessage | string): void {
         if (!this.sqlite) return;
 
         try {
-            const content = this.extractTextFromMessageJson(messageJson);
+            const content = typeof message === 'string' ? this.extractTextFromMessageJson(message) : this.extractTextFromMessageObject(message);
 
             // Delete existing entry if any
             this.sqlite.prepare('DELETE FROM messages_fts WHERE message_id = ?').run(messageId);
@@ -2251,6 +2261,21 @@ export class DatabaseService {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
+        // Snapshot prior rows so re-syncs (every throttled streaming snapshot
+        // lands here) reuse already-computed dimensions/file paths instead of
+        // re-decoding multi-MB base64 payloads on each call.
+        const priorRows =
+            message.message.role === 'assistant'
+                ? (this.sqlite.prepare('SELECT id, width, height, aspect_ratio, file_path FROM gallery_images WHERE message_id = ?').all(message.id) as Array<{
+                      id: string;
+                      width: number | null;
+                      height: number | null;
+                      aspect_ratio: number | null;
+                      file_path: string | null;
+                  }>)
+                : [];
+        const priorById = new Map(priorRows.map(r => [r.id, r]));
+
         const tx = this.sqlite.transaction(() => {
             deleteStmt.run(message.id);
 
@@ -2285,8 +2310,8 @@ export class DatabaseService {
                         'filename' in part && typeof (part as { filename?: unknown }).filename === 'string' ? (part as { filename?: string }).filename! : null;
                     const url = 'url' in part && typeof (part as { url?: unknown }).url === 'string' ? (part as { url?: string }).url! : null;
 
-                    const meta = this.computeImageMetadataForPart(`${message.id}-${imageIndex}`, url, mediaType);
                     const id = `${message.id}-${imageIndex}`;
+                    const meta = this.computeImageMetadataForPart(id, url, mediaType, priorById.get(id));
                     insertStmt.run(
                         id,
                         message.id,
@@ -2383,12 +2408,47 @@ export class DatabaseService {
     private computeImageMetadataForPart(
         cacheId: string,
         url: string | null,
-        mediaType: string | null
+        mediaType: string | null,
+        prior?: { width: number | null; height: number | null; aspect_ratio: number | null; file_path: string | null }
     ): { width?: number | null; height?: number | null; aspectRatio?: number | null; filePath?: string | null } | null {
         if (!url || !mediaType) return null;
 
-        // Only handle data URLs for now; http(s) URLs are left untouched
+        // Gallery-cache HTTP URLs: the binary already lives on disk, so derive
+        // the file path from the URL. Without this, re-syncing a message whose
+        // parts were migrated from base64 to cache URLs nulled out file_path
+        // (and dimensions) in gallery_images.
+        const cacheMarker = '/api/gallery/cache/';
+        const cacheMarkerIdx = url.indexOf(cacheMarker);
+        if (cacheMarkerIdx !== -1) {
+            const filename = url.slice(cacheMarkerIdx + cacheMarker.length).split(/[?#]/)[0];
+            if (!filename) return null;
+            const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
+            const filePath = path.join(userDataPath, 'gallery_cache', filename);
+            if (prior && prior.file_path === filePath && prior.width != null && prior.height != null) {
+                return { width: prior.width, height: prior.height, aspectRatio: prior.aspect_ratio, filePath };
+            }
+            let width: number | undefined;
+            let height: number | undefined;
+            try {
+                const dims = imageSize(fs.readFileSync(filePath));
+                width = dims.width || undefined;
+                height = dims.height || undefined;
+            } catch {
+                // File may not exist (yet); keep the path so the gallery can still resolve it later
+            }
+            const aspectRatio = width && height ? height / width : undefined;
+            return { width: width ?? null, height: height ?? null, aspectRatio: aspectRatio ?? null, filePath };
+        }
+
+        // Only handle data URLs beyond this point; other http(s) URLs are left untouched
         if (!url.startsWith('data:')) return null;
+
+        // Re-syncs are hot (every throttled streaming snapshot): if this part was
+        // already decoded and its cache file is still on disk, reuse the stored
+        // metadata instead of re-decoding a multi-MB base64 string.
+        if (prior?.file_path && prior.width != null && prior.height != null && fs.existsSync(prior.file_path)) {
+            return { width: prior.width, height: prior.height, aspectRatio: prior.aspect_ratio, filePath: prior.file_path };
+        }
 
         const match = url.match(/^data:(.+?);base64,(.+)$/);
         if (!match) return null;
@@ -3452,7 +3512,7 @@ export class DatabaseService {
             // Keep gallery cache in sync for updated assistant messages (e.g., image arrives late in stream)
             this.syncGalleryImagesForMessage(updated);
             // Update FTS index
-            this.updateFtsForMessage(messageId, threadId, JSON.stringify(uiMesssage));
+            this.updateFtsForMessage(messageId, threadId, uiMesssage);
             return [updated, true];
         }
 
@@ -3480,7 +3540,7 @@ export class DatabaseService {
         this.syncGalleryImagesForMessage(result);
 
         // Update FTS index
-        this.updateFtsForMessage(messageId, threadId, JSON.stringify(uiMesssage));
+        this.updateFtsForMessage(messageId, threadId, uiMesssage);
 
         // Append to active path if requested (used for normal sends and retries)
         if (options?.appendToActivePath) {
@@ -3639,7 +3699,7 @@ export class DatabaseService {
         }
 
         this.syncGalleryImagesForMessage(result);
-        this.updateFtsForMessage(messageId, existing.threadId, JSON.stringify(message));
+        this.updateFtsForMessage(messageId, existing.threadId, message);
 
         return result;
     }
@@ -3665,7 +3725,7 @@ export class DatabaseService {
         this.syncGalleryImagesForMessage(result);
 
         // Update FTS index
-        this.updateFtsForMessage(messageId, existing.threadId, JSON.stringify(message));
+        this.updateFtsForMessage(messageId, existing.threadId, message);
 
         return result;
     }
