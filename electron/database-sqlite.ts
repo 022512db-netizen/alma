@@ -201,6 +201,15 @@ export class DatabaseService {
             // Set busy timeout to wait up to 5 seconds when database is locked
             sqlite.pragma('busy_timeout = 5000');
             sqlite.pragma('foreign_keys = ON');
+            // NORMAL is durable enough under WAL (no fsync per commit, only per
+            // checkpoint) and removes a per-write fsync from every hot path —
+            // better-sqlite3 is synchronous, so each fsync directly blocks the
+            // Electron main process.
+            sqlite.pragma('synchronous = NORMAL');
+            // 64MB page cache: chat_messages rows are large JSON blobs and the
+            // default ~2MB cache forces constant re-reads from disk.
+            sqlite.pragma('cache_size = -64000');
+            sqlite.pragma('temp_store = MEMORY');
             this.sqlite = sqlite;
             this.db = drizzle(sqlite);
             console.log('Connected to SQLite database at:', this.dbPath);
@@ -2083,31 +2092,33 @@ export class DatabaseService {
         if (!this.sqlite) return;
 
         try {
-            const messages = this.sqlite.prepare('SELECT id, thread_id, message FROM chat_messages').all() as {
-                id: string;
-                thread_id: string;
-                message: string;
-            }[];
-
+            // ID-probe first, then load one message at a time. Loading every
+            // message JSON blob in a single .all() materialised the whole table
+            // in the JS heap at once — the same pattern that OOMed the main
+            // process in PM-135 (legacy image migration).
+            const ids = this.sqlite.prepare('SELECT id, thread_id FROM chat_messages').all() as Array<{ id: string; thread_id: string }>;
+            const getMessage = this.sqlite.prepare('SELECT message FROM chat_messages WHERE id = ?');
             const insertFts = this.sqlite.prepare('INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)');
             let indexedCount = 0;
             const tx = this.sqlite.transaction(() => {
                 // Clear existing FTS data
                 this.sqlite!.exec('DELETE FROM messages_fts');
 
-                for (const msg of messages) {
-                    const content = this.extractTextFromMessageJson(msg.message);
+                for (const { id, thread_id } of ids) {
+                    const row = getMessage.get(id) as { message?: string } | undefined;
+                    if (!row?.message) continue;
+                    const content = this.extractTextFromMessageJson(row.message);
                     if (content) {
                         // Tokenize content for CJK support
                         const tokenizedContent = tokenizeForIndex(content);
-                        insertFts.run(msg.id, msg.thread_id, tokenizedContent);
+                        insertFts.run(id, thread_id, tokenizedContent);
                         indexedCount++;
                     }
                 }
             });
 
             tx();
-            console.log(`FTS index rebuilt: ${indexedCount} indexed out of ${messages.length} total messages`);
+            console.log(`FTS index rebuilt: ${indexedCount} indexed out of ${ids.length} total messages`);
         } catch (err) {
             console.error('Error rebuilding FTS index:', err);
         }
@@ -2208,41 +2219,63 @@ export class DatabaseService {
         console.log('Rebuilding gallery_images cache...');
         const deleteStmt = this.sqlite.prepare('DELETE FROM gallery_images');
 
-        const results = this.db
-            .select({
-                id: chatMessages.id,
-                threadId: chatMessages.threadId,
-                message: chatMessages.message,
-                createdAt: chatMessages.createdAt,
-                threadTitle: chatThreads.title,
-            })
-            .from(chatMessages)
-            .innerJoin(chatThreads, eq(chatMessages.threadId, chatThreads.id))
-            .orderBy(desc(chatMessages.createdAt))
-            .all();
+        // ID-probe first, then load one row at a time (PM-135 pattern): a single
+        // .all() over every message JSON blob materialises the whole table in the
+        // JS heap at once. The LIKE prefilters skip the vast majority of rows —
+        // only assistant messages containing file parts can produce gallery rows.
+        const candidates = this.sqlite
+            .prepare(
+                `SELECT m.id AS id, t.title AS thread_title
+                 FROM chat_messages m INNER JOIN chat_threads t ON m.thread_id = t.id
+                 WHERE m.message LIKE '%"type":"file"%' AND m.message LIKE '%"role":"assistant"%'
+                 ORDER BY m.created_at DESC`
+            )
+            .all() as Array<{ id: string; thread_title: string }>;
+        const getRow = this.sqlite.prepare('SELECT id, thread_id, message, created_at FROM chat_messages WHERE id = ?');
 
         const tx = this.sqlite.transaction(() => {
             deleteStmt.run();
-            for (const msg of results) {
-                this.syncGalleryImagesForMessage(msg);
+            for (const { id, thread_title } of candidates) {
+                const row = getRow.get(id) as { id: string; thread_id: string; message: string; created_at: string } | undefined;
+                if (!row?.message) continue;
+                let parsed: UIMessage;
+                try {
+                    parsed = JSON.parse(row.message) as UIMessage;
+                } catch {
+                    continue;
+                }
+                this.syncGalleryImagesForMessage({
+                    id: row.id,
+                    threadId: row.thread_id,
+                    message: parsed,
+                    createdAt: row.created_at,
+                    threadTitle: thread_title,
+                });
             }
         });
 
         tx();
-        console.log('Finished rebuilding gallery_images cache');
+        console.log(`Finished rebuilding gallery_images cache (${candidates.length} candidate message(s))`);
     }
 
     /**
      * Ensure gallery cache table exists and is populated at least once.
+     * Memoized: this is called from per-image hot paths (every gallery lookup
+     * during thread loads), so the sqlite_master + COUNT probes must run only
+     * once per process, not once per image.
      */
+    private galleryCacheReadyChecked = false;
+
     private ensureGalleryCacheReady(): void {
         if (!this.sqlite) {
             throw new Error('Database not initialized');
         }
+        if (this.galleryCacheReadyChecked) return;
         const row = this.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'gallery_images'").get();
         if (!row) return;
-        const countRow = this.sqlite.prepare('SELECT COUNT(1) AS count FROM gallery_images').get() as { count?: number } | undefined;
-        if (!countRow || !countRow.count) {
+        this.galleryCacheReadyChecked = true;
+        const probe = this.sqlite.prepare('SELECT 1 FROM gallery_images LIMIT 1').get();
+        if (!probe) {
             this.rebuildGalleryImagesCache();
         }
     }
@@ -2353,9 +2386,9 @@ export class DatabaseService {
 
         let rows: any[];
         if (typeof limit === 'number') {
-            rows = this.sqlite.prepare('SELECT * FROM gallery_images ORDER BY datetime(created_at) DESC LIMIT ? OFFSET ?').all(limit, offset) as any[];
+            rows = this.sqlite.prepare('SELECT * FROM gallery_images ORDER BY created_at DESC LIMIT ? OFFSET ?').all(limit, offset) as any[];
         } else {
-            rows = this.sqlite.prepare('SELECT * FROM gallery_images ORDER BY datetime(created_at) DESC').all() as any[];
+            rows = this.sqlite.prepare('SELECT * FROM gallery_images ORDER BY created_at DESC').all() as any[];
         }
 
         const totalRow = this.sqlite.prepare('SELECT COUNT(1) AS count FROM gallery_images').get() as { count?: number } | undefined;
@@ -3379,6 +3412,39 @@ export class DatabaseService {
         }
 
         return this.db.select().from(chatMessages).where(eq(chatMessages.threadId, threadId)).orderBy(asc(chatMessages.timestamp)).all();
+    }
+
+    /**
+     * Fetch only the newest message of a thread. Startup recovery inspects just
+     * the last message of recently-active threads — loading the whole thread
+     * (every multi-MB JSON row) for that check froze the main process at launch.
+     */
+    getLastMessageByThreadId(threadId: string): ChatMessage | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db.select().from(chatMessages).where(eq(chatMessages.threadId, threadId)).orderBy(desc(chatMessages.timestamp)).limit(1).get();
+    }
+
+    /**
+     * Fetch only the messages that can contribute to diff stats (Edit/Write tool
+     * calls), including subagent messages. The SQL LIKE prefilter lets SQLite
+     * scan the JSON in C instead of materialising and JSON-parsing every row in
+     * JS — most threads have zero matches. False positives (a message merely
+     * mentioning "tool-Edit" in text) are harmless: the caller inspects parts.
+     */
+    getDiffToolMessagesByThreadId(threadId: string): ChatMessage[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select()
+            .from(chatMessages)
+            .where(and(eq(chatMessages.threadId, threadId), sql`(${chatMessages.message} LIKE '%tool-Edit%' OR ${chatMessages.message} LIKE '%tool-Write%')`))
+            .orderBy(asc(chatMessages.timestamp))
+            .all();
     }
 
     // Lightweight version info query - only fetches id, slotId, createdAt (no message content)

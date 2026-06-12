@@ -602,6 +602,12 @@ export function Chat({
 
     const syncSlashSelectedSkillsFromInput = useCallback(
         (value: string) => {
+            // Runs on every keystroke — skip the full-text regex scan unless the
+            // input can possibly contain a <skill> token at all.
+            if (!value.includes('<')) {
+                setSlashSelectedSkills(prev => (prev.length === 0 ? prev : []));
+                return;
+            }
             const tokenNames = Array.from(value.matchAll(/<([^>\n]+)>/g), match => match[1].trim()).filter(Boolean);
             const tokenNameSet = new Set(tokenNames);
 

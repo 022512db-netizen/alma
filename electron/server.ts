@@ -9468,8 +9468,10 @@ export class APIServer {
                 return res.status(404).json({ error: 'Thread not found' });
             }
 
-            // Calculate total token usage from all messages in this thread
-            const messages = databaseService.getMessagesByThreadId(id);
+            // Calculate total token usage from all messages in this thread.
+            // Only metadata is needed — the lightweight query skips the large
+            // message JSON column entirely.
+            const messages = databaseService.getMessageMetadataByThreadId(id);
             let promptTokens = 0;
             let completionTokens = 0;
             let totalTokens = 0;
@@ -9960,10 +9962,11 @@ export class APIServer {
     private getThreadFileWrites(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
-            // Include both direct messages and subagent messages
-            const directMessages = databaseService.getMessagesByThreadId(threadId);
-            const subagentMessages = databaseService.getSubagentMessagesByThreadId(threadId);
-            const messages = [...directMessages, ...subagentMessages];
+            // Only Edit/Write tool parts matter; the LIKE-prefiltered query avoids
+            // materialising every message row. It returns rows by thread_id, which
+            // already includes subagent messages (they share the thread_id) — the
+            // old direct+subagent concat double-counted subagent rows.
+            const messages = databaseService.getDiffToolMessagesByThreadId(threadId);
 
             interface FileWriteChange {
                 type: 'write';
@@ -10140,10 +10143,12 @@ export class APIServer {
                 return;
             }
 
-            // Calculate diff stats - include both direct messages and subagent messages
-            const directMessages = databaseService.getMessagesByThreadId(threadId);
-            const subagentMessages = databaseService.getSubagentMessagesByThreadId(threadId);
-            const allMessages = [...directMessages, ...subagentMessages];
+            // Calculate diff stats. Only Edit/Write tool parts matter; the
+            // LIKE-prefiltered query avoids materialising every message row (the
+            // sidebar requests diff-stats for many threads in a burst after each
+            // update). Rows are fetched by thread_id, which already includes
+            // subagent messages — the old direct+subagent concat double-counted them.
+            const allMessages = databaseService.getDiffToolMessagesByThreadId(threadId);
 
             let additions = 0;
             let deletions = 0;
@@ -19452,9 +19457,10 @@ Never:
                 const threadUpdatedAt = thread.updatedAt ? new Date(thread.updatedAt).getTime() : 0;
                 if (threadUpdatedAt < recentCutoff) continue; // Skip old threads
 
-                const messages = databaseService.getMessagesByThreadId(thread.id);
-                if (messages.length > 0) {
-                    const lastMsg = messages[messages.length - 1];
+                // Only the newest message matters here — loading the whole thread
+                // (every large JSON row) for this check froze startup on big DBs.
+                const lastMsg = databaseService.getLastMessageByThreadId(thread.id);
+                if (lastMsg) {
                     const msg = typeof lastMsg.message === 'string' ? JSON.parse(lastMsg.message) : lastMsg.message;
                     if (msg.role !== 'assistant') continue; // Only resume if last message is from assistant
 
@@ -19492,12 +19498,12 @@ Never:
     private resumeInterruptedTasks(threads: Array<{ id: string; title: string; model?: string }>): void {
         for (const thread of threads) {
             try {
-                // Get the last few messages for context
-                const messages = databaseService.getMessagesByThreadId(thread.id);
-                const lastAssistant = [...messages].reverse().find(m => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                // Threads only land here when their newest message is an assistant
+                // message (resetStuckGenerations checks that), so a single-row
+                // fetch suffices — no need to load the whole thread for context.
+                const newest = databaseService.getLastMessageByThreadId(thread.id);
+                const newestRole = newest ? (typeof newest.message === 'string' ? JSON.parse(newest.message) : newest.message).role : undefined;
+                const lastAssistant = newestRole === 'assistant' ? newest : undefined;
 
                 // Extract what the AI was doing
                 let taskContext = '';
