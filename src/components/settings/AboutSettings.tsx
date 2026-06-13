@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useI18n } from '@/hooks';
 import type { AppInfo, AppSettings, AutoUpdateStatus, AutoUpdateStatusPayload } from '@/types';
+import fable5VerifiedBadge from '@/../public/fable-5-verified-badge.png';
 
 const FEEDBACK_URL = 'https://feedback.alma.now';
 const DISCORD_URL = 'https://discord.gg/h5brCvjVDM';
@@ -220,6 +221,13 @@ export function AboutSettings(props: AboutSettingsProps) {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
+                    <img
+                        src={fable5VerifiedBadge}
+                        alt="Fable 5 Verified"
+                        title="Fable 5 Verified"
+                        draggable={false}
+                        className="h-24 w-24 select-none self-start"
+                    />
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.version')}</p>
                         <p className="text-xl font-semibold">{appInfo?.version ?? '0.0.0'}</p>
