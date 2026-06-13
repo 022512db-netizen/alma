@@ -226,7 +226,7 @@ export function AboutSettings(props: AboutSettingsProps) {
                         alt="Fable 5 Verified"
                         title="Fable 5 Verified"
                         draggable={false}
-                        className="h-12 w-auto select-none self-start"
+                        className="h-8 w-auto select-none self-start"
                     />
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.version')}</p>
