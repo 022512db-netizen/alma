@@ -134,6 +134,7 @@ import {
 } from './skill-extraction';
 import { generateSuggestionsWithToolModel } from './suggestion-generator';
 import { extractEndResources } from './end-resource-extractor';
+import { preprocessImagesWithVisionModel } from './vision-model';
 import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -8547,6 +8548,14 @@ export class APIServer {
                     // Apply prompt caching markers for supported providers
                     // For plugin providers, try to get SDK type; otherwise use providerType directly
                     const apiEffectiveProviderType = providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : providerType || '';
+
+                    // Vision fallback for non-vision main models (see vision-model.ts).
+                    convertedMessages = await preprocessImagesWithVisionModel(convertedMessages, {
+                        mainModelId: modelId,
+                        mainProviderType: apiEffectiveProviderType,
+                        mainModelString: `${providerId}:${modelId}`,
+                    });
+
                     convertedMessages = applyCaching(convertedMessages, apiEffectiveProviderType);
 
                     // Inject thought signatures for Gemini image generation models (only for Google provider)
@@ -8640,6 +8649,14 @@ export class APIServer {
 
                     // Apply prompt caching markers for supported providers
                     const nonStreamEffectiveProviderType = providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : providerType || '';
+
+                    // Vision fallback for non-vision main models (see vision-model.ts).
+                    convertedMessages = await preprocessImagesWithVisionModel(convertedMessages, {
+                        mainModelId: modelId,
+                        mainProviderType: nonStreamEffectiveProviderType,
+                        mainModelString: `${providerId}:${modelId}`,
+                    });
+
                     convertedMessages = applyCaching(convertedMessages, nonStreamEffectiveProviderType);
 
                     // Inject thought signatures for Gemini image generation models (only for Google provider)
@@ -15389,6 +15406,18 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                 const normalizedMessages = normalizeMessagesForConversion(messagesWithMemory);
                 let modelMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                 modelMessages = await this.processFilePartsToText(modelMessages);
+
+                // Vision fallback: if the main model can't see images but the user
+                // configured a dedicated vision model, describe the images with it
+                // and pass the text to the main model. No-ops when not applicable.
+                {
+                    const visionProviderType = isPluginProvider ? providerRegistry.getSDKType(providerId) || 'plugin' : provider?.type || '';
+                    modelMessages = await preprocessImagesWithVisionModel(modelMessages, {
+                        mainModelId: modelId,
+                        mainProviderType: visionProviderType,
+                        mainModelString: model,
+                    });
+                }
 
                 // Prepend memory context to the last user message's content
                 // This improves prompt caching:

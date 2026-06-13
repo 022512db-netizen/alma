@@ -7,6 +7,7 @@ import { AppSettings } from '@/types';
 import { useI18n, useProviders } from '@/hooks';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { ToolModelSelector } from './ToolModelSelector';
+import { VisionModelSelector } from './VisionModelSelector';
 import { ExternalLink, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import almaLogo from '@/../public/AppIcons/alma.png';
@@ -74,6 +75,15 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
         });
     };
 
+    const handleVisionModelChange = (model: string | undefined) => {
+        onUpdate({
+            visionModel: {
+                ...settings.visionModel,
+                model,
+            },
+        });
+    };
+
     const handleSecurityUpdate = (field: keyof AppSettings['security'], value: boolean) => {
         onUpdate({
             security: {
@@ -120,6 +130,18 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
                 <ToolModelSelector
                     value={settings.toolModel?.model}
                     onChange={handleToolModelChange}
+                    showProviderGuide={true}
+                    onNavigateToProviders={onNavigateToProviders}
+                />
+            </Card>
+
+            {/* Vision Model Settings */}
+            <Card id="settings-general-vision-model" className="p-6">
+                <h3 className="text-lg font-medium mb-2">{t('settings.visionModel.title')}</h3>
+                <p className="text-xs text-muted-foreground mb-4">{t('settings.visionModel.description')}</p>
+                <VisionModelSelector
+                    value={settings.visionModel?.model}
+                    onChange={handleVisionModelChange}
                     showProviderGuide={true}
                     onNavigateToProviders={onNavigateToProviders}
                 />

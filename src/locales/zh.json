@@ -777,6 +777,12 @@
             "ttft": "首字时间",
             "tps": "生成速度"
         },
+        "visionModel": {
+            "title": "视觉模型",
+            "description": "当主模型不支持识图时，先用该模型识别图片，再把识别出的文字交给主模型处理。留空则关闭此功能。",
+            "selectModel": "选择视觉模型",
+            "disable": "关闭（不使用视觉模型）"
+        },
         "codingAgent": {
             "title": "Coding Agent",
             "description": "选择 `coder` 类型 subagent 执行代码任务时使用的后端。",

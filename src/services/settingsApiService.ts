@@ -150,6 +150,7 @@ const defaultSettings: AppSettings = {
         minToolCalls: 5,
     },
     toolModel: {},
+    visionModel: {},
     onboarding: {
         dismissed: false,
     },

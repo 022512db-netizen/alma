@@ -777,6 +777,12 @@
             "ttft": "TTFT",
             "tps": "TPS"
         },
+        "visionModel": {
+            "title": "Vision Model",
+            "description": "When your main model can't read images, attached images are first described by this model and the resulting text is passed to the main model. Leave unset to disable.",
+            "selectModel": "Select a vision model",
+            "disable": "Disable (don't use a vision model)"
+        },
         "codingAgent": {
             "title": "Coding Agent",
             "description": "Choose which backend `coder` subagents use for Task tool code work.",

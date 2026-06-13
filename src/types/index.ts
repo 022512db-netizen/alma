@@ -198,6 +198,14 @@ export interface AppSettings {
         model?: string; // Tool model for fast operations like title generation (format: providerId:modelId)
     };
 
+    // Vision model settings (opt-in fallback for non-vision main models)
+    visionModel: {
+        // When the main model can't see images, describe them with this model
+        // first and pass the text to the main model (format: providerId:modelId).
+        // Empty/unset = feature disabled.
+        model?: string;
+    };
+
     // Onboarding state
     onboarding?: {
         dismissed: boolean;
