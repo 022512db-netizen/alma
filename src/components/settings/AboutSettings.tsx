@@ -16,6 +16,8 @@ import {
 import { useI18n } from '@/hooks';
 import type { AppInfo, AppSettings, AutoUpdateStatus, AutoUpdateStatusPayload } from '@/types';
 import fable5VerifiedBadge from '@/../public/fable-5-verified-badge.png';
+import almaLogo from '@/../public/AppIcons/alma.png';
+import almaAlt1Logo from '@/../public/AppIcons/alma-alt1.png';
 
 const FEEDBACK_URL = 'https://feedback.alma.now';
 const DISCORD_URL = 'https://discord.gg/h5brCvjVDM';
@@ -55,9 +57,9 @@ function formatEta(remainingBytes: number | undefined, bytesPerSecond: number | 
 
 const TIMESTAMP_STATUSES: AutoUpdateStatus[] = ['update-available', 'update-not-available', 'update-downloaded', 'error'];
 
-export function AboutSettings(props: AboutSettingsProps) {
-    void props;
+export function AboutSettings({ settings }: AboutSettingsProps) {
     const { t } = useI18n();
+    const appLogo = (settings.general?.appIcon ?? 'default') === 'alt1' ? almaAlt1Logo : almaLogo;
     const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
     const [status, setStatus] = useState<AutoUpdateStatusPayload>({ status: 'idle' });
     const [lastChecked, setLastChecked] = useState<Date | null>(null);
@@ -221,13 +223,10 @@ export function AboutSettings(props: AboutSettingsProps) {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
-                    <img
-                        src={fable5VerifiedBadge}
-                        alt="Fable 5 Verified"
-                        title="Fable 5 Verified"
-                        draggable={false}
-                        className="h-12 w-auto select-none self-start"
-                    />
+                    <div className="flex items-center gap-4">
+                        <img src={appLogo} alt="Alma" draggable={false} className="h-16 w-16 shrink-0 select-none rounded-2xl" />
+                        <img src={fable5VerifiedBadge} alt="Fable 5 Verified" title="Fable 5 Verified" draggable={false} className="h-10 w-auto select-none" />
+                    </div>
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.version')}</p>
                         <p className="text-xl font-semibold">{appInfo?.version ?? '0.0.0'}</p>
