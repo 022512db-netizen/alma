@@ -344,9 +344,8 @@ export function AboutSettings(props: AboutSettingsProps) {
             </Card>
 
             {/* Recognition footer */}
-            <div className="flex flex-col items-center gap-1.5 pt-2 pb-4 opacity-90">
-                <img src={fable5VerifiedBadge} alt="Fable 5 Verified" title="Fable 5 Verified" draggable={false} className="h-20 w-20 select-none" />
-                <p className="text-xs text-muted-foreground">Fable 5 Verified</p>
+            <div className="flex flex-col items-center pt-2 pb-4 opacity-90">
+                <img src={fable5VerifiedBadge} alt="Fable 5 Verified" title="Fable 5 Verified" draggable={false} className="h-32 w-auto select-none" />
             </div>
 
             {/* Restart Confirmation Dialog */}
