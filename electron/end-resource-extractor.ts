@@ -124,6 +124,7 @@ CRITICAL RULES:
    - If the assistant wrote a script (e.g. helper.py, make_docx.js) AND used it to produce another file, only the produced file is the deliverable. Drop the script.
    - If the assistant wrote multiple final files (e.g. "I created A.md, B.md, C.md"), include all of them.
    - If the assistant only modified existing files as part of a code change request, those modified files ARE deliverables — include them.
+   - Backups, exports, snapshots, dumps, and saved listings the assistant created for the user to keep or restore from (e.g. "备份清单在 X", "已导出到 Y", "saved a backup to Z") ARE final deliverables — include them even when the turn's main goal was an action (disabling something, cleanup, a migration) rather than producing a file. They are exactly what the user reaches for later.
 3. Skip files the assistant only **read** or **referenced** (not produced/modified this turn).
 4. Skip directories.
 5. If the assistant produced nothing this turn (just answered a question, refused, asked a clarifying question), return an empty list.
@@ -151,6 +152,11 @@ Tool calls:
 - [edit] src/bar.md
 Workspace root: /Users/me/proj
 → { "resources": [ { "path": "/Users/me/proj/src/foo.md", "description": "已添加 frontmatter" }, { "path": "/Users/me/proj/src/bar.md", "description": "已添加 frontmatter" } ] }
+
+Assistant text: "搞定啦，你点名的这些都已禁用，19/19 全部成功。备份清单在 \`/Users/me/.config/app/disable-backup-20260613.txt\`，建议重启一次。"
+Tool calls:
+- [bash] set -euo pipefail; backup="$HOME/.config/app/disable-backup-..."; cp ... "$backup"; launchctl disable ...
+→ { "resources": [ { "path": "/Users/me/.config/app/disable-backup-20260613.txt", "description": "禁用项的备份清单，可据此恢复" } ] }
 
 Assistant text: "Here's how the algorithm works..." (no tool calls, just explanation)
 → { "resources": [] }
