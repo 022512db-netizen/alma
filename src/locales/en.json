@@ -779,7 +779,7 @@
         },
         "visionModel": {
             "title": "Vision Model",
-            "description": "When your main model can't read images, attached images are first described by this model and the resulting text is passed to the main model. Leave unset to disable.",
+            "description": "Off by default — images are sent straight to your main model, which is assumed to support vision. When on, if the main model can't read images they are first described by the selected vision model and the resulting text is passed to the main model.",
             "selectModel": "Select a vision model",
             "disable": "Disable (don't use a vision model)"
         },

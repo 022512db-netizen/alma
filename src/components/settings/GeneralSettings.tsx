@@ -84,6 +84,15 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
         });
     };
 
+    const handleVisionModelEnabledChange = (enabled: boolean) => {
+        onUpdate({
+            visionModel: {
+                ...settings.visionModel,
+                enabled,
+            },
+        });
+    };
+
     const handleSecurityUpdate = (field: keyof AppSettings['security'], value: boolean) => {
         onUpdate({
             security: {
@@ -137,14 +146,19 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
 
             {/* Vision Model Settings */}
             <Card id="settings-general-vision-model" className="p-6">
-                <h3 className="text-lg font-medium mb-2">{t('settings.visionModel.title')}</h3>
+                <div className="flex items-center justify-between gap-4 mb-2">
+                    <h3 className="text-lg font-medium">{t('settings.visionModel.title')}</h3>
+                    <Switch checked={!!settings.visionModel?.enabled} onCheckedChange={handleVisionModelEnabledChange} />
+                </div>
                 <p className="text-xs text-muted-foreground mb-4">{t('settings.visionModel.description')}</p>
-                <VisionModelSelector
-                    value={settings.visionModel?.model}
-                    onChange={handleVisionModelChange}
-                    showProviderGuide={true}
-                    onNavigateToProviders={onNavigateToProviders}
-                />
+                {settings.visionModel?.enabled && (
+                    <VisionModelSelector
+                        value={settings.visionModel?.model}
+                        onChange={handleVisionModelChange}
+                        showProviderGuide={true}
+                        onNavigateToProviders={onNavigateToProviders}
+                    />
+                )}
             </Card>
 
             <Card id="settings-general-coding-agent" className="p-6">

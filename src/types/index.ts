@@ -200,9 +200,11 @@ export interface AppSettings {
 
     // Vision model settings (opt-in fallback for non-vision main models)
     visionModel: {
-        // When the main model can't see images, describe them with this model
-        // first and pass the text to the main model (format: providerId:modelId).
-        // Empty/unset = feature disabled.
+        // Master toggle. Default off: when disabled, the main model is treated as
+        // vision-capable and images are sent straight to it (no preprocessing).
+        enabled?: boolean;
+        // When enabled and the main model can't see images, describe them with this
+        // model first and pass the text to the main model (format: providerId:modelId).
         model?: string;
     };
 

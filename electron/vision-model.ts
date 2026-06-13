@@ -46,14 +46,18 @@ function cacheSet(key: string, value: string): void {
 
 /**
  * Read the user-configured vision model (format: providerId:modelId), or null if
- * the feature is not configured.
+ * the feature is disabled (master toggle off — the default) or no model is set.
  */
 export function getConfiguredVisionModel(): string | null {
     const settings = databaseService.getSettings();
     if (!settings) return null;
     try {
         const parsed = JSON.parse(settings.settingsData);
-        const model = parsed?.visionModel?.model;
+        const vision = parsed?.visionModel;
+        // Master toggle, default off. When off, treat the main model as
+        // vision-capable and leave images untouched.
+        if (!vision?.enabled) return null;
+        const model = vision.model;
         return typeof model === 'string' && model.trim() ? model.trim() : null;
     } catch {
         return null;
