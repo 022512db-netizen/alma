@@ -223,9 +223,15 @@ export function AboutSettings({ settings }: AboutSettingsProps) {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
-                    <div className="flex items-center gap-4">
-                        <img src={appLogo} alt="Alma" draggable={false} className="h-16 w-16 shrink-0 select-none rounded-2xl" />
-                        <img src={fable5VerifiedBadge} alt="Fable 5 Verified" title="Fable 5 Verified" draggable={false} className="h-10 w-auto select-none" />
+                    <div className="relative w-fit">
+                        <img src={appLogo} alt="Alma" draggable={false} className="h-28 w-28 select-none rounded-3xl" />
+                        <img
+                            src={fable5VerifiedBadge}
+                            alt="Fable 5 Verified"
+                            title="Fable 5 Verified"
+                            draggable={false}
+                            className="absolute bottom-0 left-full h-10 w-auto -translate-x-6 translate-y-2 select-none drop-shadow-md"
+                        />
                     </div>
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.version')}</p>
