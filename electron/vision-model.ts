@@ -17,7 +17,8 @@ import { ModelMessage, UserContent, LanguageModel, generateText } from 'ai';
 import { databaseService } from './database-sqlite';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
-import { supportsVision } from './model-capabilities';
+import { getModelCapabilitiesWithOverrides, type ModelCapabilities } from './model-capabilities';
+import type { StoredModelCapabilities } from './database-schema';
 
 // Per-image description cache. The full chat history (including every previously
 // attached image) is re-sent on every turn, so without a cache we'd re-describe
@@ -120,6 +121,15 @@ export interface VisionPreprocessOpts {
     mainProviderType: string;
     /** Full main model string "providerId:modelId" (used to skip self-reference). */
     mainModelString?: string;
+    /**
+     * User-set capability overrides for the main model (from
+     * provider.availableModels[].capabilityOverrides). MUST be passed so that a
+     * user marking their model as vision-capable is respected — otherwise we'd
+     * wrongly route a vision-capable model's images through the vision model.
+     */
+    mainCapabilityOverrides?: StoredModelCapabilities;
+    /** Pre-computed auto-detected capabilities for the main model, if available. */
+    mainAutoCapabilities?: ModelCapabilities;
 }
 
 /**
@@ -141,9 +151,15 @@ export async function preprocessImagesWithVisionModel(messages: ModelMessage[], 
     // No point routing through the vision model if it IS the main model.
     if (opts.mainModelString && visionModelString === opts.mainModelString) return messages;
 
-    // If the main model can already see, leave images untouched.
-    const mainSupportsVision = await supportsVision(opts.mainModelId, opts.mainProviderType);
-    if (mainSupportsVision) return messages;
+    // If the main model can already see, leave images untouched. Resolve with
+    // user capability overrides applied — a user who flagged their model as
+    // vision-capable must win over the models.dev capability database.
+    const mainCaps = await getModelCapabilitiesWithOverrides(opts.mainModelId, opts.mainProviderType, {
+        userCapabilities: opts.mainCapabilityOverrides,
+        autoCapabilities: opts.mainAutoCapabilities && Object.keys(opts.mainAutoCapabilities).length > 0 ? opts.mainAutoCapabilities : undefined,
+        forApiResponse: false,
+    });
+    if (mainCaps.vision === true) return messages;
 
     const parsed = parseModelString(visionModelString);
     if (!parsed) return messages;

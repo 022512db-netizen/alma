@@ -118,6 +118,7 @@ import {
     initializeCapabilitiesCache,
     isCapabilitiesCacheReady,
     calculateCost,
+    findUserCapabilities,
     type ModelCapabilities,
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
@@ -8554,6 +8555,7 @@ export class APIServer {
                         mainModelId: modelId,
                         mainProviderType: apiEffectiveProviderType,
                         mainModelString: `${providerId}:${modelId}`,
+                        mainCapabilityOverrides: findUserCapabilities(modelId, provider?.availableModels),
                     });
 
                     convertedMessages = applyCaching(convertedMessages, apiEffectiveProviderType);
@@ -8655,6 +8657,7 @@ export class APIServer {
                         mainModelId: modelId,
                         mainProviderType: nonStreamEffectiveProviderType,
                         mainModelString: `${providerId}:${modelId}`,
+                        mainCapabilityOverrides: findUserCapabilities(modelId, provider?.availableModels),
                     });
 
                     convertedMessages = applyCaching(convertedMessages, nonStreamEffectiveProviderType);
@@ -15416,6 +15419,8 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                         mainModelId: modelId,
                         mainProviderType: visionProviderType,
                         mainModelString: model,
+                        mainCapabilityOverrides: enabledModel?.capabilityOverrides,
+                        mainAutoCapabilities: enabledModel?.capabilities,
                     });
                 }
 
