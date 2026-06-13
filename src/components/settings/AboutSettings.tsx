@@ -16,8 +16,6 @@ import {
 import { useI18n } from '@/hooks';
 import type { AppInfo, AppSettings, AutoUpdateStatus, AutoUpdateStatusPayload } from '@/types';
 import fable5VerifiedBadge from '@/../public/fable-5-verified-badge.png';
-import almaLogo from '@/../public/AppIcons/alma.png';
-import almaAlt1Logo from '@/../public/AppIcons/alma-alt1.png';
 
 const FEEDBACK_URL = 'https://feedback.alma.now';
 const DISCORD_URL = 'https://discord.gg/h5brCvjVDM';
@@ -57,9 +55,9 @@ function formatEta(remainingBytes: number | undefined, bytesPerSecond: number | 
 
 const TIMESTAMP_STATUSES: AutoUpdateStatus[] = ['update-available', 'update-not-available', 'update-downloaded', 'error'];
 
-export function AboutSettings({ settings }: AboutSettingsProps) {
+export function AboutSettings(props: AboutSettingsProps) {
+    void props;
     const { t } = useI18n();
-    const appLogo = (settings.general?.appIcon ?? 'default') === 'alt1' ? almaAlt1Logo : almaLogo;
     const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
     const [status, setStatus] = useState<AutoUpdateStatusPayload>({ status: 'idle' });
     const [lastChecked, setLastChecked] = useState<Date | null>(null);
@@ -223,17 +221,6 @@ export function AboutSettings({ settings }: AboutSettingsProps) {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
-                    <div className="flex items-center gap-5">
-                        <img src={appLogo} alt="Alma" draggable={false} className="h-32 w-32 shrink-0 select-none rounded-3xl" />
-                        <div className="h-16 w-px shrink-0 bg-border" aria-hidden />
-                        <img
-                            src={fable5VerifiedBadge}
-                            alt="Fable 5 Verified"
-                            title="Fable 5 Verified"
-                            draggable={false}
-                            className="h-20 w-20 shrink-0 select-none"
-                        />
-                    </div>
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.version')}</p>
                         <p className="text-xl font-semibold">{appInfo?.version ?? '0.0.0'}</p>
@@ -355,6 +342,12 @@ export function AboutSettings({ settings }: AboutSettingsProps) {
                     </Button>
                 </CardFooter>
             </Card>
+
+            {/* Recognition footer */}
+            <div className="flex flex-col items-center gap-1.5 pt-2 pb-4 opacity-90">
+                <img src={fable5VerifiedBadge} alt="Fable 5 Verified" title="Fable 5 Verified" draggable={false} className="h-20 w-20 select-none" />
+                <p className="text-xs text-muted-foreground">Fable 5 Verified</p>
+            </div>
 
             {/* Restart Confirmation Dialog */}
             <AlertDialog open={showRestartConfirm} onOpenChange={setShowRestartConfirm}>
