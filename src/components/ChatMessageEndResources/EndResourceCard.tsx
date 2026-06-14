@@ -14,16 +14,25 @@ interface EndResourceCardProps {
     workspacePath?: string | null;
 }
 
-const LOCATION_BADGE: Record<ResourceLocation, { i18nKey: string; tone: string }> = {
-    project: { i18nKey: 'chat.endResource.locationProject', tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400' },
-    temp: { i18nKey: 'chat.endResource.locationTemp', tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-500' },
-    global: { i18nKey: 'chat.endResource.locationGlobal', tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
+// One neutral "glass" pill for every location — the only colour is a single
+// status dot, so the tag reads as quiet metadata, never a rainbow of blocks.
+// The pill itself uses adaptive tokens (foreground tint + border) so it works
+// in both light and dark modes.
+const LOCATION_DOT: Record<ResourceLocation, { i18nKey: string; dot: string }> = {
+    project: { i18nKey: 'chat.endResource.locationProject', dot: 'bg-blue-500' },
+    temp: { i18nKey: 'chat.endResource.locationTemp', dot: 'bg-amber-500' },
+    global: { i18nKey: 'chat.endResource.locationGlobal', dot: 'bg-violet-500' },
 };
 
 function LocationBadge({ location }: { location: ResourceLocation }) {
     const { t } = useI18n();
-    const { i18nKey, tone } = LOCATION_BADGE[location];
-    return <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none', tone)}>{t(i18nKey)}</span>;
+    const { i18nKey, dot } = LOCATION_DOT[location];
+    return (
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-foreground/[0.04] px-2 py-[3px] text-[10px] font-medium leading-none text-muted-foreground">
+            <span className={cn('size-1.5 rounded-full', dot)} aria-hidden />
+            {t(i18nKey)}
+        </span>
+    );
 }
 
 function copyToClipboard(text: string) {
@@ -121,7 +130,7 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
                     <Icon className="size-6" />
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col text-left">
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex min-w-0 items-center gap-2">
                         <span className="truncate text-sm font-medium text-foreground" title={path || filename}>
                             {filename}
                         </span>

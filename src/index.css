@@ -8,7 +8,12 @@
 .dark ::selection {
     background-color: oklch(from var(--primary) calc(l + 0.06) calc(c * 0.88) h / 0.42);
 }
-@source "../node_modules/streamdown/dist/index.js";
+/* Scan the whole Streamdown dist, not just the re-export barrel. The actual
+   utility classes Streamdown applies to headings/lists (text-3xl, list-decimal,
+   list-disc, list-inside, …) live in the hashed chunk files — pointing @source
+   at index.js alone meant Tailwind never generated them, so headings rendered
+   flat and ordered/bullet lists lost their markers. */
+@source "../node_modules/streamdown/dist/**/*.js";
 
 @font-face {
     font-family: 'Slabo 27px';

@@ -105,6 +105,7 @@ export function AgentModelSelector({ value, onChange, placeholder }: AgentModelS
                     modelId: model.id,
                     providerName: provider.name,
                     providerType: provider.type as ProviderType,
+                    providerIcon: provider.icon,
                     capabilities: model.capabilities,
                 });
             }
