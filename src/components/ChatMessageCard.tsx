@@ -20,6 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import { parseArtifactsWithCleanText } from '@/lib/artifactParser';
+import { useTtsStatus, toggleSpeak, prewarmTtsForText, speakOnce } from '@/lib/ttsPlayer';
 import { ArtifactIndicator } from '@/components/artifacts';
 import { ChristmasControl, CHRISTMAS_MARKER } from '@/components/ChristmasEffects';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
@@ -45,6 +46,8 @@ import {
     ShieldAlert,
     ChevronDown,
     Activity,
+    Volume2,
+    Loader2,
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -2185,6 +2188,26 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const canCopy = plainText.trim().length > 0;
     const canGenerate = Boolean(modelForGeneration);
 
+    // On-device "Read Aloud" (sherpa-onnx) state for this message.
+    const { settings: ttsSettings } = useSettings();
+    const ttsId = String(message.id ?? '');
+    const ttsStatus = useTtsStatus(ttsId);
+    const canReadAloud = !isUser && canCopy && !messageIsStreaming;
+
+    // Auto-read the reply aloud when it finishes generating, if enabled. Fire
+    // only on the streaming→done transition for the last assistant message —
+    // never when an already-complete message mounts (thread open / switch).
+    const autoReadEnabled = ttsSettings?.tts?.autoReadReplies ?? false;
+    const prevStreamingRef = useRef(messageIsStreaming);
+    useEffect(() => {
+        const wasStreaming = prevStreamingRef.current;
+        prevStreamingRef.current = messageIsStreaming;
+        if (isUser || !autoReadEnabled || !isLastMessage) return;
+        if (wasStreaming && !messageIsStreaming && plainText.trim()) {
+            void speakOnce(plainText);
+        }
+    }, [messageIsStreaming, autoReadEnabled, isLastMessage, isUser, plainText]);
+
     const nextAssistantResponse = nextAssistantMessage;
 
     // More menu state
@@ -2888,6 +2911,26 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                 </Button>
                             </TooltipTrigger>
                             <TooltipContent>{t('chat.messageMenu.copy')}</TooltipContent>
+                        </Tooltip>
+                    )}
+
+                    {canReadAloud && (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className={`transition-all duration-200 ${ttsStatus === 'playing' ? 'text-primary' : ''}`}
+                                    onMouseEnter={() => prewarmTtsForText(plainText)}
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        void toggleSpeak(ttsId, plainText);
+                                    }}
+                                >
+                                    {ttsStatus === 'loading' ? <Loader2 className="size-3 animate-spin" /> : <Volume2 className="size-3" />}
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{ttsStatus === 'idle' ? t('chat.messageMenu.readAloud') : t('chat.messageMenu.stopReading')}</TooltipContent>
                         </Tooltip>
                     )}
 

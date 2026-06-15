@@ -280,6 +280,9 @@ export interface AppSettings {
         apiKey: string;
         voiceId: string;
         modelId?: string; // ElevenLabs model ID
+        // On-device "Read Aloud" (sherpa-onnx) toggles
+        autoReadReplies?: boolean; // auto-speak completed assistant replies
+        readNotifications?: boolean; // read background notifications aloud
     };
 
     // Web Search settings

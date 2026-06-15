@@ -33,6 +33,10 @@ asarUnpack:
   - '**/*.wasm'
   - '**/onnxruntime-web/**'
   - '**/onnxruntime-node/**'
+  - '**/sherpa-onnx-node/**'
+  - '**/sherpa-onnx-darwin-*/**'
+  - '**/sherpa-onnx-linux-*/**'
+  - '**/sherpa-onnx-win-*/**'
 extraResources:
   - from: public/AppIcons
     to: AppIcons

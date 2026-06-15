@@ -116,6 +116,29 @@ function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
     };
 }
 
+/**
+ * Resolve a guaranteed-existing working directory for spawned shells.
+ *
+ * On Windows, `child_process.spawn` reports a MISLEADING `spawn <shell> ENOENT`
+ * when the `cwd` doesn't exist (the error names the executable, not the missing
+ * directory) — this is the "bash unusable" symptom Windows users hit. Ensure the
+ * workspace dir exists (create it), and fall back to the home dir if that fails,
+ * so the real shell can always start.
+ */
+function resolveSpawnCwd(): string {
+    const cwd = getWorkspaceRoot();
+    try {
+        if (fs.existsSync(cwd)) return cwd;
+        fs.mkdirSync(cwd, { recursive: true });
+        if (fs.existsSync(cwd)) return cwd;
+    } catch (error) {
+        console.warn(`[shellManager] Workspace cwd "${cwd}" is missing and could not be created:`, error instanceof Error ? error.message : error);
+    }
+    const fallback = os.homedir();
+    console.warn(`[shellManager] Falling back to home directory as shell cwd: ${fallback}`);
+    return fallback;
+}
+
 const OUTPUT_LIMIT = 200_000;
 const backgroundShells = new Map<string, BackgroundShell>();
 
@@ -321,7 +344,7 @@ export async function runForegroundCommand(
     const shellInfo = getShellInfo();
 
     const child = spawn(shellInfo.path, [...shellInfo.args, command], {
-        cwd: getWorkspaceRoot(),
+        cwd: resolveSpawnCwd(),
         env: {
             ...getEnhancedEnv(options?.env),
             // Signal non-interactive mode to well-behaved CLIs
@@ -329,6 +352,7 @@ export async function runForegroundCommand(
             DEBIAN_FRONTEND: 'noninteractive',
         },
         stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
     });
     // Immediately close stdin so interactive prompts get EOF and fail fast
     child.stdin?.end();
@@ -442,7 +466,13 @@ export async function runForegroundCommand(
             if (settled) return;
             settled = true;
             cleanup();
-            reject(error);
+            // Annotate spawn failures with the shell + cwd — on Windows a missing
+            // cwd surfaces as a misleading "spawn <shell> ENOENT" against the shell.
+            const annotated =
+                (error as NodeJS.ErrnoException).code === 'ENOENT'
+                    ? new Error(`Failed to start shell "${shellInfo.path}" (type: ${shellInfo.type}, cwd: ${resolveSpawnCwd()}): ${error.message}`)
+                    : error;
+            reject(annotated);
         });
         // The 'close' event fires when all stdio streams are closed.
         // This is the ideal resolution point since all output has been collected.
@@ -471,13 +501,14 @@ export async function startBackgroundCommand(command: string, description?: stri
     const shellInfo = getShellInfo();
 
     const child = spawn(shellInfo.path, [...shellInfo.args, command], {
-        cwd: getWorkspaceRoot(),
+        cwd: resolveSpawnCwd(),
         env: {
             ...getEnhancedEnv(),
             CI: '1',
             DEBIAN_FRONTEND: 'noninteractive',
         },
         stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
     });
     // Immediately close stdin so interactive prompts get EOF and fail fast
     child.stdin?.end();

@@ -32,6 +32,13 @@ export interface ConnectState {
     verificationUrl: string | null;
     /** data:image/png;base64 QR for verificationUrl */
     qrDataUrl: string | null;
+    /**
+     * What the current pending_scan QR is for:
+     * - 'app'  → registering the Feishu/Lark app (chat/bot capability)
+     * - 'user' → granting the user session (drive/docs/sheets/wiki scopes)
+     * Lets the UI explain why a second scan may be required.
+     */
+    scanPurpose: 'app' | 'user';
     error: string | null;
     /** Whether a lark-cli profile for this brand exists (i.e. connected) */
     configured: boolean;
@@ -230,6 +237,13 @@ function childEnv(): NodeJS.ProcessEnv {
     return env;
 }
 
+function delay(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/** Scopes requested for the user session — covers Drive/docs/sheets/wiki. */
+const USER_LOGIN_DOMAINS = 'drive,docs,sheets,wiki';
+
 /** Run a lark-cli command (no profile injection) and capture output. */
 export async function runLarkCli(args: string[], opts: { timeoutMs?: number; cwd?: string; stdin?: string } = {}): Promise<RunResult> {
     const cli = findLarkCli();
@@ -312,10 +326,12 @@ export class LarkCliManager {
     private phase: ConnectPhase = 'idle';
     private verificationUrl: string | null = null;
     private qrDataUrl: string | null = null;
+    private scanPurpose: 'app' | 'user' = 'app';
     private lastError: string | null = null;
     private appInfo: any | null = null;
     private profileName: string | null = null;
     private initProcess: ChildProcess | null = null;
+    private loginCancelled = false;
     private onConnected: (() => void) | null = null;
 
     constructor(brand: FeishuBrand) {
@@ -398,6 +414,7 @@ export class LarkCliManager {
             brand: this.brand,
             verificationUrl: this.verificationUrl,
             qrDataUrl: this.qrDataUrl,
+            scanPurpose: this.scanPurpose,
             error: this.lastError,
             configured: this.phase === 'connected',
             appInfo: this.appInfo,
@@ -426,9 +443,9 @@ export class LarkCliManager {
         }
 
         if (await this.isConfigured()) {
-            await this.refreshAppInfo();
-            this.phase = 'connected';
-            this.onConnected?.();
+            // App profile already exists — but the user session may be missing
+            // (e.g. a previous connect that only ran `config init`). Heal it.
+            await this.ensureUserSessionAndConnect();
             return this.getState();
         }
 
@@ -445,6 +462,7 @@ export class LarkCliManager {
         }
 
         this.phase = 'pending_scan';
+        this.scanPurpose = 'app';
         let buffer = '';
         // A named profile keeps this brand's connection independent from any
         // other profile (e.g. the other brand, or the user's own lark-cli setup)
@@ -515,15 +533,95 @@ export class LarkCliManager {
         }
 
         if (await this.isConfigured()) {
-            await this.refreshAppInfo();
-            this.phase = 'connected';
-            this.lastError = null;
-            debugLog(`[LarkCli:${this.brand}] Connected. Profile:`, this.profileName);
-            this.onConnected?.();
+            // `config init` only registered the APP (bot/app token → chat works).
+            // A separate `auth login` device flow is required to persist a USER
+            // session (user_access_token) for Drive/docs/sheets/wiki — otherwise
+            // those capabilities stay broken. ensureUserSessionAndConnect runs it
+            // when missing (may prompt a second scan) before reporting connected.
+            if (await this.ensureUserSessionAndConnect()) {
+                debugLog(`[LarkCli:${this.brand}] Connected (app + user). Profile:`, this.profileName);
+            }
         } else {
             this.phase = 'error';
             this.lastError = '连接验证失败：lark-cli 配置未生效';
         }
+    }
+
+    /** True when a user identity (user_access_token) is persisted for this profile. */
+    private async hasUserSession(): Promise<boolean> {
+        try {
+            const res = await this.run(['auth', 'status'], { timeoutMs: 15_000 });
+            const parsed = parseLarkCliJson(res.stdout || res.stderr);
+            return parsed?.identities?.user?.available === true;
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * Ensure a user session exists (running the `auth login` device flow if not),
+     * then transition to `connected`. Returns false and sets phase=error on
+     * failure (and leaves the phase untouched if the flow was cancelled).
+     */
+    private async ensureUserSessionAndConnect(): Promise<boolean> {
+        await this.refreshAppInfo();
+        if (!(await this.hasUserSession())) {
+            this.loginCancelled = false;
+            try {
+                await this.runUserLogin();
+            } catch (err) {
+                if (this.loginCancelled) return false; // cancelled elsewhere; phase already reset
+                this.phase = 'error';
+                this.lastError = err instanceof Error ? err.message : String(err);
+                debugLog(`[LarkCli:${this.brand}] user auth login failed:`, this.lastError);
+                return false;
+            }
+        }
+        this.verificationUrl = null;
+        this.qrDataUrl = null;
+        this.phase = 'connected';
+        this.lastError = null;
+        this.onConnected?.();
+        return true;
+    }
+
+    /**
+     * Drive the `auth login` device flow to obtain a user session:
+     * 1. `auth login --no-wait --json` → device_code + verification_url
+     * 2. render that URL as a QR (a second scan, surfaced as scanPurpose='user')
+     * 3. poll `auth login --device-code` and watch `auth status` until the user
+     *    identity lands or the device code expires.
+     */
+    private async runUserLogin(): Promise<void> {
+        const init = await this.run(['auth', 'login', '--no-wait', '--json', '--domain', USER_LOGIN_DOMAINS], { timeoutMs: 30_000 });
+        const data = parseLarkCliJson(init.stdout || init.stderr);
+        const deviceCode: string | undefined = data?.device_code;
+        const verifyUrl: string | undefined = data?.verification_url;
+        if (!deviceCode || !verifyUrl) {
+            const tail = stripAnsi(init.stderr || init.stdout)
+                .trim()
+                .slice(0, 200);
+            throw new Error(tail || 'auth login 初始化失败');
+        }
+        const expiresMs = (typeof data.expires_in === 'number' ? data.expires_in : 600) * 1000;
+
+        this.verificationUrl = verifyUrl;
+        this.scanPurpose = 'user';
+        await this.generateQr(verifyUrl).catch(err => debugLog(`[LarkCli:${this.brand}] user QR generation failed:`, err?.message));
+        this.phase = 'pending_scan';
+        debugLog(`[LarkCli:${this.brand}] user auth login device flow started`);
+
+        const deadline = Date.now() + expiresMs;
+        while (Date.now() < deadline) {
+            if (this.loginCancelled) throw new Error('cancelled');
+            // Completes the token exchange once the user authorizes; a no-op
+            // (fast, empty) while still pending, so we poll auth status after.
+            await this.run(['auth', 'login', '--device-code', deviceCode], { timeoutMs: 30_000 }).catch(() => undefined);
+            if (this.loginCancelled) throw new Error('cancelled');
+            if (await this.hasUserSession()) return;
+            await delay(3000);
+        }
+        throw new Error('用户授权超时，请重试 Drive/文档授权');
     }
 
     private async generateQr(url: string): Promise<void> {
@@ -532,6 +630,8 @@ export class LarkCliManager {
     }
 
     cancelConnect(): void {
+        // Abort an in-flight user auth-login poll loop (no long-lived child).
+        this.loginCancelled = true;
         if (this.initProcess) {
             try {
                 this.initProcess.kill('SIGKILL');

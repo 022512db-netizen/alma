@@ -150,6 +150,8 @@
             "copy": "コピー",
             "copyAsMarkdown": "Markdown でコピー",
             "copyAsPlainText": "プレーンテキストでコピー",
+            "readAloud": "読み上げ",
+            "stopReading": "読み上げを停止",
             "regenerate": "再生成",
             "regenerateDisabled": "再生成（無効）",
             "more": "その他",

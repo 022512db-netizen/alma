@@ -448,6 +448,9 @@ class HooksManager {
             if (hookName === 'chat.message.willSend' && result.updatedInput.content) {
                 output.content = result.updatedInput.content;
             }
+            if (hookName === 'chat.message.willSend' && Array.isArray(result.updatedInput.parts)) {
+                output.parts = result.updatedInput.parts;
+            }
             if (hookName === 'tool.didExecute' && result.updatedInput.result !== undefined) {
                 output.result = result.updatedInput.result;
             }

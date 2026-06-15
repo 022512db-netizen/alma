@@ -16,7 +16,8 @@ import { skillsManager } from '../skills/skillsManager';
 import { databaseService, type MCPServer, type Provider } from '../database-sqlite';
 import { agentTracingService } from '../services/agentTracingService';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
-import { resolveWindowsAcpCommand } from '../acp-utils';
+import { resolveAcpSpawn } from '../acp-utils';
+import { resolveSpawnableCommand } from '../windows-spawn-utils';
 import { copilotService } from '../copilot-service';
 import { spawn, execSync } from 'child_process';
 import * as path from 'path';
@@ -259,9 +260,10 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
 
     const authMethodId = apiProviderEnv ? (provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined) : provider.acpAuthMethodId || undefined;
 
+    const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
     return {
-        command: resolveWindowsAcpCommand(provider.acpCommand),
-        args: provider.acpArgs || [],
+        command: resolvedSpawn.command,
+        args: resolvedSpawn.args,
         cwd: getWorkspaceRoot(),
         mcpServers,
         requestThreadId,
@@ -665,17 +667,26 @@ class SubagentDeltaTracker {
  * Check if Claude Code CLI is available
  */
 export function getAcpxPath(): string | null {
+    const isWin = process.platform === 'win32';
+    // On Windows, npm/.bin ships `acpx.cmd` (the bare `acpx` is a POSIX shim).
+    const binName = isWin ? 'acpx.cmd' : 'acpx';
     // Prefer bundled acpx from node_modules, then common global paths
-    const candidates = [
-        // Bundled with Alma (always available)
-        path.join(__dirname, '..', 'node_modules', '.bin', 'acpx'),
-        path.join(__dirname, '..', '..', 'node_modules', '.bin', 'acpx'),
-        // Global installs
-        path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin/acpx'),
-        path.join(os.homedir(), '.local/bin/acpx'),
-        '/usr/local/bin/acpx',
-        '/opt/homebrew/bin/acpx',
-    ];
+    const candidates = isWin
+        ? [
+              path.join(__dirname, '..', 'node_modules', '.bin', binName),
+              path.join(__dirname, '..', '..', 'node_modules', '.bin', binName),
+              path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'npm', binName),
+          ]
+        : [
+              // Bundled with Alma (always available)
+              path.join(__dirname, '..', 'node_modules', '.bin', binName),
+              path.join(__dirname, '..', '..', 'node_modules', '.bin', binName),
+              // Global installs
+              path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin/acpx'),
+              path.join(os.homedir(), '.local/bin/acpx'),
+              '/usr/local/bin/acpx',
+              '/opt/homebrew/bin/acpx',
+          ];
     for (const c of candidates) {
         try {
             if (fs.existsSync(c)) return c;
@@ -683,8 +694,12 @@ export function getAcpxPath(): string | null {
             /* skip */
         }
     }
+    // Windows has no `which`; fall back to `where` and ignore unspawnable POSIX shims.
     try {
-        const p = execSync('which acpx', { encoding: 'utf-8' }).trim();
+        const p = execSync(isWin ? 'where acpx' : 'which acpx', { encoding: 'utf-8' })
+            .trim()
+            .split(/\r?\n/)[0]
+            ?.trim();
         return p || null;
     } catch {
         return null;
@@ -692,12 +707,21 @@ export function getAcpxPath(): string | null {
 }
 
 export function getClaudeCodePath(): string | null {
-    // Try common paths first (Electron may not have full shell PATH)
-    const candidates = [
-        path.join(os.homedir(), '.local/bin/claude'),
-        '/usr/local/bin/claude',
-        path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin/claude'),
-    ];
+    const isWin = process.platform === 'win32';
+    // Try common paths first (Electron may not have full shell PATH).
+    // On Windows, target the `.cmd` wrapper — the bare `claude` is a POSIX shim
+    // that Windows `spawn` cannot execute.
+    const candidates = isWin
+        ? [
+              path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'npm', 'claude.cmd'),
+              path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'npm', 'claude.exe'),
+              path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'claude', 'claude.exe'),
+          ]
+        : [
+              path.join(os.homedir(), '.local/bin/claude'),
+              '/usr/local/bin/claude',
+              path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin/claude'),
+          ];
     for (const c of candidates) {
         try {
             if (fs.existsSync(c)) return c;
@@ -705,7 +729,18 @@ export function getClaudeCodePath(): string | null {
             /* skip */
         }
     }
+    // Windows has no `which`; fall back to `where` and ignore unspawnable POSIX shims.
     try {
+        if (isWin) {
+            const lines = execSync('where claude', { encoding: 'utf-8' })
+                .trim()
+                .split(/\r?\n/)
+                .map(l => l.trim())
+                .filter(Boolean);
+            // Prefer a directly-spawnable wrapper/binary over an extensionless POSIX shim.
+            const spawnable = lines.find(l => /\.(cmd|bat|exe)$/i.test(l));
+            return spawnable || lines[0] || null;
+        }
         const p = execSync('which claude', { encoding: 'utf-8' }).trim();
         return p || null;
     } catch {
@@ -761,23 +796,34 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         delete cleanEnv.CLAUDECODE;
         delete cleanEnv.CLAUDE_CODE_ENTRYPOINT;
         cleanEnv.ALMA_AGENT_ID = task.id;
-        // Ensure PATH includes common tool locations (Electron may strip them)
-        const extraPaths = [
-            path.join(os.homedir(), '.local/bin'),
-            path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin'),
-            '/usr/local/bin',
-            '/opt/homebrew/bin',
-        ];
-        cleanEnv.PATH = [...extraPaths, cleanEnv.PATH || ''].join(':');
+        // Ensure PATH includes common tool locations (Electron may strip them).
+        // Use the platform PATH separator — hardcoding ':' corrupts PATH on Windows.
+        const extraPaths =
+            process.platform === 'win32'
+                ? [
+                      path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'npm'),
+                      path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'nodejs'),
+                  ]
+                : [
+                      path.join(os.homedir(), '.local/bin'),
+                      path.join(os.homedir(), '.local/share/mise/installs/node/22.22.0/bin'),
+                      '/usr/local/bin',
+                      '/opt/homebrew/bin',
+                  ];
+        cleanEnv.PATH = [...extraPaths, cleanEnv.PATH || ''].join(path.delimiter);
 
-        console.log(`[Agent] Spawning: ${execPath} ${args.join(' ')}`);
+        // Normalise the executable for the platform (POSIX path → Windows, .cmd → cmd.exe /c).
+        const spawnable = resolveSpawnableCommand(execPath, args);
+
+        console.log(`[Agent] Spawning: ${spawnable.command} ${spawnable.args.join(' ')}`);
         console.log(`[Agent] CWD: ${getWorkspaceRoot()}`);
         console.log(`[Agent] Prompt length: ${taskPrompt.length} chars`);
 
-        const proc = spawn(execPath, args, {
+        const proc = spawn(spawnable.command, spawnable.args, {
             env: cleanEnv,
             cwd: getWorkspaceRoot(),
             stdio: ['pipe', 'pipe', 'pipe'],
+            windowsHide: true,
         });
 
         console.log(`[Agent] PID: ${proc.pid ?? 'NONE'}`);

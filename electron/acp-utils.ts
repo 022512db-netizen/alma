@@ -7,6 +7,7 @@
 import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
 
 /**
  * Resolve the actual executable path for an ACP command using `which` (Unix) or `where` (Windows).
@@ -112,3 +113,20 @@ export function resolveAcpCommand(command: string): string {
  * @deprecated Use resolveAcpCommand instead. This alias exists for backward compatibility.
  */
 export const resolveWindowsAcpCommand = resolveAcpCommand;
+
+/**
+ * Resolve an ACP command + args into a directly-spawnable `{command, args}` pair.
+ *
+ * Combines {@link resolveAcpCommand} (native-binary mapping / `which -a` resolution)
+ * with the Windows spawn normalisation in {@link resolveSpawnableCommand} so the
+ * result can be handed to a plain `spawn(command, args)` WITHOUT `shell: true`.
+ * This matters because the ACP provider (@mcpc-tech/acp-ai-provider) spawns the
+ * command with no shell, and modern Node (Electron 38 → Node 22) refuses to run a
+ * `.cmd`/`.bat` wrapper directly — so on Windows a `.cmd` is routed through
+ * `cmd.exe /c` and any MSYS2 POSIX path (`/c/Users/...`) is converted.
+ *
+ * No-op beyond resolveAcpCommand on macOS/Linux.
+ */
+export function resolveAcpSpawn(command: string, args: string[] = []): SpawnableCommand {
+    return resolveSpawnableCommand(resolveAcpCommand(command), args);
+}

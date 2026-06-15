@@ -36,6 +36,7 @@ import { OnboardingOverlay } from '@/components/OnboardingOverlay';
 import { PermissionsScreen } from '@/components/permissions/PermissionsScreen';
 import { settingsApiService } from '@/services/settingsApiService';
 import { ConditionalPostHogProvider } from '@/components/ConditionalPostHogProvider';
+import { TtsDownloadNotifications } from '@/components/tts/TtsDownloadNotifications';
 
 // Component that conditionally renders the persistent sidebar based on route
 function MainLayoutWithSidebar() {
@@ -333,6 +334,8 @@ function AppContent() {
                     <PermissionsScreen onContinue={handlePermissionsComplete} />
                 </div>
             )}
+
+            {!isSubWindow && <TtsDownloadNotifications />}
         </div>
     );
 }

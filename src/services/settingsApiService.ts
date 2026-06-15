@@ -6,6 +6,8 @@ export interface FeishuConnectState {
     brand: 'feishu' | 'lark';
     verificationUrl: string | null;
     qrDataUrl: string | null;
+    /** 'app' = registering the app (chat); 'user' = granting Drive/docs scopes. */
+    scanPurpose?: 'app' | 'user';
     error: string | null;
     configured: boolean;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -163,6 +165,8 @@ const defaultSettings: AppSettings = {
         provider: 'elevenlabs',
         apiKey: '',
         voiceId: '',
+        autoReadReplies: false,
+        readNotifications: false,
     },
     telegram: {
         enabled: false,

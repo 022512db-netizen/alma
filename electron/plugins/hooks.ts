@@ -7,15 +7,31 @@ import type { Disposable } from './types';
 
 export interface ChatMessageWillSendInput {
     threadId: string;
-    /** The text content of the user's message */
+    /** The text content of the user's message (concatenation of all text parts) */
     content: string;
+    /**
+     * The full structured parts of the user's message — text parts plus file
+     * parts (attachments/images, `{ type: 'file', mediaType, url, filename }`).
+     * Read this to inspect attachments; return a modified `parts` array from the
+     * hook output to fully rewrite the outgoing message (e.g. add/strip files).
+     */
+    parts: UIMessage['parts'];
     model: string;
     providerId: string;
 }
 
 export interface ChatMessageWillSendOutput {
-    /** Modified content (if undefined, original content is used) */
+    /**
+     * Modified text content (if undefined, original content is used). Applied to
+     * the message's text parts only — file/attachment parts are preserved.
+     * Ignored when `parts` is also returned.
+     */
     content?: string;
+    /**
+     * Fully modified parts array (text + file/attachment parts). Takes precedence
+     * over `content` when provided, replacing the outgoing message's parts wholesale.
+     */
+    parts?: UIMessage['parts'];
     cancel?: boolean;
 }
 

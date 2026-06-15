@@ -4,6 +4,26 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { AlmaNotification } from '@/types/notification';
 import almaIconUrl from '@/assets/alma-icon.png';
 import { playNotificationChime } from './chime';
+import { speakOnce } from '@/lib/ttsPlayer';
+import { settingsApiService } from '@/services/settingsApiService';
+
+/**
+ * Read a notification aloud with the on-device voice, but only when the
+ * "read notifications aloud" toggle is on. Best-effort: settings fetch or
+ * synthesis failures are swallowed so a notification never blocks on TTS.
+ */
+async function maybeSpeakNotification(notif: AlmaNotification): Promise<void> {
+    try {
+        const settings = await settingsApiService.loadSettings();
+        if (!settings?.tts?.readNotifications) return;
+        const text = [notif.title, notif.message].filter(Boolean).join('. ');
+        if (text.trim()) {
+            void speakOnce(text);
+        }
+    } catch {
+        // ignore
+    }
+}
 
 /**
  * Renderer-side counterpart to NotificationsManager. Subscribes to
@@ -53,7 +73,9 @@ export function NotificationsRoot() {
         if (!api) return;
         const offShow = api.onShow((payload: unknown) => {
             setAnimState('enter');
-            setActive(payload as AlmaNotification);
+            const notif = payload as AlmaNotification;
+            setActive(notif);
+            void maybeSpeakNotification(notif);
         });
         const offQueue = api.onQueueChanged(count => setQueueCount(count));
         return () => {

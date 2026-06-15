@@ -57,6 +57,7 @@ import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
 import { textToSpeech } from './channels/tts-utils';
+import * as sherpaTts from './tts/sherpa/engine';
 import {
     memoryService,
     type EmbeddingProvider,
@@ -85,7 +86,7 @@ import { killAllForegroundProcesses } from './tools/shellManager';
 import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, ToolOutputStreamingDelta } from './streaming-delta-types';
 import { runWithWorkspaceAsync, setHashlineEnabled } from './tools/utils';
 import { getSnapshotService } from './snapshotService';
-import { resolveWindowsAcpCommand } from './acp-utils';
+import { resolveAcpSpawn } from './acp-utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
 import fontList from 'font-list';
@@ -4108,7 +4109,7 @@ export class APIServer {
                     res.status(500).json({ error: 'TTS generation failed' });
                     return;
                 }
-                res.set('Content-Type', 'audio/ogg');
+                res.set('Content-Type', 'audio/wav');
                 res.send(audioBuffer);
             } catch (error: unknown) {
                 const msg = error instanceof Error ? error.message : String(error);
@@ -4194,6 +4195,108 @@ export class APIServer {
                 console.error('[TTS Test]', error);
                 res.status(500).json({ error: error instanceof Error ? error.message : 'unknown' });
             }
+        });
+
+        // ── On-device "Read Aloud" TTS (sherpa-onnx) ──────────────────────────
+        // Split cleaned text into sentence-sized chunks for streaming synthesis.
+        this.app.post('/api/tts/speech/split', (req, res) => {
+            try {
+                const { text } = req.body ?? {};
+                if (typeof text !== 'string') {
+                    res.status(400).json({ error: 'text is required' });
+                    return;
+                }
+                res.json({ sentences: sherpaTts.splitSpeechText(text) });
+            } catch (error: unknown) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+
+        // Synthesize one chunk -> base64 WAV. Lazily downloads the model on first use.
+        this.app.post('/api/tts/speech/synthesize', async (req, res) => {
+            try {
+                const { text } = req.body ?? {};
+                if (typeof text !== 'string' || text.trim() === '') {
+                    res.status(400).json({ error: 'text is required' });
+                    return;
+                }
+                const audio = await sherpaTts.synthesizeSpeech(text);
+                res.json({ audio });
+            } catch (error: unknown) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+
+        // Best-effort background model load for the languages in `text`.
+        this.app.post('/api/tts/speech/prewarm', (req, res) => {
+            try {
+                const { text } = req.body ?? {};
+                if (typeof text === 'string' && text.trim() !== '') {
+                    sherpaTts.prewarm(text);
+                }
+                res.json({ ok: true });
+            } catch {
+                res.json({ ok: false });
+            }
+        });
+
+        // Force-download + load a voice model (used when enabling an auto-speak toggle).
+        this.app.post('/api/tts/speech/ensure-model', async (req, res) => {
+            try {
+                const lang = req.body?.lang === 'en' ? 'en' : 'zh';
+                await sherpaTts.ensureModel(lang);
+                res.json({ ok: true });
+            } catch (error: unknown) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+
+        // Delete a voice model from disk (so it can be re-downloaded).
+        this.app.post('/api/tts/speech/delete-model', (req, res) => {
+            try {
+                const lang = req.body?.lang === 'en' ? 'en' : 'zh';
+                sherpaTts.deleteModel(lang);
+                res.json({ ok: true });
+            } catch (error: unknown) {
+                res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+            }
+        });
+
+        // Which on-device voice models are present on disk.
+        this.app.get('/api/tts/speech/model-status', async (_req, res) => {
+            res.json({ ...sherpaTts.getModelStatus(), available: await sherpaTts.isSherpaAvailable() });
+        });
+
+        // SSE stream of model download progress / ready / error events.
+        this.app.get('/api/tts/speech/events', (_req, res) => {
+            res.set({
+                'Content-Type': 'text/event-stream',
+                'Cache-Control': 'no-cache',
+                Connection: 'keep-alive',
+            });
+            res.flushHeaders?.();
+            res.write('retry: 3000\n\n');
+
+            const send = (type: string) => (payload: Record<string, unknown>) => {
+                res.write(`data: ${JSON.stringify({ type, ...payload })}\n\n`);
+            };
+            const onProgress = send('download-progress');
+            const onReady = send('model-ready');
+            const onError = send('model-error');
+            const onCancelled = send('model-cancelled');
+            sherpaTts.ttsEvents.on('download-progress', onProgress);
+            sherpaTts.ttsEvents.on('model-ready', onReady);
+            sherpaTts.ttsEvents.on('model-error', onError);
+            sherpaTts.ttsEvents.on('model-cancelled', onCancelled);
+
+            const keepAlive = setInterval(() => res.write(': ping\n\n'), 25000);
+            _req.on('close', () => {
+                clearInterval(keepAlive);
+                sherpaTts.ttsEvents.off('download-progress', onProgress);
+                sherpaTts.ttsEvents.off('model-ready', onReady);
+                sherpaTts.ttsEvents.off('model-error', onError);
+                sherpaTts.ttsEvents.off('model-cancelled', onCancelled);
+            });
         });
 
         this.app.post('/api/chat/:chatId/send-audio', async (req, res) => {
@@ -5520,11 +5623,11 @@ export class APIServer {
             // ACP providers need special handling - test by initializing a session
             if (provider.type === 'acp') {
                 try {
-                    const resolvedCommand = resolveWindowsAcpCommand(provider.acpCommand!);
-                    console.log(`[TestProvider] ACP - Testing provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedCommand})`);
+                    const resolvedSpawn = resolveAcpSpawn(provider.acpCommand!, provider.acpArgs || []);
+                    console.log(`[TestProvider] ACP - Testing provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedSpawn.command})`);
                     const acpOptions: Parameters<typeof createACPProvider>[0] = {
-                        command: resolvedCommand,
-                        args: provider.acpArgs || [],
+                        command: resolvedSpawn.command,
+                        args: resolvedSpawn.args,
                         session: { cwd: process.cwd(), mcpServers: [] },
                     };
 
@@ -5816,11 +5919,31 @@ export class APIServer {
             // Check if this is a plugin provider
             if (providerRegistry.isPluginProvider(providerId)) {
                 try {
-                    const models = await providerRegistry.getModels(providerId);
+                    const catalog = await providerRegistry.getModels(providerId);
                     const sdkType = providerRegistry.getSDKType(providerId);
 
+                    // The plugin's self-reported catalog can lag behind the user's
+                    // enabled set — a model the user enabled (e.g. a newer GPT) may
+                    // not be in the catalog yet. Union them so every enabled model
+                    // stays selectable in downstream pickers (channels / subagents /
+                    // tool / vision), mirroring GET /api/models which lists enabled
+                    // plugin models regardless of catalog membership.
+                    const enabledIds = this.getPluginProviderEnabledModels(providerId);
+                    const seen = new Set<string>();
+                    const merged: Array<{ id: string; name: string }> = [];
+                    for (const m of catalog) {
+                        if (seen.has(m.id)) continue;
+                        seen.add(m.id);
+                        merged.push({ id: m.id, name: m.name || m.id });
+                    }
+                    for (const id of enabledIds) {
+                        if (seen.has(id)) continue;
+                        seen.add(id);
+                        merged.push({ id, name: id });
+                    }
+
                     // Use sync versions to avoid blocking main thread with O(n) extractKnownModelId
-                    const modelsWithCapabilities = models.map(m => {
+                    const modelsWithCapabilities = merged.map(m => {
                         const caps = getModelCapabilitiesForApiSync(m.id, sdkType);
                         return {
                             id: m.id,
@@ -5946,9 +6069,10 @@ export class APIServer {
 
                 // Claude Code ACP handles auth externally via `claude /login` - don't pass authMethodId
                 const shouldSkipAuth = provider.acpCommand === 'claude-code-acp';
+                const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
                 const acpConfig: ACPSessionConfig = {
-                    command: resolveWindowsAcpCommand(provider.acpCommand),
-                    args: provider.acpArgs || [],
+                    command: resolvedSpawn.command,
+                    args: resolvedSpawn.args,
                     cwd: workspacePath || process.cwd(),
                     mcpServers,
                     authMethodId: shouldSkipAuth ? undefined : provider.acpAuthMethodId || undefined,
@@ -7045,12 +7169,14 @@ export class APIServer {
                     }
 
                     try {
-                        const resolvedCommand = resolveWindowsAcpCommand(provider.acpCommand);
-                        console.log(`[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedCommand})`);
+                        const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
+                        console.log(
+                            `[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedSpawn.command})`
+                        );
                         // Create a temporary provider to discover models
                         const acpDiscoverOptions: Parameters<typeof createACPProvider>[0] = {
-                            command: resolvedCommand,
-                            args: provider.acpArgs || [],
+                            command: resolvedSpawn.command,
+                            args: resolvedSpawn.args,
                             session: { cwd: process.cwd(), mcpServers: [] },
                         };
 
@@ -7902,9 +8028,10 @@ export class APIServer {
                     }
                 }
 
+                const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
                 const acpConfig: ACPSessionConfig = {
-                    command: resolveWindowsAcpCommand(provider.acpCommand),
-                    args: provider.acpArgs || [],
+                    command: resolvedSpawn.command,
+                    args: resolvedSpawn.args,
                     cwd: options.workspacePath || process.cwd(),
                     mcpServers,
                     authMethodId,
@@ -13976,12 +14103,27 @@ ${memoryList}`;
                     const lastUserMessageIndex = messages.findLastIndex(m => m.role === 'user');
                     if (lastUserMessageIndex < 0) return null;
                     const lastUserMessage = messages[lastUserMessageIndex];
-                    const textParts = lastUserMessage.parts?.filter((p): p is { type: 'text'; text: string } => p.type === 'text') ?? [];
+                    const originalParts = lastUserMessage.parts ?? [];
+                    const textParts = originalParts.filter((p): p is { type: 'text'; text: string } => p.type === 'text');
                     const originalContent = textParts.map(p => p.text).join('\n');
-                    if (!originalContent) return null;
+                    // Fire when the message has text OR non-text parts (attachments/images),
+                    // so plugins can inspect/rewrite file-only messages too.
+                    const hasNonTextParts = originalParts.some(p => p.type !== 'text');
+                    if (!originalContent && !hasNonTextParts) return null;
 
-                    const hookOutput: { content?: string; cancel?: boolean } = {};
-                    await pluginHooks.trigger('chat.message.willSend', { threadId, content: originalContent, model: modelId, providerId }, hookOutput);
+                    const hookOutput: { content?: string; parts?: UIMessage['parts']; cancel?: boolean } = {};
+                    await pluginHooks.trigger(
+                        'chat.message.willSend',
+                        { threadId, content: originalContent, parts: originalParts, model: modelId, providerId },
+                        hookOutput
+                    );
+
+                    // `parts` takes precedence: a full structured replacement of the message parts.
+                    if (hookOutput.parts && hookOutput.parts !== originalParts) {
+                        console.log('[Plugins] chat.message.willSend hook modified parts');
+                        const modifiedMessage: UIMessage = { ...lastUserMessage, parts: hookOutput.parts };
+                        return [...messages.slice(0, lastUserMessageIndex), modifiedMessage, ...messages.slice(lastUserMessageIndex + 1)];
+                    }
 
                     if (hookOutput.content && hookOutput.content !== originalContent) {
                         console.log('[Plugins] chat.message.willSend hook modified content');

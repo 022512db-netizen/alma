@@ -1478,3 +1478,11 @@
         view-transition-name: none;
     }
 }
+
+/* On-device TTS download toast: sonner wraps custom JSX in [data-content] >
+   [data-title], which shrink-wrap to content width and leave a gap inside the
+   fixed-width toast. Force them to fill so the progress bar + percent align. */
+[data-sonner-toast].tts-download-toast [data-content],
+[data-sonner-toast].tts-download-toast [data-title] {
+    width: 100%;
+}

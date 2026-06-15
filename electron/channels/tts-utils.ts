@@ -5,7 +5,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { execFileSync, execSync } from 'child_process';
+import { execSync } from 'child_process';
 import { databaseService } from '../database-sqlite';
 
 export interface TtsSettings {
@@ -214,199 +214,29 @@ export async function convertToOpus(inputBuffer: Buffer): Promise<Buffer> {
     }
 }
 
-/** ElevenLabs TTS */
-async function elevenLabsTts(text: string, settings: TtsSettings): Promise<Buffer | null> {
-    const voiceId = settings.voiceId || 'r6qgCCGI7RWKXCagm158';
-    const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
-        method: 'POST',
-        headers: {
-            'xi-api-key': settings.apiKey,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-            text,
-            model_id: settings.modelId || 'eleven_multilingual_v2',
-            output_format: 'mp3_44100_128',
-        }),
-    });
-    if (!resp.ok) {
-        debugLog('[TTS] ElevenLabs error:', resp.status);
-        return null;
-    }
-    const mp3Buffer = Buffer.from(await resp.arrayBuffer());
-    try {
-        return await convertToOpus(mp3Buffer);
-    } catch (err) {
-        debugLog('[TTS] MP3→Opus conversion failed, returning MP3:', err);
-        return mp3Buffer;
-    }
-}
-
-/** OpenAI TTS */
-async function openaiTts(text: string, settings: TtsSettings): Promise<Buffer | null> {
-    const resp = await fetch('https://api.openai.com/v1/audio/speech', {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${settings.apiKey}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-            model: 'tts-1',
-            input: text,
-            voice: settings.voiceId || 'alloy',
-            response_format: 'opus',
-        }),
-    });
-    if (!resp.ok) {
-        debugLog('[TTS] OpenAI error:', resp.status);
-        return null;
-    }
-    return Buffer.from(await resp.arrayBuffer());
-}
-
-/** Copy bundled TTS scripts to user config dir */
-function setupLocalTts(ttsDir: string): void {
-    fs.mkdirSync(ttsDir, { recursive: true });
-    const possibleBundledDirs = [
-        path.join(process.resourcesPath || '', 'tts'),
-        path.join(__dirname, '..', 'tts'),
-        path.join(__dirname, '..', '..', 'electron', 'tts'),
-        path.join(__dirname, '..', '..', 'resources', 'tts'),
-    ];
-    let bundledDir: string | null = null;
-    for (const dir of possibleBundledDirs) {
-        if (fs.existsSync(path.join(dir, 'tts_cli.py'))) {
-            bundledDir = dir;
-            break;
-        }
-    }
-    if (!bundledDir) throw new Error('Bundled TTS scripts not found');
-    for (const file of ['tts_cli.py', 'main.py', 'requirements.txt']) {
-        const src = path.join(bundledDir, file);
-        const dst = path.join(ttsDir, file);
-        if (fs.existsSync(src) && !fs.existsSync(dst)) {
-            fs.copyFileSync(src, dst);
-        }
-    }
-    debugLog('[TTS] Qwen3-TTS scripts copied to', ttsDir);
-}
-
-/** Local Qwen3-TTS */
-async function localQwenTts(text: string, voice?: string): Promise<Buffer | null> {
-    try {
-        const { resolvePythonPath } = await import('../tts-python');
-        const ttsDir = path.join(os.homedir(), '.config', 'alma', 'tts');
-        const pythonPath = resolvePythonPath(ttsDir) || path.join(ttsDir, '.venv', 'bin', 'python3');
-        const scriptPath = path.join(ttsDir, 'tts_cli.py');
-        const proxyEnv = getProxyEnv();
-
-        if (!fs.existsSync(scriptPath)) {
-            debugLog('[TTS] Qwen3-TTS not found, attempting auto-setup...');
-            try {
-                setupLocalTts(ttsDir);
-            } catch (setupErr) {
-                debugLog('[TTS] Qwen3-TTS auto-setup failed:', setupErr instanceof Error ? setupErr.message : setupErr);
-                return null;
-            }
-        }
-        if (!fs.existsSync(scriptPath)) {
-            debugLog('[TTS] Qwen3-TTS not installed after setup attempt');
-            return null;
-        }
-
-        if (!fs.existsSync(pythonPath)) {
-            debugLog('[TTS] Creating Qwen3-TTS venv...');
-            try {
-                const { resolvePythonPath: resolvePy, ensurePython } = await import('../tts-python');
-                const suitablePython = resolvePy(ttsDir) || (await ensurePython(ttsDir, msg => debugLog(`[TTS] ${msg}`), proxyEnv));
-                execSync(`"${suitablePython}" -m venv "${path.join(ttsDir, '.venv')}"`, { timeout: 60000, env: proxyEnv });
-                const pipPath = path.join(ttsDir, '.venv', 'bin', 'pip');
-                const reqPath = path.join(ttsDir, 'requirements.txt');
-                if (fs.existsSync(reqPath)) {
-                    execSync(`"${pipPath}" install -r "${reqPath}"`, { timeout: 600000, encoding: 'utf-8', env: proxyEnv });
-                }
-                debugLog('[TTS] Qwen3-TTS venv created successfully');
-            } catch (venvErr) {
-                debugLog('[TTS] Qwen3-TTS venv creation failed:', venvErr instanceof Error ? venvErr.message : venvErr);
-                return null;
-            }
-        }
-
-        const outputPath = path.join(os.tmpdir(), `alma-qwen-tts-${Date.now()}.wav`);
-        const ttsText = text.length > 500 ? text.substring(0, 500) + '...' : text;
-        const ttsVoice = voice || 'vivian';
-        const modelsDir = path.join(ttsDir, 'models');
-
-        execFileSync(pythonPath, [scriptPath, '--text', ttsText, '--voice', ttsVoice, '--models-dir', modelsDir, '--output', outputPath], {
-            timeout: 300000,
-            encoding: 'utf-8',
-            env: proxyEnv,
-        });
-
-        if (fs.existsSync(outputPath)) {
-            const wavBuffer = fs.readFileSync(outputPath);
-            try {
-                const oggPath = outputPath.replace('.wav', '.ogg');
-                execFileSync('ffmpeg', ['-i', outputPath, '-c:a', 'libopus', '-b:a', '64k', '-y', oggPath], { timeout: 30000 });
-                const oggBuffer = fs.readFileSync(oggPath);
-                try {
-                    fs.unlinkSync(outputPath);
-                } catch {
-                    /* */
-                }
-                try {
-                    fs.unlinkSync(oggPath);
-                } catch {
-                    /* */
-                }
-                debugLog(`[TTS] Qwen3-TTS generated ${oggBuffer.length} bytes (OGG/Opus)`);
-                return oggBuffer;
-            } catch {
-                debugLog(`[TTS] Qwen3-TTS generated ${wavBuffer.length} bytes (WAV, ffmpeg conversion failed)`);
-                try {
-                    fs.unlinkSync(outputPath);
-                } catch {
-                    /* */
-                }
-                return wavBuffer;
-            }
-        }
-        return null;
-    } catch (err) {
-        debugLog('[TTS] Qwen3-TTS error:', err instanceof Error ? err.message : err);
-        return null;
-    }
-}
+// NOTE: TTS now uses the unified on-device sherpa-onnx engine (see
+// textToSpeech below). The previous ElevenLabs / OpenAI / local Qwen3-TTS
+// provider implementations were removed when channel voice replies were
+// switched to sherpa.
 
 /**
- * Convert text to speech using the configured provider.
- * Returns an audio buffer (OGG/Opus or WAV/MP3) or null.
+ * Convert text to speech using the on-device sherpa-onnx engine.
+ * Returns a WAV audio buffer, or null.
  */
 export async function textToSpeech(text: string): Promise<Buffer | null> {
     try {
         const maxChars = 4000;
         const inputText = text.length > maxChars ? text.substring(0, maxChars) + '...' : text;
 
-        const ttsSettings = getTtsSettings();
-        if (!ttsSettings) {
-            debugLog('[TTS] No TTS settings available');
+        const { synthesizeSpeechWav, canSynthesizeNow } = await import('../tts/sherpa/engine');
+        // Only synthesize when a voice model is already on disk, so a bot reply
+        // never blocks on a multi-hundred-MB download. Users install voices in
+        // Settings → Text-to-Speech → Read Aloud.
+        if (!(await canSynthesizeNow())) {
+            debugLog('[TTS] no on-device voice model installed; skipping voice reply');
             return null;
         }
-
-        const localVoice = ttsSettings.voiceId || 'vivian';
-        if (ttsSettings.provider === 'elevenlabs') {
-            const result = await elevenLabsTts(inputText, ttsSettings);
-            if (result) return result;
-            debugLog('[TTS] ElevenLabs failed, falling back to local Qwen3-TTS');
-            return await localQwenTts(inputText, localVoice);
-        } else if (ttsSettings.provider === 'local' || (ttsSettings.provider as string) === 'qwen') {
-            return await localQwenTts(inputText, localVoice);
-        } else {
-            const result = await openaiTts(inputText, ttsSettings);
-            if (result) return result;
-            debugLog('[TTS] OpenAI TTS failed, falling back to local Qwen3-TTS');
-            return await localQwenTts(inputText, localVoice);
-        }
+        return await synthesizeSpeechWav(inputText);
     } catch (err) {
         debugLog('[TTS] textToSpeech error:', err instanceof Error ? err.message : err);
         return null;

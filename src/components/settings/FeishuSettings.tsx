@@ -255,7 +255,14 @@ export function FeishuSettings({ settings, onUpdate, brand = 'feishu' }: FeishuS
                                             alt={`${brandName} 扫码连接二维码`}
                                             className="w-52 h-52 rounded-lg border border-border bg-white"
                                         />
-                                        <p className="text-sm text-muted-foreground text-center">{PHASE_HINTS.pending_scan}</p>
+                                        {connectState?.scanPurpose === 'user' ? (
+                                            <p className="text-sm text-muted-foreground text-center">
+                                                <span className="font-medium text-foreground">再扫一次</span>
+                                                ，为 {appName} 文档 / 云盘授权（第二步）
+                                            </p>
+                                        ) : (
+                                            <p className="text-sm text-muted-foreground text-center">{PHASE_HINTS.pending_scan}</p>
+                                        )}
                                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                             <Loader2 size={12} className="animate-spin" />
                                             等待扫码确认…
