@@ -145,21 +145,31 @@ export class ActivityAnalyzer {
             reference: 0.7,
         };
 
+        // Tag with the canonical project so recall can scope by codebase/workspace.
+        const projectTag = session.project?.trim();
+
         for (const cand of candidates) {
-            const body = cand.why ? `${cand.content}\nWhy: ${cand.why}` : cand.content;
+            // The stored memory is ONLY the clean, self-contained fact. The "why"
+            // is a durability rationale used by the extractor as a precision gate —
+            // it is metadata, not part of the recallable fact, so it must never
+            // pollute the memory body or its embedding.
+            const content = cand.content.trim();
+            if (!content) continue;
             let embedding: number[] = [];
             try {
-                embedding = await localEmbeddingService.generateEmbedding(body);
+                embedding = await localEmbeddingService.generateEmbedding(content);
             } catch (err) {
                 console.error('[ActivityAnalyzer] local embedding unavailable, skipping memory push:', err);
                 return;
             }
             try {
-                const { skipped, reason } = await memoryService.addMemoryWithLLMDedup(body, embedding, llmModel, {
+                const tags = projectTag ? [cand.type, `project:${projectTag}`] : [cand.type];
+                const { skipped, reason } = await memoryService.addMemoryWithLLMDedup(content, embedding, llmModel, {
                     metadata: {
                         source: 'auto',
-                        tags: [cand.type],
+                        tags,
                         importance: importanceByType[cand.type] ?? 0.7,
+                        rationale: cand.why?.trim() || undefined,
                         activitySource: 'activity_session',
                         activitySessionId: session.id,
                     },
@@ -273,8 +283,8 @@ Schema:
   "memoryCandidates": [                // ZERO OR MORE durable facts worth long-term recall. Default is []. See rules below.
     {
       "type": "project" | "feedback" | "reference" | "user",
-      "content": string,               // ONE self-contained sentence (<= 240 chars). Names things concretely. Reads as a standalone fact 6 months later.
-      "why": string                    // <= 200 chars. The reason this should persist (constraint / decision rationale / surprising fact).
+      "content": string,               // ONE clean, self-contained fact (<= 200 chars). See "content style" rules. This is stored verbatim and shown to the user — make it elegant.
+      "why": string                    // <= 160 chars. INTERNAL gate only — never stored in the fact. Justify why this survives 6+ months. If you cannot, set content to "" and drop it.
     }
   ],
   "worthKnowledge": boolean,           // reusable knowledge (docs, APIs, code techniques)
@@ -289,24 +299,37 @@ Rules:
 - If you can't attribute a project, set "project" to null. Do not guess.
 - Return arrays even when empty — never omit keys in "entities".
 
-memoryCandidates rules (CRITICAL — most sessions should produce []):
-- Default is the empty array. Only emit a candidate when something in the session is truly worth recalling 6+ months from now WITHOUT replaying the timeline.
-- Each candidate must be a SINGLE durable fact / preference / decision / reference. Not a summary of what happened.
+memoryCandidates rules (CRITICAL — the bar is HIGH; the great majority of sessions must produce []):
+- Default is the empty array. Emitting [] is the correct, expected outcome for normal work sessions. Only emit a candidate when a fact would still earn its place in a hand-curated memory list 6+ months from now, WITHOUT replaying the timeline.
+- Each candidate is ONE durable fact / preference / decision / reference — never a recap of what happened this session.
+- The "why" field is your INTERNAL precision gate. Write it first, honestly. If the strongest "why" you can muster is "it happened" or "might be useful", that is a fail → drop the candidate (do not emit it). The "why" is NOT stored anywhere; it only forces you to justify durability.
 - Types:
-  - "project"   = facts/decisions about ongoing work, motivations, deadlines, stakeholder asks. (e.g. "Alma will default to disabling MCPHub because users hit confusion with auto-loaded MCP servers.")
-  - "feedback"  = the user's stated preference/rule about how they want to work or be helped. (e.g. "User prefers Linode over Hetzner for EU regions because of past billing reliability.")
-  - "reference" = a pointer to an external system / dashboard / doc the user uses repeatedly. (e.g. "Zeabur billing dashboard: https://zeabur.com/billing — used to inspect invoice history.")
+  - "project"   = a standing fact/decision/constraint about ongoing work. (e.g. "Alma defaults to disabling MCPHub because auto-loaded MCP servers confused users.")
+  - "feedback"  = the user's stated, reusable preference about how they work or want to be helped. (e.g. "User prefers Linode over Hetzner for EU regions due to past billing reliability.")
+  - "reference" = a pointer to an external system/dashboard/doc the user returns to repeatedly. (e.g. "Zeabur billing dashboard (zeabur.com/billing) is where saved cards and invoice history live.")
   - "user"      = stable info about the user's role/expertise/responsibilities.
-- DO NOT emit candidates for any of the following — emit [] instead:
-  - "User browsed/checked/looked-at/triaged X" — timeline facts. The activity log already captures this.
-  - One-time operational tasks: a failed payment retry, a single PR review pass, an email triage round.
-  - Code patterns, file paths, function names, architecture details — those are derivable from the code.
-  - Commit/PR summaries, who-changed-what — git history is authoritative.
-  - Debugging steps or fix recipes — the fix lives in the diff/commit message.
-  - Anything that would feel embarrassing or noisy to find in a curated memory list 6 months later.
-- "content" must be a fact, not a narration. ❌ "User opened Zeabur to investigate $6 payment failure." ✅ "Zeabur billing dashboard at zeabur.com/billing is the place to inspect saved cards and invoice history."
-- "why" must explain durability, not summarize the session. ❌ "User did this for 7 minutes." ✅ "Recurring reference; saves the next lookup."
-- If in doubt, emit []. A noisy memory store is worse than a sparse one.`;
+
+CONTENT STYLE (this is stored verbatim and shown to the user — it must read as a clean, elegant knowledge-base entry):
+- Write it as a STANDALONE third-person fact about the world/project/user. Not a diary entry, not a task, not a sentence about "this session".
+- NO narration verbs about the user's clicks: never start with or contain "User browsed / checked / looked at / opened / reviewed / triaged / investigated / spent time on".
+- NO timeline or session framing: no timestamps, durations, "today", "this session", "while working", "was seen".
+- NO first person ("I", "we"). Present tense. Name concrete things (projects, services, URLs, decisions) so the fact is self-explanatory with zero context.
+- Self-contained: a reader who never saw the session must fully understand it. Resolve pronouns and vague referents.
+- Examples:
+  - ❌ "User opened Zeabur to investigate a $6 payment failure."   ✅ "Zeabur billing dashboard (zeabur.com/billing) holds saved cards and invoice history."
+  - ❌ "Spent 20 minutes reviewing PR #282."                        ✅ (usually emit [] — a single review pass is not durable)
+  - ❌ "User decided to use grpc."                                  ✅ "Alma self-hosts the tokenspeed grpc proto rather than pulling it from the upstream registry."
+  - ❌ "Was looking at the activity-recorder code."                 ✅ (emit [] — code details are derivable from the repo)
+
+DO NOT emit candidates for any of the following — emit [] instead:
+- Timeline facts: "User browsed/checked/looked-at/triaged X". The activity log already captures this.
+- One-time operational tasks: a failed payment retry, a single PR review pass, an email triage round.
+- Code patterns, file paths, function names, architecture details — derivable from the code.
+- Commit/PR summaries, who-changed-what — git history is authoritative.
+- Debugging steps or fix recipes — the fix lives in the diff/commit message.
+- Anything that would feel embarrassing, obvious, or noisy to find in a curated memory list 6 months later.
+
+When in doubt, emit []. One clean durable fact is worth more than ten plausible ones; a noisy memory store is far worse than a sparse one.`;
 
         const userPrompt = `Session ${session.id}
 Started: ${new Date(session.startedAt).toISOString()}

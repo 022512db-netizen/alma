@@ -702,15 +702,18 @@ export class MemoryService {
 Existing memories in the database:
 ${candidateList}
 
-Is the new memory essentially a duplicate of any existing memory? Consider it a duplicate if:
-- It contains the same core information (even if worded differently)
-- It would be redundant to store both
+Is the new memory essentially a duplicate of any existing memory? Consider it a duplicate if ANY of these hold:
+- It carries the same core fact (even if worded differently).
+- It is a subset of an existing memory (the existing one already implies it) — adding it would be redundant.
+- It is a vaguer or noisier restatement of an existing, cleaner memory.
+
+It is NOT a duplicate if it adds a materially new fact, constraint, or detail not present in any existing memory.
 
 Respond with ONLY a JSON object:
 - If duplicate: {"isDuplicate": true, "reason": "brief explanation", "duplicateOf": <number>}
 - If not duplicate: {"isDuplicate": false}
 
-Be strict - only mark as duplicate if the information is truly redundant.`;
+Prefer keeping the store clean: when the new memory adds no genuinely new information, mark it a duplicate.`;
 
             try {
                 const dedupResult = await generateText({
