@@ -21,6 +21,7 @@ import {
     BotIcon,
     ListTodoIcon,
     BookOpenIcon,
+    BracesIcon,
 } from 'lucide-react';
 import { SkillSparkIcon } from '@/components/icons/ToolIcons';
 import { CodeBlock } from '@/components/ai-elements/code-block';
@@ -253,6 +254,8 @@ const toolIconMap: Record<string, ToolIcon> = {
     NotebookEdit: BookOpenIcon,
     // Skill
     Skill: SkillSparkIcon,
+    // Programmatic tool calling (PTC): runs a JS/TS script in the sandbox
+    run_script: BracesIcon,
 };
 
 // Helper to get the icon for a tool
@@ -287,6 +290,11 @@ const getToolParamsPreview = (toolName: string | undefined, input: unknown): str
             }
             case 'Task':
                 return typeof unwrapped.description === 'string' ? unwrapped.description : null;
+            case 'run_script':
+                // Show the model-authored description, never the raw script source.
+                // Returns null (header falls back to the tool name) while the
+                // description is still streaming in or if the model omitted it.
+                return typeof unwrapped.description === 'string' && unwrapped.description.trim() ? unwrapped.description : null;
             default: {
                 // For other tools, try to find a meaningful first parameter
                 const entries = Object.entries(unwrapped);

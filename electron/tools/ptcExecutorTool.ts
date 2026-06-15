@@ -36,6 +36,12 @@ const __ptcDirname = path.dirname(fileURLToPath(import.meta.url));
 const PTC_TOOL_DENYLIST = new Set(['run_script', 'ToolSearch', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart']);
 
 const runScriptInputSchema = z.object({
+    description: z
+        .string()
+        .min(1)
+        .describe(
+            'REQUIRED. A short human-readable summary (≤8 words, in the user\'s language) of what this script does, e.g. "统计代码库里各关键词的出现次数". Shown as the tool-call header in the UI — write it FIRST, before `code`. Do NOT paste code here.'
+        ),
     code: z
         .string()
         .min(1)
@@ -136,6 +142,7 @@ function buildDescription(toolNames: string[]): string {
         '  • alma(subcmd) → run the `alma` CLI, e.g. alma("browser tabs")',
         '',
         'CRITICAL: console.log ONLY the final answer/data you actually need. Everything you print is returned to you; everything else is discarded. Do the filtering/aggregation in code.',
+        "Always pass a short `description` (≤8 words, user's language) of what the script does — it is shown as the tool-call header in the UI.",
         '',
         `Callable tools: ${preview}${more}`,
         '',
