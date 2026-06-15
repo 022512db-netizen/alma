@@ -39,12 +39,19 @@ function workerScriptPath(): string | null {
 function sherpaEntryPath(): string | null {
     const rel = path.join('node_modules', 'sherpa-onnx-node', 'sherpa-onnx.js');
     const appPath = app.getAppPath();
-    const candidates = [
-        path.join(appPath, rel),
-        path.join(appPath.replace('app.asar', 'app.asar.unpacked'), rel),
-        process.resourcesPath ? path.join(process.resourcesPath, 'app.asar.unpacked', rel) : '',
-    ].filter(Boolean);
-    return candidates.find(p => fs.existsSync(p)) ?? null;
+    // The worker runs under bun, which has NO asar-aware fs patch — so it can
+    // never `require()` a path inside app.asar. In packaged builds sherpa-onnx-node
+    // is unpacked (see electron-builder.yml asarUnpack), so we must hand the worker
+    // the real on-disk app.asar.unpacked path. Electron's own fs.existsSync resolves
+    // an app.asar/... path as "exists" even when unpacked, which is exactly the trap
+    // that shipped the broken in-asar path to bun — so never offer that candidate here.
+    const candidates = app.isPackaged
+        ? [
+              appPath.includes('app.asar') ? path.join(appPath.replace('app.asar', 'app.asar.unpacked'), rel) : '',
+              process.resourcesPath ? path.join(process.resourcesPath, 'app.asar.unpacked', rel) : '',
+          ]
+        : [path.join(appPath, rel)];
+    return candidates.filter(Boolean).find(p => fs.existsSync(p)) ?? null;
 }
 
 const SYNTH_TIMEOUT_MS = 60_000;
