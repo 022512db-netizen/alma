@@ -367,28 +367,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 } else {
                     setSubagentMessages(new Map());
                 }
-
-                // Force-refresh thread data on every thread switch.
-                // The cache is kept warm for optimistic/off-screen message events, but the DB
-                // remains the authoritative source after route changes. This catches gaps from
-                // missed websocket events without reintroducing focus-based revalidation.
-                //
-                // The new-chat handshake's reliance on revalidateIfStale: false is preserved:
-                // this whole block only runs when prevThreadIdRef.current !== threadId, which
-                // is false on initial mount (the ref is initialized to threadId at line 71).
-                const isNewChatHandshake = window.__pendingNewChatSubmit?.threadId === threadId;
-                if (!isNewChatHandshake) {
-                    (async () => {
-                        try {
-                            const freshThread = await fetchThread(threadId);
-                            if (freshThread && threadIdRef.current === threadId) {
-                                mutateThreadCache(`thread-${threadId}`, freshThread, { revalidate: false });
-                            }
-                        } catch (error) {
-                            console.error('[ChatLayout] Failed to refresh thread on switch:', error);
-                        }
-                    })();
-                }
+                // Note: the authoritative DB refresh on thread entry lives in its own
+                // effect below (keyed on threadId) so it also covers the initial mount
+                // (home → thread), not just same-component param switches.
             } else {
                 // No threadId, just clear
                 setSubagentMessages(new Map());
@@ -419,6 +400,34 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         // We only want this effect to run when threadId changes, not when messages update
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [threadId, clearDeletionState, clearArtifacts, cleanupWorkspace, applyPendingDeletions, mutateThreadCache]);
+
+    // Force-refresh thread data from the DB whenever we ENTER a thread — both on a
+    // same-component param switch (A → B) AND on a fresh mount (home → B). The
+    // per-thread SWR cache uses revalidateIfStale: false to protect the new-chat
+    // handshake's optimistic message, so a stale/empty snapshot left by a
+    // background generation (whose websocket events this window never subscribed
+    // to) would otherwise render as an empty assistant message until a manual
+    // reload. The DB is authoritative after a route change; the new-chat handshake
+    // is the one case we must skip so we don't clobber its optimistic UI.
+    // (PM-120; background-completed threads opened from the sidebar.)
+    useEffect(() => {
+        if (!threadId) return;
+        if (window.__pendingNewChatSubmit?.threadId === threadId) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const freshThread = await fetchThread(threadId);
+                if (!cancelled && freshThread && threadIdRef.current === threadId) {
+                    mutateThreadCache(`thread-${threadId}`, freshThread, { revalidate: false });
+                }
+            } catch (error) {
+                console.error('[ChatLayout] Failed to refresh thread on enter:', error);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [threadId, mutateThreadCache]);
 
     // Fetch workspace info when thread changes
     // Prioritize artifact workspace when artifacts are enabled

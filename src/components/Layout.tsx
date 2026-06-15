@@ -14,6 +14,7 @@ import { CommandPalette } from '@/components/CommandPalette';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { cn } from '@/lib/utils';
 import { ToolModelReminder } from '@/components/ToolModelReminder';
 import { Snowfall } from '@/components/ChristmasEffects';
@@ -46,6 +47,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     const { settings, updateSettings } = useSettings();
     const { threads, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated } = useThreads();
     const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebar, width: sidebarWidth, isResizing } = useSidebarContext();
+    const { unreadCount } = useUnreadThreads();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
     const { buttonsVisible, contentVisible, fadeDuration, immediate } = useReveal();
@@ -298,10 +300,13 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                                 variant="ghost"
                                 size="sm"
                                 onClick={toggleSidebar}
-                                className="h-7 w-7 p-0 opacity-60 hover:opacity-100 transition-opacity duration-200"
+                                className="relative h-7 w-7 p-0 opacity-60 hover:opacity-100 transition-opacity duration-200"
                                 title={sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
                             >
                                 <PanelLeftDashed size={14} className={`transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`} />
+                                {sidebarCollapsed && unreadCount > 0 && (
+                                    <span className="absolute -right-0.5 -top-0.5 w-2 h-2 rounded-full bg-sky-400/70 ring-2 ring-background" />
+                                )}
                             </Button>
                         </TooltipTrigger>
                         <TooltipContent side="bottom">{sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}</TooltipContent>

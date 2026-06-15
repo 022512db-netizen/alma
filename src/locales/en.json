@@ -1673,6 +1673,7 @@
     "sidebar": {
         "expand": "Expand Sidebar",
         "collapse": "Collapse Sidebar",
+        "unreadCompletion": "Finished — unread",
         "toggle": "Toggle Sidebar",
         "newChat": "New Chat",
         "settings": "Settings",

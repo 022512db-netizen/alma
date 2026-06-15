@@ -7,6 +7,7 @@ import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads, useWorkspaces } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
 import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -186,6 +187,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         useThreads(showExternalThreads);
     const { workspaces, mutate: mutateWorkspaces } = useWorkspaces({ includeWorktrees: true });
     const { openManager } = usePromptAppsContext();
+    const { unreadIds } = useUnreadThreads();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
     const [startWidth, setStartWidth] = useState(0);
@@ -936,6 +938,20 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         [projectGroups]
     );
 
+    // Workspace groups that contain at least one unread completed thread, so a
+    // collapsed group header can surface the unread "blue dot" reminder.
+    const groupsWithUnread = useMemo(() => {
+        const set = new Set<string>();
+        if (unreadIds.size === 0) return set;
+        projectGroups.forEach(group => {
+            const workspaceId = group.workspace?.id ?? '__uncategorized__';
+            if (group.threads.some(thread => !thread.isGenerating && unreadIds.has(thread.id))) {
+                set.add(workspaceId);
+            }
+        });
+        return set;
+    }, [projectGroups, unreadIds]);
+
     const currentProjectOrderIds = useMemo(() => {
         return projectGroups.map(group => group.workspace?.id ?? '__uncategorized__');
     }, [projectGroups]);
@@ -1270,6 +1286,9 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
         const workspaceLetter = getWorkspaceLetter(workspace);
         const groupThreadCount = groupThreadCounts.get(workspaceId) ?? 0;
         const isDraggingGroup = !sticky && draggedProjectId === workspaceId;
+        // Surface an unread reminder on the header only while collapsed; once
+        // expanded, the per-thread dots take over.
+        const showGroupUnreadDot = isGroupCollapsed && groupsWithUnread.has(workspaceId);
 
         return (
             <div
@@ -1302,6 +1321,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                         <span>{workspaceLetter}</span>
                     </div>
                     <span className="text-[12.5px] font-medium truncate text-left flex-1 text-foreground/85 tracking-[0.01em]">{workspaceName}</span>
+                    {showGroupUnreadDot && <span className="w-1.5 h-1.5 rounded-full bg-sky-400/70 flex-shrink-0" title={t('sidebar.unreadCompletion')} />}
                     <span className="inline-flex items-center rounded-[4px] bg-foreground/[0.045] px-1.5 py-0 text-[10px] font-medium text-muted-foreground/70 tabular-nums">
                         {groupThreadCount}
                     </span>
@@ -1575,6 +1595,7 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                         const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
                                         const isHighlighted = highlightedThread === thread.id;
                                         const pendingApprovalCount = pendingToolApprovalsByThread.get(thread.id)?.length ?? 0;
+                                        const isUnread = !thread.isGenerating && unreadIds.has(thread.id);
                                         const relativeTime = formatRelativeTime(thread.updatedAt);
                                         const threadWorkspace = thread.workspaceId ? workspaceById.get(thread.workspaceId) : null;
                                         const isBranchMerged = !!(threadWorkspace?.isWorktree && workspacePRMergedMap.get(threadWorkspace.id));
@@ -1757,20 +1778,28 @@ export function ProjectSidebar({ className, collapsed = false, width, onWidthCha
                                                                                     <span className="absolute w-2.5 h-2.5 rounded-full bg-primary/15 animate-ping" />
                                                                                 </span>
                                                                             ) : (
-                                                                                <button
-                                                                                    className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/40 hover:text-destructive/75 opacity-0 group-hover:opacity-100 transition-all duration-200 p-1 rounded-md"
-                                                                                    onClick={e => {
-                                                                                        e.stopPropagation();
-                                                                                        if (e.shiftKey) {
-                                                                                            handleThreadDelete(thread, isActive);
-                                                                                        } else {
-                                                                                            setDeleteConfirmThread({ thread, isActive });
-                                                                                        }
-                                                                                    }}
-                                                                                    title={t('common.delete')}
-                                                                                >
-                                                                                    <CircleX size={13} />
-                                                                                </button>
+                                                                                <>
+                                                                                    {isUnread && (
+                                                                                        <span
+                                                                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-sky-400/70 group-hover:opacity-0 transition-opacity"
+                                                                                            title={t('sidebar.unreadCompletion')}
+                                                                                        />
+                                                                                    )}
+                                                                                    <button
+                                                                                        className="absolute cursor-pointer right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground/40 hover:text-destructive/75 opacity-0 group-hover:opacity-100 transition-all duration-200 p-1 rounded-md"
+                                                                                        onClick={e => {
+                                                                                            e.stopPropagation();
+                                                                                            if (e.shiftKey) {
+                                                                                                handleThreadDelete(thread, isActive);
+                                                                                            } else {
+                                                                                                setDeleteConfirmThread({ thread, isActive });
+                                                                                            }
+                                                                                        }}
+                                                                                        title={t('common.delete')}
+                                                                                    >
+                                                                                        <CircleX size={13} />
+                                                                                    </button>
+                                                                                </>
                                                                             ))}
                                                                     </>
                                                                 )}

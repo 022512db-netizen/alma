@@ -24,6 +24,7 @@ import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
 import type { AutoUpdateStatusPayload } from '@/types';
 import type { ChatThread } from '@/lib/newChatThreads';
@@ -121,6 +122,7 @@ interface ThreadItemProps {
     onEnterSelectionMode: () => void;
     labels: ThreadLabel[];
     isGeneratingTitle: boolean;
+    isUnread: boolean;
     newTitle?: string;
     onTitleAnimationComplete: () => void;
     t: (key: string) => string;
@@ -152,6 +154,7 @@ const ThreadItem = React.memo(function ThreadItem({
     onEnterSelectionMode,
     labels,
     isGeneratingTitle,
+    isUnread,
     newTitle,
     onTitleAnimationComplete,
     t,
@@ -268,8 +271,15 @@ const ThreadItem = React.memo(function ThreadItem({
                             )}
                         </div>
                     </Button>
-                    {thread.isGenerating && (
+                    {thread.isGenerating ? (
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse" />
+                    ) : (
+                        isUnread && (
+                            <span
+                                className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-sky-400/70"
+                                title={t('sidebar.unreadCompletion')}
+                            />
+                        )
                     )}
                 </div>
             </ContextMenuTrigger>
@@ -397,6 +407,7 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
     const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
         useThreads(showExternalThreads);
     const { openManager } = usePromptAppsContext();
+    const { unreadIds } = useUnreadThreads();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
     const [startWidth, setStartWidth] = useState(0);
@@ -1269,6 +1280,7 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                             onEnterSelectionMode={() => enterSelectionMode(thread.id)}
                             labels={labels}
                             isGeneratingTitle={generatingTitleThreadIds.has(thread.id)}
+                            isUnread={!thread.isGenerating && unreadIds.has(thread.id)}
                             newTitle={titleGeneratedMap.get(thread.id)}
                             onTitleAnimationComplete={() => clearTitleGenerated(thread.id)}
                             t={t}
@@ -1316,6 +1328,7 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
             generatingTitleThreadIds,
             titleGeneratedMap,
             clearTitleGenerated,
+            unreadIds,
             t,
             isSelectionMode,
             selectedThreadIds,

@@ -1673,6 +1673,7 @@
     "sidebar": {
         "expand": "展开侧边栏",
         "collapse": "收起侧边栏",
+        "unreadCompletion": "已完成 — 未读",
         "toggle": "切换侧边栏",
         "newChat": "新对话",
         "settings": "设置",

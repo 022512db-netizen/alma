@@ -8,6 +8,7 @@ import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { useI18n, usePendingToolApprovalsByThread, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
 import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -47,6 +48,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } =
         useThreads(showExternalThreads);
     const { openManager } = usePromptAppsContext();
+    const { unreadIds } = useUnreadThreads();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
     const [startWidth, setStartWidth] = useState(0);
@@ -715,6 +717,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                 const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
                                 const isHighlighted = highlightedThread === thread.id;
                                 const pendingApprovalCount = pendingToolApprovalsByThread.get(thread.id)?.length ?? 0;
+                                const isUnread = !thread.isGenerating && unreadIds.has(thread.id);
 
                                 return (
                                     <div
@@ -859,20 +862,28 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                 (thread.isGenerating ? (
                                                                     <span className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse" />
                                                                 ) : (
-                                                                    <button
-                                                                        className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                                                                        onClick={e => {
-                                                                            e.stopPropagation();
-                                                                            if (e.shiftKey) {
-                                                                                handleThreadDelete(thread, isActive);
-                                                                            } else {
-                                                                                setDeleteConfirmThread({ thread, isActive });
-                                                                            }
-                                                                        }}
-                                                                        title={t('common.delete')}
-                                                                    >
-                                                                        <CircleX size={14} />
-                                                                    </button>
+                                                                    <>
+                                                                        {isUnread && (
+                                                                            <span
+                                                                                className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-sky-400/70 group-hover:opacity-0 transition-opacity"
+                                                                                title={t('sidebar.unreadCompletion')}
+                                                                            />
+                                                                        )}
+                                                                        <button
+                                                                            className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                                                            onClick={e => {
+                                                                                e.stopPropagation();
+                                                                                if (e.shiftKey) {
+                                                                                    handleThreadDelete(thread, isActive);
+                                                                                } else {
+                                                                                    setDeleteConfirmThread({ thread, isActive });
+                                                                                }
+                                                                            }}
+                                                                            title={t('common.delete')}
+                                                                        >
+                                                                            <CircleX size={14} />
+                                                                        </button>
+                                                                    </>
                                                                 ))}
                                                         </>
                                                     )}

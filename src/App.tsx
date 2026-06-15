@@ -20,6 +20,7 @@ import { useReveal } from '@/contexts/useRevealContext';
 import { useAppshotShortcut } from '@/hooks/useAppshotShortcut';
 import { PromptAppsProvider } from '@/contexts/PromptAppsContext';
 import { SidebarProvider } from '@/contexts/SidebarContext';
+import { UnreadThreadsProvider } from '@/contexts/UnreadThreadsContext';
 import { ArtifactPanelProvider } from '@/contexts/ArtifactPanelContext';
 import { ArtifactWorkspaceProvider } from '@/contexts/ArtifactWorkspaceContext';
 import { ChristmasProvider } from '@/contexts/ChristmasContext';
@@ -46,7 +47,7 @@ function MainLayoutWithSidebar() {
         !location.pathname.startsWith('/more-menu');
 
     return (
-        <>
+        <UnreadThreadsProvider>
             {showSidebar && <PersistentSidebar />}
             <Routes>
                 <Route path="/settings" element={<SettingsWindow />} />
@@ -85,7 +86,7 @@ function MainLayoutWithSidebar() {
                     }
                 />
             </Routes>
-        </>
+        </UnreadThreadsProvider>
     );
 }
 
