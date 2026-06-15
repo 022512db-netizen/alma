@@ -21,10 +21,10 @@ import {
     BotIcon,
     ListTodoIcon,
     BookOpenIcon,
-    BracesIcon,
 } from 'lucide-react';
-import { SkillSparkIcon } from '@/components/icons/ToolIcons';
-import { CodeBlock } from '@/components/ai-elements/code-block';
+import { SkillSparkIcon, ScriptRunIcon } from '@/components/icons/ToolIcons';
+import { CodeBlock, CodeBlockCopyButton } from '@/components/ai-elements/code-block';
+import { Response } from '@/components/ai-elements/response';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
@@ -255,13 +255,25 @@ const toolIconMap: Record<string, ToolIcon> = {
     // Skill
     Skill: SkillSparkIcon,
     // Programmatic tool calling (PTC): runs a JS/TS script in the sandbox
-    run_script: BracesIcon,
+    run_script: ScriptRunIcon,
 };
 
 // Helper to get the icon for a tool
 const getToolIcon = (toolName: string | undefined): ToolIcon => {
     if (!toolName) return WrenchIcon;
     return toolIconMap[toolName] ?? WrenchIcon;
+};
+
+// Map raw tool ids to human-readable display names. Most tools already read
+// well, but internal/snake_case names (e.g. `run_script`) confuse users.
+const toolDisplayNameMap: Record<string, string> = {
+    run_script: 'Run Code',
+};
+
+// Helper to get a readable display name for a tool, falling back to the raw type
+const getToolDisplayName = (toolName: string | undefined, fallback: string): string => {
+    if (toolName && toolDisplayNameMap[toolName]) return toolDisplayNameMap[toolName];
+    return fallback;
 };
 
 // Helper to get a short parameter preview for any tool (for collapsed state)
@@ -331,7 +343,7 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
     // Use tool-specific icon from the icon map
     const IconComponent = getToolIcon(toolName);
     // For Bash tool, show subtitle as display name; for WebFetch/WebSearch, show their custom display
-    const displayName = isBashTool ? bashSubtitle : (webToolInfo?.displayName ?? type);
+    const displayName = isBashTool ? bashSubtitle : (webToolInfo?.displayName ?? getToolDisplayName(toolName, type));
     const isRunning = state === 'input-streaming' || state === 'input-available';
     const showAnimation = hasCustomDisplay && isRunning;
     // Show params preview for tools that don't have custom display (not Bash/WebFetch/WebSearch)
@@ -679,6 +691,77 @@ const unwrapACPInput = (input: unknown): unknown => {
     return input;
 };
 
+// --- Elegant arguments rendering -------------------------------------------
+
+// Keys whose string values should be treated as source code (syntax-highlighted block)
+const CODE_LIKE_KEY = /^(code|script|source|content|sql|query|patch|diff|body|html|css|svg|markdown|md|template|prompt)$/i;
+
+// Infer a syntax-highlighting language for a code-like field
+const inferArgLanguage = (key: string, langHint: string | undefined): string => {
+    const k = key.toLowerCase();
+    if (k === 'code' || k === 'script' || k === 'source') return langHint || 'typescript';
+    if (k === 'sql' || k === 'query') return 'sql';
+    if (k === 'patch' || k === 'diff') return 'diff';
+    if (k === 'html') return 'html';
+    if (k === 'css') return 'css';
+    if (k === 'svg') return 'xml';
+    if (k === 'markdown' || k === 'md') return 'markdown';
+    return langHint || 'plaintext';
+};
+
+// Decide whether a value should render as a full code/JSON block vs. an inline scalar
+const isBlockValue = (key: string, value: unknown): boolean => {
+    if (Array.isArray(value) || isPlainObject(value)) return true;
+    if (typeof value === 'string') {
+        return CODE_LIKE_KEY.test(key) || value.includes('\n') || value.length > 120;
+    }
+    return false;
+};
+
+const formatScalar = (value: unknown): string => {
+    if (typeof value === 'string') return value;
+    return formatPrimitive(value);
+};
+
+const ToolArgumentsView = ({ input }: { input: Record<string, unknown> }) => {
+    const entries = Object.entries(input);
+    if (entries.length === 0) {
+        return <span className="text-sm text-muted-foreground italic">No arguments</span>;
+    }
+
+    const langHint = typeof input.language === 'string' ? (input.language as string) : undefined;
+    const scalars = entries.filter(([key, value]) => !isBlockValue(key, value));
+    const blocks = entries.filter(([key, value]) => isBlockValue(key, value));
+
+    return (
+        <div className="space-y-3">
+            {scalars.length > 0 && (
+                <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5">
+                    {scalars.map(([key, value]) => (
+                        <div key={key} className="contents">
+                            <dt className="font-mono text-xs text-muted-foreground/70 pt-0.5">{key}</dt>
+                            <dd className="font-mono text-xs text-foreground break-words min-w-0">{formatScalar(value)}</dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
+            {blocks.map(([key, value]) => {
+                const isStructured = Array.isArray(value) || isPlainObject(value);
+                const code = isStructured ? JSON.stringify(value, null, 2) : String(value);
+                const language = isStructured ? 'json' : inferArgLanguage(key, langHint);
+                return (
+                    <div key={key} className="space-y-1.5">
+                        <span className="font-mono text-xs text-muted-foreground/70">{key}</span>
+                        <CodeBlock code={code} language={language} className="border border-dashed border-border/60 bg-muted/40">
+                            <CodeBlockCopyButton className="size-7 text-muted-foreground hover:text-foreground" />
+                        </CodeBlock>
+                    </div>
+                );
+            })}
+        </div>
+    );
+};
+
 export const ToolInput = ({ className, input: rawInput, output, toolName, ...props }: ToolInputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
     const [hasBeenOpened, setHasBeenOpened] = useState(false);
@@ -698,11 +781,15 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, ...pro
     const isWriteTool = toolName === 'Write' && isWriteToolInput(input);
     const isDiffTool = isEditTool || isWriteTool;
 
-    // Only format when opened (for non-diff tools)
+    // Plain-object inputs get the structured key/value view; everything else
+    // falls back to the compact one-line representation.
+    const isObjectInput = isPlainObject(input);
+
+    // Only format the fallback string when opened (for non-diff, non-object tools)
     const formatted = useMemo(() => {
-        if (!hasBeenOpened || isDiffTool) return '';
+        if (!hasBeenOpened || isDiffTool || isObjectInput) return '';
         return formatArguments(input);
-    }, [hasBeenOpened, input, isDiffTool]);
+    }, [hasBeenOpened, input, isDiffTool, isObjectInput]);
 
     // Lazy rendering placeholder
     if (!hasBeenOpened) {
@@ -742,9 +829,13 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, ...pro
     return (
         <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
             <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Arguments</h4>
-            <div className="rounded-md border border-dashed border-border/60 bg-muted/40 p-4 text-sm">
-                <code className="block whitespace-pre-wrap font-mono text-sm text-foreground">{formatted}</code>
-            </div>
+            {isObjectInput ? (
+                <ToolArgumentsView input={input as Record<string, unknown>} />
+            ) : (
+                <div className="rounded-md border border-dashed border-border/60 bg-muted/40 p-4 text-sm">
+                    <code className="block whitespace-pre-wrap font-mono text-sm text-foreground">{formatted}</code>
+                </div>
+            )}
         </div>
     );
 };
@@ -798,6 +889,83 @@ export type ToolOutputProps = ComponentProps<'div'> & {
     defaultCollapsed?: boolean;
     streamingOutput?: { stdout: string; stderr: string };
     isStreaming?: boolean;
+    toolName?: string;
+};
+
+// Skill tool returns a markdown string (skill heading + directory + instructions).
+const isSkillMarkdownOutput = (toolName: string | undefined, output: unknown): output is string =>
+    toolName === 'Skill' && typeof output === 'string' && output.trim().length > 0;
+
+// run_script (PTC) returns a structured result object.
+interface ScriptResult {
+    success?: boolean;
+    stdout?: string;
+    stderr?: string;
+    exitCode?: number;
+    error?: string;
+    toolCalls?: Array<{ name: string; ok: boolean; durationMs?: number; error?: string }>;
+    savedTokens?: number;
+}
+const isScriptResultOutput = (toolName: string | undefined, output: unknown): output is ScriptResult =>
+    toolName === 'run_script' && isPlainObject(output) && ('stdout' in output || 'exitCode' in output || 'toolCalls' in output);
+
+// Markdown result (Skill) — rendered via the shared Response renderer.
+const SkillResultView = ({ className, markdown, ...props }: ComponentProps<'div'> & { markdown: string }) => (
+    <div className={cn('space-y-2 p-4', className)} {...props}>
+        <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+        <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm max-h-[60vh] overflow-auto">
+            <Response className="text-sm">{markdown}</Response>
+        </div>
+    </div>
+);
+
+// Structured result (run_script / PTC) — stdout as code, plus a status summary.
+const ScriptResultView = ({ className, result, ...props }: ComponentProps<'div'> & { result: ScriptResult }) => {
+    const stdout = typeof result.stdout === 'string' ? result.stdout.trimEnd() : '';
+    const stderr = typeof result.stderr === 'string' ? result.stderr.trimEnd() : '';
+    const error = typeof result.error === 'string' ? result.error.trim() : '';
+    const isJson = stdout ? isJsonOutput(stdout) : false;
+    const ok = result.success !== false && (result.exitCode === undefined || result.exitCode === 0) && !error;
+    const calls = Array.isArray(result.toolCalls) ? result.toolCalls : [];
+
+    return (
+        <div className={cn('space-y-2 p-4', className)} {...props}>
+            <div className="flex flex-wrap items-center gap-2">
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <span
+                    className={cn(
+                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+                        ok ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/10 text-red-600 dark:text-red-400'
+                    )}
+                >
+                    {ok ? <CheckCircleIcon className="size-3" /> : <XCircleIcon className="size-3" />}
+                    {ok ? 'Success' : `Exit ${result.exitCode ?? 1}`}
+                </span>
+                {calls.length > 0 && (
+                    <span className="text-[11px] text-muted-foreground">
+                        {calls.length} tool call{calls.length > 1 ? 's' : ''}
+                    </span>
+                )}
+                {typeof result.savedTokens === 'number' && result.savedTokens > 0 && (
+                    <span className="text-[11px] text-muted-foreground/70">~{result.savedTokens.toLocaleString()} tokens saved</span>
+                )}
+            </div>
+            {stdout ? (
+                <div className="rounded-md border border-muted bg-muted/40 text-sm overflow-hidden">
+                    <div className="max-h-[60vh] overflow-auto">
+                        <CodeBlock code={stdout} language={isJson ? 'json' : 'plaintext'} className="border-none bg-transparent" />
+                    </div>
+                </div>
+            ) : (
+                !error && !stderr && <p className="text-xs text-muted-foreground italic">No output</p>
+            )}
+            {(stderr || error) && (
+                <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                    <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{error || stderr}</pre>
+                </div>
+            )}
+        </div>
+    );
 };
 
 // Thresholds for output size handling
@@ -814,7 +982,16 @@ const formatBytes = (size: number) => {
     return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
 };
 
-export const ToolOutput = ({ className, output, errorText, defaultCollapsed = false, streamingOutput, isStreaming = false, ...props }: ToolOutputProps) => {
+export const ToolOutput = ({
+    className,
+    output,
+    errorText,
+    defaultCollapsed = false,
+    streamingOutput,
+    isStreaming = false,
+    toolName,
+    ...props
+}: ToolOutputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
     const hasOutput = output !== undefined && output !== null;
     const hasStreamingOutput = !!(streamingOutput?.stdout || streamingOutput?.stderr);
@@ -957,6 +1134,16 @@ export const ToolOutput = ({ className, output, errorText, defaultCollapsed = fa
                 </div>
             </div>
         );
+    }
+
+    // Skill tool: render its markdown instructions/result as formatted markdown.
+    if (isSkillMarkdownOutput(toolName, output) && hasBeenOpened && !errorText) {
+        return <SkillResultView className={className} markdown={output} {...props} />;
+    }
+
+    // run_script (PTC): render stdout as code with a status summary instead of raw JSON.
+    if (isScriptResultOutput(toolName, output) && hasBeenOpened && !errorText) {
+        return <ScriptResultView className={className} result={output} {...props} />;
     }
 
     // Collapsed state - show a compact clickable header

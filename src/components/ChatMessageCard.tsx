@@ -988,6 +988,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                         <ToolOutput
                             output={'output' in part ? part.output : undefined}
                             errorText={'errorText' in part ? part.errorText : undefined}
+                            toolName={toolName}
                             defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
                             streamingOutput={
                                 'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
