@@ -162,11 +162,15 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
     const transferredBytes = status?.transferred ?? 0;
     const speedLabel = formatSpeed(status?.bytesPerSecond);
     const etaLabel = totalBytes !== undefined ? formatEta(Math.max(0, totalBytes - transferredBytes), status?.bytesPerSecond) : null;
-    // Render a determinate bar whenever total is known — even at 0% — so the
-    // user never sees an indeterminate pulse just because the first event
-    // hasn't arrived yet.
-    const hasDeterminateProgress = totalBytes !== undefined && totalBytes > 0;
-    const effectivePercent = hasDeterminateProgress && transferredBytes > 0 ? Math.min(100, (transferredBytes / totalBytes) * 100) : downloadPercent;
+    // Only render a determinate bar once REAL progress is flowing (bytes or a
+    // non-zero percent). If the total is known but no `download-progress` event
+    // has reported anything yet — or the provider/download path never reports
+    // progress at all (e.g. multi-range differential downloads) — show an honest
+    // indeterminate animation instead of a determinate bar frozen at 0%, which
+    // reads as a broken / "fake" progress bar.
+    const hasRealProgress = transferredBytes > 0 || downloadPercent > 0;
+    const hasDeterminateProgress = totalBytes !== undefined && totalBytes > 0 && hasRealProgress;
+    const effectivePercent = transferredBytes > 0 && totalBytes ? Math.min(100, (transferredBytes / totalBytes) * 100) : downloadPercent;
 
     // Format release notes (strip HTML if needed)
     const formatReleaseNotes = (notes: string | null) => {

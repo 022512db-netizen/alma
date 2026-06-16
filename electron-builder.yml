@@ -152,3 +152,10 @@ linux:
 publish:
   provider: generic
   url: https://updates.alma.now/
+  # Force single-range differential downloads. With the default (multi-range),
+  # electron-updater's DifferentialDownloader takes the multipleRangeDownloader
+  # path, which never wires `onProgress` — so delta updates (the common case for
+  # frequent releases) emit ZERO `download-progress` events and the updater
+  # progress bar sits frozen at 0% until it jumps to "done". The single-range
+  # path reports real byte progress, and R2 supports range requests fine.
+  useMultipleRangeRequest: false
