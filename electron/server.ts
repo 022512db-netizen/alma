@@ -4576,6 +4576,9 @@ export class APIServer {
         this.app.get('/api/workspaces/:id/files', this.getWorkspaceFiles.bind(this));
         this.app.get('/api/workspaces/:id/files/{*filePath}', this.getWorkspaceFileContent.bind(this));
         this.app.get('/api/workspaces/:id/files-binary/{*filePath}', this.getWorkspaceFileBinary.bind(this));
+        // Absolute-path file routes (preview agent outputs that live outside the workspace, e.g. /tmp)
+        this.app.get('/api/files-abs', this.getAbsoluteFileContent.bind(this));
+        this.app.get('/api/files-abs-binary', this.getAbsoluteFileBinary.bind(this));
         this.app.post('/api/workspaces/:id/files/touch', this.touchWorkspaceFile.bind(this));
         this.app.post('/api/workspaces/:id/files/mkdir', this.createWorkspaceDirectory.bind(this));
         this.app.post('/api/workspaces/:id/files/rename', this.renameWorkspaceFile.bind(this));
@@ -21427,91 +21430,127 @@ Never:
                 return res.status(404).json({ error: 'File not found' });
             }
 
-            const ext = path.extname(filePath).toLowerCase();
-            const mimeTypes: Record<string, string> = {
-                // Images
-                '.png': 'image/png',
-                '.jpg': 'image/jpeg',
-                '.jpeg': 'image/jpeg',
-                '.gif': 'image/gif',
-                '.webp': 'image/webp',
-                '.svg': 'image/svg+xml',
-                '.ico': 'image/x-icon',
-                '.bmp': 'image/bmp',
-                '.avif': 'image/avif',
-                // PDF
-                '.pdf': 'application/pdf',
-                // Video
-                '.mp4': 'video/mp4',
-                '.webm': 'video/webm',
-                '.mov': 'video/quicktime',
-                '.avi': 'video/x-msvideo',
-                '.mkv': 'video/x-matroska',
-                '.m4v': 'video/x-m4v',
-                '.ogv': 'video/ogg',
-                // Audio
-                '.mp3': 'audio/mpeg',
-                '.wav': 'audio/wav',
-                '.ogg': 'audio/ogg',
-                '.m4a': 'audio/mp4',
-                '.flac': 'audio/flac',
-                '.aac': 'audio/aac',
-                // Office documents
-                '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                '.xls': 'application/vnd.ms-excel',
-            };
-
-            const contentType = mimeTypes[ext] || 'application/octet-stream';
-
-            // Get file stats
-            const stat = fs.statSync(fullPath);
-            const fileSize = stat.size;
-
-            // Support Range requests for PDF.js and media streaming
-            res.setHeader('Accept-Ranges', 'bytes');
-
-            const range = req.headers.range;
-            if (range) {
-                // Parse Range header
-                const parts = range.replace(/bytes=/, '').split('-');
-                const start = parseInt(parts[0], 10);
-                const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-                const chunkSize = end - start + 1;
-
-                res.status(206);
-                res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
-                res.setHeader('Content-Length', chunkSize);
-                res.setHeader('Content-Type', contentType);
-
-                const readStream = fs.createReadStream(fullPath, { start, end });
-                readStream.on('error', err => {
-                    console.error('Error streaming file:', err);
-                    if (!res.headersSent) {
-                        res.status(500).json({ error: `Failed to stream file: ${err instanceof Error ? err.message : String(err)}` });
-                    } else {
-                        res.end();
-                    }
-                });
-                readStream.pipe(res);
-            } else {
-                // No Range header, send entire file
-                res.setHeader('Content-Type', contentType);
-                res.setHeader('Content-Length', fileSize);
-
-                const readStream = fs.createReadStream(fullPath);
-                readStream.on('error', err => {
-                    console.error('Error streaming file:', err);
-                    if (!res.headersSent) {
-                        res.status(500).json({ error: `Failed to stream file: ${err instanceof Error ? err.message : String(err)}` });
-                    } else {
-                        res.end();
-                    }
-                });
-                readStream.pipe(res);
-            }
+            this.serveFileBytes(req, res, fullPath, filePath);
         } catch (error: any) {
             console.error('Error getting binary file content:', error);
+            res.status(500).json({ error: `Failed to get file content: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    /** Stream a file's bytes with the right content-type and Range support (shared by workspace + absolute-path routes). */
+    private serveFileBytes(req: express.Request, res: express.Response, fullPath: string, namePath: string) {
+        const ext = path.extname(namePath).toLowerCase();
+        const mimeTypes: Record<string, string> = {
+            // Images
+            '.png': 'image/png',
+            '.jpg': 'image/jpeg',
+            '.jpeg': 'image/jpeg',
+            '.gif': 'image/gif',
+            '.webp': 'image/webp',
+            '.svg': 'image/svg+xml',
+            '.ico': 'image/x-icon',
+            '.bmp': 'image/bmp',
+            '.avif': 'image/avif',
+            // PDF
+            '.pdf': 'application/pdf',
+            // Video
+            '.mp4': 'video/mp4',
+            '.webm': 'video/webm',
+            '.mov': 'video/quicktime',
+            '.avi': 'video/x-msvideo',
+            '.mkv': 'video/x-matroska',
+            '.m4v': 'video/x-m4v',
+            '.ogv': 'video/ogg',
+            // Audio
+            '.mp3': 'audio/mpeg',
+            '.wav': 'audio/wav',
+            '.ogg': 'audio/ogg',
+            '.m4a': 'audio/mp4',
+            '.flac': 'audio/flac',
+            '.aac': 'audio/aac',
+            // Office documents
+            '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            '.xls': 'application/vnd.ms-excel',
+        };
+
+        const contentType = mimeTypes[ext] || 'application/octet-stream';
+        const stat = fs.statSync(fullPath);
+        const fileSize = stat.size;
+
+        // Support Range requests for PDF.js and media streaming
+        res.setHeader('Accept-Ranges', 'bytes');
+
+        const range = req.headers.range;
+        if (range) {
+            const parts = range.replace(/bytes=/, '').split('-');
+            const start = parseInt(parts[0], 10);
+            const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+            const chunkSize = end - start + 1;
+
+            res.status(206);
+            res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+            res.setHeader('Content-Length', chunkSize);
+            res.setHeader('Content-Type', contentType);
+
+            const readStream = fs.createReadStream(fullPath, { start, end });
+            readStream.on('error', err => {
+                console.error('Error streaming file:', err);
+                if (!res.headersSent) {
+                    res.status(500).json({ error: `Failed to stream file: ${err instanceof Error ? err.message : String(err)}` });
+                } else {
+                    res.end();
+                }
+            });
+            readStream.pipe(res);
+        } else {
+            res.setHeader('Content-Type', contentType);
+            res.setHeader('Content-Length', fileSize);
+
+            const readStream = fs.createReadStream(fullPath);
+            readStream.on('error', err => {
+                console.error('Error streaming file:', err);
+                if (!res.headersSent) {
+                    res.status(500).json({ error: `Failed to stream file: ${err instanceof Error ? err.message : String(err)}` });
+                } else {
+                    res.end();
+                }
+            });
+            readStream.pipe(res);
+        }
+    }
+
+    /** Read an arbitrary absolute file's text content (for previewing agent outputs outside the workspace). */
+    private async getAbsoluteFileContent(req: express.Request, res: express.Response) {
+        try {
+            const filePath = typeof req.query.path === 'string' ? req.query.path : '';
+            if (!filePath || !path.isAbsolute(filePath)) {
+                return res.status(400).json({ error: 'Absolute file path is required' });
+            }
+            const { content, language } = await getFileContent('', filePath);
+            res.json({ content, language, path: filePath });
+        } catch (error: any) {
+            if (error.code === 'ENOENT') {
+                return res.status(404).json({ error: 'File not found' });
+            }
+            console.error('Error getting absolute file content:', error);
+            res.status(500).json({ error: `Failed to get file content: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    /** Stream an arbitrary absolute file's bytes (binary preview of agent outputs outside the workspace). */
+    private getAbsoluteFileBinary(req: express.Request, res: express.Response) {
+        try {
+            const filePath = typeof req.query.path === 'string' ? req.query.path : '';
+            if (!filePath || !path.isAbsolute(filePath)) {
+                return res.status(400).json({ error: 'Absolute file path is required' });
+            }
+            if (!fs.existsSync(filePath)) {
+                return res.status(404).json({ error: 'File not found' });
+            }
+            this.serveFileBytes(req, res, filePath, filePath);
+        } catch (error: any) {
+            console.error('Error getting absolute binary file content:', error);
             res.status(500).json({ error: `Failed to get file content: ${error instanceof Error ? error.message : String(error)}` });
         }
     }

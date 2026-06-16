@@ -42,6 +42,11 @@ export interface ArtifactWorkspaceContextValue {
     fileTree: FileTreeNode[];
     isLoadingFiles: boolean;
     selectedFilePath: string | null;
+    /** True when the selected file is an absolute path outside the workspace (previewed via the absolute-path endpoints). */
+    isExternalFile: boolean;
+    /** Whether the in-tab file Explorer is collapsed (so the preview uses the full width). */
+    explorerCollapsed: boolean;
+    setExplorerCollapsed: (collapsed: boolean) => void;
     selectFile: (path: string) => void;
     refreshFileTree: (targetWorkspaceId?: string) => Promise<void>;
     showHiddenFiles: boolean;

@@ -64,6 +64,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [fileTree, setFileTree] = useState<FileTreeNode[]>([]);
     const [isLoadingFiles, setIsLoadingFiles] = useState(false);
     const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+    const [isExternalFile, setIsExternalFile] = useState(false);
+    const [explorerCollapsed, setExplorerCollapsed] = useState(false);
     const [showHiddenFiles, setShowHiddenFilesState] = useState(false);
     // Ref to track latest showHiddenFiles value for use in callbacks
     const showHiddenFilesRef = useRef(false);
@@ -236,14 +238,21 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             const requestId = filePath;
             currentFileRequestRef.current = requestId;
 
+            // Absolute paths are external files (outside the workspace) — previewed via
+            // the absolute-path endpoints rather than the workspace-scoped ones.
+            const external = /^([/\\]|[A-Za-z]:[/\\])/.test(filePath);
+
             setSelectedFilePath(filePath);
+            setIsExternalFile(external);
             setIsLoadingFileContent(true);
             // Clear previous content immediately to avoid showing stale data
             setSelectedFileContent(null);
             setSelectedFileLanguage(null);
 
             try {
-                const data = await workspaceApiClient.getWorkspaceFileContent(workspaceId, filePath);
+                const data = external
+                    ? await workspaceApiClient.getExternalFileContent(filePath)
+                    : await workspaceApiClient.getWorkspaceFileContent(workspaceId, filePath);
                 // Only update if this is still the current request (not superseded by another selection)
                 if (currentFileRequestRef.current === requestId) {
                     setSelectedFileContent(data.content);
@@ -708,6 +717,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 fileTree,
                 isLoadingFiles,
                 selectedFilePath,
+                isExternalFile,
+                explorerCollapsed,
+                setExplorerCollapsed,
                 selectFile,
                 refreshFileTree,
                 showHiddenFiles,

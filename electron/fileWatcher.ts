@@ -268,13 +268,19 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
 
 // Get file content with language detection
 export async function getFileContent(workspacePath: string, relativePath: string): Promise<{ content: string; language: string }> {
-    const fullPath = path.join(workspacePath, relativePath);
+    // An absolute path is an explicitly-chosen external file (e.g. an agent output
+    // written to /tmp). Read it directly, bypassing the workspace sandbox — this is a
+    // single-user local app where the agent already has full filesystem access.
+    const isAbsolute = path.isAbsolute(relativePath);
+    const fullPath = isAbsolute ? relativePath : path.join(workspacePath, relativePath);
 
-    // Security check: ensure path is within workspace
-    const resolvedPath = path.resolve(fullPath);
-    const resolvedWorkspace = path.resolve(workspacePath);
-    if (!resolvedPath.startsWith(resolvedWorkspace)) {
-        throw new Error('Path traversal detected');
+    if (!isAbsolute) {
+        // Security check: ensure relative paths stay within the workspace
+        const resolvedPath = path.resolve(fullPath);
+        const resolvedWorkspace = path.resolve(workspacePath);
+        if (!resolvedPath.startsWith(resolvedWorkspace)) {
+            throw new Error('Path traversal detected');
+        }
     }
 
     const content = await fs.readFile(fullPath, 'utf8');

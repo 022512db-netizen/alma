@@ -14,6 +14,7 @@ import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { ArtifactPanel } from '@/components/artifacts';
 import { ArtifactSidebar } from '@/components/artifacts/ArtifactSidebar';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
+import { ThreadResourcesButton } from '@/components/ThreadResources/ThreadResourcesButton';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 
 // SWR fetcher for thread data
@@ -1096,24 +1097,27 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     );
 
     return (
-        <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={rightPanelContent}>
-            <div className="h-full">
-                {React.isValidElement(children)
-                    ? React.cloneElement(children, {
-                          currentThread,
-                          models,
-                          selectedModel,
-                          setSelectedModel: handleModelChange,
-                          isLoading,
-                          setIsLoading: handleSetIsLoading,
-                          loadModels,
-                          onShowShadowChange: handleShowShadowChange,
-                          updateThread: applyThreadUpdate,
-                          deletingMessageIds,
-                          subagentMessages,
-                      })
-                    : children}
-            </div>
-        </Layout>
+        <>
+            {currentThread && <ThreadResourcesButton messages={currentThread.messages} workspacePath={workspacePath} />}
+            <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={rightPanelContent}>
+                <div className="h-full">
+                    {React.isValidElement(children)
+                        ? React.cloneElement(children, {
+                              currentThread,
+                              models,
+                              selectedModel,
+                              setSelectedModel: handleModelChange,
+                              isLoading,
+                              setIsLoading: handleSetIsLoading,
+                              loadModels,
+                              onShowShadowChange: handleShowShadowChange,
+                              updateThread: applyThreadUpdate,
+                              deletingMessageIds,
+                              subagentMessages,
+                          })
+                        : children}
+                </div>
+            </Layout>
+        </>
     );
 }

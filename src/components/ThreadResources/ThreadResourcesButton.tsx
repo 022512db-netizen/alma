@@ -1,0 +1,268 @@
+import { memo, useCallback, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ListTree, PanelRight, AppWindow, FolderOpen, Copy, Globe } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { cn } from '@/lib/utils';
+import type { ChatMessage } from '@/types/chat';
+import type { AssistantEndResource } from '../../../electron/database-schema';
+import { aggregateThreadResources, type ThreadSourceItem } from '@/lib/aggregateThreadResources';
+import { FILE_TYPE_ICONS, FileIcon, GlobeIcon, getFileResourceKind, fileBasename } from '@/components/ChatMessageEndResources';
+import { getHostname } from '@/lib/webSearchUtils';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+
+interface ThreadResourcesButtonProps {
+    messages: ChatMessage[] | undefined;
+    workspacePath: string | null;
+}
+
+function openWithDefaultApp(path: string) {
+    window.systemFile?.openInPreview?.(path).catch(() => {});
+}
+
+function openExternalUrl(url: string) {
+    if (/^https?:\/\//i.test(url)) {
+        window.systemFile?.openExternal?.(url).catch(() => {});
+    } else {
+        window.systemFile?.openInPreview?.(url).catch(() => {});
+    }
+}
+
+function revealInFolder(path: string) {
+    window.systemFile?.showItemInFolder?.(path).catch(() => {});
+}
+
+function copyText(text: string) {
+    if (window.electronClipboard?.writeText) {
+        window.electronClipboard.writeText(text).catch(() => {});
+    } else if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+    }
+}
+
+/** Absolute path → workspace-relative, or null if outside the workspace. */
+function toWorkspaceRelative(absPath: string, workspacePath: string | null): string | null {
+    if (!workspacePath) return null;
+    const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+    const a = norm(absPath);
+    const base = norm(workspacePath);
+    if (a === base) return null;
+    return a.startsWith(`${base}/`) ? a.slice(base.length + 1) : null;
+}
+
+/** Parent directory of a path, or null if it has no directory component. */
+function parentDir(p: string): string | null {
+    const idx = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+    return idx > 0 ? p.slice(0, idx) : null;
+}
+
+function MenuAction({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus:bg-muted focus:outline-none"
+        >
+            <span className="shrink-0 text-muted-foreground">{icon}</span>
+            <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
+        </button>
+    );
+}
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+    return <div className="px-2 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">{children}</div>;
+}
+
+interface RowContext {
+    workspacePath: string | null;
+    workspaceId: string | null;
+    openInSidebar: (path: string) => void;
+    onDone: () => void;
+}
+
+/** An Output row that pops up an action menu (how to open it) on click. */
+function OutputRow({ resource, ctx }: { resource: AssistantEndResource; ctx: RowContext }) {
+    const [menuOpen, setMenuOpen] = useState(false);
+    const isFile = resource.type === 'file' && !!resource.path;
+    const path = resource.path ?? '';
+    const target = resource.target ?? '';
+
+    const Icon = isFile ? (FILE_TYPE_ICONS[getFileResourceKind(path)] ?? FileIcon) : GlobeIcon;
+    const label = resource.title ?? (isFile ? fileBasename(path) : /^https?:\/\//i.test(target) ? getHostname(target) : target);
+    const title = isFile ? path : target;
+    // Prefer the model/skill-supplied description; otherwise fall back to the parent
+    // directory (files) or hostname (URLs) so every item has a meaningful second line.
+    const subtitle = resource.description ?? (isFile ? parentDir(path) : /^https?:\/\//i.test(target) ? getHostname(target) : null);
+
+    // The sidebar can host any file (workspace-relative for in-workspace files, absolute
+    // for external ones), so the only requirement is an active artifact workspace.
+    const sidebarEligible = isFile && !!ctx.workspaceId;
+    const run = (fn: () => void) => () => {
+        fn();
+        setMenuOpen(false);
+        ctx.onDone();
+    };
+
+    return (
+        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+            <PopoverTrigger asChild>
+                <button
+                    type="button"
+                    title={title}
+                    className="flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted focus:bg-muted focus:outline-none data-[state=open]:bg-muted"
+                >
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                        <Icon className="size-4" />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col text-left">
+                        <span className="truncate text-sm text-foreground">{label}</span>
+                        {subtitle && <span className="truncate text-xs text-muted-foreground">{subtitle}</span>}
+                    </span>
+                </button>
+            </PopoverTrigger>
+            <PopoverContent
+                side="left"
+                align="start"
+                sideOffset={6}
+                className="z-[130] w-56 rounded-lg border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur"
+            >
+                {isFile ? (
+                    <>
+                        {sidebarEligible && (
+                            <MenuAction
+                                icon={<PanelRight className="size-4" />}
+                                label="Preview in Artifacts Sidebar"
+                                onClick={run(() => ctx.openInSidebar(path))}
+                            />
+                        )}
+                        <MenuAction icon={<AppWindow className="size-4" />} label="Open with default app" onClick={run(() => openWithDefaultApp(path))} />
+                        <MenuAction icon={<FolderOpen className="size-4" />} label="Reveal in Finder" onClick={run(() => revealInFolder(path))} />
+                        <MenuAction icon={<Copy className="size-4" />} label="Copy path" onClick={run(() => copyText(path))} />
+                    </>
+                ) : (
+                    <>
+                        <MenuAction icon={<Globe className="size-4" />} label="Open in browser" onClick={run(() => openExternalUrl(target))} />
+                        <MenuAction icon={<Copy className="size-4" />} label="Copy link" onClick={run(() => copyText(target))} />
+                    </>
+                )}
+            </PopoverContent>
+        </Popover>
+    );
+}
+
+function SourceRow({ source, onOpen }: { source: ThreadSourceItem; onOpen: () => void }) {
+    const label = source.title ?? getHostname(source.url);
+    return (
+        <button
+            type="button"
+            title={source.url}
+            onClick={() => {
+                openExternalUrl(source.url);
+                onOpen();
+            }}
+            className="flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted focus:bg-muted focus:outline-none"
+        >
+            <span className="shrink-0 text-muted-foreground">
+                <GlobeIcon className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm text-foreground">{label}</span>
+        </button>
+    );
+}
+
+export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messages, workspacePath }: ThreadResourcesButtonProps) {
+    const [open, setOpen] = useState(false);
+    const { outputs, sources } = useMemo(() => aggregateThreadResources(messages, workspacePath), [messages, workspacePath]);
+    const ws = useArtifactWorkspaceContext();
+    const { isMac } = usePlatformContext();
+
+    const total = outputs.length + sources.length;
+    const handleOpenChange = useCallback((next: boolean) => setOpen(next), []);
+    const close = useCallback(() => setOpen(false), []);
+
+    const openInSidebar = useCallback(
+        (path: string) => {
+            if (!ws.workspaceId) return;
+            // In-workspace files use a relative path (so the file tree highlights them);
+            // external files pass their absolute path (previewed via the absolute-path endpoints).
+            const rel = toWorkspaceRelative(path, ws.workspacePath);
+            ws.setActiveTab('files');
+            ws.selectFile(rel ?? path);
+            // Auto-collapse the Explorer so the preview gets the full width — the file tree
+            // adds nothing here (often empty for external outputs), it's just noise.
+            ws.setExplorerCollapsed(true);
+            ws.setIsOpen(true);
+        },
+        [ws]
+    );
+
+    const rowCtx = useMemo<RowContext>(
+        () => ({ workspacePath: ws.workspacePath, workspaceId: ws.workspaceId, openInSidebar, onDone: close }),
+        [ws.workspacePath, ws.workspaceId, openInSidebar, close]
+    );
+
+    if (total === 0) return null;
+
+    // When the artifact sidebar is open it occupies the window's right edge, so move this
+    // button to the top-right of the chat pane (just left of the sidebar) instead of letting
+    // it overlap the sidebar's header. When closed, it sits at the window's top-right.
+    const sidebarOpen = ws.isOpen && !!ws.workspaceId;
+    const rightPx = sidebarOpen ? ws.width + 8 : isMac ? 4 : 116;
+
+    return createPortal(
+        <div
+            className="fixed top-1 z-[100] flex h-12 items-center pointer-events-none"
+            style={{
+                right: rightPx,
+                paddingRight: '8px',
+                // Slide in lock-step with the sidebar's width animation (300ms ease-out),
+                // but track it instantly while the user drags the resize handle.
+                transition: ws.isResizing ? 'none' : 'right 300ms ease-out',
+            }}
+        >
+            <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                <Popover open={open} onOpenChange={handleOpenChange}>
+                    <PopoverTrigger asChild>
+                        <button
+                            type="button"
+                            aria-label="Outputs & Sources"
+                            title="Outputs & Sources"
+                            className={cn(
+                                'relative flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors',
+                                'opacity-60 hover:bg-muted/60 hover:opacity-100 data-[state=open]:bg-muted/60 data-[state=open]:opacity-100'
+                            )}
+                        >
+                            <ListTree size={15} />
+                            <span className="absolute -right-0.5 -top-0.5 min-w-[14px] rounded-full bg-primary/80 px-1 text-[9px] font-semibold leading-[14px] text-primary-foreground">
+                                {total}
+                            </span>
+                        </button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                        align="end"
+                        sideOffset={8}
+                        className="z-[120] max-h-[70vh] w-72 overflow-y-auto rounded-xl border bg-popover/95 p-1.5 text-popover-foreground shadow-lg backdrop-blur"
+                    >
+                        {outputs.length > 0 && (
+                            <>
+                                <SectionLabel>Outputs</SectionLabel>
+                                {outputs.map((r, i) => (
+                                    <OutputRow key={`${r.path ?? r.target}-${i}`} resource={r} ctx={rowCtx} />
+                                ))}
+                            </>
+                        )}
+                        {sources.length > 0 && (
+                            <>
+                                <SectionLabel>Sources</SectionLabel>
+                                {sources.map((s, i) => (
+                                    <SourceRow key={`${s.url}-${i}`} source={s} onOpen={close} />
+                                ))}
+                            </>
+                        )}
+                    </PopoverContent>
+                </Popover>
+            </div>
+        </div>,
+        document.body
+    );
+});

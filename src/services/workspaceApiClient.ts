@@ -154,6 +154,19 @@ class WorkspaceAPIClient {
         return `${this.baseURL}/api/workspaces/${workspaceId}/files-binary/${encodedPath}`;
     }
 
+    /** Read text content of an arbitrary absolute file (agent outputs outside the workspace). */
+    async getExternalFileContent(absolutePath: string): Promise<{ content: string; language: string; path: string }> {
+        return this.request(`/api/files-abs?path=${encodeURIComponent(absolutePath)}`);
+    }
+
+    /** URL for streaming an arbitrary absolute file's bytes (binary preview outside the workspace). */
+    async getExternalFileUrl(absolutePath: string): Promise<string> {
+        if (!this.baseURL) {
+            await this.initialize();
+        }
+        return `${this.baseURL}/api/files-abs-binary?path=${encodeURIComponent(absolutePath)}`;
+    }
+
     async touchFile(workspaceId: string, filePath: string): Promise<{ created: boolean }> {
         return this.request(`/api/workspaces/${workspaceId}/files/touch`, {
             method: 'POST',

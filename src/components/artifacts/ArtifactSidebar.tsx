@@ -2,7 +2,7 @@ import { memo, useCallback, useRef, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { motion } from 'framer-motion';
-import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench } from 'lucide-react';
+import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff, Wrench, PanelLeftOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -40,8 +40,22 @@ const EXPLORER_DEFAULT_WIDTH = 200;
 
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { threadId: urlThreadId } = useParams<{ threadId: string }>();
-    const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, selectedFilePath, previewServer, threadId } =
-        useArtifactWorkspaceContext();
+    const {
+        isOpen,
+        setIsOpen,
+        width,
+        setWidth,
+        isResizing,
+        setIsResizing,
+        activeTab,
+        setActiveTab,
+        workspaceId,
+        selectedFilePath,
+        previewServer,
+        threadId,
+        explorerCollapsed,
+        setExplorerCollapsed,
+    } = useArtifactWorkspaceContext();
     const { isOpen: artifactPanelOpen, width: artifactPanelWidth, artifacts } = useArtifactPanelContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
     const artifactPanelOccupiedWidth = artifactPanelOpen && artifacts.length > 0 ? artifactPanelWidth : 0;
@@ -485,30 +499,50 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         <div className="flex-1 flex flex-col overflow-hidden min-h-0 min-w-0">
                             {activeTab === 'files' && (
                                 <div className={cn('h-full w-full flex', isExplorerResizing && 'select-none')}>
-                                    {/* File explorer panel */}
-                                    <div
-                                        ref={explorerRef}
-                                        className="flex-shrink-0 border-r border-border overflow-auto relative"
-                                        style={{ width: explorerWidth }}
-                                    >
-                                        <FileExplorer />
-                                        {/* Resize handle */}
+                                    {/* File explorer panel — fully hidden when collapsed (no leftover rail);
+                                        the expand control lives in the preview toolbar instead. */}
+                                    {!explorerCollapsed && (
                                         <div
-                                            className={cn(
-                                                'absolute right-0 top-0 bottom-0 w-1 cursor-col-resize z-10',
-                                                'hover:bg-primary/20',
-                                                isExplorerResizing && 'bg-primary/30'
-                                            )}
-                                            onMouseDown={handleExplorerResizeStart}
-                                        />
-                                    </div>
+                                            ref={explorerRef}
+                                            className="flex-shrink-0 border-r border-border overflow-auto relative"
+                                            style={{ width: explorerWidth }}
+                                        >
+                                            <FileExplorer onCollapse={() => setExplorerCollapsed(true)} />
+                                            {/* Resize handle */}
+                                            <div
+                                                className={cn(
+                                                    'absolute right-0 top-0 bottom-0 w-1 cursor-col-resize z-10',
+                                                    'hover:bg-primary/20',
+                                                    isExplorerResizing && 'bg-primary/30'
+                                                )}
+                                                onMouseDown={handleExplorerResizeStart}
+                                            />
+                                        </div>
+                                    )}
                                     {/* File preview panel */}
                                     <div className="flex-1 overflow-hidden min-w-0 h-full">
                                         {selectedFilePath ? (
-                                            <FilePreview />
+                                            <FilePreview explorerCollapsed={explorerCollapsed} onExpandExplorer={() => setExplorerCollapsed(false)} />
                                         ) : (
-                                            <div className="h-full w-full flex items-center justify-center text-muted-foreground text-sm">
-                                                Select a file to preview
+                                            <div className="flex h-full w-full flex-col">
+                                                {explorerCollapsed && (
+                                                    <div className="flex items-center border-b border-border px-2 py-1">
+                                                        <Tooltip>
+                                                            <TooltipTrigger asChild>
+                                                                <button
+                                                                    className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                                                    onClick={() => setExplorerCollapsed(false)}
+                                                                >
+                                                                    <PanelLeftOpen className="size-4" />
+                                                                </button>
+                                                            </TooltipTrigger>
+                                                            <TooltipContent side="right">Show explorer</TooltipContent>
+                                                        </Tooltip>
+                                                    </div>
+                                                )}
+                                                <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+                                                    Select a file to preview
+                                                </div>
                                             </div>
                                         )}
                                     </div>

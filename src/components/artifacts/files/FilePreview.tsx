@@ -1,5 +1,5 @@
 import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
-import { Loader2, FileCode, PenLine, Quote, Code, Eye } from 'lucide-react';
+import { Loader2, FileCode, PenLine, Quote, Code, Eye, PanelLeftOpen } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -101,8 +101,11 @@ function LoadingFallback() {
     );
 }
 
-export const FilePreview = memo(function FilePreview() {
-    const { selectedFilePath, selectedFileContent, selectedFileLanguage, isLoadingFileContent, streamingFiles, workspacePath, workspaceId } =
+export const FilePreview = memo(function FilePreview({
+    explorerCollapsed,
+    onExpandExplorer,
+}: { explorerCollapsed?: boolean; onExpandExplorer?: () => void } = {}) {
+    const { selectedFilePath, selectedFileContent, selectedFileLanguage, isLoadingFileContent, streamingFiles, workspacePath, workspaceId, isExternalFile } =
         useArtifactWorkspaceContext();
     const { effectiveTheme } = useTheme();
 
@@ -126,15 +129,18 @@ export const FilePreview = memo(function FilePreview() {
     // Generate binary URL if needed
     const [binaryUrl, setBinaryUrl] = useState<string | null>(null);
     useEffect(() => {
-        if (!needsBinaryPreview || !workspaceId || !selectedFilePath) {
+        if (!needsBinaryPreview || !selectedFilePath || (!isExternalFile && !workspaceId)) {
             setBinaryUrl(null);
             return;
         }
 
         // Clear old URL immediately to prevent showing stale content
         setBinaryUrl(null);
-        workspaceApiClient.getBinaryFileUrl(workspaceId, selectedFilePath).then(setBinaryUrl);
-    }, [needsBinaryPreview, workspaceId, selectedFilePath]);
+        const urlPromise = isExternalFile
+            ? workspaceApiClient.getExternalFileUrl(selectedFilePath)
+            : workspaceApiClient.getBinaryFileUrl(workspaceId!, selectedFilePath);
+        urlPromise.then(setBinaryUrl);
+    }, [needsBinaryPreview, workspaceId, selectedFilePath, isExternalFile]);
 
     // Check if the selected file is a streaming file
     const streamingFile = useMemo(() => {
@@ -249,6 +255,16 @@ export const FilePreview = memo(function FilePreview() {
         <div className="h-full w-full flex flex-col">
             {/* File path header */}
             <div className={cn('px-3 py-1.5 border-b border-border bg-muted/30 flex items-center gap-2', isStreaming && 'bg-primary/5')}>
+                {explorerCollapsed && onExpandExplorer && (
+                    <button
+                        type="button"
+                        onClick={onExpandExplorer}
+                        title="Show explorer"
+                        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                        <PanelLeftOpen className="size-3.5" />
+                    </button>
+                )}
                 <span className="text-xs font-mono text-muted-foreground flex-1 truncate">{selectedFilePath}</span>
                 {isStreaming && (
                     <span className="flex items-center gap-1 text-[10px] text-primary">

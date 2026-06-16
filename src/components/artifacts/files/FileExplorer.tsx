@@ -17,6 +17,7 @@ import {
     FolderPlus,
     Eye,
     EyeOff,
+    PanelLeftClose,
 } from 'lucide-react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useTranslation } from 'react-i18next';
@@ -558,7 +559,7 @@ function mergeStreamingFilesWithTree(
     };
 }
 
-export const FileExplorer = memo(function FileExplorer() {
+export const FileExplorer = memo(function FileExplorer({ onCollapse }: { onCollapse?: () => void } = {}) {
     const {
         fileTree,
         isLoadingFiles,
@@ -698,7 +699,7 @@ export const FileExplorer = memo(function FileExplorer() {
 
     return (
         <div className="h-full flex flex-col">
-            <div className="flex items-center justify-between p-2 border-b border-border">
+            <div className="flex items-center justify-between px-2 py-1 border-b border-border">
                 <span className="text-xs font-medium text-muted-foreground uppercase">Explorer</span>
                 <div className="flex items-center gap-0.5">
                     <Button
@@ -713,6 +714,17 @@ export const FileExplorer = memo(function FileExplorer() {
                     <Button variant="ghost" size="icon" className="size-6 rounded-md" onClick={handleRefresh} disabled={isLoadingFiles}>
                         <RefreshCw className={cn('size-3', isLoadingFiles && 'animate-spin')} />
                     </Button>
+                    {onCollapse && (
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-6 rounded-md"
+                            onClick={onCollapse}
+                            title={t('fileExplorer.collapse', 'Collapse explorer')}
+                        >
+                            <PanelLeftClose className="size-3" />
+                        </Button>
+                    )}
                 </div>
             </div>
             <ContextMenu>
