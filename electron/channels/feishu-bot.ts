@@ -282,7 +282,22 @@ export class FeishuBot {
                 }
                 text = '[图片]';
             } else if (messageType === 'file') {
-                text = `[文件: ${content.file_name || 'unknown'}]`;
+                // 用户发来的文件：下载到本地，让 Alma 能用工具读取/分析
+                const fileKey = content.file_key;
+                const origName = content.file_name || 'file';
+                this.log(`${this.logTag} File message received, file_key=${fileKey}, name=${origName}`);
+                const extFromName = origName.includes('.') ? origName.split('.').pop()!.toLowerCase() : '';
+                const ext = extFromName && /^[a-z0-9]{1,8}$/.test(extFromName) ? extFromName : 'bin';
+                let localPath: string | null = null;
+                if (fileKey) {
+                    localPath = await this.downloadMessageResource(fileKey, messageId, 'file', ext);
+                    this.log(`${this.logTag} File downloaded: ${localPath}`);
+                }
+                if (localPath) {
+                    text = `[用户发来一个文件「${origName}」，已保存到本地: ${localPath}（可用工具读取/分析其内容）]`;
+                } else {
+                    text = `[文件: ${origName}]`;
+                }
             } else if (messageType === 'audio') {
                 // 语音消息：下载 opus 音频并转写
                 const fileKey = content.file_key;
