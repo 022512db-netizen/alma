@@ -173,6 +173,7 @@ import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
+import { iabManager } from './tools/iabManager';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
 import { previewServerManager } from './previewServerManager';
 import { resolveBunPath } from './bunPath';
@@ -2925,6 +2926,128 @@ export class APIServer {
                 res.json({ results });
             } catch (error: any) {
                 res.status(500).json({ error: error.message || 'Failed to detach all' });
+            }
+        });
+
+        // -------------------------------------------------------------------
+        // In-app browser (iab) — drives the artifact-sidebar <webview> via CDP.
+        // The optional `workspace` body field selects which preview panel to
+        // target; omit it when only one in-app browser is open.
+        // -------------------------------------------------------------------
+        this.app.get('/api/iab/status', (_req, res) => {
+            res.json({ targets: iabManager.listTargets() });
+        });
+        this.app.post('/api/iab/info', async (req, res) => {
+            try {
+                res.json(await iabManager.info(req.body?.workspace));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/navigate', async (req, res) => {
+            try {
+                res.json(await iabManager.navigate(req.body?.workspace, req.body?.url));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/reload', async (req, res) => {
+            try {
+                await iabManager.reload(req.body?.workspace);
+                res.json({ success: true });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/back', async (req, res) => {
+            try {
+                res.json(await iabManager.back(req.body?.workspace));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/forward', async (req, res) => {
+            try {
+                res.json(await iabManager.forward(req.body?.workspace));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/screenshot', async (req, res) => {
+            try {
+                res.json(await iabManager.screenshot(req.body?.workspace, { fullPage: req.body?.fullPage }));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/click', async (req, res) => {
+            try {
+                res.json(await iabManager.clickSelector(req.body?.workspace, req.body?.selector));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/type', async (req, res) => {
+            try {
+                res.json(await iabManager.typeSelector(req.body?.workspace, req.body?.selector, req.body?.text, req.body?.pressEnter));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/eval', async (req, res) => {
+            try {
+                res.json(await iabManager.evaluate(req.body?.workspace, req.body?.code));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/scroll', async (req, res) => {
+            try {
+                res.json(await iabManager.scroll(req.body?.workspace, req.body?.direction, req.body?.amount));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/read-dom', async (req, res) => {
+            try {
+                res.json(await iabManager.readDom(req.body?.workspace));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/read', async (req, res) => {
+            try {
+                res.json(await iabManager.readText(req.body?.workspace));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        this.app.post('/api/iab/viewport', async (req, res) => {
+            try {
+                const { workspace, width, height, mobile, deviceScaleFactor, userAgent } = req.body || {};
+                if (width && height) {
+                    res.json(await iabManager.setViewport(workspace, { width, height, mobile, deviceScaleFactor, userAgent }));
+                } else {
+                    res.json(await iabManager.clearViewport(workspace));
+                }
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // Playwright-facade locator action: { workspace?, steps: [...], action: {...} }
+        this.app.post('/api/iab/locator', async (req, res) => {
+            try {
+                res.json(await iabManager.locator(req.body?.workspace, req.body?.steps || [], req.body?.action || {}));
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
+            }
+        });
+        // Raw CDP passthrough: { workspace?, method, params }
+        this.app.post('/api/iab/cdp', async (req, res) => {
+            try {
+                res.json({ result: await iabManager.cdp(req.body?.workspace, req.body?.method, req.body?.params) });
+            } catch (error: any) {
+                res.status(500).json({ error: error.message });
             }
         });
 

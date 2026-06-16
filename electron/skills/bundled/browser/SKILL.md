@@ -1,6 +1,6 @@
 ---
 name: browser
-description: Browser automation for AI agents. Use when the user needs to interact with websites — navigating, filling forms, clicking buttons, extracting data, taking screenshots, or automating any browser task. PinchTab (primary) for fresh automation, Chrome Relay (fallback) for the user's existing browser tabs.
+description: Browser automation for AI agents. Use when the user needs to interact with websites or test/verify a web app — navigating, filling forms, clicking buttons, extracting data, taking screenshots, responsive/mobile testing, or automating any browser task. In-App Browser (iab) drives Alma's artifact Preview panel for localhost/local-app testing the user can watch; PinchTab for fresh public-web automation; Chrome Relay for the user's existing browser tabs.
 allowed-tools:
   - Bash
   - Read
@@ -8,12 +8,88 @@ allowed-tools:
 
 # Browser Skill
 
-Two engines, pick the right one:
+Three engines, pick the right one:
 
 | Engine | When to Use | How |
 |--------|-------------|-----|
-| **PinchTab** | Fresh automation, scraping, form filling, stealth browsing, any task that doesn't need the user's existing login | `pinchtab` CLI |
+| **In-App Browser (iab)** | Testing/verifying the app the user is building inside Alma's artifact **Preview** panel — localhost dev servers, generated HTML, side-by-side preview. The user sees exactly what you drive. | `alma iab` CLI |
+| **PinchTab** | Fresh automation, scraping, form filling, stealth browsing, any task on the public web that doesn't need the user's existing login | `pinchtab` CLI |
 | **Chrome Relay** | Reading/interacting with tabs the user already has open, using their existing cookies/logins | `alma browser` CLI |
+
+**Default for "test/check/verify my app" or "open localhost:XXXX":** use the In-App Browser. It IS the Preview panel the user is looking at, so navigating/clicking/screenshotting there shows them the interaction live. Prefer it over PinchTab/Chrome Relay whenever the target is a local dev URL (`localhost`, `127.0.0.1`, `::1`, `file://`) or the current Preview tab.
+
+## In-App Browser (iab — Preview panel)
+
+The in-app browser is the Electron `<webview>` in Alma's artifact Preview panel, driven directly via the Chrome DevTools Protocol. The user can watch (and take over) the same page. There is normally one Preview panel open; if more than one, pass `--workspace <id>` (get ids from `alma iab status`).
+
+The Preview panel must be open and showing a page (Start a preview server or enter a URL). If `alma iab status` lists nothing, ask the user to open the Preview panel, or navigate it with `alma iab goto <url>`.
+
+### Core workflow: Navigate → inspect → interact → re-check
+
+```bash
+alma iab status                       # Is an in-app browser open? what URL?
+alma iab goto http://localhost:3000   # Navigate the Preview panel
+alma iab read-dom                     # Snapshot interactive elements (role/name/box)
+alma iab read                         # Visible text (url/title/text)
+alma iab screenshot --full > shot.b64 # Capture (base64 PNG on stdout)
+```
+
+### Interact — prefer the Playwright-facade locators
+
+`alma iab locator '<json>'` runs a Playwright-style locator chain + a terminal action against the real DOM. Shape: `{ "steps": [ {"m":"<locator>","args":[...]} ... ], "action": {"m":"<action>","args":[...]} }`.
+
+Locators: `locator(css)`, `getByRole(role,{name,exact})`, `getByText(text,{exact})`, `getByLabel`, `getByPlaceholder`, `getByTestId`, plus refiners `first`, `last`, `nth(i)`, `filter({hasText})`, `visible`.
+Actions: `click`, `dblclick`, `fill(text)`, `type(text)`, `press(key)`, `check`, `uncheck`, `selectOption(value)`, `textContent`, `innerText`, `getAttribute(name)`, `count`, `isVisible`, `isEnabled`, `boundingBox`, `waitFor({state,timeoutMs})`.
+
+```bash
+# Click the "Sign in" button
+alma iab locator '{"steps":[{"m":"getByRole","args":["button",{"name":"Sign in"}]}],"action":{"m":"click"}}'
+
+# Fill the email field by label, then submit
+alma iab locator '{"steps":[{"m":"getByLabel","args":["Email"]}],"action":{"m":"fill","args":["a@b.com"]}}'
+alma iab locator '{"steps":[{"m":"getByRole","args":["textbox",{"name":"Email"}]}],"action":{"m":"press","args":["Enter"]}}'
+
+# Wait for a result, then read its text
+alma iab locator '{"steps":[{"m":"getByText","args":["Welcome"]}],"action":{"m":"waitFor","args":[{"state":"visible","timeoutMs":8000}]}}'
+alma iab locator '{"steps":[{"m":"locator","args":[".toast"]},{"m":"first"}],"action":{"m":"textContent"}}'
+```
+
+Quick convenience commands (CSS selector) when a full locator is overkill:
+
+```bash
+alma iab click "#submit"
+alma iab type "input[name=q]" "hello" --enter
+alma iab eval "document.title"
+alma iab scroll down 600
+```
+
+### Responsive / mobile emulation
+
+```bash
+alma iab viewport 390 844 --mobile     # iPhone-ish: device metrics + touch
+alma iab viewport 768 1024             # tablet (no touch)
+alma iab viewport reset                # back to normal 1280x720
+```
+
+### Verify-after-change loop
+
+When the user changes code for a local app without hot reload, reload before verifying:
+
+```bash
+alma iab reload
+alma iab read-dom        # or screenshot — confirm the change rendered
+```
+
+### Raw CDP (escape hatch)
+
+```bash
+alma iab cdp Page.getLayoutMetrics
+alma iab cdp Emulation.setEmulatedMedia '{"media":"screen","features":[{"name":"prefers-color-scheme","value":"dark"}]}'
+```
+
+### Safety
+
+The In-App Browser drives real pages, so follow the same confirmation rules as any browser action: confirm before submitting forms with external side effects, purchases, deletions, sending messages, or transmitting sensitive data. Local dev pages and read-only navigation do not need confirmation.
 
 ## PinchTab (Primary Engine)
 

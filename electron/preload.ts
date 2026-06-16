@@ -68,6 +68,14 @@ contextBridge.exposeInMainWorld('apiServer', {
     getInfo: () => ipcRenderer.invoke('api-server-info'),
 });
 
+// Expose in-app browser (artifact preview <webview>) binding API.
+// The renderer reports the guest webContents id of the preview <webview> so the
+// main process can attach a CDP debugger to it and let the agent drive it.
+contextBridge.exposeInMainWorld('almaIab', {
+    register: (workspaceId: string, webContentsId: number) => ipcRenderer.invoke('iab:register', workspaceId, webContentsId),
+    unregister: (workspaceId: string) => ipcRenderer.invoke('iab:unregister', workspaceId),
+});
+
 // Expose settings window API
 contextBridge.exposeInMainWorld('settingsWindow', {
     open: (initialTab?: string) => ipcRenderer.invoke('settings-window-open', initialTab),

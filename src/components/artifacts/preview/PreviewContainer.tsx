@@ -19,9 +19,16 @@ interface WebviewElement extends HTMLElement {
     canGoBack: () => boolean;
     canGoForward: () => boolean;
     getURL: () => string;
+    getWebContentsId: () => number;
     loadURL: (url: string) => Promise<void>;
     addEventListener: (event: string, callback: (event: Event & { url?: string }) => void) => void;
     removeEventListener: (event: string, callback: (event: Event & { url?: string }) => void) => void;
+}
+
+// In-app browser binding bridge exposed by preload (electron/preload.ts).
+interface AlmaIabBridge {
+    register: (workspaceId: string, webContentsId: number) => Promise<{ success: boolean; error?: string }>;
+    unregister: (workspaceId: string) => Promise<{ success: boolean }>;
 }
 
 export const PreviewContainer = memo(function PreviewContainer() {
@@ -207,6 +214,34 @@ export const PreviewContainer = memo(function PreviewContainer() {
             webview.removeEventListener('did-stop-loading', handleDidStopLoading);
         };
     }, [currentUrl, webviewKey]);
+
+    // Bind this preview <webview> to the main-process in-app browser manager so the
+    // agent can drive it via CDP (`alma iab` / browser skill). We report the guest
+    // webContents id once the DOM is ready, and release it on teardown.
+    useEffect(() => {
+        const webview = webviewRef.current;
+        const iab = (window as unknown as { almaIab?: AlmaIabBridge }).almaIab;
+        if (!webview || !currentUrl || !workspaceId || !iab) return;
+
+        let registered = false;
+        const handleDomReady = () => {
+            try {
+                const id = webview.getWebContentsId();
+                if (typeof id === 'number') {
+                    registered = true;
+                    void iab.register(workspaceId, id);
+                }
+            } catch {
+                // webview not attached yet; ignore
+            }
+        };
+
+        webview.addEventListener('dom-ready', handleDomReady);
+        return () => {
+            webview.removeEventListener('dom-ready', handleDomReady);
+            if (registered) void iab.unregister(workspaceId);
+        };
+    }, [currentUrl, webviewKey, workspaceId]);
 
     // Auto-scroll log output
     useEffect(() => {

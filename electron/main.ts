@@ -58,6 +58,7 @@ import { appshotService, registerAppshotIpc, type AppshotState } from './service
 import { prewarmShutterSound } from './services/appshotSound';
 import { startHeapWatcher } from './services/heapWatcher';
 import type { AppshotHotkey } from './tools/computerUseManager';
+import { iabManager } from './tools/iabManager';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -998,6 +999,17 @@ ipcMain.handle('api-server-info', () => {
         port: apiServer ? apiServer.getPort() : null,
         baseURL: apiServer ? `http://localhost:${apiServer.getPort()}` : null,
     };
+});
+
+// In-app browser (artifact preview <webview>) binding. The renderer reports the
+// guest webContents id once the preview <webview> is ready; we attach a CDP
+// debugger so the agent can drive it via `alma iab` / the browser skill.
+ipcMain.handle('iab:register', (_event, workspaceId: string, webContentsId: number) => {
+    return iabManager.bindGuest(workspaceId, webContentsId);
+});
+ipcMain.handle('iab:unregister', (_event, workspaceId: string) => {
+    iabManager.unbindGuest(workspaceId);
+    return { success: true };
 });
 
 ipcMain.handle('app-get-info', () => {

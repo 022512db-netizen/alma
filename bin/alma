@@ -5092,6 +5092,165 @@ Examples:
         process.exit(1);
     }
 
+    // ── In-app browser (iab) — drive the artifact-sidebar <webview> via CDP ──
+    if (cmd === 'iab') {
+        const subcmd = args[1];
+
+        // Flags: --workspace <id> selects which preview panel (omit if only one open).
+        let workspace;
+        const wsIdx = args.indexOf('--workspace');
+        if (wsIdx !== -1 && args[wsIdx + 1]) workspace = args[wsIdx + 1];
+        // Positional args, excluding the --workspace pair.
+        const pos = [];
+        for (let i = 2; i < args.length; i++) {
+            if (i === wsIdx || i === wsIdx + 1) continue;
+            pos.push(args[i]);
+        }
+        const withWs = (body = {}) => (workspace ? { ...body, workspace } : body);
+
+        if (!subcmd || subcmd === 'help') {
+            console.log(`alma iab — control the in-app browser (artifact Preview panel) via CDP
+
+  alma iab status                       List open in-app browsers
+  alma iab info                         Current url / title / nav state
+  alma iab goto <url>                   Navigate
+  alma iab back | forward | reload      History / reload
+  alma iab screenshot [--full]          Capture PNG (base64 -> stdout)
+  alma iab click <selector>             Click (CSS selector)
+  alma iab type <selector> <text> [--enter]   Fill input
+  alma iab read                         Visible text (url/title/text)
+  alma iab read-dom                     Interactive element snapshot (e1, e2…)
+  alma iab eval <code>                  Run JS, print result
+  alma iab scroll <up|down> [amount]    Scroll
+  alma iab viewport <w> <h> [--mobile]  Device/responsive emulation
+  alma iab viewport reset               Clear emulation
+  alma iab locator '<json>'             Playwright-facade: {steps:[...],action:{...}}
+  alma iab cdp <method> '<jsonParams>'  Raw Chrome DevTools Protocol command
+
+  Add --workspace <id> when more than one Preview panel is open.`);
+            return;
+        }
+
+        if (subcmd === 'status') {
+            const data = await api('GET', '/api/iab/status');
+            if (!data.targets || data.targets.length === 0) console.log('No in-app browser open. Open the artifact Preview panel.');
+            else for (const t of data.targets) console.log(`  [${t.workspaceId}] ${t.url || '(blank)'}`);
+            return;
+        }
+        if (subcmd === 'info') {
+            prettyPrint(await api('POST', '/api/iab/info', withWs()));
+            return;
+        }
+        if (subcmd === 'goto') {
+            const url = pos[0];
+            if (!url) { console.error('Usage: alma iab goto <url>'); process.exit(1); }
+            const data = await api('POST', '/api/iab/navigate', withWs({ url }));
+            console.log(`Navigated: ${data.title || ''}`);
+            if (data.url) console.log(`  ${data.url}`);
+            return;
+        }
+        if (subcmd === 'back' || subcmd === 'forward') {
+            const data = await api('POST', `/api/iab/${subcmd}`, withWs());
+            console.log(data.success ? `Went ${subcmd}.` : `Cannot go ${subcmd}.`);
+            return;
+        }
+        if (subcmd === 'reload') {
+            await api('POST', '/api/iab/reload', withWs());
+            console.log('Reloaded.');
+            return;
+        }
+        if (subcmd === 'screenshot') {
+            const fullPage = args.includes('--full');
+            const data = await api('POST', '/api/iab/screenshot', withWs({ fullPage }));
+            if (data.image_base64) console.log(data.image_base64);
+            else { console.error('Screenshot failed:', data.error || 'unknown'); process.exit(1); }
+            return;
+        }
+        if (subcmd === 'click') {
+            const selector = pos[0];
+            if (!selector) { console.error('Usage: alma iab click <selector>'); process.exit(1); }
+            const data = await api('POST', '/api/iab/click', withWs({ selector }));
+            console.log(data.success ? 'Clicked.' : `Click failed: ${data.error || 'unknown'}`);
+            if (!data.success) process.exit(1);
+            return;
+        }
+        if (subcmd === 'type') {
+            const selector = pos[0];
+            const text = pos[1];
+            const pressEnter = args.includes('--enter');
+            if (!selector || text === undefined) { console.error('Usage: alma iab type <selector> <text> [--enter]'); process.exit(1); }
+            const data = await api('POST', '/api/iab/type', withWs({ selector, text, pressEnter }));
+            console.log(data.success ? 'Typed.' : `Type failed: ${data.error || 'unknown'}`);
+            if (!data.success) process.exit(1);
+            return;
+        }
+        if (subcmd === 'read') {
+            const data = await api('POST', '/api/iab/read', withWs());
+            if (data.value) {
+                if (data.value.title) console.log(`# ${data.value.title}\n`);
+                if (data.value.url) console.log(`URL: ${data.value.url}\n`);
+                if (data.value.text) console.log(data.value.text);
+            } else console.error(data.error || 'read failed');
+            return;
+        }
+        if (subcmd === 'read-dom') {
+            const data = await api('POST', '/api/iab/read-dom', withWs());
+            if (data.value) prettyPrint(data.value);
+            else console.error(data.error || 'read-dom failed');
+            return;
+        }
+        if (subcmd === 'eval') {
+            const code = pos.join(' ');
+            if (!code) { console.error('Usage: alma iab eval <code>'); process.exit(1); }
+            const data = await api('POST', '/api/iab/eval', withWs({ code }));
+            if (data.success) prettyPrint(data.value);
+            else { console.error('Error:', data.error); process.exit(1); }
+            return;
+        }
+        if (subcmd === 'scroll') {
+            const direction = pos[0];
+            const amount = pos[1] ? parseInt(pos[1], 10) : undefined;
+            if (!['up', 'down'].includes(direction)) { console.error('Usage: alma iab scroll <up|down> [amount]'); process.exit(1); }
+            const data = await api('POST', '/api/iab/scroll', withWs({ direction, amount }));
+            if (data.success) console.log(`Scrolled ${direction}.`);
+            return;
+        }
+        if (subcmd === 'viewport') {
+            if (pos[0] === 'reset') {
+                await api('POST', '/api/iab/viewport', withWs());
+                console.log('Viewport emulation cleared.');
+                return;
+            }
+            const width = parseInt(pos[0], 10);
+            const height = parseInt(pos[1], 10);
+            const mobile = args.includes('--mobile');
+            if (!width || !height) { console.error('Usage: alma iab viewport <w> <h> [--mobile] | reset'); process.exit(1); }
+            const data = await api('POST', '/api/iab/viewport', withWs({ width, height, mobile }));
+            console.log(data.success ? `Viewport set to ${width}x${height}${mobile ? ' (mobile)' : ''}.` : `Failed: ${data.error}`);
+            return;
+        }
+        if (subcmd === 'locator') {
+            let payload;
+            try { payload = JSON.parse(pos[0] || '{}'); } catch { console.error("Usage: alma iab locator '<json: {steps,action}>'"); process.exit(1); }
+            const data = await api('POST', '/api/iab/locator', withWs(payload));
+            if (data.success) { if (data.value !== undefined) prettyPrint(data.value); else console.log('OK.'); }
+            else { console.error('Error:', data.error); process.exit(1); }
+            return;
+        }
+        if (subcmd === 'cdp') {
+            const method = pos[0];
+            let params = {};
+            if (pos[1]) { try { params = JSON.parse(pos[1]); } catch { console.error('cdp params must be JSON'); process.exit(1); } }
+            if (!method) { console.error("Usage: alma iab cdp <method> '<jsonParams>'"); process.exit(1); }
+            const data = await api('POST', '/api/iab/cdp', withWs({ method, params }));
+            prettyPrint(data.result);
+            return;
+        }
+
+        console.error(`Unknown iab subcommand: ${subcmd}. Run 'alma iab help' for usage.`);
+        process.exit(1);
+    }
+
     // ── Computer Use (macOS desktop automation via AX) ──────
     if (cmd === 'cu') {
         const subcmd = args[1];
