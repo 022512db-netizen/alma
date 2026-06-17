@@ -16574,6 +16574,18 @@ Never:
                 let acpDenialContinuationCount = 0;
                 const MAX_ACP_DENIAL_CONTINUATIONS = 3;
 
+                // === "TURN NEVER QUITS MID-TASK" AUTO-CONTINUE ===
+                // A turn must end only when the model is genuinely finished (a natural stop
+                // with no pending tool calls) or the user stopped it — never because we hit
+                // the autonomous step cap while the model still wanted tools, nor because the
+                // output was truncated at the max-token limit. In those cases we feed the
+                // conversation back and keep going, bounded to avoid a true runaway.
+                let autoContinueCount = 0;
+                const MAX_AUTO_CONTINUE = (() => {
+                    const n = parseInt(process.env.ALMA_MAX_AUTO_CONTINUE || '', 10);
+                    return Number.isFinite(n) && n >= 0 ? n : 10;
+                })();
+
                 // Generate message ID before the retry loop - all iterations use the same message
                 // unless ACP auto-continuation creates a new message after permission denial
                 let uiMessageId = databaseService.generateId();
@@ -17622,6 +17634,44 @@ Never:
                         capturedStreamError = null;
 
                         continue;
+                    }
+
+                    // === AUTO-CONTINUE WHEN STOPPED BUT NOT DONE ===
+                    // If the turn returned because it hit the autonomous step cap while the
+                    // model was still calling tools ('tool-calls'), or because the output was
+                    // cut off at the max-token limit ('length'), the model is NOT done — keep
+                    // the turn alive by appending its own output + a nudge and re-streaming
+                    // into the same message bubble. Mirrors the AttemptCompletion path below.
+                    // Skipped for ACP (external tool loop) and the Gemini AttemptCompletion
+                    // config (which has its own completion semantics, handled above).
+                    const canAutoContinue = !isAcpProvider && !(isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools);
+                    if (canAutoContinue && !abortController.signal.aborted && allSteps.length > 0 && autoContinueCount < MAX_AUTO_CONTINUE) {
+                        const lastFinish = allSteps[allSteps.length - 1]?.finishReason;
+                        const stoppedMidTools = lastFinish === 'tool-calls'; // loop returned while model still wanted tools ⇒ step cap hit
+                        const truncated = lastFinish === 'length'; // response cut at the max-token limit
+                        if (stoppedMidTools || truncated) {
+                            try {
+                                const responseMessages = await withTimeout(result.response, USAGE_METRICS_TIMEOUT_MS);
+                                if (responseMessages?.messages) {
+                                    autoContinueCount++;
+                                    const nudge = truncated
+                                        ? 'Your previous message reached the output length limit and was cut off. Continue from exactly where you left off; do not repeat any text you already wrote.'
+                                        : 'You stopped after reaching the autonomous tool-step limit, but the task is not finished. Continue working until it is fully complete.';
+                                    currentModelMessages = [
+                                        ...currentModelMessages,
+                                        ...responseMessages.messages,
+                                        { role: 'user', content: [{ type: 'text', text: `<system-reminder>${nudge}</system-reminder>` }] },
+                                    ];
+                                    capturedStreamError = null;
+                                    console.log(
+                                        `[AutoContinue] turn stopped (${lastFinish}) but not done — continuing ${autoContinueCount}/${MAX_AUTO_CONTINUE} for thread ${threadId}`
+                                    );
+                                    continue;
+                                }
+                            } catch (autoContinueError) {
+                                console.warn('[AutoContinue] failed to fetch response messages, ending turn:', autoContinueError);
+                            }
+                        }
                     }
 
                     // Exit the retry loop - either AttemptCompletion was called or max retries reached
