@@ -168,7 +168,7 @@ import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
-import { createClaudeCliModel } from './claude-cli-model';
+import { createClaudeCliModel, setOnClaudeCliActivity } from './claude-cli-model';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
@@ -243,6 +243,12 @@ interface InactivityTimeoutOptions<T> {
      * reset the timer via externalResetRef, so only truly hung tools trigger this.
      */
     toolTimeoutMs?: number;
+    /**
+     * When the timer fires and aborts, the reason it chose ('inactivity_timeout' or
+     * 'tool_execution_timeout') is written here so the trace can record WHY a turn
+     * was aborted instead of the bare 'unrecorded' sentinel.
+     */
+    abortReasonRef?: { current: string | null };
 }
 
 /**
@@ -278,6 +284,9 @@ async function* withInactivityTimeout<T>(
         clearTimer();
         timer = setTimeout(() => {
             timedOut = true;
+            if (options?.abortReasonRef) {
+                options.abortReasonRef.current = inToolExecution ? 'tool_execution_timeout' : 'inactivity_timeout';
+            }
             console.error(`[StreamTimeout] ${label}: ${reason} (${ms}ms), aborting stream`);
             abortController.abort();
         }, ms);
@@ -16601,7 +16610,13 @@ Never:
                             agentTracingService.finalize(messageStorageId!, { status: 'completed' });
                         },
                         onAbort: () => {
-                            agentTracingService.finalize(messageStorageId!, { status: 'aborted', fallbackSource: 'abort' });
+                            agentTracingService.finalize(messageStorageId!, {
+                                status: 'aborted',
+                                fallbackSource: 'abort',
+                                // Name the cause (inactivity/tool/watchdog timeout) so the trace
+                                // doesn't read 'unrecorded'; null for a plain user-initiated stop.
+                                fallbackReason: streamAbortReasonRef.current ?? undefined,
+                            });
                         },
                         // prepareStep hook for multi-turn auto compaction and ToolSearch dynamic activation
                         prepareStep: async ({
@@ -16869,6 +16884,11 @@ Never:
                     // This prevents the parent stream from timing out while subagent tools are executing.
                     const inactivityTimerResetRef: InactivityTimerResetRef = { current: null };
                     this.generationTimerResetRefs.set(threadId, inactivityTimerResetRef);
+                    // Records WHY the stream was aborted (timeout / watchdog) so the trace
+                    // names the cause instead of the bare 'unrecorded' sentinel. Read by the
+                    // onAbort hook and the post-loop abort finalize; stays null for a plain
+                    // user-initiated stop. Closures below capture it and read it at abort time.
+                    const streamAbortReasonRef: { current: string | null } = { current: null };
 
                     // Set up subagent context for Task tool streaming
                     const subagentRuntimeContext: SubagentRuntimeContext = {
@@ -17056,6 +17076,7 @@ Never:
                     const timeoutWrappedStream = withInactivityTimeout(messageStream, streamTimeout, abortController, `thread:${threadId}`, {
                         externalResetRef: inactivityTimerResetRef,
                         toolTimeoutMs: toolTimeout,
+                        abortReasonRef: streamAbortReasonRef,
                         // Switch to tool-execution timeout while tools are executing.
                         // Tool parts with state 'input-available' means the tool is running.
                         // Tools that produce streaming output (bash, subagents) reset the timer
@@ -17082,6 +17103,7 @@ Never:
 
                     // Watchdog timer: abort if total generation time exceeds limit
                     const watchdogTimer = setTimeout(() => {
+                        streamAbortReasonRef.current = 'max_generation_time';
                         console.error(`[Watchdog] Generation for thread ${threadId} exceeded ${MAX_GENERATION_TIME_MS}ms, aborting`);
                         abortController.abort();
                     }, MAX_GENERATION_TIME_MS);
@@ -17098,6 +17120,16 @@ Never:
                     // readUIMessageStream may not yield for long periods (buffering tool args),
                     // but the API IS sending data — the stream is alive, don't kill it.
                     setOnSSEActivity(() => {
+                        inactivityTimerResetRef.current?.();
+                    });
+
+                    // Same keepalive for the claude-subscription provider, which drives a
+                    // `claude -p` SUBPROCESS instead of an HTTP stream and so never triggers
+                    // setOnSSEActivity. Any raw stdout from a live subprocess (ping events,
+                    // partial deltas, slow TTFT) resets the inactivity timer; only a truly
+                    // hung subprocess (no output for the timeout) is aborted. See
+                    // claude-cli-model.ts setOnClaudeCliActivity.
+                    setOnClaudeCliActivity(() => {
                         inactivityTimerResetRef.current?.();
                     });
 
@@ -17384,6 +17416,7 @@ Never:
                     clearTimeout(watchdogTimer);
                     setOnFunctionCallDone(null);
                     setOnSSEActivity(null);
+                    setOnClaudeCliActivity(null);
                     emitSSEDebug(`LOOP_DONE iter=${streamLoopIterationCount} aborted=${abortController.signal.aborted}`, 'delta');
                     console.log(`[Stream] Generation stream completed for thread: ${threadId}, iterations: ${streamLoopIterationCount}`);
 
@@ -17406,7 +17439,11 @@ Never:
                     if (abortController.signal.aborted) {
                         console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
                         // Finalize the trace as aborted (idempotent — onAbort likely already did).
-                        agentTracingService.finalize(messageStorageId!, { status: 'aborted', fallbackSource: 'abort' });
+                        agentTracingService.finalize(messageStorageId!, {
+                            status: 'aborted',
+                            fallbackSource: 'abort',
+                            fallbackReason: streamAbortReasonRef.current ?? undefined,
+                        });
                         // Clean up streaming DB write timer
                         if (streamingDbWriteTimer) {
                             clearTimeout(streamingDbWriteTimer);

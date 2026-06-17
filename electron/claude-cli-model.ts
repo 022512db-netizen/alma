@@ -52,6 +52,25 @@ import { MCP_SERVER_NAME, writeMcpBridgeScript } from './claude-mcp-bridge';
 const PROVIDER = 'claude-subscription';
 
 /**
+ * Liveness keepalive. Unlike the HTTP providers, this provider drives a `claude -p`
+ * SUBPROCESS and never flows through network.ts's fetch wrapper, so it never calls
+ * that layer's `setOnSSEActivity` keepalive. Without an equivalent signal, the
+ * server's 60s inactivity timer (which only resets when the AI SDK yields a visible
+ * UIMessage part) counts down unguarded during windows when `claude` is alive and
+ * streaming raw stdout but not producing a visible part — slow time-to-first-token
+ * (subprocess boot + MCP init + extended thinking), Anthropic `ping` stream-events,
+ * or partial deltas that map to no UI part. That spuriously aborts healthy turns
+ * (observed: 0 steps / 0 tokens / ~98s, then abort). server.ts registers a callback
+ * here so ANY raw output from a live subprocess resets that timer; a genuinely hung
+ * subprocess (zero stdout for the timeout, e.g. blocked on an auth prompt) is still
+ * caught. Mirrors network.ts `_onSSEActivity` exactly.
+ */
+let _onCliActivity: (() => void) | null = null;
+export function setOnClaudeCliActivity(cb: (() => void) | null): void {
+    _onCliActivity = cb;
+}
+
+/**
  * Minimal default system prompt. We ALWAYS pass `--system-prompt` because that
  * REPLACES the CLI's heavyweight default Claude Code persona (agentic tooling,
  * memory, skills framing). Without it an empty system prompt falls back to that
@@ -634,6 +653,10 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions, cliOpts
             };
 
             child.stdout.on('data', (chunk: Buffer) => {
+                // The subprocess is demonstrably alive — keep the server's inactivity
+                // timer from killing the turn during gaps with no visible UI part
+                // (ping events, partial deltas, slow TTFT). See setOnClaudeCliActivity.
+                _onCliActivity?.();
                 stdoutBuf += chunk.toString('utf8');
                 const lines = stdoutBuf.split('\n');
                 stdoutBuf = lines.pop() || '';
@@ -641,6 +664,7 @@ function runClaude(modelId: string, options: LanguageModelV3CallOptions, cliOpts
             });
 
             child.stderr.on('data', (chunk: Buffer) => {
+                _onCliActivity?.();
                 stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
             });
 
