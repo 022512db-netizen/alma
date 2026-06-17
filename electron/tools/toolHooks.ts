@@ -55,6 +55,104 @@ class ToolHooksContextManager {
 export const toolHooksContext = new ToolHooksContextManager();
 
 /**
+ * Per-tool wall-clock timeouts. Mirrors Claude Code's resilience model: a hung
+ * tool must NEVER stall the whole turn. Each tool execution is raced against a
+ * bounded timeout; on expiry the tool's (linked) AbortSignal is aborted and a
+ * model-readable error result is RETURNED — not thrown — so the agentic loop
+ * continues and the model can re-plan, exactly like Claude Code's tool executor
+ * which turns every failure into an `is_error` tool_result.
+ *
+ * Tools that legitimately run long while streaming output (subagents/Task,
+ * backgrounded commands) get a much larger cap and rely on the server's
+ * stream-inactivity timer (which their output keeps resetting). Tools that
+ * accept an explicit `timeout` input (bash, run_script) have it honored.
+ */
+const num = (v: string | undefined, fallback: number): number => {
+    const n = v ? parseInt(v, 10) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+/** Default cap for ordinary (non-streaming) tools. */
+const TOOL_TIMEOUT_DEFAULT_MS = num(process.env.ALMA_TOOL_TIMEOUT_MS, 300_000); // 5 min
+/** Cap for long-running streaming tools (subagents, backgrounded work). */
+const TOOL_TIMEOUT_LONG_MS = num(process.env.ALMA_TOOL_TIMEOUT_LONG_MS, 1_800_000); // 30 min
+/** Hard clamp for an explicit per-call `timeout` input. */
+const TOOL_TIMEOUT_MAX_MS = num(process.env.ALMA_TOOL_TIMEOUT_MAX_MS, 1_800_000); // 30 min
+/** Grace added above a tool's own declared timeout so the wrapper never preempts it. */
+const TOOL_TIMEOUT_GRACE_MS = 15_000;
+
+/** Tools that can legitimately run long while streaming — exempted to the long cap. */
+function isLongRunningTool(toolName: string, toolInput: unknown): boolean {
+    if (/^task$/i.test(toolName) || /agent|subagent|workflow/i.test(toolName)) return true;
+    if (toolInput && typeof toolInput === 'object') {
+        const inp = toolInput as Record<string, unknown>;
+        if (inp.run_in_background === true) return true;
+    }
+    return false;
+}
+
+/** Resolve the wall-clock timeout (ms) for a single tool execution. */
+function resolveToolTimeoutMs(toolName: string, toolInput: unknown): number {
+    const explicit = toolInput && typeof toolInput === 'object' ? (toolInput as Record<string, unknown>).timeout : undefined;
+    if (typeof explicit === 'number' && explicit > 0) {
+        // Honor the caller's own timeout, with grace so we never fire before the tool does.
+        return Math.min(explicit + TOOL_TIMEOUT_GRACE_MS, TOOL_TIMEOUT_MAX_MS);
+    }
+    return isLongRunningTool(toolName, toolInput) ? TOOL_TIMEOUT_LONG_MS : TOOL_TIMEOUT_DEFAULT_MS;
+}
+
+function formatDuration(ms: number): string {
+    if (ms >= 60_000) return `${Math.round(ms / 6_000) / 10}m`;
+    return `${Math.round(ms / 1000)}s`;
+}
+
+/** Sentinel returned on timeout so it can be distinguished from a real tool result. */
+const TOOL_TIMEOUT_SENTINEL = Symbol('alma.tool.timeout');
+
+/**
+ * Run a tool execute with a per-tool timeout and abort propagation. Returns the
+ * tool result, or the TOOL_TIMEOUT_SENTINEL if the timeout fired first. A linked
+ * child AbortController lets a well-behaved tool actually stop work on timeout.
+ */
+async function runWithToolTimeout(
+    toolName: string,
+    toolInput: unknown,
+    toolOptions: unknown,
+    invoke: (options: unknown) => unknown
+): Promise<unknown | typeof TOOL_TIMEOUT_SENTINEL> {
+    const timeoutMs = resolveToolTimeoutMs(toolName, toolInput);
+
+    // Link a child AbortController to the inbound signal so aborting on timeout
+    // (or on a parent abort) cancels the tool, without mutating the caller's signal.
+    const child = new AbortController();
+    const opts = toolOptions && typeof toolOptions === 'object' ? (toolOptions as Record<string, unknown>) : undefined;
+    const parentSignal = opts?.abortSignal as AbortSignal | undefined;
+    if (parentSignal) {
+        if (parentSignal.aborted) child.abort(parentSignal.reason);
+        else parentSignal.addEventListener('abort', () => child.abort(parentSignal.reason), { once: true });
+    }
+    const effectiveOptions = opts ? { ...opts, abortSignal: child.signal } : toolOptions;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<typeof TOOL_TIMEOUT_SENTINEL>(resolve => {
+        timer = setTimeout(() => {
+            // Abort the tool so it stops consuming resources; the model gets a result.
+            try {
+                child.abort(new Error(`Tool '${toolName}' timed out after ${formatDuration(timeoutMs)}`));
+            } catch {
+                /* ignore */
+            }
+            resolve(TOOL_TIMEOUT_SENTINEL);
+        }, timeoutMs);
+    });
+
+    try {
+        return await Promise.race([Promise.resolve().then(() => invoke(effectiveOptions)), timeoutPromise]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+/**
  * Wrap a single tool's execute function with hook triggers
  *
  * AI SDK tool execute signature: (input: TInput, options: { toolCallId: string, ... }) => TOutput
@@ -95,8 +193,31 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
             const effectiveInput = willExecuteOutput?.args ?? toolInput;
 
             try {
-                // Execute the tool with both input and options (preserving toolCallId, etc.)
-                const result = await originalExecute(effectiveInput, toolOptions);
+                // Execute the tool with both input and options (preserving toolCallId, etc.),
+                // bounded by a per-tool wall-clock timeout. On timeout we RETURN a
+                // model-readable error result (never throw/hang) so the agentic loop
+                // continues and the model can re-plan — mirroring Claude Code's executor.
+                const raced = await runWithToolTimeout(toolName, effectiveInput, toolOptions, options => originalExecute(effectiveInput, options));
+                if (raced === TOOL_TIMEOUT_SENTINEL) {
+                    const timeoutMs = resolveToolTimeoutMs(toolName, effectiveInput);
+                    const duration = performance.now() - startTime;
+                    const message = `Error: tool '${toolName}' timed out after ${formatDuration(timeoutMs)} and was terminated. The tool may have hung or the operation is taking too long. Consider a narrower request, a shorter input, or splitting the work — then try again.`;
+                    // Surface as a (non-fatal) error to plugin observers, but DO NOT rethrow:
+                    // the model receives this as the tool result and decides what to do next.
+                    await pluginHooks.trigger(
+                        'tool.onError',
+                        {
+                            tool: toolName,
+                            args: effectiveInput as Record<string, unknown>,
+                            error: new Error(message),
+                            duration,
+                            context: capturedContext,
+                        },
+                        { rethrow: false, result: message } as ToolOnErrorOutput
+                    );
+                    return message;
+                }
+                const result = raced;
                 const duration = performance.now() - startTime;
 
                 // Trigger tool.didExecute hook
