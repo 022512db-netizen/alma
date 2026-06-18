@@ -8638,6 +8638,17 @@ export class APIServer {
 
             const toolObj = tools[name];
             if (!toolObj || typeof toolObj.execute !== 'function') {
+                // In session (sandbox) mode, a tool that exists globally but is not in
+                // the session set was deliberately withheld from run_script (e.g. Task).
+                // Tell the model to call it directly instead of failing cryptically.
+                if (sessionId) {
+                    const allTools = this.resolveAllAvailableTools(ctx.threadId === 'cli' ? undefined : ctx.threadId);
+                    if (allTools[name] && typeof allTools[name].execute === 'function') {
+                        return res.status(200).json({
+                            error: `'${name}' cannot be called from run_script — call it directly as a normal tool so its output streams and stays observable in the UI.`,
+                        });
+                    }
+                }
                 return res.status(404).json({ error: `Tool not found or not invocable: ${name}` });
             }
 

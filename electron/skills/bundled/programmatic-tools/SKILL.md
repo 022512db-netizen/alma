@@ -14,3 +14,7 @@ When a task needs **3+ tool calls, a loop, filtering/aggregating large results, 
 Inside `run_script` you have: `await almaTool(name, args)` (call any tool), `await listTools()` (returns an **array** of `{ name, description, inputSchema }` — e.g. `(await listTools()).find(t => t.name === 'Task')`), `sh(cmd)`, `alma(subcmd)`.
 
 Rule: do the looping/filtering in code and `console.log` only the final result.
+
+**Do NOT use `run_script` for a single tool call.** Wrapping one `almaTool(...)` saves no tokens (there's nothing to aggregate) and hides the call from the UI — call that tool directly instead. `run_script` is only worth it when you actually loop/filter/aggregate/chain multiple calls.
+
+Some tools are intentionally **not** available inside `run_script` and must be called directly so they stay observable — notably `Task` (it spawns a subagent that streams its own progress in the UI) and `AttemptCompletion`. Calling them via `almaTool(...)` will fail with a reminder to call them directly.

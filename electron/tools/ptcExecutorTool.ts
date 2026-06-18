@@ -34,7 +34,12 @@ const __ptcDirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Tools that make no sense to call from inside the sandbox (UI-only, meta, or
 // the executor itself). Everything else the conversation has access to is callable.
-const PTC_TOOL_DENYLIST = new Set(['run_script', 'ToolSearch', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart']);
+// Tools that must NOT be callable from inside run_script. Beyond meta/UI tools,
+// this excludes tools whose value IS their live observability — Task spawns a
+// subagent that must render in the UI tree with its own streaming; wrapping it in
+// run_script hides all of that and saves no tokens (a single heavy call has
+// nothing to aggregate). The model should call these directly.
+const PTC_TOOL_DENYLIST = new Set(['run_script', 'ToolSearch', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart', 'Task', 'AttemptCompletion']);
 
 const runScriptInputSchema = z.object({
     description: z
@@ -47,7 +52,7 @@ const runScriptInputSchema = z.object({
         .string()
         .min(1)
         .describe(
-            'A self-contained JS/TS program. Call tools with `await almaTool("toolName", {args})`. console.log ONLY the final result you need — intermediate tool output stays in the sandbox and is not shown to you.'
+            'A self-contained JS/TS program. Call tools with `await almaTool("toolName", {args})`. console.log ONLY the final result you need — intermediate tool output stays in the sandbox and is not shown to you. Do NOT use this to wrap a SINGLE tool call: that saves no tokens and hides the call from the UI — call that tool directly instead. Use run_script only when you genuinely loop/filter/aggregate/chain multiple calls.'
         ),
     language: z.enum(['typescript', 'javascript']).optional().describe('Defaults to typescript.'),
     timeout_ms: z.number().int().positive().max(600_000).optional().describe('Max run time. Defaults to 120000.'),
@@ -141,6 +146,7 @@ function buildDescription(toolNames: string[]): string {
     const more = names.length > 60 ? `, …(+${names.length - 60} more — use await listTools())` : '';
     return [
         'Run a short JS/TS program in a sandbox that can call your other tools as functions. Use this instead of calling tools one-by-one when you need to: loop over many items, filter/aggregate large tool results, chain dependent calls, or stop early — it is far cheaper and faster because intermediate tool results stay in the sandbox and never enter your context.',
+        'Do NOT use this to make a single tool call: wrapping one almaTool(...) saves no tokens and hides the call from the UI — call that tool directly. Task and AttemptCompletion are not available here on purpose; call them directly.',
         '',
         'Inside the program you have:',
         '  • await almaTool(name, argsObject) → call any available tool, returns its result',
