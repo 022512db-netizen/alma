@@ -169,6 +169,8 @@ import { providerRegistry } from './plugins/providerRegistry';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { createClaudeCliModel, setOnClaudeCliActivity } from './claude-cli-model';
+import { setBackgroundResumeHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
+import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
@@ -222,6 +224,11 @@ const TOOL_EXECUTION_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_GENERATION_TIME_MS = 4 * 60 * 60 * 1000; // 4 hours max generation time (watchdog for runaway generations)
 const GENERATION_RETRY_MAX = 3;
 const GENERATION_RETRY_BASE_DELAY_MS = 1000;
+
+// Background-task → turn-resume tuning (see services/backgroundTaskResume.ts).
+const BG_RESUME_DEBOUNCE_MS = 1500; // batch near-simultaneous completions
+const BG_RESUME_MAX_DEFERRALS = 900; // ~30min (×2s) waiting for a busy thread to go idle, then drop
+const BG_RESUME_MAX_PER_MIN = 6; // runaway backstop — defer (never drop) past this rate
 
 /**
  * Mutable ref for external callers to reset the inactivity timer.
@@ -1917,6 +1924,13 @@ export class APIServer {
     private mcpResourcesSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
     private generationTimerResetRefs = new Map<string, InactivityTimerResetRef>();
+    // Background-task → turn-resume state. Pending completions per thread (deduped by
+    // registry id), debounce timers, deferral counters (while a thread is busy), and a
+    // sliding window of recent resume timestamps for the runaway backstop.
+    private bgResumePending = new Map<string, Map<string, BackgroundCompletion>>();
+    private bgResumeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    private bgResumeDeferrals = new Map<string, number>();
+    private bgResumeRecent = new Map<string, number[]>();
     private acpPermissionDeniedThreads = new Set<string>();
     private deniedAcpToolCallIds = new Map<string, Set<string>>();
     // Mutex lock for settings operations to prevent race conditions
@@ -2091,6 +2105,7 @@ export class APIServer {
         cloudSyncService.start();
         this.setupACPToolCallUpdateHandler();
         this.setupThreadToolBroadcasts();
+        this.setupBackgroundTaskResume();
         // Bridge sleep cycle progress to memory WS clients so the Settings UI
         // can render live status. Reuses the existing memorySyncClients pool.
         memorySleepService.setProgressCallback(({ type, data }) => {
@@ -13583,6 +13598,139 @@ ${memoryList}`;
     // Two modes:
     // 1. Send new message: pass userMessage, save it to DB, then generate response
     // 2. Retry mode: pass null userMessage with retryOfMessageId, read from DB directly
+    /**
+     * Wire background-task completion (background shells + background subagents) to a
+     * thread resume, so a task that finishes after its launching turn ended doesn't
+     * strand the overall work. Shells signal via shellManager → notifyBackgroundTaskComplete;
+     * subagents via taskManager.onTaskCompletion (gated to runInBackground — a foreground
+     * subagent's result is already consumed in-turn by the Task tool).
+     */
+    private setupBackgroundTaskResume(): void {
+        setBackgroundResumeHandler(c => this.handleBackgroundCompletion(c));
+        onTaskCompletion((taskId, result) => {
+            try {
+                const task = getTaskRecord(taskId);
+                if (!task?.runInBackground || !task.parentThreadId) return; // foreground / not thread-scoped
+                this.handleBackgroundCompletion({
+                    threadId: task.parentThreadId,
+                    kind: 'agent',
+                    id: taskId,
+                    label: (task.description || taskId).slice(0, 80),
+                    ok: !!result.success,
+                    summary: (result.result || result.error || '').trim().slice(0, 200) || undefined,
+                });
+            } catch (err) {
+                console.error('[BGResume] task completion listener error:', err);
+            }
+        });
+    }
+
+    /** A background task finished; queue a debounced resume of its originating thread. */
+    private handleBackgroundCompletion(c: BackgroundCompletion): void {
+        if (!c.threadId) return;
+        try {
+            if (!databaseService.getThreadById(c.threadId)) return; // thread deleted — nothing to resume
+        } catch {
+            return;
+        }
+        let pending = this.bgResumePending.get(c.threadId);
+        if (!pending) {
+            pending = new Map();
+            this.bgResumePending.set(c.threadId, pending);
+        }
+        pending.set(c.id, c); // dedup by registry id
+        this.scheduleBgResume(c.threadId, BG_RESUME_DEBOUNCE_MS);
+    }
+
+    private scheduleBgResume(threadId: string, delay: number): void {
+        if (this.bgResumeTimers.has(threadId)) return; // a flush is already pending
+        const timer = setTimeout(() => {
+            this.bgResumeTimers.delete(threadId);
+            void this.flushBgResume(threadId);
+        }, delay);
+        this.bgResumeTimers.set(threadId, timer);
+    }
+
+    /**
+     * Resume a thread once it's idle, surfacing its finished background task(s) so the
+     * model retrieves the output and carries the task to completion. Never strands work:
+     * while the thread is busy (or resume-rate-limited) it defers instead of dropping,
+     * up to a bound.
+     */
+    private async flushBgResume(threadId: string): Promise<void> {
+        const pending = this.bgResumePending.get(threadId);
+        if (!pending || pending.size === 0) return;
+
+        // Defer while a turn is active — the running turn owns these results (it can poll
+        // BashOutput/TaskOutput); we only resume once it ends.
+        if (this.activeGenerations.has(threadId)) {
+            const deferrals = (this.bgResumeDeferrals.get(threadId) ?? 0) + 1;
+            if (deferrals <= BG_RESUME_MAX_DEFERRALS) {
+                this.bgResumeDeferrals.set(threadId, deferrals);
+                this.scheduleBgResume(threadId, 2000);
+            } else {
+                this.bgResumeDeferrals.delete(threadId);
+                this.bgResumePending.delete(threadId);
+                console.warn(`[BGResume] thread ${threadId} stayed busy too long; dropping ${pending.size} pending completion(s)`);
+            }
+            return;
+        }
+        this.bgResumeDeferrals.delete(threadId);
+
+        // Runaway backstop: too many resumes in the last minute → slow down (defer), don't drop.
+        const now = Date.now();
+        const recent = (this.bgResumeRecent.get(threadId) ?? []).filter(ts => now - ts < 60_000);
+        if (recent.length >= BG_RESUME_MAX_PER_MIN) {
+            const waitMs = 60_000 - (now - recent[0]) + 250;
+            console.warn(`[BGResume] thread ${threadId} resume rate-limited; deferring ${Math.round(waitMs / 1000)}s`);
+            this.scheduleBgResume(threadId, waitMs);
+            return;
+        }
+
+        const items = [...pending.values()];
+        this.bgResumePending.delete(threadId);
+        recent.push(now);
+        this.bgResumeRecent.set(threadId, recent);
+
+        const thread = databaseService.getThreadById(threadId);
+        let model = thread?.model;
+        if (!model) {
+            try {
+                const settingsRow = databaseService.getSettings();
+                model = settingsRow ? JSON.parse(settingsRow.settingsData)?.chat?.defaultModel : undefined;
+            } catch {
+                /* ignore */
+            }
+        }
+        if (!model) {
+            console.warn(`[BGResume] no model resolvable for thread ${threadId}; cannot resume`);
+            return;
+        }
+
+        const lines = items.map(c => {
+            const status = c.ok ? '✅ succeeded' : '❌ failed';
+            const tool = c.kind === 'shell' ? 'BashOutput' : 'TaskOutput';
+            const sum = c.summary ? ` — last output: ${c.summary}` : '';
+            return `  • [${c.kind}] "${c.label}" (id: ${c.id}) ${status}; read full output with ${tool}${sum}`;
+        });
+        const text =
+            `<system-reminder>A background task you started has finished while you were idle:\n${lines.join('\n')}\n\n` +
+            `Retrieve its full output (BashOutput for background shells, TaskOutput for background agents) and continue the original task to completion. ` +
+            `If everything the user asked for is now done, report the final result; otherwise keep working.</system-reminder>`;
+
+        console.log(`[BGResume] resuming thread ${threadId} with ${items.length} completed background task(s)`);
+        try {
+            await this.generateChatResponse(
+                threadId,
+                model,
+                { role: 'user', parts: [{ type: 'text', text }] },
+                { source: 'background-resume', userMessageMetadata: { source: 'background-resume', automated: true } }
+            );
+        } catch (err) {
+            console.error(`[BGResume] generateChatResponse failed for thread ${threadId}:`, err);
+        }
+    }
+
     async generateChatResponse(
         threadId: string,
         model: string,

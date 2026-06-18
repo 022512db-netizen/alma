@@ -7,6 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { getWorkspaceRoot } from './utils';
 import { getShellInfo } from '../shellDetector';
+import { notifyBackgroundTaskComplete } from '../services/backgroundTaskResume';
 
 /**
  * Detect common developer tool directories that might contain `node` and other CLIs.
@@ -190,6 +191,8 @@ type BackgroundShell = {
     timedOut: boolean;
     timeoutHandle?: NodeJS.Timeout;
     forceKillHandle?: NodeJS.Timeout;
+    /** Thread that launched this shell — set so its completion can resume that turn. */
+    originThreadId?: string;
 };
 
 const appendWithLimit = (text: string, chunk: string): { value: string; truncated: boolean } => {
@@ -211,6 +214,20 @@ const finalizeShell = (shell: BackgroundShell, exitCode: number | null, signal: 
     if (shell.forceKillHandle) {
         clearTimeout(shell.forceKillHandle);
         shell.forceKillHandle = undefined;
+    }
+    // If this shell was launched by a thread, signal completion so a turn that
+    // already ended can be resumed to consume the output (background-task resume).
+    if (shell.originThreadId) {
+        const ok = exitCode === 0 && !signal && !shell.timedOut;
+        const tail = (shell.stdout || shell.stderr || '').trim().slice(-200);
+        notifyBackgroundTaskComplete({
+            threadId: shell.originThreadId,
+            kind: 'shell',
+            id: shell.id,
+            label: shell.command.slice(0, 80),
+            ok,
+            summary: tail || undefined,
+        });
     }
 };
 
@@ -249,6 +266,8 @@ export interface RunCommandOptions {
     env?: Record<string, string>;
     /** Auto-promote to background shell after this many ms. Undefined = no auto-promotion. */
     autoPromoteMs?: number;
+    /** Thread that launched the command — propagated to the shell if it auto-promotes to background. */
+    originThreadId?: string;
 }
 
 // Track active foreground processes so they can be killed on generation stop
@@ -285,7 +304,8 @@ function registerAsBackground(
     startWallTime: number,
     accStdout: string,
     accStderr: string,
-    remainingTimeoutMs?: number
+    remainingTimeoutMs?: number,
+    originThreadId?: string
 ): BackgroundShellSnapshot {
     const shell: BackgroundShell = {
         id: randomUUID(),
@@ -298,6 +318,7 @@ function registerAsBackground(
         stderrTruncated: accStderr.length >= OUTPUT_LIMIT,
         startTime: startWallTime,
         timedOut: false,
+        originThreadId,
     };
 
     child.stdout?.on('data', (chunk: Buffer | string) => {
@@ -445,7 +466,7 @@ export async function runForegroundCommand(
 
                   console.log(`[shellManager] Auto-promoting command to background after ${Math.round(elapsed)}ms: ${command.substring(0, 100)}`);
 
-                  const snapshot = registerAsBackground(child, command, startWallTime, accStdout, accStderr, remainingTimeout);
+                  const snapshot = registerAsBackground(child, command, startWallTime, accStdout, accStderr, remainingTimeout, options.originThreadId);
                   resolve({ promoted: true, snapshot });
               }, options.autoPromoteMs)
             : undefined;
@@ -497,7 +518,12 @@ export async function runForegroundCommand(
     });
 }
 
-export async function startBackgroundCommand(command: string, description?: string, timeoutMs?: number): Promise<BackgroundShellSnapshot> {
+export async function startBackgroundCommand(
+    command: string,
+    description?: string,
+    timeoutMs?: number,
+    originThreadId?: string
+): Promise<BackgroundShellSnapshot> {
     const shellInfo = getShellInfo();
 
     const child = spawn(shellInfo.path, [...shellInfo.args, command], {
@@ -523,6 +549,7 @@ export async function startBackgroundCommand(command: string, description?: stri
         stderrTruncated: false,
         startTime: Date.now(),
         timedOut: false,
+        originThreadId,
     };
 
     child.stdout?.setEncoding('utf8');

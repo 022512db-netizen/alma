@@ -211,8 +211,12 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
             });
         }
 
+        // Only top-level (non-subagent) shells resume their thread on completion; a
+        // subagent's background shell is transient and surfaced via TaskOutput instead.
+        const resumeThreadId = isSubagentExecution ? undefined : context?.threadId;
+
         if (run_in_background) {
-            const snapshot = await startBackgroundCommand(command, description, timeout);
+            const snapshot = await startBackgroundCommand(command, description, timeout, resumeThreadId);
             return {
                 bash_id: snapshot.id,
                 command: snapshot.command,
@@ -271,7 +275,11 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 envExtra.RTK_DB_PATH = getRtkDbPath();
             }
             console.log(`[Bash] Starting foreground command: toolCallId=${toolCallId}, hasOnStream=${!!onStream}, timeout=${timeout}`);
-            const result = await runForegroundCommand(effectiveCommand, timeout, onStream, { env: envExtra, autoPromoteMs: AUTO_PROMOTE_MS });
+            const result = await runForegroundCommand(effectiveCommand, timeout, onStream, {
+                env: envExtra,
+                autoPromoteMs: AUTO_PROMOTE_MS,
+                originThreadId: resumeThreadId,
+            });
             const exitInfo = 'exitCode' in result ? `exitCode=${result.exitCode}` : 'promoted';
             const durInfo = 'durationMs' in result ? `${result.durationMs}ms` : 'N/A';
             console.log(`[Bash] Command completed: toolCallId=${toolCallId}, ${exitInfo}, duration=${durInfo}`);
