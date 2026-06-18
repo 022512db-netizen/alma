@@ -927,6 +927,11 @@ const ScriptResultView = ({ className, result, ...props }: ComponentProps<'div'>
     const isJson = stdout ? isJsonOutput(stdout) : false;
     const ok = result.success !== false && (result.exitCode === undefined || result.exitCode === 0) && !error;
     const calls = Array.isArray(result.toolCalls) ? result.toolCalls : [];
+    // Inner tool calls run inside the sandbox (their results stay out of the model's
+    // context). Surface them so the run isn't an opaque box — expandable list of
+    // each tool invoked, its status and duration.
+    const [showCalls, setShowCalls] = useState(false);
+    const fmtDur = (ms?: number) => (typeof ms !== 'number' ? '' : ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
 
     return (
         <div className={cn('space-y-2 p-4', className)} {...props}>
@@ -942,14 +947,40 @@ const ScriptResultView = ({ className, result, ...props }: ComponentProps<'div'>
                     {ok ? 'Success' : `Exit ${result.exitCode ?? 1}`}
                 </span>
                 {calls.length > 0 && (
-                    <span className="text-[11px] text-muted-foreground">
+                    <button
+                        type="button"
+                        onClick={() => setShowCalls(v => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                        aria-expanded={showCalls}
+                    >
+                        <ChevronDownIcon className={cn('size-3 transition-transform', !showCalls && '-rotate-90')} />
                         {calls.length} tool call{calls.length > 1 ? 's' : ''}
-                    </span>
+                    </button>
                 )}
                 {typeof result.savedTokens === 'number' && result.savedTokens > 0 && (
                     <span className="text-[11px] text-muted-foreground/70">~{result.savedTokens.toLocaleString()} tokens saved</span>
                 )}
             </div>
+            {showCalls && calls.length > 0 && (
+                <ul className="rounded-md border border-muted bg-muted/30 divide-y divide-muted/60 text-xs">
+                    {calls.map((c, i) => (
+                        <li key={i} className="flex items-center gap-2 px-3 py-1.5">
+                            {c.ok ? (
+                                <CheckCircleIcon className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                                <XCircleIcon className="size-3 shrink-0 text-red-600 dark:text-red-400" />
+                            )}
+                            <span className="font-mono text-foreground/90">{c.name}</span>
+                            {c.durationMs !== undefined && <span className="text-muted-foreground/70 tabular-nums">{fmtDur(c.durationMs)}</span>}
+                            {c.error && (
+                                <span className="flex-1 truncate text-left text-red-600/90 dark:text-red-400/90" title={c.error}>
+                                    {c.error}
+                                </span>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
             {stdout ? (
                 <div className="rounded-md border border-muted bg-muted/40 text-sm overflow-hidden">
                     <div className="max-h-[60vh] overflow-auto">
