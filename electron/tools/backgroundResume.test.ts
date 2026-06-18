@@ -1,0 +1,56 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { setBackgroundResumeHandler, type BackgroundCompletion } from '../services/backgroundTaskResume';
+import { startBackgroundCommand, getShellSnapshot } from './shellManager';
+
+async function waitForShellDone(id: string, ms = 8000) {
+    const start = Date.now();
+    while (Date.now() - start < ms) {
+        const s = getShellSnapshot(id);
+        if (s && !s.running) return s;
+        await new Promise(r => setTimeout(r, 50));
+    }
+    throw new Error(`shell ${id} did not finish in time`);
+}
+
+describe('background shell completion → thread resume signal', () => {
+    afterEach(() => setBackgroundResumeHandler(null));
+
+    it('fires a completion carrying the originThreadId so the turn can be resumed', async () => {
+        const seen: BackgroundCompletion[] = [];
+        setBackgroundResumeHandler(c => seen.push(c));
+
+        const snap = await startBackgroundCommand('echo hello-bg', 'test echo', undefined, 'thread-xyz');
+        await waitForShellDone(snap.id);
+        await new Promise(r => setTimeout(r, 150)); // let finalizeShell flush the notify
+
+        const mine = seen.find(c => c.id === snap.id);
+        expect(mine).toBeTruthy();
+        expect(mine!.threadId).toBe('thread-xyz');
+        expect(mine!.kind).toBe('shell');
+        expect(mine!.ok).toBe(true);
+    });
+
+    it('does NOT fire for a shell with no originThreadId (subagent/transient shell)', async () => {
+        const seen: BackgroundCompletion[] = [];
+        setBackgroundResumeHandler(c => seen.push(c));
+
+        const snap = await startBackgroundCommand('echo no-thread', 'test echo'); // no originThreadId
+        await waitForShellDone(snap.id);
+        await new Promise(r => setTimeout(r, 150));
+
+        expect(seen.find(c => c.id === snap.id)).toBeUndefined();
+    });
+
+    it('reports ok=false for a command that exits non-zero', async () => {
+        const seen: BackgroundCompletion[] = [];
+        setBackgroundResumeHandler(c => seen.push(c));
+
+        const snap = await startBackgroundCommand('exit 3', 'failing cmd', undefined, 'thread-fail');
+        await waitForShellDone(snap.id);
+        await new Promise(r => setTimeout(r, 150));
+
+        const mine = seen.find(c => c.id === snap.id);
+        expect(mine).toBeTruthy();
+        expect(mine!.ok).toBe(false);
+    });
+});
