@@ -24,6 +24,7 @@ import { bunSandbox } from '../bunSandbox';
 import { ptcSessionManager } from './ptcSession';
 import { ptcStats } from './ptcStats';
 import { getWorkspaceRoot } from './utils';
+import { serializeForUiPreview } from './ptcResultShaping';
 import { toolHooksContext } from './toolHooks';
 import { requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
@@ -214,6 +215,7 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                 threadId: ctx?.threadId || 'ptc',
                 messageId: ctx?.messageId || 'ptc',
                 source: 'ptc-sandbox',
+                parentToolCallId: toolCallId,
             });
 
             try {
@@ -249,7 +251,18 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                     stderr: result.stderr || undefined,
                     exitCode: result.exitCode,
                     error: result.error,
-                    toolCalls: calls.map(c => ({ name: c.name, ok: c.ok, durationMs: Math.round(c.durationMs), error: c.error })),
+                    // Rich per-call detail for UI observability. The args/resultPreview
+                    // are STRIPPED before the model sees this (normalizeMessagesForConversion),
+                    // so inner results never re-enter the model's context.
+                    toolCalls: calls.map(c => ({
+                        name: c.name,
+                        ok: c.ok,
+                        durationMs: Math.round(c.durationMs),
+                        error: c.error,
+                        args: serializeForUiPreview(c.args, 600),
+                        resultPreview: typeof c.resultPreview === 'string' ? c.resultPreview : undefined,
+                        resultTokens: c.resultTokens,
+                    })),
                     savedTokens,
                     note: `Only stdout is shown to you; ${calls.length} tool result(s) (~${resultTokens} tokens) stayed in the sandbox, saving ~${savedTokens} context tokens.`,
                 };

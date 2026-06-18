@@ -29,6 +29,7 @@ import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { useReducedMotion } from 'framer-motion';
+import { usePtcLiveCalls } from '@/lib/ptcLiveCalls';
 
 // Context to track if tool collapsible is open (for lazy rendering)
 const ToolOpenContext = createContext<boolean>(false);
@@ -896,6 +897,129 @@ export type ToolOutputProps = ComponentProps<'div'> & {
 const isSkillMarkdownOutput = (toolName: string | undefined, output: unknown): output is string =>
     toolName === 'Skill' && typeof output === 'string' && output.trim().length > 0;
 
+// A single tool call made INSIDE a run_script sandbox. Shared by the persisted
+// result (toolCalls) and live `ptc_inner_call` streaming events.
+export interface PtcInnerCall {
+    id?: string;
+    name: string;
+    ok?: boolean;
+    status?: 'running' | 'completed' | 'error';
+    durationMs?: number;
+    error?: string;
+    /** Serialized, truncated preview of the call args (UI only). */
+    args?: string;
+    /** Serialized, truncated preview of the call result (UI only — never sent to the model). */
+    resultPreview?: string;
+    resultTokens?: number;
+}
+
+const innerCallState = (c: PtcInnerCall): 'running' | 'completed' | 'error' =>
+    c.status ?? (c.ok === true ? 'completed' : c.ok === false ? 'error' : 'completed');
+
+const fmtDur = (ms?: number) => (typeof ms !== 'number' ? '' : ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
+
+// One inner-call row, expandable to reveal args + result preview.
+const PtcCallRow = ({ call }: { call: PtcInnerCall }) => {
+    const [open, setOpen] = useState(false);
+    const state = innerCallState(call);
+    const hasDetail = !!(call.args || call.resultPreview || call.error);
+    const argsIsJson = call.args ? isJsonOutput(call.args) : false;
+    const resIsJson = call.resultPreview ? isJsonOutput(call.resultPreview) : false;
+    return (
+        <li className="text-xs">
+            <button
+                type="button"
+                disabled={!hasDetail}
+                onClick={() => setOpen(v => !v)}
+                className={cn('flex w-full items-center gap-2 px-3 py-1.5 text-left', hasDetail && 'hover:bg-muted/50')}
+            >
+                {state === 'running' ? (
+                    <span className="size-2 shrink-0 rounded-full bg-amber-500/80 animate-pulse" />
+                ) : state === 'error' ? (
+                    <XCircleIcon className="size-3 shrink-0 text-red-600 dark:text-red-400" />
+                ) : (
+                    <CheckCircleIcon className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                )}
+                <span className="font-mono text-foreground/90">{call.name}</span>
+                {call.durationMs !== undefined && <span className="text-muted-foreground/70 tabular-nums">{fmtDur(call.durationMs)}</span>}
+                {typeof call.resultTokens === 'number' && call.resultTokens > 0 && (
+                    <span className="text-muted-foreground/50 tabular-nums">{call.resultTokens.toLocaleString()} tok</span>
+                )}
+                {call.error && !open && (
+                    <span className="flex-1 truncate text-red-600/90 dark:text-red-400/90" title={call.error}>
+                        {call.error}
+                    </span>
+                )}
+                {hasDetail && (
+                    <ChevronDownIcon className={cn('ml-auto size-3 shrink-0 text-muted-foreground/60 transition-transform', !open && '-rotate-90')} />
+                )}
+            </button>
+            {open && hasDetail && (
+                <div className="space-y-1.5 px-3 pb-2">
+                    {call.args && (
+                        <div>
+                            <div className="mb-0.5 text-[10px] uppercase tracking-wide text-muted-foreground/60">args</div>
+                            <div className="rounded border border-muted bg-muted/40 overflow-hidden">
+                                <div className="max-h-48 overflow-auto">
+                                    <CodeBlock
+                                        code={call.args}
+                                        language={argsIsJson ? 'json' : 'plaintext'}
+                                        className="border-none bg-transparent text-[11px]"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {call.resultPreview && (
+                        <div>
+                            <div className="mb-0.5 text-[10px] uppercase tracking-wide text-muted-foreground/60">result</div>
+                            <div className="rounded border border-muted bg-muted/40 overflow-hidden">
+                                <div className="max-h-48 overflow-auto">
+                                    <CodeBlock
+                                        code={call.resultPreview}
+                                        language={resIsJson ? 'json' : 'plaintext'}
+                                        className="border-none bg-transparent text-[11px]"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {call.error && (
+                        <pre className="whitespace-pre-wrap break-words rounded border border-destructive/40 bg-destructive/10 px-2 py-1.5 font-mono text-[11px] text-destructive">
+                            {call.error}
+                        </pre>
+                    )}
+                </div>
+            )}
+        </li>
+    );
+};
+
+const PtcInnerCallList = ({ calls }: { calls: PtcInnerCall[] }) => (
+    <ul className="rounded-md border border-muted bg-muted/30 divide-y divide-muted/60">
+        {calls.map((c, i) => (
+            <PtcCallRow key={c.id ?? i} call={c} />
+        ))}
+    </ul>
+);
+
+// Live inner-call list for a run_script tool part that is still running. Reads the
+// streaming store keyed by the part's toolCallId. Renders nothing until the first
+// `ptc_inner_call` event arrives. Once the run completes, ScriptResultView shows
+// the persisted calls instead.
+export const PtcLiveCalls = ({ toolCallId }: { toolCallId?: string }) => {
+    const calls = usePtcLiveCalls(toolCallId);
+    if (!calls.length) return null;
+    return (
+        <div className="px-4 pt-2">
+            <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/60">
+                {calls.length} tool call{calls.length > 1 ? 's' : ''}
+            </div>
+            <PtcInnerCallList calls={calls} />
+        </div>
+    );
+};
+
 // run_script (PTC) returns a structured result object.
 interface ScriptResult {
     success?: boolean;
@@ -903,7 +1027,7 @@ interface ScriptResult {
     stderr?: string;
     exitCode?: number;
     error?: string;
-    toolCalls?: Array<{ name: string; ok: boolean; durationMs?: number; error?: string }>;
+    toolCalls?: PtcInnerCall[];
     savedTokens?: number;
 }
 const isScriptResultOutput = (toolName: string | undefined, output: unknown): output is ScriptResult =>
@@ -929,9 +1053,8 @@ const ScriptResultView = ({ className, result, ...props }: ComponentProps<'div'>
     const calls = Array.isArray(result.toolCalls) ? result.toolCalls : [];
     // Inner tool calls run inside the sandbox (their results stay out of the model's
     // context). Surface them so the run isn't an opaque box — expandable list of
-    // each tool invoked, its status and duration.
+    // each tool invoked, with its args + result preview.
     const [showCalls, setShowCalls] = useState(false);
-    const fmtDur = (ms?: number) => (typeof ms !== 'number' ? '' : ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`);
 
     return (
         <div className={cn('space-y-2 p-4', className)} {...props}>
@@ -961,26 +1084,7 @@ const ScriptResultView = ({ className, result, ...props }: ComponentProps<'div'>
                     <span className="text-[11px] text-muted-foreground/70">~{result.savedTokens.toLocaleString()} tokens saved</span>
                 )}
             </div>
-            {showCalls && calls.length > 0 && (
-                <ul className="rounded-md border border-muted bg-muted/30 divide-y divide-muted/60 text-xs">
-                    {calls.map((c, i) => (
-                        <li key={i} className="flex items-center gap-2 px-3 py-1.5">
-                            {c.ok ? (
-                                <CheckCircleIcon className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                            ) : (
-                                <XCircleIcon className="size-3 shrink-0 text-red-600 dark:text-red-400" />
-                            )}
-                            <span className="font-mono text-foreground/90">{c.name}</span>
-                            {c.durationMs !== undefined && <span className="text-muted-foreground/70 tabular-nums">{fmtDur(c.durationMs)}</span>}
-                            {c.error && (
-                                <span className="flex-1 truncate text-left text-red-600/90 dark:text-red-400/90" title={c.error}>
-                                    {c.error}
-                                </span>
-                            )}
-                        </li>
-                    ))}
-                </ul>
-            )}
+            {showCalls && calls.length > 0 && <PtcInnerCallList calls={calls} />}
             {stdout ? (
                 <div className="rounded-md border border-muted bg-muted/40 text-sm overflow-hidden">
                     <div className="max-h-[60vh] overflow-auto">

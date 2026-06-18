@@ -75,6 +75,7 @@ import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginTo
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { ptcSessionManager } from './tools/ptcSession';
 import { createPtcExecutorTool } from './tools/ptcExecutorTool';
+import { serializeForUiPreview, stripPtcInnerCallDetailForModel } from './tools/ptcResultShaping';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState, writeTodos, getTodos } from './tools/todoState';
 import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState';
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
@@ -801,6 +802,17 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
                         const toolPart = part as any;
                         const state = toolPart.state;
                         let modifiedPart = toolPart;
+
+                        // run_script: drop UI-only inner-call detail (args/resultPreview)
+                        // so sandbox tool results never re-enter the model's context.
+                        if (toolPart.type === 'tool-run_script') {
+                            if (modifiedPart.output !== undefined) {
+                                modifiedPart = { ...modifiedPart, output: stripPtcInnerCallDetailForModel(modifiedPart.output) };
+                            }
+                            if (modifiedPart.result !== undefined) {
+                                modifiedPart = { ...modifiedPart, result: stripPtcInnerCallDetailForModel(modifiedPart.result) };
+                            }
+                        }
 
                         // Truncate tool output if too large
                         if (modifiedPart.output !== undefined) {
@@ -8617,12 +8629,14 @@ export class APIServer {
 
             let tools: Record<string, any>;
             let ctx = { threadId: 'cli', messageId: 'cli', source: 'ptc-cli' as string | undefined };
+            let parentToolCallId: string | undefined;
 
             if (sessionId || token) {
                 const sess = ptcSessionManager.verify(sessionId, token);
                 if (!sess) return res.status(401).json({ error: 'Invalid PTC session or token' });
                 tools = sess.tools as Record<string, any>;
                 ctx = { threadId: sess.context.threadId, messageId: sess.context.messageId, source: sess.context.source };
+                parentToolCallId = sess.context.parentToolCallId;
             } else {
                 // Ad-hoc mode: an optional `context` (e.g. from the claude-subscription MCP
                 // bridge) carries the real threadId so tools resolve + execute in that thread.
@@ -8652,16 +8666,28 @@ export class APIServer {
                 return res.status(404).json({ error: `Tool not found or not invocable: ${name}` });
             }
 
+            // Correlation id so the UI can match the live "running" event to its result.
+            const innerCallId = `ptc-${name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            // Emit a live event so the inner call shows up under the run_script card
+            // as it starts (not just when run_script finishes). UI-only; never the model.
+            const emitInnerCall = (call: Record<string, unknown>) => {
+                if (sessionId && parentToolCallId && ctx.threadId && ctx.threadId !== 'cli') {
+                    this.broadcastThreadSync('ptc_inner_call', { threadId: ctx.threadId, parentToolCallId, call });
+                }
+            };
+            emitInnerCall({ id: innerCallId, name, args: serializeForUiPreview(args, 600), status: 'running', startedAt: new Date().toISOString() });
+
             const started = performance.now();
             let result: unknown;
             try {
                 result = await toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source }, () =>
-                    toolObj.execute(args ?? {}, { toolCallId: `ptc-${name}-${Date.now()}` })
+                    toolObj.execute(args ?? {}, { toolCallId: innerCallId })
                 );
             } catch (execErr) {
                 const durationMs = performance.now() - started;
                 const message = execErr instanceof Error ? execErr.message : String(execErr);
                 if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args, ok: false, durationMs, error: message });
+                emitInnerCall({ id: innerCallId, name, status: 'error', durationMs: Math.round(durationMs), error: message });
                 return res.status(200).json({ error: message });
             }
 
@@ -8669,7 +8695,9 @@ export class APIServer {
             // Estimate the tokens of this result — they stay in the sandbox, not the model's context.
             const resultText = typeof result === 'string' ? result : JSON.stringify(result ?? '');
             const resultTokens = estimateTokensFromText(resultText);
-            if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args, ok: true, durationMs, resultTokens });
+            const resultPreview = serializeForUiPreview(result, 1200);
+            if (sessionId) ptcSessionManager.recordCall(sessionId, { name, args, ok: true, durationMs, resultTokens, resultPreview });
+            emitInnerCall({ id: innerCallId, name, status: 'completed', durationMs: Math.round(durationMs), resultTokens, resultPreview });
             return res.status(200).json({ result });
         } catch (err) {
             return res.status(500).json({ error: err instanceof Error ? err.message : 'invoke failed' });

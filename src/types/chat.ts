@@ -128,6 +128,7 @@ export interface BroadcastMessage {
         | 'subagent_message_added'
         | 'subagent_message_delta'
         | 'subagent_message_completed'
+        | 'ptc_inner_call'
         | 'workspace_created'
         | 'workspace_updated'
         | 'workspace_deleted';

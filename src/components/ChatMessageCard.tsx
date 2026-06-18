@@ -6,7 +6,7 @@ import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
-import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput, BashToolContent } from '@/components/ai-elements/tool';
+import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput, BashToolContent, PtcLiveCalls } from '@/components/ai-elements/tool';
 import { TaskOutputToolBlock, TaskToolBlock } from '@/components/ai-elements/task-tool';
 import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
 import type { SubagentMessage } from '@/types/streaming';
@@ -985,6 +985,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, approval, optimisticAp
                 ) : (
                     <ToolContent>
                         <ToolInput input={'input' in part ? part.input : undefined} output={'output' in part ? part.output : undefined} toolName={toolName} />
+                        {toolName === 'run_script' && part.state === 'input-available' && <PtcLiveCalls toolCallId={part.toolCallId} />}
                         <ToolOutput
                             output={'output' in part ? part.output : undefined}
                             errorText={'errorText' in part ? part.errorText : undefined}

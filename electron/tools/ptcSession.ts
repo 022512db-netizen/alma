@@ -21,12 +21,16 @@ export interface PtcToolCallRecord {
     error?: string;
     /** Estimated tokens of the tool result — kept out of the model's context by PTC. */
     resultTokens?: number;
+    /** Truncated preview of the tool result, for UI observability only (never sent to the model). */
+    resultPreview?: string;
 }
 
 export interface PtcSessionContext {
     threadId: string;
     messageId: string;
     source?: string;
+    /** toolCallId of the run_script tool part — lets live inner-call events attach to it. */
+    parentToolCallId?: string;
 }
 
 export interface PtcSession {

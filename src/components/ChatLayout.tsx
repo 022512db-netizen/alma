@@ -6,6 +6,8 @@ import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, Chat
 import { BroadcastMessage, workspaceApiClient, chatApiClient } from '@/services';
 import { deltaAccumulator } from '@/lib/deltaAccumulator';
 import { subagentAccumulator } from '@/lib/subagentAccumulator';
+import { ptcLiveCalls } from '@/lib/ptcLiveCalls';
+import type { PtcInnerCall } from '@/components/ai-elements/tool';
 import { parseTaskIdFromSubagentMessageId } from '@/lib/subagentMessageUtils';
 import type { MessageDeltaPayload, SubagentMessage, SubagentMessageAddedPayload, SubagentStreamPayload } from '@/types/streaming';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
@@ -933,6 +935,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 }
                 if (completedData.threadId) {
                     deltaAccumulator.cleanupThread(completedData.threadId);
+                }
+                return;
+            }
+
+            // Live inner tool calls from a run_script sandbox — accumulate so the
+            // run_script card can show them as they happen (independent of thread switch).
+            if (message.type === 'ptc_inner_call') {
+                const payload = message.data as { parentToolCallId?: string; call?: PtcInnerCall };
+                if (payload?.parentToolCallId && payload.call) {
+                    ptcLiveCalls.push(payload.parentToolCallId, payload.call);
                 }
                 return;
             }
