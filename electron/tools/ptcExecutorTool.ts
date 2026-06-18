@@ -23,6 +23,7 @@ import { z } from 'zod';
 import { bunSandbox } from '../bunSandbox';
 import { ptcSessionManager } from './ptcSession';
 import { ptcStats } from './ptcStats';
+import { getWorkspaceRoot } from './utils';
 import { toolHooksContext } from './toolHooks';
 import { requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
@@ -103,11 +104,17 @@ async function almaTool(name, args = {}) {
   return data.result;
 }
 
-/** Discover the tools you can call (name, description, JSON schema). */
+/** Discover the tools you can call. Returns an array of { name, description, inputSchema }. */
 async function listTools() {
   const url = __ALMA_API + '/api/tools/list?session=' + encodeURIComponent(__PTC_SESSION) + '&token=' + encodeURIComponent(__PTC_TOKEN);
   const resp = await fetch(url);
-  return await resp.json();
+  const data = await resp.json();
+  if (!resp.ok || (data && data.error)) {
+    throw new Error('listTools() failed: ' + ((data && data.error) || ('HTTP ' + resp.status)));
+  }
+  // The endpoint wraps the list in { tools: [...] }; return the array directly so
+  // callers can do listTools().find(...)/.map(...) as the name implies.
+  return Array.isArray(data) ? data : (data && data.tools) || [];
 }
 
 /** Run a shell command and return its stdout (string). */
@@ -137,7 +144,7 @@ function buildDescription(toolNames: string[]): string {
         '',
         'Inside the program you have:',
         '  • await almaTool(name, argsObject) → call any available tool, returns its result',
-        '  • await listTools() → discover tool names + JSON schemas',
+        '  • await listTools() → array of { name, description, inputSchema } for the tools you can call',
         '  • sh(cmd) → run a shell command, returns stdout',
         '  • alma(subcmd) → run the `alma` CLI, e.g. alma("browser tabs")',
         '',
@@ -210,6 +217,9 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                     language: language || 'typescript',
                     timeout: timeout_ms ?? 120_000,
                     allowNetwork: true,
+                    // Run the sandbox in the thread's workspace so sh()/alma() and
+                    // relative paths resolve there, not in a throwaway temp dir.
+                    workingDirectory: getWorkspaceRoot(),
                     env: {
                         ALMA_API_URL: apiBaseUrl,
                         ALMA_PTC_SESSION: session.id,

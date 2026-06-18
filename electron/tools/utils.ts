@@ -41,6 +41,23 @@ export function runWithWorkspace<T>(workspacePath: string, fn: () => T): T {
     return workspaceStorage.run(workspacePath, fn);
 }
 
+/**
+ * Set the workspace for the CURRENT async flow via enterWith (not run()).
+ *
+ * The Vercel AI SDK executes tool `execute` callbacks while the response stream
+ * is consumed by the HTTP pipe — which lives OUTSIDE the runWithWorkspaceAsync()
+ * run() subtree, so a run()-scoped store is invisible there and getWorkspaceRoot()
+ * falls back to DEFAULT (the app's own cwd). enterWith() pins the store onto the
+ * request-handler async resource, an ancestor of both the generation and the
+ * stream consumer, so tools (bash cwd, etc.) see the right workspace. This mirrors
+ * how toolHooksContext propagates threadId to tools.
+ */
+export function enterWorkspace(workspacePath: string): void {
+    if (workspacePath) {
+        workspaceStorage.enterWith(workspacePath);
+    }
+}
+
 // Async version for async functions
 export async function runWithWorkspaceAsync<T>(workspacePath: string, fn: () => Promise<T>): Promise<T> {
     return workspaceStorage.run(workspacePath, fn);

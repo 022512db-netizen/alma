@@ -84,7 +84,7 @@ import { setSubagentContextForThread, clearSubagentContextForThread, type Subage
 import { setBashStreamingContextForThread, clearBashStreamingContextForThread, type BashStreamingContext } from './tools/bashStreamingContext';
 import { killAllForegroundProcesses } from './tools/shellManager';
 import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, ToolOutputStreamingDelta } from './streaming-delta-types';
-import { runWithWorkspaceAsync, setHashlineEnabled } from './tools/utils';
+import { runWithWorkspaceAsync, enterWorkspace, setHashlineEnabled } from './tools/utils';
 import { getSnapshotService } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
@@ -14219,28 +14219,22 @@ ${memoryList}`;
             }
         }
 
-        // If thread has no workspace and this appears to be the first user message, create a temporary workspace
+        // If the thread still has no workspace, assign a temporary one. This must
+        // happen regardless of message count: a tool-running turn without a real
+        // workspace would otherwise fall back to the app's own directory (DEFAULT).
         if (!workspacePath) {
-            const existingMessages = databaseService.getMessagesByThreadId(threadId);
-            // Only create temp workspace if there's at most 1 message (the user message just added)
-            if (existingMessages.length <= 1) {
-                const tempWorkspace = databaseService.createTemporaryWorkspace();
-                console.log(`[Workspace] Created temp workspace: id=${tempWorkspace.id}, path=${tempWorkspace.path}`);
-                const updateResult = databaseService.updateThread(threadId, { workspaceId: tempWorkspace.id });
-                console.log(`[Workspace] Thread update result: workspaceId=${updateResult?.workspaceId}`);
-                workspacePath = tempWorkspace.path;
-                // Broadcast workspace update to clients
-                this.broadcastThreadSync('thread_workspace_set', {
-                    id: threadId,
-                    workspaceId: tempWorkspace.id,
-                    workspacePath: tempWorkspace.path,
-                });
-                console.log(`[Workspace] Created temporary workspace for thread ${threadId}: ${workspacePath}`);
-            } else {
-                console.log(
-                    `[Workspace] No workspace and not first message. Thread ${threadId} has ${existingMessages.length} messages, workspaceId=${thread?.workspaceId}`
-                );
-            }
+            const tempWorkspace = databaseService.createTemporaryWorkspace();
+            console.log(`[Workspace] Created temp workspace: id=${tempWorkspace.id}, path=${tempWorkspace.path}`);
+            const updateResult = databaseService.updateThread(threadId, { workspaceId: tempWorkspace.id });
+            console.log(`[Workspace] Thread update result: workspaceId=${updateResult?.workspaceId}`);
+            workspacePath = tempWorkspace.path;
+            // Broadcast workspace update to clients
+            this.broadcastThreadSync('thread_workspace_set', {
+                id: threadId,
+                workspaceId: tempWorkspace.id,
+                workspacePath: tempWorkspace.path,
+            });
+            console.log(`[Workspace] Created temporary workspace for thread ${threadId}: ${workspacePath}`);
         }
 
         console.log(`[Workspace] Final workspacePath for thread ${threadId}: ${workspacePath || 'null'}`);
@@ -17049,6 +17043,14 @@ Never:
                         messageId: messageStorageId,
                         source: typeof opts?.source === 'string' ? opts.source : undefined,
                     });
+
+                    // Pin the workspace onto this async resource via enterWith for the
+                    // same reason: the AI SDK runs tools outside the runWithWorkspaceAsync()
+                    // run() subtree, so without this getWorkspaceRoot() (bash cwd, etc.)
+                    // falls back to DEFAULT and tools execute in the app's own directory.
+                    if (workspacePath) {
+                        enterWorkspace(workspacePath);
+                    }
 
                     // Set the current thread ID for todo management
                     setCurrentThreadId(threadId);
