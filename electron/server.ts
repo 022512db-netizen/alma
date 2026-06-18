@@ -20623,6 +20623,15 @@ Never:
                 parentThreadId: resumeThreadId,
                 parentMessageId: resumeParentMessageId,
                 parentToolCallId: resumeParentToolCallId,
+                // Resume runs outside the workspace ALS context, so carry the
+                // original task's captured workspace; fall back to the parent
+                // thread's workspace (artifact workspace first, then tool workspace)
+                // for tasks created before this was tracked.
+                workspacePath:
+                    originalTask.workspacePath ||
+                    (thread.artifactWorkspaceId ? databaseService.getWorkspaceById(thread.artifactWorkspaceId)?.path : undefined) ||
+                    (thread.workspaceId ? databaseService.getWorkspaceById(thread.workspaceId)?.path : undefined) ||
+                    undefined,
             });
             resumedTaskId = resumedTask.id;
 

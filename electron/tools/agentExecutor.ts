@@ -171,7 +171,7 @@ function requireLocalApiServerPort(providerName: string): number {
     return port;
 }
 
-async function buildACPConfigForProvider(provider: Provider, modelId: string, requestThreadId?: string): Promise<ACPSessionConfig> {
+async function buildACPConfigForProvider(provider: Provider, modelId: string, requestThreadId?: string, workspacePath?: string): Promise<ACPSessionConfig> {
     if (!provider.acpCommand) {
         throw new Error(`ACP provider "${provider.name}" has no command configured.`);
     }
@@ -264,7 +264,9 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
     return {
         command: resolvedSpawn.command,
         args: resolvedSpawn.args,
-        cwd: getWorkspaceRoot(),
+        // Prefer the task's captured workspace so resumed/background subagents keep
+        // the parent thread's directory even outside the workspace ALS context.
+        cwd: workspacePath || getWorkspaceRoot(),
         mcpServers,
         requestThreadId,
         authMethodId,
@@ -779,7 +781,7 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         if (useAcpx) {
             // Use acpx for structured ACP protocol output
             execPath = acpxPath;
-            args = ['--format', 'json', '--approve-all', '--cwd', getWorkspaceRoot(), 'claude', 'exec', '--file', '-'];
+            args = ['--format', 'json', '--approve-all', '--cwd', task.workspacePath || getWorkspaceRoot(), 'claude', 'exec', '--file', '-'];
             console.log(`[Agent] Using acpx for task: ${task.id}`);
         } else {
             // Fallback to direct Claude Code CLI
@@ -816,12 +818,12 @@ async function executeWithClaudeCode(task: TaskRecord, options?: SubagentExecuti
         const spawnable = resolveSpawnableCommand(execPath, args);
 
         console.log(`[Agent] Spawning: ${spawnable.command} ${spawnable.args.join(' ')}`);
-        console.log(`[Agent] CWD: ${getWorkspaceRoot()}`);
+        console.log(`[Agent] CWD: ${task.workspacePath || getWorkspaceRoot()}`);
         console.log(`[Agent] Prompt length: ${taskPrompt.length} chars`);
 
         const proc = spawn(spawnable.command, spawnable.args, {
             env: cleanEnv,
-            cwd: getWorkspaceRoot(),
+            cwd: task.workspacePath || getWorkspaceRoot(),
             stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,
         });
@@ -1266,7 +1268,7 @@ async function executeWithACPProvider(
     const sessionThreadId = `subagent:${task.id}`;
 
     try {
-        const acpConfig = await buildACPConfigForProvider(provider, modelId, requestThreadId);
+        const acpConfig = await buildACPConfigForProvider(provider, modelId, requestThreadId, task.workspacePath);
         const acpProvider = await acpSessionManager.getOrCreateSession(sessionThreadId, provider.id, acpConfig);
 
         try {

@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { syncTaskResultToCrew, syncTaskStatusToCrew } from './agentCrewService';
+import { getWorkspaceRoot } from './utils';
 
 export type SubagentType = 'general-purpose' | 'statusline-setup' | 'Explore' | 'Plan' | 'alma-guide' | 'alma-operator' | 'coder';
 
@@ -32,6 +33,13 @@ export type TaskRecord = {
     parentThreadId?: string;
     parentMessageId?: string;
     parentToolCallId?: string;
+    /**
+     * Absolute workspace directory this task belongs to, captured at creation time.
+     * Subagents resolve their cwd from this so they keep the parent thread's
+     * workspace even when executed outside the originating AsyncLocalStorage
+     * context (e.g. background resume after the turn ended or an app restart).
+     */
+    workspacePath?: string;
     status: TaskStatus;
     result?: TaskResult;
     createdAt: string;
@@ -114,6 +122,7 @@ export function createTask(
         parentThreadId?: string;
         parentMessageId?: string;
         parentToolCallId?: string;
+        workspacePath?: string;
     }
 ): TaskRecord {
     const now = new Date().toISOString();
@@ -134,6 +143,9 @@ export function createTask(
         parentThreadId: metadata?.parentThreadId,
         parentMessageId: metadata?.parentMessageId,
         parentToolCallId: metadata?.parentToolCallId,
+        // Capture the workspace from the ambient context at creation time. Callers
+        // outside the workspace AsyncLocalStorage (e.g. resume) pass it explicitly.
+        workspacePath: metadata?.workspacePath ?? getWorkspaceRoot(),
         status: resumeFrom ? 'resumed' : 'created',
         createdAt: now,
         updatedAt: now,
