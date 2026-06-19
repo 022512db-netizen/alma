@@ -8650,6 +8650,22 @@ export class APIServer {
                 tools = this.resolveAllAvailableTools(ctx.threadId === 'cli' ? undefined : ctx.threadId);
             }
 
+            // Establish the thread's workspace so tools (bash cwd, file ops) run in the
+            // right directory. The subscription MCP bridge and the run_script sandbox both
+            // execute every tool through THIS endpoint — a separate HTTP request that does
+            // not inherit the generation's workspace context — so without this, getWorkspaceRoot()
+            // falls back to the app's own cwd (e.g. bash runs in the alma repo).
+            let invokeWorkspacePath: string | undefined;
+            if (ctx.threadId && ctx.threadId !== 'cli') {
+                try {
+                    const thread = databaseService.getThreadById(ctx.threadId);
+                    const wsId = thread?.artifactWorkspaceId || thread?.workspaceId;
+                    if (wsId) invokeWorkspacePath = databaseService.getWorkspaceById(wsId)?.path || undefined;
+                } catch {
+                    // best effort — fall back to ambient/default workspace
+                }
+            }
+
             const toolObj = tools[name];
             if (!toolObj || typeof toolObj.execute !== 'function') {
                 // In session (sandbox) mode, a tool that exists globally but is not in
@@ -8680,9 +8696,11 @@ export class APIServer {
             const started = performance.now();
             let result: unknown;
             try {
-                result = await toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source }, () =>
-                    toolObj.execute(args ?? {}, { toolCallId: innerCallId })
-                );
+                const runTool = () =>
+                    toolHooksContext.runWithContext({ threadId: ctx.threadId, messageId: ctx.messageId, source: ctx.source }, () =>
+                        toolObj.execute(args ?? {}, { toolCallId: innerCallId })
+                    );
+                result = invokeWorkspacePath ? await runWithWorkspaceAsync(invokeWorkspacePath, runTool) : await runTool();
             } catch (execErr) {
                 const durationMs = performance.now() - started;
                 const message = execErr instanceof Error ? execErr.message : String(execErr);
