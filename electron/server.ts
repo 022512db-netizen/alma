@@ -14771,6 +14771,14 @@ ${memoryList}`;
                         // PTC: keep run_script available so the model can orchestrate tools programmatically
                         if (this.isPtcEnabled() && selectedTools && 'run_script' in selectedTools) {
                             activeToolsSet.add('run_script');
+                            // Delegation must stay DIRECTLY callable. run_script intentionally
+                            // rejects Task (a subagent outlives the sandbox timeout) and tells the
+                            // model to call it directly — so Task/TaskOutput must be in the active
+                            // set, or that guidance dead-ends (e.g. the Claude-subscription bridge
+                            // only lists active tools → "No such tool available: mcp__alma__Task").
+                            for (const delegationTool of ['Task', 'TaskOutput'] as const) {
+                                if (delegationTool in selectedTools) activeToolsSet.add(delegationTool);
+                            }
                         }
                         initialActiveTools = Array.from(activeToolsSet);
                         console.log('[Tools] Using activeTools for initial filtering:', initialActiveTools);
