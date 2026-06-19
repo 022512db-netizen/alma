@@ -27,13 +27,15 @@ const CONFIG = {
     // Claude Code's official OAuth client ID
     CLIENT_ID: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
     API_URLS: {
-        // Authorization URL for Claude Max (claude.ai) vs Console (console.anthropic.com)
-        AUTHORIZATION_MAX: 'https://claude.ai/oauth/authorize',
-        AUTHORIZATION_CONSOLE: 'https://console.anthropic.com/oauth/authorize',
-        // Anthropic's code callback page - displays code for user to copy
-        REDIRECT_URI: 'https://console.anthropic.com/oauth/code/callback',
+        // OAuth endpoints. Anthropic migrated these from console.anthropic.com /
+        // claude.ai to platform.claude.com (verified against claude CLI v2.1.x —
+        // the old console.anthropic.com/v1/oauth/token now returns 404 not_found).
+        AUTHORIZATION_MAX: 'https://platform.claude.com/oauth/authorize',
+        AUTHORIZATION_CONSOLE: 'https://platform.claude.com/oauth/authorize',
+        // Code callback page - displays code for user to copy
+        REDIRECT_URI: 'https://platform.claude.com/oauth/code/callback',
         // Token endpoint requires /v1/ prefix
-        TOKEN: 'https://console.anthropic.com/v1/oauth/token',
+        TOKEN: 'https://platform.claude.com/v1/oauth/token',
         // API key creation endpoint (alternative method)
         CREATE_API_KEY: 'https://api.anthropic.com/api/oauth/claude_cli/create_api_key',
         API_BASE: 'https://api.anthropic.com',

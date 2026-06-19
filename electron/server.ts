@@ -169,7 +169,7 @@ import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
-import { createClaudeCliModel, setOnClaudeCliActivity } from './claude-cli-model';
+import { setOnClaudeCliActivity } from './claude-cli-model';
 import { setBackgroundResumeHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
@@ -7875,11 +7875,61 @@ export class APIServer {
                 break;
             }
             case 'claude-subscription': {
-                // Claude Subscription (Pro/Max) is served by driving the local `claude`
-                // CLI binary — the only path that bills against the subscription since
-                // Anthropic blocked HTTP "cloaking" on 2026-04-04. See claude-cli-model.ts.
-                // Pass the threadId so MCP-bridged tool calls execute in the right thread.
-                model = createClaudeCliModel(modelId, { threadId: options?.threadId });
+                // Claude Subscription (Pro/Max) uses OAuth tokens against the Anthropic
+                // API. The fetch wrapper applies Claude Code "cloaking" so the request
+                // bills against the subscription instead of the pay-as-you-go bucket.
+                // We drive the HTTP API directly as a standard AI SDK LanguageModel, so
+                // tools are passed per-request and dynamic tool activation (ToolSearch)
+                // works normally — unlike the old `claude -p` CLI bridge which froze the
+                // tool list at spawn.
+                const claudeSubscriptionFetch: typeof fetch = async (input, init) => {
+                    const accessToken = await claudeSubscriptionService.getAccessToken();
+
+                    let cloakedBodyStr: string | undefined;
+                    let cloakingHeaders: Record<string, string> = {};
+                    let streaming = false;
+
+                    if (init?.body) {
+                        try {
+                            const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
+                            const bodyObj = JSON.parse(bodyStr);
+                            streaming = !!bodyObj.stream;
+                            const reqModel = bodyObj.model || modelId;
+                            const cloaked = await claudeSubscriptionService.buildCloakedRequest({
+                                body: bodyObj,
+                                model: reqModel,
+                                sessionKey: options?.threadId ? `thread-${options.threadId}` : 'alma-default',
+                                streaming,
+                            });
+                            cloakedBodyStr = JSON.stringify(cloaked.body);
+                            cloakingHeaders = cloaked.headers;
+                        } catch (err) {
+                            console.error('[ClaudeSubscription] Failed to apply cloaking, falling back to raw body:', err);
+                        }
+                    }
+
+                    const headers: Record<string, string> = {
+                        ...(init?.headers as Record<string, string>),
+                        ...cloakingHeaders,
+                        authorization: `Bearer ${accessToken}`,
+                    };
+                    delete headers['x-api-key'];
+
+                    const finalInit: RequestInit = {
+                        ...init,
+                        headers,
+                        ...(cloakedBodyStr !== undefined ? { body: cloakedBodyStr } : {}),
+                    };
+                    return openaiNetworkFetch(input, finalInit);
+                };
+                const anthropic = createAnthropic({
+                    apiKey: '',
+                    fetch: claudeSubscriptionFetch,
+                    headers: {
+                        'anthropic-beta': 'interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
+                    },
+                });
+                model = anthropic(modelId);
                 break;
             }
             case 'azure': {
@@ -8950,6 +9000,10 @@ export class APIServer {
 
             let aiModel: LanguageModel;
             let providerType: string | undefined;
+            // Hoisted out of the `else` branch below: referenced later (vision
+            // fallback) outside that block. Without this the whole endpoint threw
+            // "provider is not defined" at runtime.
+            let providerAvailableModels: any[] | undefined;
 
             // Check if this is a plugin-registered provider
             if (providerRegistry.isPluginProvider(providerId)) {
@@ -8983,6 +9037,7 @@ export class APIServer {
                     workspacePath: workspacePath || undefined,
                 });
                 providerType = provider.type;
+                providerAvailableModels = (provider as any).availableModels;
             }
 
             // Auto-inject AttemptCompletion tool for Gemini text models to prevent premature stopping
@@ -9027,7 +9082,7 @@ export class APIServer {
                         mainModelId: modelId,
                         mainProviderType: apiEffectiveProviderType,
                         mainModelString: `${providerId}:${modelId}`,
-                        mainCapabilityOverrides: findUserCapabilities(modelId, provider?.availableModels),
+                        mainCapabilityOverrides: findUserCapabilities(modelId, providerAvailableModels),
                     });
 
                     convertedMessages = applyCaching(convertedMessages, apiEffectiveProviderType);
@@ -9129,7 +9184,7 @@ export class APIServer {
                         mainModelId: modelId,
                         mainProviderType: nonStreamEffectiveProviderType,
                         mainModelString: `${providerId}:${modelId}`,
-                        mainCapabilityOverrides: findUserCapabilities(modelId, provider?.availableModels),
+                        mainCapabilityOverrides: findUserCapabilities(modelId, providerAvailableModels),
                     });
 
                     convertedMessages = applyCaching(convertedMessages, nonStreamEffectiveProviderType);

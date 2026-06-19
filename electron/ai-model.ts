@@ -14,7 +14,7 @@ import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
 import { networkFetch, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from './network';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
-import { createClaudeCliModel } from './claude-cli-model';
+import { claudeSubscriptionService } from './claude-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
@@ -126,10 +126,56 @@ export async function getAIModel(provider: Provider, modelId: string) {
             return moonshot(modelId);
         }
         case 'claude-subscription': {
-            // Claude Subscription (Pro/Max) is served by driving the local `claude`
-            // CLI binary (the only path that bills against the subscription since
-            // Anthropic blocked HTTP "cloaking" on 2026-04-04). See claude-cli-model.ts.
-            return createClaudeCliModel(modelId);
+            // Claude Subscription (Pro/Max) uses OAuth tokens against the Anthropic
+            // API. The fetch wrapper applies Claude Code "cloaking" so the request
+            // bills against the subscription instead of the pay-as-you-go bucket.
+            // (We drive the HTTP API directly — a standard AI SDK LanguageModel —
+            // so tools are passed per-request and dynamic tool activation works.)
+            const claudeSubscriptionFetch: typeof fetch = async (input, init) => {
+                const accessToken = await claudeSubscriptionService.getAccessToken();
+
+                let cloakedBodyStr: string | undefined;
+                let cloakingHeaders: Record<string, string> = {};
+                let streaming = false;
+
+                if (init?.body) {
+                    try {
+                        const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
+                        const bodyObj = JSON.parse(bodyStr);
+                        streaming = !!bodyObj.stream;
+                        const model = bodyObj.model || modelId;
+                        const cloaked = await claudeSubscriptionService.buildCloakedRequest({
+                            body: bodyObj,
+                            model,
+                            sessionKey: 'alma-default',
+                            streaming,
+                        });
+                        cloakedBodyStr = JSON.stringify(cloaked.body);
+                        cloakingHeaders = cloaked.headers;
+                    } catch (err) {
+                        console.error('[ClaudeSubscription] Failed to apply cloaking, falling back to raw body:', err);
+                    }
+                }
+
+                const headers: Record<string, string> = {
+                    ...(init?.headers as Record<string, string>),
+                    ...cloakingHeaders,
+                    authorization: `Bearer ${accessToken}`,
+                };
+                delete headers['x-api-key'];
+
+                const finalInit: RequestInit = {
+                    ...init,
+                    headers,
+                    ...(cloakedBodyStr !== undefined ? { body: cloakedBodyStr } : {}),
+                };
+                return openaiNetworkFetch(input, finalInit);
+            };
+            const anthropic = createAnthropic({
+                apiKey: '',
+                fetch: claudeSubscriptionFetch,
+            });
+            return anthropic(modelId);
         }
         case 'zai-coding-plan': {
             // Z.AI Coding Plan uses OpenAI-compatible API
