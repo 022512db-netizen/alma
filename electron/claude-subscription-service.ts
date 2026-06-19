@@ -27,13 +27,15 @@ const CONFIG = {
     // Claude Code's official OAuth client ID
     CLIENT_ID: '9d1c250a-e61b-44d9-88ed-5944d1962f5e',
     API_URLS: {
-        // Authorization URL for Claude Max (claude.ai) vs Console (console.anthropic.com)
+        // Authorization stays on claude.ai (still issues the manual code), but the
+        // TOKEN/refresh endpoint migrated console.anthropic.com → platform.claude.com
+        // (verified against claude CLI v2.1.x; the old console host now 404s on exchange).
         AUTHORIZATION_MAX: 'https://claude.ai/oauth/authorize',
         AUTHORIZATION_CONSOLE: 'https://console.anthropic.com/oauth/authorize',
         // Anthropic's code callback page - displays code for user to copy
         REDIRECT_URI: 'https://console.anthropic.com/oauth/code/callback',
         // Token endpoint requires /v1/ prefix
-        TOKEN: 'https://console.anthropic.com/v1/oauth/token',
+        TOKEN: 'https://platform.claude.com/v1/oauth/token',
         // API key creation endpoint (alternative method)
         CREATE_API_KEY: 'https://api.anthropic.com/api/oauth/claude_cli/create_api_key',
         API_BASE: 'https://api.anthropic.com',
@@ -47,17 +49,107 @@ const CONFIG = {
     // Claude Code CLI cloaking — request must look like a real CLI invocation,
     // otherwise Anthropic bills it against the pay-as-you-go bucket instead of
     // the subscription bucket and returns "out of extra usage" when the bucket is empty.
-    CLI_VERSION: '2.1.88',
+    // Versions must track a CURRENT genuine client and stay mutually consistent
+    // (UA semver == cc_version semver). Stale versions get down-classified.
+    CLI_VERSION: '2.1.183',
     CLI_ENTRYPOINT: 'cli',
-    STAINLESS_PACKAGE_VERSION: '0.74.0',
+    STAINLESS_PACKAGE_VERSION: '0.94.0',
     STAINLESS_RUNTIME_VERSION: 'v22.13.0',
     // Fingerprint salt — must match the Claude Code backend validator exactly.
     FINGERPRINT_SALT: '59cf53e54c78',
-    USER_AGENT: 'claude-cli/2.1.88 (external, cli)',
+    USER_AGENT: 'claude-cli/2.1.183 (external, cli)',
+    // CCH body-hash seed (Claude Code's anti-cloaking signature; see signBillingHeaderCCH).
+    CCH_SEED: 0x6e52736ac806831en,
     // Session TTL window — each downstream "session" looks like one CLI process.
     SESSION_TTL_MIN_MS: 30 * 60 * 1000,
     SESSION_TTL_MAX_MS: 300 * 60 * 1000,
 };
+
+// --- XXH64 (xxHash64), pure-JS BigInt. Validated byte-for-byte against
+// cespare/xxhash v2.3.0 (the lib Claude Code / sub2api use) for seed 0 and the
+// CCH seed, including the >=32-byte bulk path. Used to sign the billing header. ---
+const XXH_M = (1n << 64n) - 1n;
+const XXH_P1 = 11400714785074694791n,
+    XXH_P2 = 14029467366897019727n,
+    XXH_P3 = 1609587929392839161n,
+    XXH_P4 = 9650029242287828579n,
+    XXH_P5 = 2870177450012600261n;
+const xxhRotl = (x: bigint, r: bigint): bigint => ((x << r) | (x >> (64n - r))) & XXH_M;
+const xxhRound = (acc: bigint, inp: bigint): bigint => {
+    acc = (acc + inp * XXH_P2) & XXH_M;
+    acc = xxhRotl(acc, 31n);
+    return (acc * XXH_P1) & XXH_M;
+};
+const xxhMerge = (acc: bigint, val: bigint): bigint => {
+    val = xxhRound(0n, val);
+    acc = (acc ^ val) & XXH_M;
+    return (acc * XXH_P1 + XXH_P4) & XXH_M;
+};
+function xxHash64(buf: Uint8Array, seed: bigint): bigint {
+    const len = buf.length;
+    const u64 = (p: number): bigint => {
+        let v = 0n;
+        for (let k = 0; k < 8; k++) v |= BigInt(buf[p + k]) << BigInt(8 * k);
+        return v;
+    };
+    const u32 = (p: number): bigint => {
+        let v = 0n;
+        for (let k = 0; k < 4; k++) v |= BigInt(buf[p + k]) << BigInt(8 * k);
+        return v;
+    };
+    let h: bigint;
+    let i = 0;
+    if (len >= 32) {
+        let v1 = (seed + XXH_P1 + XXH_P2) & XXH_M,
+            v2 = (seed + XXH_P2) & XXH_M,
+            v3 = seed & XXH_M,
+            v4 = (seed - XXH_P1) & XXH_M;
+        const limit = len - 32;
+        while (i <= limit) {
+            v1 = xxhRound(v1, u64(i));
+            i += 8;
+            v2 = xxhRound(v2, u64(i));
+            i += 8;
+            v3 = xxhRound(v3, u64(i));
+            i += 8;
+            v4 = xxhRound(v4, u64(i));
+            i += 8;
+        }
+        h = (xxhRotl(v1, 1n) + xxhRotl(v2, 7n) + xxhRotl(v3, 12n) + xxhRotl(v4, 18n)) & XXH_M;
+        h = xxhMerge(h, v1);
+        h = xxhMerge(h, v2);
+        h = xxhMerge(h, v3);
+        h = xxhMerge(h, v4);
+    } else {
+        h = (seed + XXH_P5) & XXH_M;
+    }
+    h = (h + BigInt(len)) & XXH_M;
+    while (i + 8 <= len) {
+        const k1 = xxhRound(0n, u64(i));
+        h = (h ^ k1) & XXH_M;
+        h = (xxhRotl(h, 27n) * XXH_P1 + XXH_P4) & XXH_M;
+        i += 8;
+    }
+    if (i + 4 <= len) {
+        h = (h ^ ((u32(i) * XXH_P1) & XXH_M)) & XXH_M;
+        h = (xxhRotl(h, 23n) * XXH_P2 + XXH_P3) & XXH_M;
+        i += 4;
+    }
+    while (i < len) {
+        h = (h ^ (BigInt(buf[i]) * XXH_P5)) & XXH_M;
+        h = (xxhRotl(h, 11n) * XXH_P1) & XXH_M;
+        i += 1;
+    }
+    h = (h ^ (h >> 33n)) & XXH_M;
+    h = (h * XXH_P2) & XXH_M;
+    h = (h ^ (h >> 29n)) & XXH_M;
+    h = (h * XXH_P3) & XXH_M;
+    h = (h ^ (h >> 32n)) & XXH_M;
+    return h;
+}
+
+// Regex scoped to the billing header so we never touch user content.
+const CCH_PLACEHOLDER_RE = /(x-anthropic-billing-header:[^"]*?\bcch=)00000(;)/;
 
 export interface ClaudeOAuthTokens {
     access_token: string;
@@ -244,7 +336,24 @@ class ClaudeSubscriptionService {
      */
     private buildBillingHeader(messages: unknown): string {
         const fp = this.computeFingerprint(this.extractFirstUserMessageText(messages), CONFIG.CLI_VERSION);
-        return `x-anthropic-billing-header: cc_version=${CONFIG.CLI_VERSION}.${fp}; cc_entrypoint=${CONFIG.CLI_ENTRYPOINT};`;
+        // `cch=00000` is a placeholder — signBillingHeaderCCH() rewrites it with the
+        // body-hash AFTER the final request body is serialized. Without a valid cch,
+        // Anthropic classifies the request as third-party and bills it to extra usage.
+        return `x-anthropic-billing-header: cc_version=${CONFIG.CLI_VERSION}.${fp}; cc_entrypoint=${CONFIG.CLI_ENTRYPOINT}; cch=00000;`;
+    }
+
+    /**
+     * Sign the billing header's CCH field over the FINAL serialized request body.
+     * Replaces the `cch=00000` placeholder with xxHash64(body, CCH_SEED) & 0xFFFFF
+     * as 5 hex chars. Length-preserving (5↔5), so the hash stays self-consistent —
+     * Anthropic re-zeroes cch then re-hashes to validate. MUST be the last mutation
+     * of the body bytes, called on the exact bytes that will be sent on the wire.
+     */
+    signBillingHeaderCCH(bodyStr: string): string {
+        if (!CCH_PLACEHOLDER_RE.test(bodyStr)) return bodyStr;
+        const bytes = new TextEncoder().encode(bodyStr);
+        const cch = (xxHash64(bytes, CONFIG.CCH_SEED) & 0xfffffn).toString(16).padStart(5, '0');
+        return bodyStr.replace(CCH_PLACEHOLDER_RE, `$1${cch}$2`);
     }
 
     private isBillingHeaderBlock(block: unknown): boolean {
