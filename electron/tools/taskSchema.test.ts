@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { taskInputSchema, taskInputJsonSchema, coerceJson } from './taskSchema';
+
+describe('coerceJson', () => {
+    it('parses a JSON object string', () => {
+        expect(coerceJson('{"a":1}')).toEqual({ a: 1 });
+    });
+    it('parses a JSON array string', () => {
+        expect(coerceJson('["x","y"]')).toEqual(['x', 'y']);
+    });
+    it('leaves plain strings, numbers, and real objects alone', () => {
+        expect(coerceJson('hello')).toBe('hello');
+        expect(coerceJson(42)).toBe(42);
+        expect(coerceJson({ a: 1 })).toEqual({ a: 1 });
+    });
+    it('leaves malformed JSON strings as-is (validator reports them)', () => {
+        expect(coerceJson('{not json}')).toBe('{not json}');
+    });
+});
+
+describe('taskInputSchema handoff coercion (the reported subscription-bridge bug)', () => {
+    const base = { description: 'Build calendar', prompt: 'build it', subagent_type: 'coder' as const };
+
+    it('accepts a stringified handoff packet — the exact failing shape', () => {
+        const parsed = taskInputSchema.parse({ ...base, handoff: '{"harness": {"enabled": true}}' });
+        expect(parsed.handoff).toEqual({ harness: { enabled: true } });
+    });
+
+    it('still accepts a real handoff object', () => {
+        const parsed = taskInputSchema.parse({ ...base, handoff: { goal: 'ship', harness: { enabled: true } } });
+        expect(parsed.handoff?.harness?.enabled).toBe(true);
+    });
+
+    it('coerces a stringified array field inside an object handoff', () => {
+        const parsed = taskInputSchema.parse({ ...base, handoff: { constraints: '["no backend","single file"]' } });
+        expect(parsed.handoff?.constraints).toEqual(['no backend', 'single file']);
+    });
+
+    it('still requires subagent_type or agent_id', () => {
+        expect(() => taskInputSchema.parse({ description: 'x', prompt: 'y' })).toThrow();
+    });
+});
+
+describe('Task JSON schema (what the model sees) survives the preprocess wrapper', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const js = (taskInputJsonSchema as any).jsonSchema;
+
+    it('still presents handoff as a structured object, not an opaque type', () => {
+        const handoff = js?.properties?.handoff;
+        expect(handoff).toBeTruthy();
+        expect(handoff.type).toBe('object');
+        expect(handoff.properties?.harness).toBeTruthy();
+        expect(handoff.properties?.harness?.properties?.enabled).toBeTruthy();
+    });
+});
