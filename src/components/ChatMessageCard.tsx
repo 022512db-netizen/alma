@@ -18,6 +18,7 @@ import { collectWebSearchResults } from '@/lib/webSearchUtils';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { stripAnsi } from '@/lib/stripAnsi';
 import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import { parseArtifactsWithCleanText } from '@/lib/artifactParser';
 import { useTtsStatus, toggleSpeak, prewarmTtsForText, speakOnce } from '@/lib/ttsPlayer';
@@ -1168,6 +1169,64 @@ function renderTextWithChristmasControl(text: string, renderContent: (content: s
     );
 }
 
+// Some models (notably Claude via the subscription CLI) occasionally *narrate* a
+// tool call as literal italic text like `*[Tool: bash]*` instead of emitting a real
+// tool call. Those lines carry no content and render as noise — drop standalone ones
+// so the message reads cleanly. Real tool calls render as their own cards.
+const TOOL_PLACEHOLDER_LINE_RE = /^[ \t]*\*?[ \t]*\[Tool:[ \t]*[\w.\- ]+\][ \t]*\*?[ \t]*$/gm;
+function stripToolPlaceholderLines(text: string): string {
+    if (!text.includes('[Tool:')) return text;
+    return text.replace(TOOL_PLACEHOLDER_LINE_RE, '').replace(/\n{3,}/g, '\n\n');
+}
+
+// System reminders (e.g. background-task-finished notices, injected context) arrive
+// as `<system-reminder>…</system-reminder>` blocks inside a message. Rendered raw
+// they look like garbage (tags + ANSI codes). Show them as a tidy, collapsible note.
+const SYSTEM_REMINDER_RE = /<system-reminder>([\s\S]*?)<\/system-reminder>/g;
+
+function splitSystemReminders(text: string): Array<{ type: 'text' | 'reminder'; content: string }> {
+    const out: Array<{ type: 'text' | 'reminder'; content: string }> = [];
+    let last = 0;
+    let m: RegExpExecArray | null;
+    SYSTEM_REMINDER_RE.lastIndex = 0;
+    while ((m = SYSTEM_REMINDER_RE.exec(text)) !== null) {
+        if (m.index > last) out.push({ type: 'text', content: text.slice(last, m.index) });
+        out.push({ type: 'reminder', content: m[1] });
+        last = m.index + m[0].length;
+    }
+    if (last < text.length) out.push({ type: 'text', content: text.slice(last) });
+    return out;
+}
+
+const SystemReminderNote = memo(function SystemReminderNote({ content }: { content: string }) {
+    const [open, setOpen] = useState(false);
+    const clean = stripAnsi(content).trim();
+    const summary =
+        clean
+            .split('\n')
+            .map(l => l.trim())
+            .filter(Boolean)[0] || 'System note';
+    return (
+        <div className="my-1.5 select-text rounded-md border border-border/60 bg-muted/40 text-xs not-prose">
+            <button
+                type="button"
+                onClick={() => setOpen(v => !v)}
+                className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-muted-foreground transition-colors hover:text-foreground"
+            >
+                <Info className="size-3.5 shrink-0 opacity-70" />
+                <span className="shrink-0 font-medium">System note</span>
+                {!open && <span className="flex-1 truncate text-left opacity-60">{summary}</span>}
+                <ChevronDown className={cn('ml-auto size-3.5 shrink-0 opacity-60 transition-transform', !open && '-rotate-90')} />
+            </button>
+            {open && (
+                <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words border-t border-border/60 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
+                    {clean}
+                </pre>
+            )}
+        </div>
+    );
+});
+
 const MemoizedTextPart = memo(function MemoizedTextPart({
     messageId,
     partIndex,
@@ -1267,10 +1326,17 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
             });
         };
 
+        const reminderSegments = splitSystemReminders(remainingText);
         return (
             <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words prose prose-sm dark:prose-invert max-w-none">
                 {quote && <UserMessageQuote quote={quote} />}
-                {renderUserText(remainingText)}
+                {reminderSegments.map((seg, i) =>
+                    seg.type === 'reminder' ? (
+                        <SystemReminderNote key={`sr-${i}`} content={seg.content} />
+                    ) : seg.content.trim() ? (
+                        <span key={`t-${i}`}>{renderUserText(seg.content)}</span>
+                    ) : null
+                )}
             </div>
         );
     }
@@ -1280,10 +1346,11 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
     // Wrap assistant message content in StreamingErrorBoundary to prevent white screen crashes
     // This provides a second layer of protection (in addition to Streamdown-level error boundary)
     const renderContent = () => {
+        const displayText = stripToolPlaceholderLines(text);
         // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
         if (artifacts.length > 0) {
             return renderTextWithChristmasControl(
-                text,
+                displayText,
                 (content, key) => <TextWithArtifacts key={key} text={content} artifacts={artifacts} isStreaming={isStreaming} searchResults={searchResults} />,
                 baseKey
             );
@@ -1291,7 +1358,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
         // Use ResponseWithCitations when we have search results
         if (searchResults.length > 0) {
             return renderTextWithChristmasControl(
-                text,
+                displayText,
                 (content, key) => (
                     <ResponseWithCitations key={key} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME} searchResults={searchResults}>
                         {content}
@@ -1301,7 +1368,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
             );
         }
         return renderTextWithChristmasControl(
-            text,
+            displayText,
             (content, key) => (
                 <Response key={key} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
                     {content}

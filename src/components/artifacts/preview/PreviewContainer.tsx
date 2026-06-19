@@ -1,6 +1,24 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react';
-import { Play, Square, RefreshCw, ExternalLink, Loader2, AlertCircle, Download, FileCode, Check, ArrowLeft, ArrowRight, Globe, Lock } from 'lucide-react';
+import {
+    Play,
+    Square,
+    RefreshCw,
+    ExternalLink,
+    Loader2,
+    AlertCircle,
+    Download,
+    FileCode,
+    Check,
+    ArrowLeft,
+    ArrowRight,
+    Globe,
+    Lock,
+    Wand2,
+} from 'lucide-react';
+import { useSetAtom } from 'jotai';
 import { cn } from '@/lib/utils';
+import { stripAnsi } from '@/lib/stripAnsi';
+import { composerPrefillAtom, makeComposerPrefill } from '@/atoms/composerPrefill';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Button } from '@/components/ui/button';
 import { OverflowContainer } from '@/components/ui/overflow-container';
@@ -100,6 +118,23 @@ export const PreviewContainer = memo(function PreviewContainer() {
 
     const [canGoBack, setCanGoBack] = useState(false);
     const [canGoForward, setCanGoForward] = useState(false);
+
+    const setComposerPrefill = useSetAtom(composerPrefillAtom);
+
+    // Drop the preview failure (message + log) into the chat composer so the user
+    // can one-click ask the AI to fix it.
+    const handleSendErrorToChat = useCallback(() => {
+        const log = stripAnsi(previewServer?.logOutput || '').trim();
+        const err = (previewServer?.lastError || '').trim();
+        const body = [
+            'The preview server failed to start. Please diagnose and fix the issue so it runs.',
+            err ? `\nError: ${err}` : '',
+            log ? `\nServer log:\n\`\`\`\n${log.slice(-4000)}\n\`\`\`` : '',
+        ]
+            .filter(Boolean)
+            .join('\n');
+        setComposerPrefill(makeComposerPrefill(body));
+    }, [previewServer?.logOutput, previewServer?.lastError, setComposerPrefill]);
 
     const handleRefresh = useCallback(() => {
         if (webviewRef.current) {
@@ -426,14 +461,37 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         {isResizing && <div className="absolute inset-0 z-10" />}
                     </>
                 ) : hasError ? (
-                    <div className="h-full flex flex-col items-center justify-center text-center p-4 bg-background">
-                        <AlertCircle className="size-10 text-destructive mb-3" />
-                        <p className="text-sm font-medium text-destructive mb-1">Failed to start preview server</p>
-                        <p className="text-xs text-muted-foreground mb-3 max-w-[250px]">{previewServer?.lastError || 'An unknown error occurred'}</p>
-                        <Button variant="outline" size="sm" onClick={handleStartPreview}>
-                            <RefreshCw className="size-3 mr-1" />
-                            Retry
-                        </Button>
+                    <div className="h-full flex flex-col bg-background">
+                        <div className="flex items-start gap-2 px-3 py-2.5 border-b border-border">
+                            <AlertCircle className="size-4 shrink-0 text-destructive mt-0.5" />
+                            <div className="flex-1 min-w-0 text-left">
+                                <p className="text-sm font-medium text-destructive">Failed to start preview server</p>
+                                <p className="text-xs text-muted-foreground truncate">{previewServer?.lastError || 'An unknown error occurred'}</p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                <Button variant="outline" size="sm" className="h-7" onClick={handleStartPreview}>
+                                    <RefreshCw className="size-3 mr-1" />
+                                    Retry
+                                </Button>
+                                {(previewServer?.logOutput || previewServer?.lastError) && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-7"
+                                        onClick={handleSendErrorToChat}
+                                        title="Put the error into the chat input so the AI can fix it"
+                                    >
+                                        <Wand2 className="size-3 mr-1" />
+                                        Fix with AI
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+                        <OverflowContainer className="flex-1 min-h-0 bg-muted/30">
+                            <pre className="p-3 text-xs font-mono whitespace-pre-wrap break-words text-destructive/90">
+                                {stripAnsi(previewServer?.logOutput || '').trim() || previewServer?.lastError || 'No error output was captured.'}
+                            </pre>
+                        </OverflowContainer>
                     </div>
                 ) : isInstalling || isStarting ? (
                     <div className="h-full flex flex-col bg-background">
