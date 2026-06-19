@@ -1,9 +1,9 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
-import { Check, Loader2, LogOut, RefreshCw, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, RefreshCw, Sparkles, Terminal } from 'lucide-react';
+import ClaudeMono from '@lobehub/icons/es/Claude/components/Mono';
 
 interface ClaudeSubscriptionSettingsProps {
     providerId: string;
@@ -12,385 +12,245 @@ interface ClaudeSubscriptionSettingsProps {
     onLogout: () => void;
 }
 
-type AuthStep = 'idle' | 'waiting_for_code' | 'submitting' | 'success' | 'error';
+type CliStatus = {
+    installed: boolean;
+    binaryPath: string | null;
+    loggedIn: boolean;
+    version: string | null;
+};
 
-interface QuotaInfo {
-    daily?: {
-        used: number;
-        reset: string;
-        limit: number;
-        remaining: number;
-    };
-    weekly?: {
-        used: number;
-        reset: string;
-        limit: number;
-        remaining: number;
-    };
+function formatReset(iso: string | null): string {
+    if (!iso) return '';
+    const t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return '';
+    const diff = t - Date.now();
+    if (diff <= 0) return 'resets soon';
+    const mins = Math.round(diff / 60_000);
+    if (mins < 60) return `resets in ${mins}m`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `resets in ${hours}h ${mins % 60}m`;
+    const days = Math.floor(hours / 24);
+    return `resets in ${days}d ${hours % 24}h`;
 }
 
-function formatResetTime(isoString: string): string {
-    if (!isoString) return '';
-    try {
-        const date = new Date(isoString);
-        if (isNaN(date.getTime())) return isoString;
-
-        const now = new Date();
-        const isToday = date.toDateString() === now.toDateString();
-        const tomorrow = new Date(now);
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        const isTomorrow = date.toDateString() === tomorrow.toDateString();
-
-        const timeStr = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-
-        if (isToday) {
-            return timeStr;
-        } else if (isTomorrow) {
-            return `tomorrow, ${timeStr}`;
-        } else {
-            const dateStr = date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-            return `${dateStr}, ${timeStr}`;
-        }
-    } catch {
-        return isoString;
-    }
+function QuotaRow({ label, window }: { label: string; window?: ClaudeSubscriptionQuotaWindow }) {
+    if (!window) return null;
+    const pct = Math.min(100, Math.max(0, window.utilization));
+    const reset = formatReset(window.resetsAt);
+    return (
+        <div>
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="font-medium">{label}</span>
+                <span className="text-muted-foreground">
+                    {pct}% used{reset ? ` · ${reset}` : ''}
+                </span>
+            </div>
+            <Progress value={pct} className="mt-1.5 h-1.5" indicatorClassName={pct >= 90 ? 'bg-destructive' : pct >= 75 ? 'bg-amber-500' : undefined} />
+        </div>
+    );
 }
 
-function getProgressColor(used: number): string {
-    if (used >= 90) return 'bg-red-500';
-    if (used >= 70) return 'bg-yellow-500';
-    return 'bg-emerald-500';
-}
-
-export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: initialIsAuthed, onAuthSuccess, onLogout }: ClaudeSubscriptionSettingsProps) {
-    // providerId is passed for future use
+/**
+ * Claude Pro/Max is served by driving the local `claude` CLI (the only path that
+ * bills against the subscription since Anthropic blocked HTTP cloaking on
+ * 2026-04-04). Authentication is therefore the CLI's own login state — this panel
+ * just reflects whether `claude` is installed and logged in.
+ */
+export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed, onAuthSuccess, onLogout }: ClaudeSubscriptionSettingsProps) {
     void _providerId;
 
-    const [authStep, setAuthStep] = useState<AuthStep>('idle');
-    const [error, setError] = useState<string>('');
-    const [isAuthed, setIsAuthed] = useState(initialIsAuthed);
-    const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-    const [authCode, setAuthCode] = useState('');
-    const [codeVerifier, setCodeVerifier] = useState<string | null>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
-
-    // Profile & quota state
-    const [userEmail, setUserEmail] = useState<string | null>(null);
-    const [quota, setQuota] = useState<QuotaInfo | null>(null);
+    const [status, setStatus] = useState<CliStatus | null>(null);
+    const [isChecking, setIsChecking] = useState(true);
+    const [quota, setQuota] = useState<ClaudeSubscriptionQuota | null>(null);
     const [isLoadingQuota, setIsLoadingQuota] = useState(false);
+    const [accountEmail, setAccountEmail] = useState<string | null>(null);
+    // Keep latest callbacks/authed flag in refs so the check effect can run once on mount.
+    const onAuthSuccessRef = useRef(onAuthSuccess);
+    const onLogoutRef = useRef(onLogout);
+    const isAuthedRef = useRef(isAuthed);
+    onAuthSuccessRef.current = onAuthSuccess;
+    onLogoutRef.current = onLogout;
+    isAuthedRef.current = isAuthed;
 
-    // Fetch user profile and quota
-    const fetchProfileAndQuota = useCallback(async () => {
-        setIsLoadingQuota(true);
+    const checkStatus = useCallback(async () => {
+        setIsChecking(true);
         try {
-            const [profileResult, quotaResult] = await Promise.all([
-                window.claudeSubscription?.getUserProfile().catch(() => null),
-                window.claudeSubscription?.getQuota().catch(() => null),
-            ]);
+            const result = await window.claudeSubscription?.getCliStatus();
+            const cli: CliStatus = result ?? { installed: false, binaryPath: null, loggedIn: false, version: null };
+            setStatus(cli);
 
-            if (profileResult?.email) {
-                setUserEmail(profileResult.email);
-            }
-
-            if (quotaResult) {
-                setQuota({
-                    daily: quotaResult.daily,
-                    weekly: quotaResult.weekly,
-                });
+            const ready = cli.installed && cli.loggedIn;
+            if (ready && !isAuthedRef.current) {
+                // Mark the provider connected so it becomes usable and its models are fetched.
+                onAuthSuccessRef.current();
+            } else if (!ready && isAuthedRef.current) {
+                // CLI is no longer available/logged in — reflect that in the provider state.
+                onLogoutRef.current();
             }
         } catch (err) {
-            console.error('Failed to fetch profile/quota:', err);
+            console.error('Failed to check claude CLI status:', err);
+            setStatus({ installed: false, binaryPath: null, loggedIn: false, version: null });
+        } finally {
+            setIsChecking(false);
+        }
+    }, []);
+
+    const fetchQuota = useCallback(async () => {
+        setIsLoadingQuota(true);
+        try {
+            const [quotaResult, profileResult] = await Promise.all([
+                window.claudeSubscription?.getQuota(),
+                window.claudeSubscription?.getUserProfile().catch(() => undefined),
+            ]);
+            setQuota(quotaResult ?? null);
+            setAccountEmail(profileResult?.email ?? null);
+        } catch (err) {
+            console.error('Failed to fetch Claude usage quota:', err);
+            setQuota(null);
         } finally {
             setIsLoadingQuota(false);
         }
     }, []);
 
-    // Check initial authentication status
     useEffect(() => {
-        const checkAuth = async () => {
-            try {
-                const authenticated = await window.claudeSubscription?.isAuthenticated();
-                setIsAuthed(authenticated || false);
-                if (authenticated) {
-                    // Check if token is still valid
-                    const isValid = await window.claudeSubscription?.isTokenValid();
-                    if (isValid) {
-                        setAuthStep('success');
-                        // If parent doesn't know about auth yet, notify it
-                        // so it can set the placeholder apiKey and fetch models
-                        if (!initialIsAuthed) {
-                            onAuthSuccess();
-                        }
-                    } else {
-                        // Try to refresh token
-                        try {
-                            await window.claudeSubscription?.refreshTokens();
-                            setAuthStep('success');
-                            if (!initialIsAuthed) {
-                                onAuthSuccess();
-                            }
-                        } catch {
-                            // Token refresh failed, need to re-authenticate
-                            setIsAuthed(false);
-                            setAuthStep('idle');
-                        }
-                    }
-                }
-            } catch (err) {
-                console.error('Failed to check auth status:', err);
-            } finally {
-                setIsCheckingAuth(false);
-            }
-        };
-        checkAuth();
-    }, [initialIsAuthed, onAuthSuccess]);
+        checkStatus();
+    }, [checkStatus]);
 
-    // Fetch profile/quota when authenticated
+    const ready = !!status?.installed && !!status?.loggedIn;
+
     useEffect(() => {
-        if (isAuthed && authStep === 'success') {
-            fetchProfileAndQuota();
-        }
-    }, [isAuthed, authStep, fetchProfileAndQuota]);
+        if (ready) fetchQuota();
+    }, [ready, fetchQuota]);
 
-    // Start OAuth flow - opens browser and shows code input
-    const handleStartAuth = useCallback(async () => {
-        setAuthStep('waiting_for_code');
-        setError('');
-        setAuthCode('');
-
-        try {
-            // Start authorization - opens browser
-            const result = await window.claudeSubscription?.startAuthorization();
-            if (result?.codeVerifier) {
-                setCodeVerifier(result.codeVerifier);
-                // Focus the input after a short delay
-                setTimeout(() => inputRef.current?.focus(), 100);
-            } else {
-                throw new Error('Failed to start authorization');
-            }
-        } catch (err) {
-            console.error('Failed to start auth:', err);
-            setError(err instanceof Error ? err.message : 'Failed to start authorization');
-            setAuthStep('error');
-        }
-    }, []);
-
-    // Submit the authorization code
-    const handleSubmitCode = useCallback(async () => {
-        if (!authCode.trim()) return;
-
-        setAuthStep('submitting');
-        setError('');
-
-        try {
-            const tokens = await window.claudeSubscription?.completeAuthorization(authCode.trim(), codeVerifier || undefined);
-
-            if (tokens) {
-                setIsAuthed(true);
-                setAuthStep('success');
-                setAuthCode('');
-                setCodeVerifier(null);
-                onAuthSuccess();
-            } else {
-                throw new Error('Failed to get tokens');
-            }
-        } catch (err) {
-            console.error('Failed to complete auth:', err);
-            setError(err instanceof Error ? err.message : 'Failed to complete authentication');
-            setAuthStep('error');
-        }
-    }, [authCode, codeVerifier, onAuthSuccess]);
-
-    // Cancel authorization
-    const handleCancelAuth = useCallback(async () => {
-        await window.claudeSubscription?.cancelAuthorization();
-        setAuthStep('idle');
-        setAuthCode('');
-        setCodeVerifier(null);
-        setError('');
-    }, []);
-
-    // Logout
-    const handleLogout = useCallback(async () => {
-        try {
-            await window.claudeSubscription?.logout();
-            setIsAuthed(false);
-            setAuthStep('idle');
-            setUserEmail(null);
-            setQuota(null);
-            onLogout();
-        } catch (err) {
-            console.error('Failed to logout:', err);
-        }
-    }, [onLogout]);
-
-    // Reset to try again
-    const handleReset = useCallback(() => {
-        setAuthStep('idle');
-        setError('');
-        setAuthCode('');
-        setCodeVerifier(null);
-    }, []);
-
-    // Refresh quota
-    const handleRefreshQuota = useCallback(async () => {
-        await fetchProfileAndQuota();
-    }, [fetchProfileAndQuota]);
-
-    if (isCheckingAuth) {
+    if (isChecking && !status) {
         return (
             <div className="flex items-center justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                <span className="ml-2 text-muted-foreground">Checking authentication status...</span>
+                <span className="ml-2 text-muted-foreground">Checking Claude CLI status...</span>
             </div>
         );
     }
 
-    // Show authenticated state
-    if (isAuthed && authStep === 'success') {
-        return (
-            <div className="space-y-4">
-                <div className="flex items-center gap-4 p-4 rounded-lg border bg-muted/30 border-border/50">
-                    <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center">
-                            <Sparkles className="h-5 w-5 text-white" />
+    return (
+        <div className="space-y-4">
+            {ready ? (
+                <>
+                    <div className="flex items-start gap-3 rounded-lg border border-border/50 bg-muted/30 p-4">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background/60">
+                            <ClaudeMono className="size-5 text-foreground/80" />
                         </div>
-                        <div>
-                            <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
                                 <Badge variant="secondary" className="text-xs font-medium">
-                                    <Check className="h-3 w-3 mr-1 text-emerald-600 dark:text-emerald-400" />
-                                    Authenticated
+                                    <Check className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                    Claude CLI connected
                                 </Badge>
+                                {quota?.subscriptionType ? (
+                                    <Badge variant="outline" className="text-xs font-medium uppercase">
+                                        {quota.subscriptionType}
+                                    </Badge>
+                                ) : null}
                             </div>
-                            <p className="text-sm text-muted-foreground mt-1">{userEmail || 'Connected to Claude Pro/Max'}</p>
+                            {accountEmail ? (
+                                <p className="mt-1 text-left text-xs text-muted-foreground">
+                                    Signed in as <span className="font-medium text-foreground/80">{accountEmail}</span>
+                                </p>
+                            ) : null}
+                            <p className="mt-1 text-left text-sm text-muted-foreground">
+                                Requests run through your local <code className="font-mono">claude</code> binary and bill against your Pro/Max subscription.
+                                {status?.version ? ` (${status.version})` : ''}
+                            </p>
                         </div>
-                    </div>
-                    <Button variant="outline" size="sm" onClick={handleLogout} className="ml-auto">
-                        <LogOut className="h-4 w-4 mr-2" />
-                        Logout
-                    </Button>
-                </div>
-
-                {/* Usage Quota Section */}
-                <div className="rounded-lg border p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium">Usage Quota</span>
-                        <Button variant="ghost" size="sm" onClick={handleRefreshQuota} disabled={isLoadingQuota} className="h-7 w-7 p-0">
-                            <RefreshCw className={`h-3.5 w-3.5 ${isLoadingQuota ? 'animate-spin' : ''}`} />
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                                checkStatus();
+                                fetchQuota();
+                            }}
+                            disabled={isChecking || isLoadingQuota}
+                            className="shrink-0 rounded-lg"
+                        >
+                            <RefreshCw className={`h-3.5 w-3.5 ${isChecking || isLoadingQuota ? 'animate-spin' : ''}`} />
                         </Button>
                     </div>
 
-                    {isLoadingQuota && !quota ? (
-                        <div className="flex items-center gap-2 py-2">
-                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                            <span className="text-xs text-muted-foreground">Loading quota...</span>
+                    <div className="rounded-lg border border-border/50 bg-muted/30 p-4">
+                        <div className="mb-3 flex items-center justify-between">
+                            <p className="text-left text-sm font-medium">Quota usage</p>
+                            {isLoadingQuota ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
                         </div>
-                    ) : quota?.daily || quota?.weekly ? (
-                        <div className="space-y-3">
-                            {quota.daily && (
-                                <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs text-muted-foreground">5-hour</span>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-xs font-medium">{quota.daily.used}%</span>
-                                            {quota.daily.reset && (
-                                                <span className="text-xs text-muted-foreground">resets {formatResetTime(quota.daily.reset)}</span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <Progress value={quota.daily.used} className="h-2" indicatorClassName={getProgressColor(quota.daily.used)} />
+                        {quota && (quota.fiveHour || quota.sevenDay) ? (
+                            <div className="space-y-3">
+                                <QuotaRow label="Current session (5h)" window={quota.fiveHour} />
+                                <QuotaRow label="Weekly (7d)" window={quota.sevenDay} />
+                                {quota.sevenDayOpus && quota.sevenDayOpus.utilization > 0 ? (
+                                    <QuotaRow label="Opus weekly (7d)" window={quota.sevenDayOpus} />
+                                ) : null}
+                                {quota.sevenDaySonnet && quota.sevenDaySonnet.utilization > 0 ? (
+                                    <QuotaRow label="Sonnet weekly (7d)" window={quota.sevenDaySonnet} />
+                                ) : null}
+                                {quota.extraUsage?.isEnabled ? (
+                                    <p className="text-left text-xs text-muted-foreground">
+                                        Extra usage: {quota.extraUsage.usedCredits ?? 0} / {quota.extraUsage.monthlyLimit ?? 0}{' '}
+                                        {quota.extraUsage.currency ?? ''}
+                                    </p>
+                                ) : null}
+                            </div>
+                        ) : (
+                            <p className="text-left text-xs text-muted-foreground">{isLoadingQuota ? 'Loading usage data...' : 'Usage data unavailable.'}</p>
+                        )}
+                    </div>
+                </>
+            ) : (
+                <>
+                    <div className="rounded-lg border bg-muted/30 p-4">
+                        <div className="flex items-start gap-3">
+                            <Sparkles className="mt-0.5 h-5 w-5 text-orange-500" />
+                            <div className="flex-1 text-left">
+                                <p className="text-sm font-medium">Claude Pro/Max via the Claude CLI</p>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    Alma drives the official <code className="font-mono">claude</code> command-line tool so requests bill against your Pro/Max
+                                    subscription. Anthropic no longer allows third-party apps to use subscription quota over the API directly.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {!status?.installed ? (
+                        <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+                            <div className="flex items-start gap-2">
+                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                                <div className="flex-1 space-y-2 text-left">
+                                    <p className="text-sm font-medium text-amber-700 dark:text-amber-300">Claude CLI not found</p>
+                                    <p className="text-xs text-amber-700/80 dark:text-amber-300/80">Install Claude Code, then click Re-check:</p>
+                                    <code className="block rounded bg-amber-100 px-2 py-1 font-mono text-xs text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
+                                        npm install -g @anthropic-ai/claude-code
+                                    </code>
                                 </div>
-                            )}
-                            {quota.weekly && (
-                                <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs text-muted-foreground">7-day</span>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-xs font-medium">{quota.weekly.used}%</span>
-                                            {quota.weekly.reset && (
-                                                <span className="text-xs text-muted-foreground">resets {formatResetTime(quota.weekly.reset)}</span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <Progress value={quota.weekly.used} className="h-2" indicatorClassName={getProgressColor(quota.weekly.used)} />
-                                </div>
-                            )}
+                            </div>
                         </div>
                     ) : (
-                        <p className="text-xs text-muted-foreground py-1">Quota information is not available yet. It will appear after your first API call.</p>
+                        <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950/30">
+                            <div className="flex items-start gap-2">
+                                <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                                <div className="flex-1 space-y-2 text-left">
+                                    <p className="text-sm font-medium text-amber-700 dark:text-amber-300">Claude CLI is installed but not logged in</p>
+                                    <p className="text-xs text-amber-700/80 dark:text-amber-300/80">
+                                        Run <code className="font-mono">claude</code> in a terminal and complete the login with your Pro/Max account, then click
+                                        Re-check.
+                                    </p>
+                                    {status?.version ? <p className="text-xs text-amber-700/60 dark:text-amber-300/60">Detected {status.version}</p> : null}
+                                </div>
+                            </div>
+                        </div>
                     )}
-                </div>
-            </div>
-        );
-    }
 
-    // Show OAuth flow steps
-    return (
-        <div className="space-y-4">
-            <div className="rounded-lg border p-4 bg-muted/30">
-                <div className="flex items-start gap-3">
-                    <Sparkles className="h-5 w-5 mt-0.5 text-orange-500" />
-                    <div className="flex-1">
-                        <p className="text-sm font-medium">Claude Pro/Max Authentication</p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                            Connect your Anthropic account to use Claude models through your Pro or Max subscription. You'll be redirected to Anthropic's
-                            authorization page, then paste the code back here.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            {authStep === 'idle' && (
-                <Button onClick={handleStartAuth} className="w-full">
-                    <Sparkles className="h-4 w-4 mr-2" />
-                    Connect Claude Pro/Max
-                </Button>
-            )}
-
-            {(authStep === 'waiting_for_code' || authStep === 'submitting') && (
-                <div className="space-y-4">
-                    <div className="rounded-lg border p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium">Enter Authorization Code</span>
-                            <Badge variant="outline">Step 2 of 2</Badge>
-                        </div>
-                        <p className="text-xs text-muted-foreground">After authorizing in your browser, copy the code from the page and paste it below.</p>
-                        <div className="flex gap-2">
-                            <Input
-                                ref={inputRef}
-                                type="text"
-                                placeholder="Paste authorization code here..."
-                                value={authCode}
-                                onChange={e => setAuthCode(e.target.value)}
-                                onKeyDown={e => {
-                                    if (e.key === 'Enter' && authCode.trim()) {
-                                        handleSubmitCode();
-                                    }
-                                }}
-                                disabled={authStep === 'submitting'}
-                                className="flex-1"
-                            />
-                            <Button onClick={handleSubmitCode} disabled={!authCode.trim() || authStep === 'submitting'}>
-                                {authStep === 'submitting' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Submit'}
-                            </Button>
-                        </div>
-                    </div>
-                    <Button variant="ghost" onClick={handleCancelAuth} className="w-full" disabled={authStep === 'submitting'}>
-                        <X className="h-4 w-4 mr-2" />
-                        Cancel
+                    <Button variant="outline" onClick={checkStatus} disabled={isChecking} className="w-full">
+                        {isChecking ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                        Re-check
                     </Button>
-                </div>
-            )}
-
-            {authStep === 'error' && (
-                <div className="space-y-3">
-                    <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 p-4">
-                        <p className="text-sm text-red-600 dark:text-red-400">{error || 'An error occurred during authentication'}</p>
-                    </div>
-                    <Button variant="outline" onClick={handleReset} className="w-full">
-                        Try Again
-                    </Button>
-                </div>
+                </>
             )}
         </div>
     );

@@ -169,7 +169,7 @@ import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
-import { setOnClaudeCliActivity } from './claude-cli-model';
+import { createClaudeCliModel, setOnClaudeCliActivity } from './claude-cli-model';
 import { setBackgroundResumeHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
@@ -7875,61 +7875,15 @@ export class APIServer {
                 break;
             }
             case 'claude-subscription': {
-                // Claude Subscription (Pro/Max) uses OAuth tokens against the Anthropic
-                // API. The fetch wrapper applies Claude Code "cloaking" so the request
-                // bills against the subscription instead of the pay-as-you-go bucket.
-                // We drive the HTTP API directly as a standard AI SDK LanguageModel, so
-                // tools are passed per-request and dynamic tool activation (ToolSearch)
-                // works normally — unlike the old `claude -p` CLI bridge which froze the
-                // tool list at spawn.
-                const claudeSubscriptionFetch: typeof fetch = async (input, init) => {
-                    const accessToken = await claudeSubscriptionService.getAccessToken();
-
-                    let cloakedBodyStr: string | undefined;
-                    let cloakingHeaders: Record<string, string> = {};
-                    let streaming = false;
-
-                    if (init?.body) {
-                        try {
-                            const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
-                            const bodyObj = JSON.parse(bodyStr);
-                            streaming = !!bodyObj.stream;
-                            const reqModel = bodyObj.model || modelId;
-                            const cloaked = await claudeSubscriptionService.buildCloakedRequest({
-                                body: bodyObj,
-                                model: reqModel,
-                                sessionKey: options?.threadId ? `thread-${options.threadId}` : 'alma-default',
-                                streaming,
-                            });
-                            cloakedBodyStr = JSON.stringify(cloaked.body);
-                            cloakingHeaders = cloaked.headers;
-                        } catch (err) {
-                            console.error('[ClaudeSubscription] Failed to apply cloaking, falling back to raw body:', err);
-                        }
-                    }
-
-                    const headers: Record<string, string> = {
-                        ...(init?.headers as Record<string, string>),
-                        ...cloakingHeaders,
-                        authorization: `Bearer ${accessToken}`,
-                    };
-                    delete headers['x-api-key'];
-
-                    const finalInit: RequestInit = {
-                        ...init,
-                        headers,
-                        ...(cloakedBodyStr !== undefined ? { body: cloakedBodyStr } : {}),
-                    };
-                    return openaiNetworkFetch(input, finalInit);
-                };
-                const anthropic = createAnthropic({
-                    apiKey: '',
-                    fetch: claudeSubscriptionFetch,
-                    headers: {
-                        'anthropic-beta': 'interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
-                    },
-                });
-                model = anthropic(modelId);
+                // Claude Subscription (Pro/Max) is served by driving the local `claude`
+                // CLI binary. HTTP "cloaking" is NOT viable for subscription billing:
+                // even with a valid OAuth token + Claude Code fingerprint, Anthropic's
+                // client-identity check classifies the request as a third-party app and
+                // bills it to "extra usage" (pay-as-you-go), NOT the plan limits
+                // (verified 2026-06-20: "Third-party apps now draw from your extra
+                // usage, not your plan limits"). Only the genuine binary bills the plan.
+                // See claude-cli-model.ts. threadId routes MCP-bridged tool calls.
+                model = createClaudeCliModel(modelId, { threadId: options?.threadId });
                 break;
             }
             case 'azure': {
