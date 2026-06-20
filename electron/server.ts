@@ -14898,7 +14898,7 @@ Parse the JSON output for structured data, or omit --json for human-readable out
                           ? 'Windows'
                           : 'Linux';
                 const workspaceInfo = workspacePath
-                    ? `\n\nWORKING DIRECTORY - Your current working directory is: ${workspacePath}. All file operations and shell commands will be executed relative to this directory.\n\nTHREAD ID - Your current thread ID is: ${threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${threadId}.md).`
+                    ? `\n\nWORKING DIRECTORY - Your working directory for this conversation is: ${workspacePath}. This directory IS your project root / workspace — files you create here show up in the app's file tree and version snapshots so the user can see and review them. Create ALL files, projects, and subdirectories directly inside THIS directory (use relative paths, or absolute paths under it). Do NOT scaffold the project in a separate location — do NOT \`mkdir ~/some-app && cd\` into it, work in your home directory, or use /tmp — unless the user explicitly gives you a specific path to use. Anything you build outside this directory is INVISIBLE to the user in the app, so always start here and stay here.\n\nTHREAD ID - Your current thread ID is: ${threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${threadId}.md).`
                     : '';
                 // Check if it's Christmas time (Dec 24th 18:30+ or Dec 25th all day)
                 const month = now.getMonth(); // 0-indexed, December = 11
