@@ -92,10 +92,15 @@ export const taskInputSchema = z
         ),
     })
     .superRefine((value, ctx) => {
-        if (!value.subagent_type && !value.agent_id) {
+        // Harness mode runs its own autonomous Planner→Builder→Evaluator pipeline and
+        // selects its own agents, so subagent_type/agent_id are neither needed nor used —
+        // the delegation prompt tells the model to call Task with just
+        // handoff.harness.enabled. Only require an explicit agent for plain delegation.
+        const harnessEnabled = value.handoff?.harness?.enabled === true;
+        if (!harnessEnabled && !value.subagent_type && !value.agent_id) {
             ctx.addIssue({
                 code: z.ZodIssueCode.custom,
-                message: 'Provide either subagent_type or agent_id.',
+                message: 'Provide either subagent_type or agent_id (or set handoff.harness.enabled for autonomous multi-sprint builds).',
                 path: ['subagent_type'],
             });
         }

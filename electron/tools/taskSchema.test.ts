@@ -36,8 +36,17 @@ describe('taskInputSchema handoff coercion (the reported subscription-bridge bug
         expect(parsed.handoff?.constraints).toEqual(['no backend', 'single file']);
     });
 
-    it('still requires subagent_type or agent_id', () => {
+    it('still requires subagent_type or agent_id for plain delegation', () => {
         expect(() => taskInputSchema.parse({ description: 'x', prompt: 'y' })).toThrow();
+    });
+
+    it('EXEMPTS harness mode from the subagent_type/agent_id requirement (the reported sprint-harness bug)', () => {
+        // The delegation prompt tells the model to call Task with just handoff.harness.enabled
+        // (no subagent_type — the harness picks its own agents). This must NOT fail validation.
+        const parsed = taskInputSchema.parse({ description: 'Build calendar', prompt: 'build it', handoff: { harness: { enabled: true } } });
+        expect(parsed.handoff?.harness?.enabled).toBe(true);
+        // also accepts the stringified-handoff harness shape with no subagent_type
+        expect(() => taskInputSchema.parse({ description: 'Build calendar', prompt: 'build it', handoff: '{"harness":{"enabled":true}}' })).not.toThrow();
     });
 });
 
