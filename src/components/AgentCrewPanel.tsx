@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { ArrowRight, CheckCircle2, Clock3, GitBranch, Loader2, Users, XCircle } from 'lucide-react';
 import { chatApiClient } from '@/services';
@@ -211,8 +211,62 @@ function CrewMissionCard({ mission }: { mission: AgentMissionWithTimeline }) {
     );
 }
 
+const CREW_PANEL_MIN_WIDTH = 360;
+const CREW_PANEL_WIDTH_KEY = 'agent-crew-panel-width';
+
 export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
     const { t } = useI18n();
+
+    // Resizable width (drag the left edge — the panel is anchored to the right of its trigger).
+    const [panelWidth, setPanelWidth] = useState<number>(() => {
+        if (typeof window === 'undefined') return 420;
+        const saved = Number(localStorage.getItem(CREW_PANEL_WIDTH_KEY));
+        return Number.isFinite(saved) && saved >= CREW_PANEL_MIN_WIDTH ? saved : 420;
+    });
+    const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(CREW_PANEL_WIDTH_KEY, String(panelWidth));
+        } catch {
+            /* ignore */
+        }
+    }, [panelWidth]);
+
+    useEffect(() => {
+        const onMove = (e: MouseEvent) => {
+            if (!dragRef.current) return;
+            const { startX, startWidth } = dragRef.current;
+            const maxWidth = Math.max(CREW_PANEL_MIN_WIDTH, window.innerWidth - 32);
+            // Anchored right → dragging the left handle left (smaller clientX) widens it.
+            const next = Math.min(maxWidth, Math.max(CREW_PANEL_MIN_WIDTH, startWidth + (startX - e.clientX)));
+            setPanelWidth(next);
+        };
+        const onUp = () => {
+            if (!dragRef.current) return;
+            dragRef.current = null;
+            document.body.style.userSelect = '';
+            document.body.style.cursor = '';
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+    }, []);
+
+    const startResize = useCallback(
+        (e: React.MouseEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragRef.current = { startX: e.clientX, startWidth: panelWidth };
+            document.body.style.userSelect = 'none';
+            document.body.style.cursor = 'ew-resize';
+        },
+        [panelWidth]
+    );
+
     const { data, isLoading, mutate } = useSWR(threadId ? `agent-crew-${threadId}` : null, () => fetchCrewTimeline(threadId), {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
@@ -290,8 +344,19 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                     side="left"
                     align="start"
                     sideOffset={12}
-                    className="w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-[28px] border p-0 shadow-md"
+                    style={{ width: `${panelWidth}px` }}
+                    className="relative max-w-[calc(100vw-2rem)] overflow-hidden rounded-[28px] border p-0 shadow-md"
                 >
+                    {/* Left-edge resize handle (panel is anchored right; drag left to widen). */}
+                    <div
+                        onMouseDown={startResize}
+                        onClick={e => e.stopPropagation()}
+                        title="Drag to resize"
+                        className="group absolute inset-y-0 left-0 z-20 flex w-2 cursor-ew-resize items-center justify-center"
+                    >
+                        <span className="h-10 w-1 rounded-full bg-border/70 transition-colors group-hover:bg-primary/60" />
+                    </div>
+
                     <div className="border-b border-border/60 px-5 py-4">
                         <div className="flex items-start justify-between gap-3">
                             <div>
