@@ -14833,9 +14833,14 @@ ${memoryList}`;
                     // Load ALL available tools (built-in + MCP) to enable ToolSearch dynamic activation
                     selectedTools = this.resolveAllAvailableTools(threadId);
 
-                    // Use activeTools to limit initially available tools to effectiveToolKeys
-                    // ToolSearch can expand this list in prepareStep
-                    if (effectiveToolKeys.length > 0) {
+                    // ALWAYS set a small activeTools set — even when auto-selection picked
+                    // nothing (effectiveToolKeys empty). If activeTools is left undefined the
+                    // AI SDK ships the ENTIRE catalog (ai@6 index.mjs prepareToolsAndToolChoice:
+                    // `activeTools != null ? filter : all`), i.e. ~145 tools, which both wastes
+                    // tokens and trips Anthropic's "too many tools → third-party" billing check
+                    // on the claude-subscription provider. ToolSearch is always present so the
+                    // model can dynamically activate anything not in the initial set.
+                    {
                         // Ensure ToolSearch is always available (needed for tool discovery)
                         const activeToolsSet = new Set(effectiveToolKeys);
                         activeToolsSet.add('ToolSearch');
@@ -14857,7 +14862,7 @@ ${memoryList}`;
                             }
                         }
                         initialActiveTools = Array.from(activeToolsSet);
-                        console.log('[Tools] Using activeTools for initial filtering:', initialActiveTools);
+                        console.log('[Tools] Using activeTools for initial filtering:', initialActiveTools.length, 'tools');
                     }
                 }
 
