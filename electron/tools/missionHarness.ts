@@ -42,6 +42,7 @@ import {
 import type { SubagentStreamCallback } from './subagentStreaming';
 import { resolveManagedAgentProfile, getManagedAgentCatalogPrompt } from './managedAgents';
 import * as fs from 'fs';
+import { jsonrepair } from 'jsonrepair';
 
 const DEFAULT_MAX_ITERATIONS = 5;
 
@@ -155,16 +156,34 @@ async function executeHarnessAgent(
 }
 
 /**
- * Read a JSON artifact file written by an agent.
- * Returns null if the file doesn't exist or can't be parsed.
+ * Read a JSON artifact file written by an agent. LLM-written JSON is frequently
+ * not strictly valid — unescaped quotes inside string values (very common with
+ * CJK text like `"…"今天"按钮…"`), trailing commas, or ```json fences. Strict
+ * JSON.parse throws on these and we'd wrongly report "the agent didn't write it",
+ * so fall back to jsonrepair before giving up.
+ * Returns null only if the file is missing or truly unrecoverable.
  */
 function readJsonArtifact<T>(filePath: string): T | null {
+    if (!fs.existsSync(filePath)) return null;
+    let text: string;
     try {
-        if (!fs.existsSync(filePath)) return null;
-        return JSON.parse(fs.readFileSync(filePath, 'utf-8')) as T;
+        text = fs.readFileSync(filePath, 'utf-8');
     } catch {
-        console.warn(`[Harness] Failed to read/parse artifact: ${filePath}`);
         return null;
+    }
+    // Strip a leading/trailing markdown code fence if the agent wrapped the JSON.
+    text = text.replace(/^\s*```(?:json5?)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+    try {
+        return JSON.parse(text) as T;
+    } catch {
+        try {
+            const repaired = jsonrepair(text);
+            console.warn(`[Harness] Artifact had invalid JSON, recovered via jsonrepair: ${filePath}`);
+            return JSON.parse(repaired) as T;
+        } catch (err) {
+            console.warn(`[Harness] Failed to read/parse artifact even after repair: ${filePath} — ${err instanceof Error ? err.message : String(err)}`);
+            return null;
+        }
     }
 }
 
@@ -204,7 +223,12 @@ async function runPlanningPhase(
     }>>(sprintsFilePath);
 
     if (!sprintList || sprintList.length === 0) {
-        throw new Error(`Planner did not write sprints.json to ${sprintsFilePath}. Ensure the planner agent uses the Write tool.`);
+        const existed = fs.existsSync(sprintsFilePath);
+        throw new Error(
+            existed
+                ? `Planner wrote ${sprintsFilePath} but it could not be parsed as a non-empty sprint array (even after JSON repair). Check the file's structure.`
+                : `Planner did not write sprints.json to ${sprintsFilePath}. Ensure the planner agent uses the Write tool.`
+        );
     }
 
     // Also save the planner's markdown output as the spec

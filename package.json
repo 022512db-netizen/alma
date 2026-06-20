@@ -123,6 +123,7 @@
     "ink-text-input": "^6.0.0",
     "jieba-wasm": "^2.4.0",
     "jpeg-js": "^0.4.4",
+    "jsonrepair": "^3.14.0",
     "jszip": "^3.10.1",
     "mammoth": "^1.11.0",
     "masonic": "^4.1.0",
