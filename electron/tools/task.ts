@@ -7,7 +7,7 @@ import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveManagedAgentProfile } from './managedAgents';
 import { DEFAULT_MANAGED_AGENT_PROFILES } from '../../src/lib/managedAgents';
 import { registerTaskCrewContext } from './agentCrewService';
-import { runMissionHarness } from './missionHarness';
+import { runMissionHarness, isHarnessRunning } from './missionHarness';
 import { databaseService } from '../database-sqlite';
 import { summarizeAgentCrewText } from '../../src/lib/agentCrew';
 
@@ -212,6 +212,23 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
             const harnessThreadId = subagentInfo?.threadId || task.parentThreadId || '';
             const harnessRootMessageId = subagentInfo?.parentMessageId || task.parentMessageId || '';
 
+            // RESUME: if a harness mission for this thread is still in-progress (exited mid-run —
+            // process restart, stop, interruption — leaving its plan + passed sprints in the DB),
+            // continue THAT mission instead of starting a fresh one. A continued turn has a new
+            // rootMessageId, so the (threadId, rootMessageId)-keyed getOrCreate below would
+            // otherwise spin up a duplicate mission that re-plans from sprint 1.
+            if (databaseService.getSqlite() && harnessThreadId) {
+                try {
+                    const resumable = databaseService.getRunningHarnessMissionForThread(harnessThreadId);
+                    if (resumable) {
+                        harnessMissionId = resumable.id;
+                        console.log(`[Task] Resuming in-progress harness mission ${resumable.id} for thread ${harnessThreadId}`);
+                    }
+                } catch (err) {
+                    console.warn('[Task] Failed to look up resumable harness mission:', err);
+                }
+            }
+
             if (!harnessMissionId && databaseService.getSqlite() && harnessThreadId && harnessRootMessageId) {
                 try {
                     const mission = databaseService.getOrCreateAgentMission({
@@ -255,6 +272,22 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
                     createdAt: task.createdAt,
                     updatedAt: task.updatedAt,
                     message: 'Harness mode requires a mission context but none could be created.',
+                };
+            }
+
+            // Guard against duplicate parallel loops: if this mission's harness is still
+            // actively running in THIS process (a prior turn that wasn't aborted), don't launch
+            // a second loop over the same mission — it's already progressing.
+            if (isHarnessRunning(harnessMissionId)) {
+                console.log(`[Task] Harness ${harnessMissionId} is already running; not starting a duplicate loop.`);
+                const existingTask = getTask(task.id) || task;
+                return {
+                    taskId: existingTask.id,
+                    status: 'running',
+                    result: 'The sprint harness for this mission is already running and will continue to completion.',
+                    createdAt: existingTask.createdAt,
+                    updatedAt: existingTask.updatedAt,
+                    message: 'Harness already in progress for this mission.',
                 };
             }
 

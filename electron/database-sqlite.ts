@@ -2774,6 +2774,26 @@ export class DatabaseService {
         return this.db.select().from(agentMissions).where(eq(agentMissions.id, id)).get();
     }
 
+    /**
+     * Most recent still-running sprint-harness mission for a thread. Used to RESUME a harness
+     * that exited mid-run (process restart, stop, interruption) on the next turn instead of
+     * starting a brand-new mission and re-planning from scratch. Only 'running' missions
+     * qualify — 'completed'/'failed'/'cancelled' are terminal and must not be reopened.
+     */
+    getRunningHarnessMissionForThread(threadId: string): AgentMission | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select()
+            .from(agentMissions)
+            .where(and(eq(agentMissions.threadId, threadId), eq(agentMissions.harnessMode, 'sprint-harness'), eq(agentMissions.status, 'running')))
+            .orderBy(desc(agentMissions.createdAt))
+            .limit(1)
+            .get();
+    }
+
     createAgentMission(data: {
         threadId: string;
         rootMessageId: string;

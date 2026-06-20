@@ -525,8 +525,38 @@ export async function runMissionHarness(config: MissionHarnessConfig): Promise<{
     }
 
     try {
-        // Phase 1: Planning
-        const { sprints } = await runPlanningPhase(config, abortController.signal);
+        // Phase 1: Planning — OR resume. If this mission was already planned by an earlier run
+        // that exited mid-way (its plan + per-sprint statuses are persisted), reuse them and
+        // skip the planner entirely instead of re-planning from scratch.
+        let sprints: Array<MissionSprintRecord & { rawCriteria?: SprintCriterion[] }>;
+        const existingSprints = databaseService.getSprintsByMissionId(config.missionId);
+        if (existingSprints.length > 0) {
+            const artifactDir = getMissionArtifactDir(config.missionId);
+            const planList = readJsonArtifact<Array<{ number: number; criteria?: SprintCriterion[] }>>(`${artifactDir}/sprints.json`) || [];
+            const criteriaByNumber = new Map<number, SprintCriterion[] | undefined>(planList.map(s => [s.number, s.criteria]));
+            sprints = existingSprints.map(s => ({
+                id: s.id,
+                missionId: s.missionId,
+                sprintNumber: s.sprintNumber,
+                title: s.title,
+                description: s.description,
+                agentId: s.agentId,
+                status: s.status as MissionSprintRecord['status'],
+                createdAt: s.createdAt,
+                updatedAt: s.updatedAt,
+                rawCriteria: criteriaByNumber.get(s.sprintNumber),
+            }));
+            const passedCount = sprints.filter(s => s.status === 'passed').length;
+            const resumeFrom = sprints.find(s => s.status !== 'passed');
+            emitProgress(
+                config,
+                'planning',
+                `Resuming mission — ${passedCount}/${sprints.length} sprints already passed${resumeFrom ? `, continuing from sprint ${resumeFrom.sprintNumber}` : ''}`
+            );
+            updateMissionPhase(config.missionId, 'building');
+        } else {
+            sprints = (await runPlanningPhase(config, abortController.signal)).sprints;
+        }
 
         if (sprints.length === 0) {
             throw new Error('Planner produced no sprints');
@@ -538,6 +568,12 @@ export async function runMissionHarness(config: MissionHarnessConfig): Promise<{
         for (const sprint of sprints) {
             if (abortController.signal.aborted) {
                 break;
+            }
+
+            // Resume: a sprint already passed by an earlier run is done — don't re-run it.
+            if (sprint.status === 'passed') {
+                sprintResults.push({ sprint, passed: true, attempts: 0 });
+                continue;
             }
 
             const result = await runSprint(config, sprint, sprint.rawCriteria, maxIterations, abortController.signal);
