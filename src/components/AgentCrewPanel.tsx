@@ -401,7 +401,11 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                                     })}
                                 </p>
                             </div>
-                            {isLoading && <Loader2 className="mt-1 size-4 animate-spin text-muted-foreground [will-change:transform]" />}
+                            {isLoading && (
+                                <span className="mt-1 inline-flex animate-spin [will-change:transform]">
+                                    <Loader2 className="size-4 text-muted-foreground" />
+                                </span>
+                            )}
                         </div>
                     </div>
 
