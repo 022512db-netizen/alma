@@ -7929,22 +7929,13 @@ export class APIServer {
                 break;
             }
             case 'opencode-go': {
-                // OpenCode Zen ("OpenCode Go") subscription — device-code OAuth token used as
-                // the Bearer for the OpenAI-compatible Zen gateway (https://opencode.ai/zen/v1).
-                const opencodeGoFetch: typeof fetch = async (input, init) => {
-                    const accessToken = await opencodeSubscriptionService.getAccessToken();
-                    const headers: Record<string, string> = {
-                        ...(init?.headers as Record<string, string>),
-                        authorization: `Bearer ${accessToken}`,
-                    };
-                    delete headers['x-api-key'];
-                    return openaiNetworkFetch(input, { ...init, headers });
-                };
+                // OpenCode Zen ("OpenCode Go") — OpenAI-compatible gateway at opencode.ai/zen/v1,
+                // authenticated with the user's OpenCode API key (OPENCODE_API_KEY) as the Bearer.
                 const opencode = createOpenAICompatible({
                     name: 'opencode-go',
-                    apiKey: '',
+                    apiKey: provider.apiKey,
                     baseURL: provider.baseURL || opencodeSubscriptionService.zenBaseUrl,
-                    fetch: opencodeGoFetch,
+                    fetch: openaiNetworkFetch,
                 });
                 model = opencode(modelId);
                 break;

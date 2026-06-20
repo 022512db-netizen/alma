@@ -59,7 +59,6 @@ import { ProviderLogo } from '@/components/ui/provider-logo';
 import { ProviderIconPicker } from '@/components/settings/ProviderIconPicker';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
 import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
-import { OpencodeGoSettings } from './OpencodeGoSettings';
 import { Checkbox } from '@/components/ui/checkbox';
 import * as Sentry from '@sentry/electron/renderer';
 
@@ -430,10 +429,9 @@ const PREDEFINED_PROVIDERS = [
         id: 'opencode-go',
         name: 'OpenCode Go',
         type: 'opencode-go' as const,
-        description: 'Access the OpenCode Zen model gateway through your OpenCode subscription (device-code login)',
+        description: 'OpenCode Zen model gateway. Paste your OpenCode API key (create one in the OpenCode Console).',
         baseURL: 'https://opencode.ai/zen/v1',
         models: ['kimi-k2', 'glm-4.7', 'minimax-m2.5', 'gemini-3-flash', 'deepseek-v4-flash'],
-        isOAuth: true, // Special flag to indicate OAuth-based authentication
     },
     // ACP (Agent Communication Protocol) Providers
     {
@@ -511,6 +509,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     aihubmix: { url: 'https://aihubmix.com/?aff=pb1N', label: 'AiHubMix' },
     openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
     azure: { url: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI', label: 'Azure OpenAI Portal' },
+    'opencode-go': { url: 'https://console.opencode.ai', label: 'OpenCode Console' },
     'zai-coding-plan': { url: 'https://z.ai/manage-apikey/apikey-list', label: 'Z.AI API Keys' },
     'kimi-coding-plan': { url: 'https://www.kimi.com/code/console', label: 'Kimi Coding Plan Console' },
     'cloudflare-ai-gateway': { url: 'https://dash.cloudflare.com/?to=/:account/ai/ai-gateway/general', label: 'Cloudflare AI Gateway' },
@@ -2177,19 +2176,6 @@ export function NewProvidersSettings() {
                                                                 // After successful auth, set a placeholder API key
                                                                 // The actual token is managed by claudeSubscriptionService
                                                                 handleApiKeyChange(provider.id, 'claude-subscription-oauth-token');
-                                                                fetchProviderModels(provider.id);
-                                                            }}
-                                                            onLogout={() => {
-                                                                handleApiKeyChange(provider.id, '');
-                                                            }}
-                                                        />
-                                                    ) : predefinedProvider.type === 'opencode-go' ? (
-                                                        /* OpenCode Zen ("OpenCode Go") uses device-code OAuth instead of API key */
-                                                        <OpencodeGoSettings
-                                                            providerId={provider.id}
-                                                            isAuthed={!!provider.apiKey}
-                                                            onAuthSuccess={() => {
-                                                                handleApiKeyChange(provider.id, 'opencode-go-oauth-token');
                                                                 fetchProviderModels(provider.id);
                                                             }}
                                                             onLogout={() => {

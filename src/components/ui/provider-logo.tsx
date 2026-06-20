@@ -33,6 +33,16 @@ function ZAICodingPlanIcon({ className }: { className?: string }) {
     );
 }
 
+// OpenCode brand mark (from opencode.ai/favicon.svg, foreground paths only).
+function OpenCodeIcon({ className }: { className?: string }) {
+    return (
+        <svg className={className} fill="currentColor" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+            <path d="M320 224V352H192V224H320Z" />
+            <path fillRule="evenodd" clipRule="evenodd" d="M384 416H128V96H384V416ZM320 160H192V352H320V160Z" />
+        </svg>
+    );
+}
+
 type ProviderType = ProviderConfig['type'];
 
 interface ProviderLogoProps {
@@ -90,6 +100,8 @@ export function ProviderLogo({ providerType, className, icon }: ProviderLogoProp
             return <Terminal className={iconClassName} />;
         case 'claude-subscription':
             return <ClaudeMono className={iconClassName} />;
+        case 'opencode-go':
+            return <OpenCodeIcon className={iconClassName} />;
         case 'zai-coding-plan':
             return <ZAICodingPlanIcon className={iconClassName} />;
         case 'kimi-coding-plan':
