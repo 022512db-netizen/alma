@@ -9,7 +9,7 @@ import type { ToolUIPart } from 'ai';
 import { CheckCircleIcon, ChevronDownIcon, ClockIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon, RotateCcwIcon } from 'lucide-react';
 import type { SubagentMessage } from '@/types/streaming';
 import { Response } from './response';
-import { Tool as ToolCollapsible, ToolHeader, ToolContent, ToolInput, ToolOutput, BashToolContent } from './tool';
+import { ToolInput, ToolOutput, BashToolContent, ToolOpenContext } from './tool';
 
 // ACP coding agents (Claude Code) title their tools differently from Alma's internal
 // tool names ("Terminal" vs "Bash", "Read File" vs "Read"). Map them so the shared
@@ -21,6 +21,17 @@ const ACP_TO_INTERNAL_TOOL_NAME: Record<string, string> = {
     'Edit File': 'Edit',
 };
 const normalizeSubagentToolName = (name: string): string => ACP_TO_INTERNAL_TOOL_NAME[name] ?? name;
+
+// Cheap one-line preview for the COLLAPSED row (no syntax highlighting / heavy work).
+const truncateSummary = (s: string | undefined, max = 60): string | undefined => (s && s.length > max ? s.slice(0, max) + '…' : s);
+const getCollapsedSummary = (toolName: string, input?: Record<string, unknown>): string | undefined => {
+    if (!input) return undefined;
+    const str = (k: string): string | undefined => (typeof input[k] === 'string' ? (input[k] as string) : undefined);
+    if (toolName === 'Bash') return truncateSummary(str('command') ?? str('cmd'));
+    const fp = str('file_path');
+    if (fp) return fp.split('/').pop() || fp;
+    return truncateSummary(str('path') || str('pattern') || str('query') || str('url') || str('command') || str('description'));
+};
 import { useReducedMotion } from 'framer-motion';
 import { formatManagedAgentName } from '@/lib/managedAgents';
 import { isTaskInterruptedByAppRestart } from './task-tool-utils';
@@ -161,10 +172,12 @@ const extractToolName = (partType: string): string => {
     return partType;
 };
 
-// Render a single subagent tool part using the SAME Tool stack as the main agent, so
-// the collapsed header and the expanded input/output look identical (terminal output,
-// edit diffs, syntax highlighting, etc.). ACP tool titles are normalized to internal
-// names first so the custom per-tool display kicks in.
+// Render a single subagent tool part. The COLLAPSED row is intentionally lightweight
+// (a harness run can produce hundreds of these; mounting the full Tool stack —
+// Collapsible + ToolContent's height-measuring useLayoutEffect — for all of them made
+// scrolling janky). The heavy main-agent content (ToolInput/ToolOutput/BashToolContent)
+// is lazily mounted ONLY when the row is expanded, so the expanded view stays
+// pixel-consistent with the main agent while collapsed rows cost almost nothing.
 const ToolPartInline = memo(function ToolPartInline({
     part,
     isStreaming,
@@ -172,6 +185,7 @@ const ToolPartInline = memo(function ToolPartInline({
     part: { type: string; state?: string; toolCallId?: string; input?: Record<string, unknown>; output?: unknown };
     isStreaming: boolean;
 }) {
+    const [expanded, setExpanded] = useState(false);
     let state = (part.state || 'input-streaming') as ToolUIPart['state'];
 
     // When subagent is done streaming, treat incomplete tool states as completed
@@ -182,19 +196,56 @@ const ToolPartInline = memo(function ToolPartInline({
     const toolName = normalizeSubagentToolName(extractToolName(part.type));
     const isBashTool = toolName === 'Bash';
     const isRunning = state === 'input-available' || state === 'input-streaming';
+    const summary = getCollapsedSummary(toolName, part.input);
+    const hasDetail = (!!part.input && Object.keys(part.input).length > 0) || (part.output != null && part.output !== '');
 
     return (
-        <ToolCollapsible defaultOpen={false}>
-            <ToolHeader type={toolName} state={state} toolName={toolName} input={part.input} />
-            {isBashTool ? (
-                <BashToolContent input={part.input} output={part.output} isStreaming={isRunning} />
-            ) : (
-                <ToolContent>
-                    <ToolInput input={part.input} output={part.output} toolName={toolName} />
-                    <ToolOutput output={part.output} toolName={toolName} defaultCollapsed={toolName === 'Edit' || toolName === 'Write'} isStreaming={isRunning} />
-                </ToolContent>
+        <div className="overflow-hidden rounded-lg">
+            <button
+                type="button"
+                onClick={() => hasDetail && setExpanded(e => !e)}
+                disabled={!hasDetail}
+                className={cn('flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors duration-150', hasDetail && 'cursor-pointer hover:bg-muted/50')}
+            >
+                <span
+                    className={cn(
+                        'shrink-0 text-xs',
+                        state === 'output-available'
+                            ? 'text-emerald-500/70 dark:text-emerald-400/60'
+                            : state === 'output-error' || state === 'output-denied'
+                              ? 'text-red-500/80 dark:text-red-400/70'
+                              : 'text-muted-foreground'
+                    )}
+                >
+                    {isRunning ? '◌' : state === 'output-available' ? '✓' : state === 'output-error' || state === 'output-denied' ? '✗' : '○'}
+                </span>
+                <span className="shrink-0 font-mono text-xs font-medium">{toolName}</span>
+                {summary && (
+                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={summary}>
+                        {summary}
+                    </span>
+                )}
+                {hasDetail && (
+                    <ChevronDownIcon className={cn('ml-auto size-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200', expanded && 'rotate-180')} />
+                )}
+            </button>
+            {expanded && hasDetail && (
+                // Provide an OPEN ToolOpenContext so the main-agent renderers reveal their
+                // content; only mounted while expanded, so the cost is paid per open row.
+                <ToolOpenContext.Provider value={true}>
+                    <div className="border-t border-border/40">
+                        {isBashTool ? (
+                            <BashToolContent input={part.input} output={part.output} isStreaming={isRunning} />
+                        ) : (
+                            <>
+                                <ToolInput input={part.input} output={part.output} toolName={toolName} />
+                                <ToolOutput output={part.output} toolName={toolName} defaultCollapsed={toolName === 'Edit' || toolName === 'Write'} isStreaming={isRunning} />
+                            </>
+                        )}
+                    </div>
+                </ToolOpenContext.Provider>
             )}
-        </ToolCollapsible>
+        </div>
     );
 });
 

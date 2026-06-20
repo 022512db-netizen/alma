@@ -32,7 +32,7 @@ import { useReducedMotion } from 'framer-motion';
 import { usePtcLiveCalls } from '@/lib/ptcLiveCalls';
 
 // Context to track if tool collapsible is open (for lazy rendering)
-const ToolOpenContext = createContext<boolean>(false);
+export const ToolOpenContext = createContext<boolean>(false);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => Object.prototype.toString.call(value) === '[object Object]';
 
