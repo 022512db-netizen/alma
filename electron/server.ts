@@ -171,6 +171,7 @@ import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './c
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
+import { buildInitialActiveTools } from './tools/activeToolSet';
 import { setBackgroundResumeHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
@@ -14842,27 +14843,9 @@ ${memoryList}`;
                     // on the claude-subscription provider. ToolSearch is always present so the
                     // model can dynamically activate anything not in the initial set.
                     {
-                        // Ensure ToolSearch is always available (needed for tool discovery)
-                        const activeToolsSet = new Set(effectiveToolKeys);
-                        activeToolsSet.add('ToolSearch');
-                        // Generative UI tools are always available — the AI decides when to use them
-                        activeToolsSet.add('widgetReadme');
-                        activeToolsSet.add('widgetRenderer');
-                        activeToolsSet.add('pieChart');
-                        activeToolsSet.add('barChart');
-                        // PTC: keep run_script available so the model can orchestrate tools programmatically
-                        if (this.isPtcEnabled() && selectedTools && 'run_script' in selectedTools) {
-                            activeToolsSet.add('run_script');
-                            // Delegation must stay DIRECTLY callable. run_script intentionally
-                            // rejects Task (a subagent outlives the sandbox timeout) and tells the
-                            // model to call it directly — so Task/TaskOutput must be in the active
-                            // set, or that guidance dead-ends (e.g. the Claude-subscription bridge
-                            // only lists active tools → "No such tool available: mcp__alma__Task").
-                            for (const delegationTool of ['Task', 'TaskOutput'] as const) {
-                                if (delegationTool in selectedTools) activeToolsSet.add(delegationTool);
-                            }
-                        }
-                        initialActiveTools = Array.from(activeToolsSet);
+                        // Single source of truth (electron/tools/activeToolSet.ts) — always
+                        // returns a small, non-empty set, never the full catalog. See PM-011.
+                        initialActiveTools = buildInitialActiveTools(effectiveToolKeys, new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled());
                         console.log('[Tools] Using activeTools for initial filtering:', initialActiveTools.length, 'tools');
                     }
                 }
@@ -15716,20 +15699,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         // would drop MCP/plugin tools not explicitly in effectiveToolKeys, causing
                         // ToolSearch to discover tools that can never be activated.
                         if (initialActiveTools) {
-                            const activeToolsSet = new Set(effectiveToolKeys);
-                            activeToolsSet.add('ToolSearch');
-                            // Generative UI tools are always available — keep parity with the
-                            // initial activeTools build at the resolveAllAvailableTools site.
-                            // PM-126: this branch ran AFTER that site and silently dropped them.
-                            activeToolsSet.add('widgetReadme');
-                            activeToolsSet.add('widgetRenderer');
-                            activeToolsSet.add('pieChart');
-                            activeToolsSet.add('barChart');
-                            // PTC: keep run_script available (parity with the resolveAllAvailableTools site)
-                            if (this.isPtcEnabled() && selectedTools && 'run_script' in selectedTools) {
-                                activeToolsSet.add('run_script');
-                            }
-                            initialActiveTools = Array.from(activeToolsSet);
+                            // Same single source of truth as the initial build (PM-126: this
+                            // branch used to drift and silently drop the always-on tools).
+                            initialActiveTools = buildInitialActiveTools(effectiveToolKeys, new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled());
                             console.log('[Skills] Updated initialActiveTools:', initialActiveTools.length, 'tools');
                         } else {
                             // No activeTools filtering in place — all tools in selectedTools are
@@ -16893,9 +16865,7 @@ Never:
                             `[Tools] INVARIANT VIOLATION (PM-011): activeTools unset while catalog has ${_catalogSize} tools — the AI SDK would ship ALL of them on the wire. Falling back to a minimal active set.`,
                             { provider: provider?.type, effectiveToolKeys: effectiveToolKeys.length, catalogSize: _catalogSize }
                         );
-                        initialActiveTools = ['ToolSearch', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart', 'Bash', 'Read', 'Edit', 'Glob', 'Grep'].filter(
-                            t => selectedTools && t in selectedTools
-                        );
+                        initialActiveTools = buildInitialActiveTools([], new Set(Object.keys(selectedTools ?? {})), this.isPtcEnabled());
                     }
 
                     const streamTextOptions = {
