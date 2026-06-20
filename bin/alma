@@ -5251,6 +5251,148 @@ Examples:
         process.exit(1);
     }
 
+    // ── Artifact Sidebar: Terminal ──────────────────────────
+    // Drive / read the shared terminal in the artifact sidebar. Routes to the current
+    // thread's workspace via $ALMA_THREAD_ID unless --session/--workspace/--thread given.
+    if (cmd === 'terminal' || cmd === 'term') {
+        const subcmd = args[1];
+        const flag = name => { const i = args.indexOf(name); return i !== -1 && args[i + 1] !== undefined ? args[i + 1] : undefined; };
+        const sessionFlag = flag('--session');
+        const workspaceFlag = flag('--workspace');
+        const threadFlag = flag('--thread') || process.env.ALMA_THREAD_ID;
+        const raw = args.includes('--raw');
+        const FLAG_NAMES = ['--session', '--workspace', '--thread', '--name', '--timeout'];
+        const pos = [];
+        for (let i = 2; i < args.length; i++) {
+            if (FLAG_NAMES.includes(args[i])) { i++; continue; }
+            if (args[i] === '--raw') continue;
+            pos.push(args[i]);
+        }
+        const resolveSession = async () => {
+            if (sessionFlag) return sessionFlag;
+            const q = threadFlag ? `?threadId=${threadFlag}` : workspaceFlag ? `?workspaceId=${workspaceFlag}` : '';
+            const list = await api('GET', `/api/terminal/sessions${q}`);
+            return list.sessions && list.sessions[0] ? list.sessions[0].id : null;
+        };
+
+        if (!subcmd || subcmd === 'help') {
+            console.log(`alma terminal — run/read the artifact sidebar's shared terminal
+
+  alma terminal exec "<command>"        Run a command, stream it into the sidebar terminal,
+                                        wait, print its output; exits with the command's code
+  alma terminal read [--raw]            Print the terminal scrollback (what the user sees)
+  alma terminal write "<text>"          Send raw keystrokes (e.g. answer a prompt; use $'\\n' for Enter)
+  alma terminal list                    List terminal sessions
+  alma terminal create [--name <n>]     Create a new terminal session
+  alma terminal kill <sessionId>        Kill a session
+
+  Targets the current thread's workspace via $ALMA_THREAD_ID. Override with
+  --thread <id>, --workspace <id>, or --session <id>. --timeout <ms> for exec.`);
+            return;
+        }
+        if (subcmd === 'exec') {
+            const command = pos.join(' ');
+            if (!command) { console.error('Usage: alma terminal exec "<command>"'); process.exit(1); }
+            const body = { command };
+            if (sessionFlag) body.sessionId = sessionFlag;
+            else if (workspaceFlag) body.workspaceId = workspaceFlag;
+            else if (threadFlag) body.threadId = threadFlag;
+            else { console.error('No target: set $ALMA_THREAD_ID or pass --workspace/--session.'); process.exit(1); }
+            const t = flag('--timeout'); if (t) body.timeout = parseInt(t, 10);
+            const data = await api('POST', '/api/terminal/exec', body);
+            if (data.output) process.stdout.write(data.output.endsWith('\n') ? data.output : data.output + '\n');
+            if (data.timedOut) console.error('(command timed out)');
+            process.exit(typeof data.exitCode === 'number' ? data.exitCode : 0);
+        }
+        if (subcmd === 'read') {
+            const sid = await resolveSession();
+            if (!sid) { console.error('No terminal session. Run `alma terminal create` or open the Terminal tab.'); process.exit(1); }
+            const data = await api('GET', `/api/terminal/${sid}/output${raw ? '?raw=1' : ''}`);
+            process.stdout.write((data.output || '') + '\n');
+            return;
+        }
+        if (subcmd === 'write') {
+            const text = pos.join(' ');
+            const sid = await resolveSession();
+            if (!sid) { console.error('No terminal session.'); process.exit(1); }
+            await api('POST', `/api/terminal/${sid}/input`, { data: text });
+            console.log('sent.');
+            return;
+        }
+        if (subcmd === 'list') {
+            const q = threadFlag ? `?threadId=${threadFlag}` : workspaceFlag ? `?workspaceId=${workspaceFlag}` : '';
+            const data = await api('GET', `/api/terminal/sessions${q}`);
+            if (!data.sessions || !data.sessions.length) console.log('No terminal sessions.');
+            else for (const s of data.sessions) console.log(`  ${s.id}  ${s.name || '(unnamed)'}  ws=${s.workspaceId}`);
+            return;
+        }
+        if (subcmd === 'create') {
+            const workspaceId = workspaceFlag || (threadFlag ? (await api('GET', `/api/threads/${threadFlag}`)).workspaceId : undefined);
+            if (!workspaceId) { console.error('Cannot resolve a workspace. Pass --workspace <id> or set $ALMA_THREAD_ID.'); process.exit(1); }
+            const data = await api('POST', '/api/terminal/create', { workspaceId, threadId: threadFlag, name: flag('--name') });
+            console.log(data.sessionId);
+            return;
+        }
+        if (subcmd === 'kill') {
+            const sid = pos[0] || sessionFlag;
+            if (!sid) { console.error('Usage: alma terminal kill <sessionId>'); process.exit(1); }
+            await api('DELETE', `/api/terminal/${sid}`);
+            console.log('killed.');
+            return;
+        }
+        console.error(`Unknown terminal subcommand: ${subcmd}. Run 'alma terminal help'.`);
+        process.exit(1);
+    }
+
+    // ── Artifact Sidebar: Preview server lifecycle ──────────
+    // Bring the sidebar Preview up/down; drive the browser itself with `alma iab`.
+    if (cmd === 'preview') {
+        const subcmd = args[1];
+        const flag = name => { const i = args.indexOf(name); return i !== -1 && args[i + 1] !== undefined ? args[i + 1] : undefined; };
+        const threadFlag = flag('--thread') || process.env.ALMA_THREAD_ID;
+        const resolveWorkspace = async () => {
+            const wf = flag('--workspace');
+            if (wf) return wf;
+            if (threadFlag) return (await api('GET', `/api/threads/${threadFlag}`)).workspaceId;
+            return undefined;
+        };
+
+        if (!subcmd || subcmd === 'help') {
+            console.log(`alma preview — control the artifact sidebar Preview server
+
+  alma preview start [--entry <file>]   Start the dev/static server for the workspace
+  alma preview stop                     Stop it
+  alma preview status                   Show status + URL
+  alma preview detect                   Detect project type (vite/static/…)
+
+  Targets the current thread's workspace via $ALMA_THREAD_ID (or --workspace <id>).
+  Once running, drive the page with: alma iab read-dom | eval | screenshot | click …`);
+            return;
+        }
+        const wsId = await resolveWorkspace();
+        if (!wsId) { console.error('Cannot resolve a workspace. Pass --workspace <id> or set $ALMA_THREAD_ID.'); process.exit(1); }
+        if (subcmd === 'start') {
+            const data = await api('POST', `/api/workspaces/${wsId}/preview/start`, { entryFile: flag('--entry') });
+            console.log(`Preview ${data.status || ''}${data.url ? ': ' + data.url : ''}`);
+            return;
+        }
+        if (subcmd === 'stop') {
+            await api('POST', `/api/workspaces/${wsId}/preview/stop`, {});
+            console.log('Preview stopped.');
+            return;
+        }
+        if (subcmd === 'status') {
+            prettyPrint(await api('GET', `/api/workspaces/${wsId}/preview/status`));
+            return;
+        }
+        if (subcmd === 'detect') {
+            prettyPrint(await api('GET', `/api/workspaces/${wsId}/preview/detect`));
+            return;
+        }
+        console.error(`Unknown preview subcommand: ${subcmd}. Run 'alma preview help'.`);
+        process.exit(1);
+    }
+
     // ── Computer Use (macOS desktop automation via AX) ──────
     if (cmd === 'cu') {
         const subcmd = args[1];

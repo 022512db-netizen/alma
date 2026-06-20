@@ -176,7 +176,7 @@ import { setBackgroundResumeHandler, type BackgroundCompletion } from './service
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
-import { terminalManager } from './terminalManager';
+import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager } from './tools/iabManager';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
@@ -4814,6 +4814,10 @@ export class APIServer {
         this.app.post('/api/terminal/create', this.createTerminal.bind(this));
         this.app.delete('/api/terminal/:id', this.killTerminal.bind(this));
         this.app.get('/api/terminal/sessions', this.getTerminalSessions.bind(this));
+        // Agent-native terminal: run a command in (and read) the shared sidebar terminal.
+        this.app.post('/api/terminal/exec', this.execTerminal.bind(this));
+        this.app.get('/api/terminal/:id/output', this.getTerminalOutput.bind(this));
+        this.app.post('/api/terminal/:id/input', this.writeTerminalInput.bind(this));
 
         // Whisper model routes
         this.app.get('/api/whisper/models', this.getWhisperModels.bind(this));
@@ -23660,6 +23664,90 @@ ${result.logs}
         } catch (error) {
             console.error('Error getting terminal sessions:', error);
             res.status(500).json({ error: `Failed to get terminal sessions: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // Read the scrollback (everything currently shown in the sidebar terminal) for a session.
+    private getTerminalOutput(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const raw = terminalManager.getScrollback(id);
+            if (raw === null) {
+                return res.status(404).json({ error: 'Terminal session not found' });
+            }
+            // Strip ANSI/control noise by default so the agent gets readable text; ?raw=1 keeps it.
+            // Also drop the bracketing lines that `exec` injects, so they don't pollute reads.
+            const output =
+                req.query.raw === '1'
+                    ? raw
+                    : stripTerminalAnsi(raw)
+                          .replace(/\r\n?/g, '\n')
+                          .split('\n')
+                          .filter(l => !l.includes('__ALMA_S_') && !l.includes('__ALMA_E_') && !/printf '%s(?::%s)?\\n'/.test(l))
+                          .join('\n');
+            res.json({ sessionId: id, output });
+        } catch (error) {
+            res.status(500).json({ error: `Failed to read terminal: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // Write raw bytes/keystrokes to a session's pty (e.g. answer a prompt, send Ctrl-C as "").
+    private writeTerminalInput(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { data } = req.body ?? {};
+            if (typeof data !== 'string') {
+                return res.status(400).json({ error: 'data (string) is required' });
+            }
+            const ok = terminalManager.write(id, data);
+            if (!ok) return res.status(404).json({ error: 'Terminal session not found' });
+            res.json({ success: true });
+        } catch (error) {
+            res.status(500).json({ error: `Failed to write terminal: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // Run a command in the thread/workspace's shared sidebar terminal and wait for it to finish.
+    // Resolution order for the target session: explicit sessionId > workspaceId > threadId.
+    private async execTerminal(req: express.Request, res: express.Response) {
+        try {
+            const { command, sessionId, workspaceId: bodyWorkspaceId, threadId, timeout } = req.body ?? {};
+            if (typeof command !== 'string' || !command.trim()) {
+                return res.status(400).json({ error: 'command (string) is required' });
+            }
+
+            let targetSessionId: string | undefined;
+            if (sessionId) {
+                if (!terminalManager.getSession(sessionId)) {
+                    return res.status(404).json({ error: `Terminal session ${sessionId} not found` });
+                }
+                targetSessionId = sessionId;
+            } else {
+                // Resolve a workspace (directly, or via the thread it belongs to) and reuse/create
+                // the agent's shared session in it.
+                let workspaceId: string | undefined = bodyWorkspaceId;
+                if (!workspaceId && threadId) {
+                    const thread = databaseService.getThreadById(threadId);
+                    workspaceId = thread?.workspaceId ?? undefined;
+                }
+                if (!workspaceId) {
+                    return res.status(400).json({ error: 'Provide sessionId, workspaceId, or a threadId whose thread has a workspace' });
+                }
+                const workspace = databaseService.getWorkspaceById(workspaceId);
+                if (!workspace) {
+                    return res.status(404).json({ error: `Workspace ${workspaceId} not found` });
+                }
+                targetSessionId = terminalManager.getOrCreateAgentSession(workspaceId, workspace.path, threadId ?? null);
+            }
+
+            const result = await terminalManager.execAndWait(targetSessionId, command, typeof timeout === 'number' ? timeout : undefined);
+            if (result === null) {
+                return res.status(404).json({ error: 'Terminal session not found' });
+            }
+            res.json({ sessionId: targetSessionId, ...result });
+        } catch (error) {
+            console.error('Error exec-ing in terminal:', error);
+            res.status(500).json({ error: `Failed to exec in terminal: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 
