@@ -102,6 +102,7 @@ export interface BroadcastMessage {
         | 'thread_created'
         | 'thread_updated'
         | 'thread_deleted'
+        | 'thread_workspace_set'
         | 'thread_generating'
         | 'thread_focus'
         | 'title_generating'

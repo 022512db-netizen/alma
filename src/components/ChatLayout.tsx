@@ -689,6 +689,19 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 return;
             }
 
+            // Handle thread_workspace_set: a workspace was auto-assigned to this thread DURING
+            // generation (e.g. the temp workspace created for a fresh thread on its first turn).
+            // Without handling this, currentThread keeps workspaceId=null in-session, so the
+            // Artifact Sidebar's `effectiveIsOpen` (= isOpen && !stale && !!workspaceId) stays
+            // false and the sidebar can't be expanded until a full page reload. Patch the cached
+            // thread so the workspace context initializes immediately.
+            if (message.type === 'thread_workspace_set') {
+                const wsData = message.data as { id?: string; workspaceId?: string };
+                if (wsData.id !== threadId || !wsData.workspaceId) return;
+                setCurrentThread(prev => (prev && prev.workspaceId !== wsData.workspaceId ? { ...prev, workspaceId: wsData.workspaceId } : prev));
+                return;
+            }
+
             // Handle thread_updated: just refetch without slotId preservation (structural changes)
             if (message.type === 'thread_updated') {
                 const threadData = message.data as ChatThread & { metadata?: { activePath?: string[] } };
