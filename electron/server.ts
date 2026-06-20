@@ -170,6 +170,7 @@ import { providerRegistry } from './plugins/providerRegistry';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
+import { captureWarning } from './observability';
 import { setBackgroundResumeHandler, type BackgroundCompletion } from './services/backgroundTaskResume';
 import { onTaskCompletion, getTask as getTaskRecord } from './tools/taskManager';
 import { getManagedAgentCatalogPrompt } from './tools/managedAgents';
@@ -16876,6 +16877,26 @@ Never:
                         const effectiveLimit = MAX_AUTONOMOUS_TOOL_STEPS + (allowOneExtraStepAfterCompaction ? 1 : 0);
                         return steps.length >= effectiveLimit;
                     };
+
+                    // === INVARIANT GUARD (postmortem PM-011) ===
+                    // We hand streamText the FULL tool catalog as `tools` (so ToolSearch can
+                    // activate any tool mid-turn) and rely on `activeTools` to keep the WIRE
+                    // small. If any code path leaves `activeTools` unset while the catalog is
+                    // large, the AI SDK ships the ENTIRE catalog on the wire (index.mjs
+                    // prepareToolsAndToolChoice: `activeTools != null ? filter : all`) — silently
+                    // wasting tokens and, on claude-subscription, tripping Anthropic's tool-count
+                    // check. This decoupling is a RECURRING footgun (cf. PM-001). Catch it loudly
+                    // AND fail safe — never let the full catalog reach the wire.
+                    const _catalogSize = selectedTools ? Object.keys(selectedTools).length : 0;
+                    if (!initialActiveTools && _catalogSize > 40 && !isAcpProvider) {
+                        captureWarning(
+                            `[Tools] INVARIANT VIOLATION (PM-011): activeTools unset while catalog has ${_catalogSize} tools — the AI SDK would ship ALL of them on the wire. Falling back to a minimal active set.`,
+                            { provider: provider?.type, effectiveToolKeys: effectiveToolKeys.length, catalogSize: _catalogSize }
+                        );
+                        initialActiveTools = ['ToolSearch', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart', 'Bash', 'Read', 'Edit', 'Glob', 'Grep'].filter(
+                            t => selectedTools && t in selectedTools
+                        );
+                    }
 
                     const streamTextOptions = {
                         model: aiModel,

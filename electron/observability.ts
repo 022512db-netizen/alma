@@ -30,3 +30,17 @@ export function initSentry() {
 
     console.log('Sentry initialized for main process');
 }
+
+/**
+ * Report a non-fatal invariant violation / warning to telemetry. Always logs to the
+ * console (visible in dev), and forwards to Sentry when configured (production). Use
+ * for "this should never happen" guards that must NOT be silent.
+ */
+export function captureWarning(message: string, extra?: Record<string, unknown>): void {
+    console.error(message, extra ?? '');
+    try {
+        Sentry.captureMessage(message, { level: 'warning', extra });
+    } catch {
+        // Sentry not initialized / disabled — console.error above is the fallback.
+    }
+}
