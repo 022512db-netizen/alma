@@ -231,7 +231,7 @@ function SprintCard({
                 {/* Timeline rail */}
                 <div className="flex flex-col items-center pt-0.5">
                     <div className={cn('flex size-7 items-center justify-center rounded-full ring-4', config.ring, sprint.status === 'active' ? 'bg-sky-500/15' : 'bg-background')}>
-                        <StatusIcon className={cn('size-4', config.color, sprint.status === 'active' && 'animate-spin')} />
+                        <StatusIcon className={cn('size-4', config.color, sprint.status === 'active' && 'animate-spin [will-change:transform]')} />
                     </div>
                     {!isLast && (
                         <div className={cn(
@@ -345,7 +345,7 @@ function SprintCard({
                                 {/* Active indicator */}
                                 {sprint.status === 'active' && evaluations.length === 0 && (
                                     <div className="flex items-center gap-2 text-[11px] text-sky-600 dark:text-sky-400">
-                                        <Loader2 className="size-3 animate-spin" />
+                                        <Loader2 className="size-3 animate-spin [will-change:transform]" />
                                         <span>{t('chat.crew.generating', 'Building')}...</span>
                                     </div>
                                 )}
@@ -460,7 +460,7 @@ export function HarnessTimelineView({ mission }: { mission: AgentMissionWithTime
             {sprints.length === 0 && mission.currentPhase === 'planning' && (
                 <FadeSlideIn delay={200}>
                     <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-dashed border-border/40 py-6 text-xs text-muted-foreground/60">
-                        <Loader2 className="size-3.5 animate-spin" />
+                        <Loader2 className="size-3.5 animate-spin [will-change:transform]" />
                         {t('chat.crew.planning', 'Planning')}...
                     </div>
                 </FadeSlideIn>

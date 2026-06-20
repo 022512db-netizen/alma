@@ -282,6 +282,33 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
             return;
         }
 
+        // Coalesce the high-frequency streaming events (subagent_message_*) so the timeline
+        // refetches + re-renders at most ~every 700ms instead of on every event. The burst of
+        // full re-renders during generation was starving the compositor and making the status
+        // spinners stutter. Terminal events flush immediately so the final state isn't delayed.
+        const THROTTLE_MS = 700;
+        let lastRun = 0;
+        let trailing: ReturnType<typeof setTimeout> | null = null;
+        const runMutate = () => {
+            lastRun = Date.now();
+            void mutate();
+        };
+        const throttledMutate = () => {
+            const elapsed = Date.now() - lastRun;
+            if (elapsed >= THROTTLE_MS) {
+                if (trailing) {
+                    clearTimeout(trailing);
+                    trailing = null;
+                }
+                runMutate();
+            } else if (!trailing) {
+                trailing = setTimeout(() => {
+                    trailing = null;
+                    runMutate();
+                }, THROTTLE_MS - elapsed);
+            }
+        };
+
         const unsubscribe = chatThreadManager.addListener(message => {
             const payload = message.data as { threadId?: string; context?: { threadId?: string } };
             const sameThread = payload?.threadId === threadId || payload?.context?.threadId === threadId;
@@ -290,18 +317,21 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                 return;
             }
 
-            if (
-                message.type === 'subagent_message_added' ||
-                message.type === 'subagent_message_completed' ||
-                message.type === 'generation_completed' ||
-                message.type === 'generation_error' ||
-                message.type === 'error'
-            ) {
-                void mutate();
+            if (message.type === 'generation_completed' || message.type === 'generation_error' || message.type === 'error') {
+                if (trailing) {
+                    clearTimeout(trailing);
+                    trailing = null;
+                }
+                runMutate();
+            } else if (message.type === 'subagent_message_added' || message.type === 'subagent_message_completed') {
+                throttledMutate();
             }
         });
 
         return () => {
+            if (trailing) {
+                clearTimeout(trailing);
+            }
             unsubscribe();
         };
     }, [mutate, threadId]);
@@ -371,7 +401,7 @@ export function AgentCrewPanel({ threadId, className }: AgentCrewPanelProps) {
                                     })}
                                 </p>
                             </div>
-                            {isLoading && <Loader2 className="mt-1 size-4 animate-spin text-muted-foreground" />}
+                            {isLoading && <Loader2 className="mt-1 size-4 animate-spin text-muted-foreground [will-change:transform]" />}
                         </div>
                     </div>
 
