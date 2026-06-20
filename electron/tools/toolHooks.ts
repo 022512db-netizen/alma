@@ -73,15 +73,19 @@ const num = (v: string | undefined, fallback: number): number => {
 };
 /** Default cap for ordinary (non-streaming) tools. */
 const TOOL_TIMEOUT_DEFAULT_MS = num(process.env.ALMA_TOOL_TIMEOUT_MS, 300_000); // 5 min
-/** Cap for long-running streaming tools (subagents, backgrounded work). */
-const TOOL_TIMEOUT_LONG_MS = num(process.env.ALMA_TOOL_TIMEOUT_LONG_MS, 1_800_000); // 30 min
+/** Cap for long-running streaming tools (subagents, backgrounded work). The sprint
+ * harness (Task with handoff.harness) runs a whole Planner→Builder→Evaluator pipeline
+ * inside ONE Task execute(), so a big multi-sprint build legitimately runs far longer
+ * than 30 min — and the harness already self-bounds via its sprint/iteration limits.
+ * This wall-clock is only a backstop against a truly-stuck process, so keep it high. */
+const TOOL_TIMEOUT_LONG_MS = num(process.env.ALMA_TOOL_TIMEOUT_LONG_MS, 14_400_000); // 4 hours
 /** Hard clamp for an explicit per-call `timeout` input. */
 const TOOL_TIMEOUT_MAX_MS = num(process.env.ALMA_TOOL_TIMEOUT_MAX_MS, 1_800_000); // 30 min
 /** Grace added above a tool's own declared timeout so the wrapper never preempts it. */
 const TOOL_TIMEOUT_GRACE_MS = 15_000;
 
 /** Tools that can legitimately run long while streaming — exempted to the long cap. */
-function isLongRunningTool(toolName: string, toolInput: unknown): boolean {
+export function isLongRunningTool(toolName: string, toolInput: unknown): boolean {
     if (/^task$/i.test(toolName) || /agent|subagent|workflow/i.test(toolName)) return true;
     if (toolInput && typeof toolInput === 'object') {
         const inp = toolInput as Record<string, unknown>;
@@ -91,7 +95,7 @@ function isLongRunningTool(toolName: string, toolInput: unknown): boolean {
 }
 
 /** Resolve the wall-clock timeout (ms) for a single tool execution. */
-function resolveToolTimeoutMs(toolName: string, toolInput: unknown): number {
+export function resolveToolTimeoutMs(toolName: string, toolInput: unknown): number {
     const explicit = toolInput && typeof toolInput === 'object' ? (toolInput as Record<string, unknown>).timeout : undefined;
     if (typeof explicit === 'number' && explicit > 0) {
         // Honor the caller's own timeout, with grace so we never fire before the tool does.
