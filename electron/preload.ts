@@ -540,6 +540,34 @@ contextBridge.exposeInMainWorld('claudeSubscription', {
     getCliStatus: () => ipcRenderer.invoke('claude-subscription-get-cli-status') as Promise<ClaudeSubscriptionCliStatus>,
 });
 
+// OpenCode Zen ("OpenCode Go") subscription — device-code OAuth login flow.
+export interface OpencodeGoAuthStart {
+    userCode: string;
+    verificationUri: string;
+    expiresIn: number;
+}
+export interface OpencodeGoAuthStatus {
+    status: 'idle' | 'pending' | 'authorized' | 'denied' | 'expired' | 'error';
+    error: string | null;
+}
+export interface OpencodeGoModel {
+    id: string;
+    name: string;
+    contextLength?: number;
+    maxOutputTokens?: number;
+    supportsVision?: boolean;
+    supportsTools?: boolean;
+    supportsReasoning?: boolean;
+}
+contextBridge.exposeInMainWorld('opencodeGo', {
+    startAuthorization: () => ipcRenderer.invoke('opencode-go-start-authorization') as Promise<OpencodeGoAuthStart>,
+    getAuthStatus: () => ipcRenderer.invoke('opencode-go-get-auth-status') as Promise<OpencodeGoAuthStatus>,
+    cancelAuthorization: () => ipcRenderer.invoke('opencode-go-cancel-authorization') as Promise<void>,
+    isAuthenticated: () => ipcRenderer.invoke('opencode-go-is-authenticated') as Promise<boolean>,
+    logout: () => ipcRenderer.invoke('opencode-go-logout') as Promise<void>,
+    getModels: () => ipcRenderer.invoke('opencode-go-get-models') as Promise<OpencodeGoModel[]>,
+});
+
 // MCP OAuth types
 export interface MCPOAuthStatus {
     isAuthorized: boolean;

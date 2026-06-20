@@ -47,6 +47,7 @@ import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusCha
 import { databaseService } from './database-sqlite';
 import { copilotService } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
+import { opencodeSubscriptionService } from './opencode-subscription-service';
 import { mcpOAuthManager, setOAuthServerPort } from './mcp-oauth-service';
 import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
@@ -3292,6 +3293,26 @@ ipcMain.handle('claude-subscription-get-quota', async () => {
 
 ipcMain.handle('claude-subscription-get-cli-status', async () => {
     return claudeSubscriptionService.getCliStatus();
+});
+
+// OpenCode Zen ("OpenCode Go") subscription IPC handlers
+ipcMain.handle('opencode-go-start-authorization', async () => {
+    return opencodeSubscriptionService.startDeviceAuthorization();
+});
+ipcMain.handle('opencode-go-get-auth-status', async () => {
+    return opencodeSubscriptionService.getAuthStatus();
+});
+ipcMain.handle('opencode-go-cancel-authorization', async () => {
+    return opencodeSubscriptionService.cancelAuthorization();
+});
+ipcMain.handle('opencode-go-is-authenticated', async () => {
+    return opencodeSubscriptionService.isAuthenticated();
+});
+ipcMain.handle('opencode-go-logout', async () => {
+    return opencodeSubscriptionService.logout();
+});
+ipcMain.handle('opencode-go-get-models', async () => {
+    return opencodeSubscriptionService.fetchAvailableModels();
 });
 
 // MCP OAuth IPC handlers

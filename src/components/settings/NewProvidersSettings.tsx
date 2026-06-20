@@ -59,6 +59,7 @@ import { ProviderLogo } from '@/components/ui/provider-logo';
 import { ProviderIconPicker } from '@/components/settings/ProviderIconPicker';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
 import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
+import { OpencodeGoSettings } from './OpencodeGoSettings';
 import { Checkbox } from '@/components/ui/checkbox';
 import * as Sentry from '@sentry/electron/renderer';
 
@@ -423,6 +424,15 @@ const PREDEFINED_PROVIDERS = [
         description: 'Access Claude models through your Anthropic Pro/Max subscription (requires OAuth)',
         baseURL: 'https://api.anthropic.com',
         models: ['claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229', 'claude-opus-4-20250514'],
+        isOAuth: true, // Special flag to indicate OAuth-based authentication
+    },
+    {
+        id: 'opencode-go',
+        name: 'OpenCode Go',
+        type: 'opencode-go' as const,
+        description: 'Access the OpenCode Zen model gateway through your OpenCode subscription (device-code login)',
+        baseURL: 'https://opencode.ai/zen/v1',
+        models: ['kimi-k2', 'glm-4.7', 'minimax-m2.5', 'gemini-3-flash', 'deepseek-v4-flash'],
         isOAuth: true, // Special flag to indicate OAuth-based authentication
     },
     // ACP (Agent Communication Protocol) Providers
@@ -2167,6 +2177,19 @@ export function NewProvidersSettings() {
                                                                 // After successful auth, set a placeholder API key
                                                                 // The actual token is managed by claudeSubscriptionService
                                                                 handleApiKeyChange(provider.id, 'claude-subscription-oauth-token');
+                                                                fetchProviderModels(provider.id);
+                                                            }}
+                                                            onLogout={() => {
+                                                                handleApiKeyChange(provider.id, '');
+                                                            }}
+                                                        />
+                                                    ) : predefinedProvider.type === 'opencode-go' ? (
+                                                        /* OpenCode Zen ("OpenCode Go") uses device-code OAuth instead of API key */
+                                                        <OpencodeGoSettings
+                                                            providerId={provider.id}
+                                                            isAuthed={!!provider.apiKey}
+                                                            onAuthSuccess={() => {
+                                                                handleApiKeyChange(provider.id, 'opencode-go-oauth-token');
                                                                 fetchProviderModels(provider.id);
                                                             }}
                                                             onLogout={() => {

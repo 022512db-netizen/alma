@@ -15,6 +15,7 @@ import { type Provider } from './database-sqlite';
 import { networkFetch, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from './network';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
+import { opencodeSubscriptionService } from './opencode-subscription-service';
 import { providerRegistry } from './plugins/providerRegistry';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
@@ -179,6 +180,27 @@ export async function getAIModel(provider: Provider, modelId: string) {
                 fetch: claudeSubscriptionFetch,
             });
             return anthropic(modelId);
+        }
+        case 'opencode-go': {
+            // OpenCode Zen ("OpenCode Go") subscription. The device-code OAuth access token
+            // is used directly as the Bearer for the OpenAI-compatible Zen gateway
+            // (https://opencode.ai/zen/v1) — no request cloaking needed.
+            const opencodeGoFetch: typeof fetch = async (input, init) => {
+                const accessToken = await opencodeSubscriptionService.getAccessToken();
+                const headers: Record<string, string> = {
+                    ...(init?.headers as Record<string, string>),
+                    authorization: `Bearer ${accessToken}`,
+                };
+                delete headers['x-api-key'];
+                return openaiNetworkFetch(input, { ...init, headers });
+            };
+            const opencode = createOpenAICompatible({
+                name: 'opencode-go',
+                apiKey: '',
+                baseURL: provider.baseURL || opencodeSubscriptionService.zenBaseUrl,
+                fetch: opencodeGoFetch,
+            });
+            return opencode(modelId);
         }
         case 'zai-coding-plan': {
             // Z.AI Coding Plan uses OpenAI-compatible API
