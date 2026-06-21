@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 
 // Drawing primitives. Coordinates are NORMALIZED to [0,1] against the image's natural size, so
 // the same shapes render crisply at any display size and flatten losslessly onto the full image.
@@ -10,7 +11,8 @@ interface Point {
 }
 
 // Each shape is a numbered REGION carrying its own per-region instruction (`label`). The number
-// badge is drawn on the image so the model can map "区域②" in the prompt to the marked spot.
+// badge is drawn on the image so the model can map "区域②" in the prompt to the marked spot; the
+// label text itself lives in an elegant chip anchored to the region (HTML, not baked into the PNG).
 type Geometry =
     | { type: 'brush'; points: Point[] }
     | { type: 'rect'; a: Point; b: Point }
@@ -31,8 +33,6 @@ export interface ImageAnnotatorHandle {
     undo: () => void;
     redo: () => void;
     clear: () => void;
-    setLabel: (id: string, label: string) => void;
-    remove: (id: string) => void;
 }
 
 interface ImageAnnotatorProps {
@@ -56,13 +56,22 @@ const isLightColor = (hex: string) => {
     return 0.299 * r + 0.587 * g + 0.114 * b > 160;
 };
 
-const anchorOf = (r: Geometry): Point => {
+const bboxOf = (r: Geometry) => {
+    if (r.type === 'brush') {
+        const xs = r.points.map(p => p.x);
+        const ys = r.points.map(p => p.y);
+        return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+    }
+    return { minX: Math.min(r.a.x, r.b.x), minY: Math.min(r.a.y, r.b.y), maxX: Math.max(r.a.x, r.b.x), maxY: Math.max(r.a.y, r.b.y) };
+};
+
+const badgeAnchorOf = (r: Geometry): Point => {
     if (r.type === 'brush') return r.points[0] ?? { x: 0, y: 0 };
     if (r.type === 'arrow') return r.a;
     return { x: Math.min(r.a.x, r.b.x), y: Math.min(r.a.y, r.b.y) };
 };
 
-// Draw one region's geometry, then its numbered badge, onto a context sized to the canvas pixels.
+// Draw one region's geometry + its numbered badge onto a context sized to the canvas pixels.
 function drawRegion(ctx: CanvasRenderingContext2D, region: Region, w: number, h: number, badgeR: number) {
     const px = (p: Point) => ({ x: p.x * w, y: p.y * h });
     ctx.strokeStyle = region.color;
@@ -108,8 +117,7 @@ function drawRegion(ctx: CanvasRenderingContext2D, region: Region, w: number, h:
         ctx.fill();
     }
 
-    // Numbered badge at the region's anchor.
-    const anchor = px(anchorOf(region));
+    const anchor = px(badgeAnchorOf(region));
     const cx = Math.max(badgeR, Math.min(w - badgeR, anchor.x));
     const cy = Math.max(badgeR, Math.min(h - badgeR, anchor.y));
     ctx.beginPath();
@@ -136,13 +144,16 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
     const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
     const regionsRef = useRef<Region[]>([]);
     const redoRef = useRef<Region[]>([]);
-    const draftRef = useRef<Geometry & { color: string; width: number } | null>(null);
+    const draftRef = useRef<(Geometry & { color: string; width: number }) | null>(null);
     const drawingRef = useRef(false);
     const idRef = useRef(0);
-    // Inline per-region description input shown right after a region is drawn.
-    const [labelEditor, setLabelEditor] = useState<{ id: string; left: number; top: number } | null>(null);
+    // State mirror that drives the HTML label chips (regionsRef stays the canvas source of truth).
+    const [regionList, setRegionList] = useState<Region[]>([]);
+    const [canvasBox, setCanvasBox] = useState({ w: 0, h: 0 });
+    const [focusId, setFocusId] = useState<string | null>(null);
 
-    const emitChange = useCallback(() => {
+    const sync = useCallback(() => {
+        setRegionList([...regionsRef.current]);
         onChange?.({
             canUndo: regionsRef.current.length > 0,
             canRedo: redoRef.current.length > 0,
@@ -161,7 +172,6 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         for (const r of regionsRef.current) drawRegion(ctx, r, canvas.width, canvas.height, badgeRadius);
-        // the in-progress draft has no number yet — draw just its geometry
         const d = draftRef.current;
         if (d) drawRegion(ctx, { ...d, id: '_draft', index: regionsRef.current.length + 1, label: '' }, canvas.width, canvas.height, badgeRadius);
     }, [natural, badgeRadius]);
@@ -179,18 +189,29 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
             redoRef.current = [];
             draftRef.current = null;
             idRef.current = 0;
-            setLabelEditor(null);
-            emitChange();
+            setFocusId(null);
+            sync();
         };
         img.src = imageUrl;
         return () => {
             cancelled = true;
         };
-    }, [imageUrl, emitChange]);
+    }, [imageUrl, sync]);
 
     useEffect(() => {
         if (natural) repaint();
     }, [natural, repaint]);
+
+    // Track the canvas's displayed CSS size so label chips stay anchored on resize.
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const update = () => setCanvasBox({ w: canvas.clientWidth, h: canvas.clientHeight });
+        update();
+        const ro = new ResizeObserver(update);
+        ro.observe(canvas);
+        return () => ro.disconnect();
+    }, [natural]);
 
     const strokeWidth = natural ? Math.max(2, Math.round(Math.min(natural.w, natural.h) * strokeScale)) : 3;
 
@@ -203,22 +224,8 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
         return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
     }, []);
 
-    // Place the inline description input at a region's anchor (in container CSS coords).
-    const openLabelEditor = useCallback((id: string, anchor: Point) => {
-        const canvas = canvasRef.current;
-        if (!canvas?.parentElement) return;
-        const rect = canvas.getBoundingClientRect();
-        const parent = canvas.parentElement.getBoundingClientRect();
-        setLabelEditor({
-            id,
-            left: rect.left - parent.left + anchor.x * rect.width,
-            top: rect.top - parent.top + anchor.y * rect.height + 14,
-        });
-    }, []);
-
     const handlePointerDown = useCallback(
         (e: React.PointerEvent<HTMLCanvasElement>) => {
-            if (labelEditor) return;
             const p = toNorm(e);
             if (!p) return;
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -227,7 +234,7 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
             else draftRef.current = { type: tool, color, width: strokeWidth, a: p, b: p };
             repaint();
         },
-        [tool, color, strokeWidth, toNorm, repaint, labelEditor]
+        [tool, color, strokeWidth, toNorm, repaint]
     );
 
     const handlePointerMove = useCallback(
@@ -256,37 +263,47 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                 return;
             }
             const id = `r${++idRef.current}`;
-            const region: Region = { ...d, id, index: regionsRef.current.length + 1, label: '' } as Region;
+            const region = { ...d, id, index: regionsRef.current.length + 1, label: '' } as Region;
             regionsRef.current = [...regionsRef.current, region];
             redoRef.current = [];
+            setFocusId(id);
             repaint();
-            emitChange();
-            openLabelEditor(id, anchorOf(region));
+            sync();
             try {
                 e.currentTarget.releasePointerCapture(e.pointerId);
             } catch {
                 /* noop */
             }
         },
-        [repaint, emitChange, openLabelEditor]
+        [repaint, sync]
     );
 
-    const setLabelInternal = useCallback(
+    const setLabel = useCallback(
         (id: string, label: string) => {
             const r = regionsRef.current.find(x => x.id === id);
             if (!r) return;
             r.label = label;
-            emitChange();
+            sync();
         },
-        [emitChange]
+        [sync]
     );
 
-    // Renumber regions after a removal so badges stay 1..N contiguous.
     const renumber = useCallback(() => {
         regionsRef.current.forEach((r, i) => {
             r.index = i + 1;
         });
     }, []);
+
+    const removeRegion = useCallback(
+        (id: string) => {
+            if (!regionsRef.current.some(r => r.id === id)) return;
+            regionsRef.current = regionsRef.current.filter(r => r.id !== id);
+            renumber();
+            repaint();
+            sync();
+        },
+        [renumber, repaint, sync]
+    );
 
     useImperativeHandle(
         ref,
@@ -306,10 +323,9 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                 if (!last) return;
                 regionsRef.current = regionsRef.current.slice(0, -1);
                 redoRef.current = [...redoRef.current, last];
-                setLabelEditor(prev => (prev?.id === last.id ? null : prev));
                 renumber();
                 repaint();
-                emitChange();
+                sync();
             },
             redo: () => {
                 const next = redoRef.current[redoRef.current.length - 1];
@@ -318,31 +334,19 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                 regionsRef.current = [...regionsRef.current, next];
                 renumber();
                 repaint();
-                emitChange();
+                sync();
             },
             clear: () => {
                 if (regionsRef.current.length === 0) return;
                 redoRef.current = [...regionsRef.current.slice().reverse(), ...redoRef.current];
                 regionsRef.current = [];
                 draftRef.current = null;
-                setLabelEditor(null);
                 repaint();
-                emitChange();
-            },
-            setLabel: setLabelInternal,
-            remove: (id: string) => {
-                if (!regionsRef.current.some(r => r.id === id)) return;
-                regionsRef.current = regionsRef.current.filter(r => r.id !== id);
-                setLabelEditor(prev => (prev?.id === id ? null : prev));
-                renumber();
-                repaint();
-                emitChange();
+                sync();
             },
         }),
-        [natural, repaint, emitChange, setLabelInternal, renumber]
+        [natural, repaint, sync, renumber]
     );
-
-    const editingRegion = labelEditor ? regionsRef.current.find(r => r.id === labelEditor.id) : null;
 
     return (
         <div className={className} style={{ position: 'relative', display: 'inline-flex', maxWidth: '100%', maxHeight: '100%' }}>
@@ -363,32 +367,60 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                     display: natural ? 'block' : 'none',
                 }}
             />
-            {labelEditor && editingRegion && (
-                <input
-                    autoFocus
-                    value={editingRegion.label}
-                    onChange={e => setLabelInternal(labelEditor.id, e.target.value)}
-                    onBlur={() => setLabelEditor(null)}
-                    onKeyDown={e => {
-                        if (e.key === 'Enter' || e.key === 'Escape') setLabelEditor(null);
-                    }}
-                    placeholder={`区域 ${editingRegion.index}：要怎么改？`}
-                    style={{
-                        position: 'absolute',
-                        left: Math.max(4, Math.min(labelEditor.left, (canvasRef.current?.clientWidth ?? 400) - 220)),
-                        top: labelEditor.top,
-                        zIndex: 30,
-                        background: 'rgba(0,0,0,0.82)',
-                        color: '#fff',
-                        border: `2px solid ${editingRegion.color}`,
-                        borderRadius: 6,
-                        padding: '4px 8px',
-                        fontSize: 13,
-                        outline: 'none',
-                        width: 220,
-                    }}
-                />
-            )}
+
+            {/* Elegant label chip anchored to each region — describe a spot right where it sits. */}
+            {regionList.map(r => {
+                const box = bboxOf(r);
+                const below = box.maxY < 0.84;
+                const left = box.minX * canvasBox.w;
+                const top = (below ? box.maxY : box.minY) * canvasBox.h;
+                const light = isLightColor(r.color);
+                return (
+                    <div
+                        key={r.id}
+                        className="group/chip"
+                        style={{
+                            position: 'absolute',
+                            left: Math.max(0, Math.min(left, Math.max(0, canvasBox.w - 60))),
+                            top,
+                            transform: below ? 'translateY(8px)' : 'translateY(calc(-100% - 8px))',
+                            zIndex: 20,
+                            maxWidth: Math.max(140, canvasBox.w * 0.6),
+                        }}
+                    >
+                        <div
+                            className="flex items-center gap-1.5 rounded-full py-1 pl-1 pr-1.5 shadow-lg backdrop-blur-md"
+                            style={{ background: 'rgba(10,10,12,0.72)', border: `1px solid ${r.color}` }}
+                        >
+                            <span
+                                className="flex items-center justify-center w-5 h-5 shrink-0 rounded-full text-[11px] font-bold"
+                                style={{ background: r.color, color: light ? '#111' : '#fff' }}
+                            >
+                                {r.index}
+                            </span>
+                            <input
+                                value={r.label}
+                                autoFocus={r.id === focusId}
+                                onChange={e => setLabel(r.id, e.target.value)}
+                                onPointerDown={e => e.stopPropagation()}
+                                onKeyDown={e => {
+                                    if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
+                                }}
+                                placeholder="这里要怎么改？"
+                                className="w-44 max-w-[40vw] bg-transparent text-white placeholder:text-white/40 text-[13px] outline-none"
+                            />
+                            <button
+                                onPointerDown={e => e.stopPropagation()}
+                                onClick={() => removeRegion(r.id)}
+                                title="删除该区域"
+                                className="flex items-center justify-center w-5 h-5 shrink-0 rounded-full text-white/45 hover:text-white hover:bg-white/15 opacity-0 transition-opacity group-hover/chip:opacity-100"
+                            >
+                                <X className="w-3 h-3" />
+                            </button>
+                        </div>
+                    </div>
+                );
+            })}
         </div>
     );
 });
