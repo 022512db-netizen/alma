@@ -2,7 +2,7 @@
 
 import { memo, useCallback } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { getFaviconUrl, getHostname } from '@/lib/webSearchUtils';
+import { getFaviconUrl, getHostname, cleanCitationText } from '@/lib/webSearchUtils';
 import type { WebSearchResultItem } from '@/types/chat';
 import { cn } from '@/lib/utils';
 
@@ -70,8 +70,11 @@ export const CitationPopover = memo(function CitationPopover({ index, source, cl
                     {/* Title */}
                     <h4 className="font-medium text-sm leading-tight mb-1 line-clamp-2 hover:underline">{source.title}</h4>
 
-                    {/* Summary or snippet */}
-                    {(source.summary || source.snippet) && <p className="text-xs text-muted-foreground line-clamp-3">{source.summary || source.snippet}</p>}
+                    {/* Summary or snippet (cleaned of raw markdown / compaction markers) */}
+                    {(() => {
+                        const preview = cleanCitationText(source.summary || source.snippet);
+                        return preview ? <p className="text-xs text-muted-foreground line-clamp-3">{preview}</p> : null;
+                    })()}
                 </div>
             </PopoverContent>
         </Popover>

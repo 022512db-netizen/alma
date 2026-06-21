@@ -56,6 +56,34 @@ export function getFaviconUrl(url: string): string {
 }
 
 /**
+ * Clean a web-search snippet/summary for compact preview display. The stored text is raw
+ * scraped markdown (headings, bullets, links, images) and may carry Alma compaction markers
+ * like `[alma compacted …]`. Strip all of that to readable plain text.
+ */
+export function cleanCitationText(text: string | undefined | null): string {
+    if (!text) return '';
+    return (
+        text
+            // drop Alma compaction/truncation markers (and any leading dots)
+            .replace(/\.*\s*\[alma\b[^\]]*\]/gi, ' ')
+            // images ![alt](url) -> alt, links [text](url) -> text (empty link -> nothing)
+            .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+            .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+            // line-start markdown: headings, list bullets, blockquotes
+            .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+            .replace(/^\s{0,3}[-*+]\s+/gm, '')
+            .replace(/^\s{0,3}>\s?/gm, '')
+            // inline leftover heading markers (2+ hashes — not "C#"), e.g. "本网页 ### 操作"
+            .replace(/(^|\s)#{2,6}\s+/g, '$1')
+            // inline emphasis / code / strikethrough markers
+            .replace(/[*_`~]+/g, '')
+            // collapse whitespace
+            .replace(/\s+/g, ' ')
+            .trim()
+    );
+}
+
+/**
  * Get hostname from URL
  */
 export function getHostname(url: string): string {
