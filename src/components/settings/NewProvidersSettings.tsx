@@ -425,14 +425,6 @@ const PREDEFINED_PROVIDERS = [
         models: ['claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229', 'claude-opus-4-20250514'],
         isOAuth: true, // Special flag to indicate OAuth-based authentication
     },
-    {
-        id: 'opencode-go',
-        name: 'OpenCode Go',
-        type: 'opencode-go' as const,
-        description: 'OpenCode Go plan (curated coding models). Paste your OpenCode API key (create one in the OpenCode Console).',
-        baseURL: 'https://opencode.ai/zen/go/v1',
-        models: ['kimi-k2.7-code', 'glm-5.2', 'qwen3.7-max', 'deepseek-v4-pro', 'minimax-m3'],
-    },
     // ACP (Agent Communication Protocol) Providers
     {
         id: 'claude-code-acp',
@@ -509,7 +501,6 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     aihubmix: { url: 'https://aihubmix.com/?aff=pb1N', label: 'AiHubMix' },
     openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
     azure: { url: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI', label: 'Azure OpenAI Portal' },
-    'opencode-go': { url: 'https://console.opencode.ai', label: 'OpenCode Console' },
     'zai-coding-plan': { url: 'https://z.ai/manage-apikey/apikey-list', label: 'Z.AI API Keys' },
     'kimi-coding-plan': { url: 'https://www.kimi.com/code/console', label: 'Kimi Coding Plan Console' },
     'cloudflare-ai-gateway': { url: 'https://dash.cloudflare.com/?to=/:account/ai/ai-gateway/general', label: 'Cloudflare AI Gateway' },

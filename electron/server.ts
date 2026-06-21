@@ -169,7 +169,6 @@ import { executeCommand } from './plugins/context';
 import { providerRegistry } from './plugins/providerRegistry';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
-import { opencodeSubscriptionService } from './opencode-subscription-service';
 import { setOnClaudeCliActivity } from './claude-cli-model';
 import { captureWarning } from './observability';
 import { buildInitialActiveTools } from './tools/activeToolSet';
@@ -6931,19 +6930,6 @@ export class APIServer {
                     );
                     break;
                 }
-                case 'opencode-go': {
-                    // OpenCode Zen ("OpenCode Go") subscription — the model catalog comes from
-                    // models.dev's `opencode` provider entry (OpenAI-compatible Zen gateway).
-                    const opencodeModels = await opencodeSubscriptionService.fetchAvailableModels();
-                    modelsWithCapabilities = await Promise.all(
-                        opencodeModels.map(async model => ({
-                            id: model.id,
-                            name: model.name,
-                            capabilities: await getModelCapabilitiesForApi(model.id, 'openai'),
-                        }))
-                    );
-                    break;
-                }
                 case 'azure': {
                     // Azure OpenAI uses deployment names which are custom per resource
                     // We provide common deployment name suggestions, users should add their actual deployment names
@@ -7926,18 +7912,6 @@ export class APIServer {
                     fetch: openaiNetworkFetch,
                 });
                 model = provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
-                break;
-            }
-            case 'opencode-go': {
-                // OpenCode Zen ("OpenCode Go") — OpenAI-compatible gateway at opencode.ai/zen/v1,
-                // authenticated with the user's OpenCode API key (OPENCODE_API_KEY) as the Bearer.
-                const opencode = createOpenAICompatible({
-                    name: 'opencode-go',
-                    apiKey: provider.apiKey,
-                    baseURL: provider.baseURL || opencodeSubscriptionService.goBaseUrl,
-                    fetch: openaiNetworkFetch,
-                });
-                model = opencode(modelId);
                 break;
             }
             case 'zai-coding-plan': {
