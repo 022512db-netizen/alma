@@ -235,7 +235,11 @@ export const ResponseWithCitations = memo(
                 cancelled = true;
                 clearTimeout(timeoutId);
             };
-        }, [citationMap, renderedChildren, searchResults.length]);
+            // streamdownMode is included because the streaming→static transition re-renders
+            // Streamdown (mode prop change), which clobbers the injected citation containers.
+            // Re-running here re-applies them onto the now-stable static DOM, so citations
+            // become clickable immediately instead of only after a manual refresh/remount.
+        }, [citationMap, renderedChildren, searchResults.length, streamdownMode]);
 
         // Initialize synth with settings
         useEffect(() => {
