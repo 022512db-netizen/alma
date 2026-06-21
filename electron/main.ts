@@ -2500,7 +2500,7 @@ interface GalleryImageMeta {
     url?: string; // Direct URL - if provided, skip API fetch
 }
 
-type LightboxParams = { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean };
+type LightboxParams = { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean; annotate?: boolean };
 
 // Keep the latest lightbox data available for renderer remounts/reloads.
 let latestLightboxData: LightboxParams | null = null;
@@ -2509,8 +2509,8 @@ ipcMain.handle('lightbox-window-open', async (_, params: LightboxParams) => {
     // Ensure app is ready before creating BrowserWindow
     await app.whenReady();
 
-    const { images, currentIndex, totalCount, hasMore } = params;
-    latestLightboxData = { images, currentIndex, totalCount, hasMore };
+    const { images, currentIndex, totalCount, hasMore, annotate } = params;
+    latestLightboxData = { images, currentIndex, totalCount, hasMore, annotate };
 
     if (lightboxWin && !lightboxWin.isDestroyed()) {
         // Update existing window with new params

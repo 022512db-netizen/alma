@@ -328,6 +328,7 @@ interface LightboxParams {
     currentIndex: number;
     totalCount?: number;
     hasMore?: boolean;
+    annotate?: boolean;
 }
 
 // Expose lightbox window API

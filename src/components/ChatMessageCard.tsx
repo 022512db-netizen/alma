@@ -1393,18 +1393,35 @@ interface ImageFilePartProps {
     filename?: string;
     onImageClick: (url: string, filename?: string) => void;
     onContextMenu: (event: React.MouseEvent<HTMLImageElement>, url: string, filename?: string) => void;
+    onAnnotate?: (url: string, filename?: string) => void;
 }
 
-const MemoizedImageFilePart = memo(function MemoizedImageFilePart({ messageId, partIndex, url, filename, onImageClick, onContextMenu }: ImageFilePartProps) {
+const MemoizedImageFilePart = memo(function MemoizedImageFilePart({ messageId, partIndex, url, filename, onImageClick, onContextMenu, onAnnotate }: ImageFilePartProps) {
     return (
-        <OptimizedImage
-            key={`${messageId}-${partIndex}`}
-            src={url}
-            alt="Image"
-            className="max-w-full max-h-64 rounded-lg border my-2 cursor-pointer hover:opacity-90 transition-opacity"
-            onClick={() => onImageClick(url, filename)}
-            onContextMenu={event => onContextMenu(event, url, filename)}
-        />
+        <div className="relative inline-block my-2 group/img">
+            <OptimizedImage
+                key={`${messageId}-${partIndex}`}
+                src={url}
+                alt="Image"
+                className="max-w-full max-h-64 rounded-lg border cursor-pointer hover:opacity-90 transition-opacity"
+                onClick={() => onImageClick(url, filename)}
+                onContextMenu={event => onContextMenu(event, url, filename)}
+            />
+            {onAnnotate && (
+                <button
+                    type="button"
+                    onClick={e => {
+                        e.stopPropagation();
+                        onAnnotate(url, filename);
+                    }}
+                    title="标注编辑 — 在图上画标记交给 AI 修改"
+                    className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/60 px-2 py-1 text-xs text-white opacity-0 backdrop-blur-sm transition-opacity group-hover/img:opacity-100 hover:bg-black/80"
+                >
+                    <Wand2 className="size-3.5" />
+                    标注编辑
+                </button>
+            )}
+        </div>
     );
 });
 
@@ -1507,24 +1524,29 @@ const ChatMessageContent = memo(function ChatMessageContent({
         });
     }, []);
 
-    const openImageInLightbox = useCallback(async (url: string, filename?: string) => {
-        if (typeof window === 'undefined' || !window.lightboxWindow?.open) return;
-        try {
-            await window.lightboxWindow.open({
-                images: [
-                    {
-                        id: url,
-                        mediaType: 'image/png',
-                        filename,
-                        url,
-                    },
-                ],
-                currentIndex: 0,
-            });
-        } catch (error) {
-            console.error('Failed to open image in lightbox:', error);
-        }
-    }, []);
+    const openImageInLightbox = useCallback(
+        async (url: string, filename?: string, opts?: { annotate?: boolean }) => {
+            if (typeof window === 'undefined' || !window.lightboxWindow?.open) return;
+            try {
+                await window.lightboxWindow.open({
+                    images: [
+                        {
+                            id: url,
+                            mediaType: 'image/png',
+                            filename,
+                            threadId, // needed for annotate-to-edit (sends the edit back to this thread)
+                            url,
+                        },
+                    ],
+                    currentIndex: 0,
+                    annotate: opts?.annotate,
+                });
+            } catch (error) {
+                console.error('Failed to open image in lightbox:', error);
+            }
+        },
+        [threadId]
+    );
 
     const fetchImageBlob = async (url: string) => {
         const response = await fetch(url);
@@ -2058,6 +2080,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                                     filename={filePart.filename}
                                                     onImageClick={openImageInLightbox}
                                                     onContextMenu={handleImageContextMenu}
+                                                    onAnnotate={(url, filename) => openImageInLightbox(url, filename, { annotate: true })}
                                                 />
                                             );
                                         } else if (

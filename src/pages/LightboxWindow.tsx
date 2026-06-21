@@ -34,6 +34,8 @@ interface LightboxParams {
     currentIndex: number;
     totalCount?: number;
     hasMore?: boolean;
+    /** Open directly in annotate-to-edit mode (from the in-thread "标注编辑" button). */
+    annotate?: boolean;
 }
 
 const PAGE_SIZE = 30;
@@ -87,11 +89,17 @@ export function LightboxWindow() {
         setAnnoState({ canUndo: false, canRedo: false, hasAnnotations: false });
     }, []);
 
-    // Leave annotate mode when the image changes underneath us.
+    // Exit annotate mode when the user navigates to a different image — but skip the first run
+    // so an `annotate: true` open (from the in-thread button) stays in annotate mode.
+    const annotateNavInitRef = useRef(false);
     useEffect(() => {
+        if (!annotateNavInitRef.current) {
+            annotateNavInitRef.current = true;
+            return;
+        }
         setAnnotateMode(false);
         setInstruction('');
-    }, [imageUrl]);
+    }, [currentIndex]);
 
     const handleApplyEdit = useCallback(async () => {
         if (!annotatorRef.current || !imageMetadata?.threadId || isApplying) return;
@@ -164,6 +172,7 @@ export function LightboxWindow() {
         setIsLoading(params.images.length > 0);
         setTotalCount(params.totalCount ?? params.images.length);
         setHasMore(params.hasMore ?? false);
+        if (params.annotate) setAnnotateMode(true);
     }, []);
 
     // Listen for updates from main process. Fetch initial params after subscribing,

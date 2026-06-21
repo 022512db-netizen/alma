@@ -159,6 +159,7 @@ interface Window {
             currentIndex: number;
             totalCount?: number;
             hasMore?: boolean;
+            annotate?: boolean;
         }) => Promise<string>;
         getInitialParams: () => Promise<{
             images: Array<{
