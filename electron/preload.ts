@@ -336,6 +336,8 @@ contextBridge.exposeInMainWorld('lightboxWindow', {
     getInitialParams: () => ipcRenderer.invoke('lightbox-window-get-initial-params') as Promise<LightboxParams | null>,
     close: () => ipcRenderer.invoke('lightbox-window-close'),
     navigateToThread: (threadId: string) => ipcRenderer.invoke('lightbox-navigate-to-thread', threadId),
+    editImageInThread: (params: { threadId: string; imageUrl: string; mediaType: string; instruction: string }) =>
+        ipcRenderer.invoke('lightbox-edit-image-in-thread', params),
     onUpdate: (callback: (params: LightboxParams) => void) => {
         const handler = (_: IpcRendererEvent, params: LightboxParams) => callback(params);
         ipcRenderer.on('lightbox-update', handler);

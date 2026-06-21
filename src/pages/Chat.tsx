@@ -2331,6 +2331,37 @@ export function Chat({
         });
     }, [threadId, selectedModel, currentThread]);
 
+    // Annotate-to-edit handshake from the image lightbox (Layout.tsx receives the IPC, stashes
+    // `window.__pendingEditImageSubmit`, navigates here, and dispatches `alma:edit-image-submit`).
+    // Unlike the new-chat path there is NO one-per-thread guard — a user may annotate-edit the
+    // same thread's images repeatedly. We fire on thread-ready AND on the event (for the case
+    // where the target thread is already open, so no remount happens).
+    const tryConsumeEditImageSubmit = useCallback(() => {
+        if (!threadId || !selectedModel || !currentThread || currentThread.id !== threadId) return;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const pending = (window as any).__pendingEditImageSubmit as { threadId: string; content?: string; attachments?: AttachmentDraft[] } | undefined;
+        if (!pending || pending.threadId !== threadId) return;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        delete (window as any).__pendingEditImageSubmit;
+        pendingPromptContentRef.current = pending.content ?? '';
+        pendingAttachmentsRef.current = pending.attachments ?? [];
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                sendMessageRef.current();
+            });
+        });
+    }, [threadId, selectedModel, currentThread]);
+
+    useEffect(() => {
+        tryConsumeEditImageSubmit();
+    }, [tryConsumeEditImageSubmit]);
+
+    useEffect(() => {
+        const handler = () => tryConsumeEditImageSubmit();
+        window.addEventListener('alma:edit-image-submit', handler);
+        return () => window.removeEventListener('alma:edit-image-submit', handler);
+    }, [tryConsumeEditImageSubmit]);
+
     if (!threadId) {
         return (
             <div className="flex items-center justify-center h-full">

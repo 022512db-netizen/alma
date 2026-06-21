@@ -178,6 +178,7 @@ interface Window {
         } | null>;
         close: () => Promise<void>;
         navigateToThread: (threadId: string) => Promise<string>;
+        editImageInThread: (params: { threadId: string; imageUrl: string; mediaType: string; instruction: string }) => Promise<void>;
         onUpdate: (
             callback: (params: {
                 images: Array<{

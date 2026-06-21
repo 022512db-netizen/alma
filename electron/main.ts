@@ -2615,6 +2615,24 @@ ipcMain.handle('lightbox-navigate-to-thread', (_, threadId: string) => {
     return 'failed';
 });
 
+// Annotate-to-edit: the lightbox uploaded an annotated image and wants the main window to drop
+// it into the thread composer + send it (Agent runs `alma image edit`). Mirror navigate-to-thread.
+ipcMain.handle('lightbox-edit-image-in-thread', (_, params: { threadId: string; imageUrl: string; mediaType: string; instruction: string }) => {
+    if (galleryWin && !galleryWin.isDestroyed()) {
+        galleryWin.close();
+    }
+    if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) {
+            win.restore();
+        }
+        win.show();
+        win.focus();
+        win.webContents.send('lightbox-edit-image', params);
+        return 'sent';
+    }
+    return 'failed';
+});
+
 // Live Coding window management IPC handlers
 ipcMain.handle('livecoding-window-open', async (_, code?: string) => {
     // Ensure app is ready before creating BrowserWindow

@@ -1,10 +1,21 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check, Pencil, Square, Circle, ArrowUpRight, Type, Undo2, Redo2, Trash2, Wand2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
 import { copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import { WindowControls } from '@/components/WindowControls';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
+import { ImageAnnotator, type ImageAnnotatorHandle, type AnnotationTool } from '@/components/ImageAnnotator';
+
+// Annotation palette — high-contrast colors that read on most images.
+const ANNO_COLORS = ['#ef4444', '#f59e0b', '#84cc16', '#06b6d4', '#d946ef', '#ffffff'];
+const ANNO_TOOLS: { tool: AnnotationTool; Icon: typeof Pencil; label: string }[] = [
+    { tool: 'brush', Icon: Pencil, label: '画笔' },
+    { tool: 'rect', Icon: Square, label: '框选' },
+    { tool: 'ellipse', Icon: Circle, label: '圈出' },
+    { tool: 'arrow', Icon: ArrowUpRight, label: '箭头' },
+    { tool: 'text', Icon: Type, label: '文字' },
+];
 
 interface GalleryImage {
     id: string;
@@ -58,6 +69,62 @@ export function LightboxWindow() {
 
     // Current image metadata from array
     const imageMetadata = images[currentIndex] || null;
+
+    // ── Annotate-to-edit state ────────────────────────────────────────────────
+    const annotatorRef = useRef<ImageAnnotatorHandle>(null);
+    const [annotateMode, setAnnotateMode] = useState(false);
+    const [annoTool, setAnnoTool] = useState<AnnotationTool>('brush');
+    const [annoColor, setAnnoColor] = useState(ANNO_COLORS[0]);
+    const [instruction, setInstruction] = useState('');
+    const [annoState, setAnnoState] = useState({ canUndo: false, canRedo: false, hasAnnotations: false });
+    const [isApplying, setIsApplying] = useState(false);
+    // The image must belong to a thread for us to send the edit back into the conversation.
+    const canAnnotate = !!imageMetadata?.threadId && !!imageUrl && !loadError;
+
+    const exitAnnotate = useCallback(() => {
+        setAnnotateMode(false);
+        setInstruction('');
+        setAnnoState({ canUndo: false, canRedo: false, hasAnnotations: false });
+    }, []);
+
+    // Leave annotate mode when the image changes underneath us.
+    useEffect(() => {
+        setAnnotateMode(false);
+        setInstruction('');
+    }, [imageUrl]);
+
+    const handleApplyEdit = useCallback(async () => {
+        if (!annotatorRef.current || !imageMetadata?.threadId || isApplying) return;
+        const trimmed = instruction.trim();
+        if (!annoState.hasAnnotations && !trimmed) return;
+        setIsApplying(true);
+        try {
+            const dataUrl = annotatorRef.current.flatten();
+            if (!dataUrl) throw new Error('Failed to flatten annotations');
+            const blob = await (await fetch(dataUrl)).blob();
+            // Upload the annotated PNG to the local gallery cache, reusing the same endpoint the
+            // composer uses, then hand the resulting URL + instruction to the main window which
+            // drops it into the thread composer and sends it (Agent runs `alma image edit`).
+            const resp = await fetch(`${baseURL}/api/attachments/image`, {
+                method: 'POST',
+                headers: { 'Content-Type': blob.type || 'image/png' },
+                body: blob,
+            });
+            if (!resp.ok) throw new Error(`upload failed: HTTP ${resp.status}`);
+            const { url, mediaType } = (await resp.json()) as { url: string; mediaType?: string };
+            await window.lightboxWindow?.editImageInThread?.({
+                threadId: imageMetadata.threadId,
+                imageUrl: url,
+                mediaType: mediaType || 'image/png',
+                instruction: trimmed,
+            });
+            // The main window takes over from here; close the lightbox.
+            window.lightboxWindow?.close?.();
+        } catch (error) {
+            console.error('Failed to apply annotated edit:', error);
+            setIsApplying(false);
+        }
+    }, [instruction, annoState.hasAnnotations, imageMetadata, baseURL, isApplying]);
 
     // Zoom state - combined to reduce renders
     const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
@@ -467,6 +534,18 @@ export function LightboxWindow() {
                     )}
                 </div>
                 <div className="flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                    {canAnnotate && !annotateMode && (
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-white/80 hover:text-white hover:bg-white/10 gap-1.5 h-8"
+                            onClick={() => setAnnotateMode(true)}
+                            title="在图片上标注并交给 AI 修改"
+                        >
+                            <Wand2 className="w-4 h-4" />
+                            <span className="text-sm">标注编辑</span>
+                        </Button>
+                    )}
                     <Button
                         size="icon"
                         variant="ghost"
@@ -568,6 +647,102 @@ export function LightboxWindow() {
                     </Button>
                 )}
             </div>
+
+            {/* ── Annotate-to-edit overlay ─────────────────────────────────── */}
+            {annotateMode && imageUrl && (
+                <div className="absolute inset-0 z-40 flex flex-col bg-black/95">
+                    {/* Toolbar */}
+                    <div className="flex items-center gap-2 px-4 py-2 bg-black/60 flex-wrap" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+                        <div className="flex items-center gap-1.5 flex-wrap" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                            {ANNO_TOOLS.map(({ tool, Icon, label }) => (
+                                <button
+                                    key={tool}
+                                    onClick={() => setAnnoTool(tool)}
+                                    title={label}
+                                    className={`flex items-center justify-center w-8 h-8 rounded-md transition-colors ${
+                                        annoTool === tool ? 'bg-white/90 text-black' : 'text-white/70 hover:text-white hover:bg-white/10'
+                                    }`}
+                                >
+                                    <Icon className="w-4 h-4" />
+                                </button>
+                            ))}
+                            <div className="w-px h-5 bg-white/20 mx-1" />
+                            {ANNO_COLORS.map(c => (
+                                <button
+                                    key={c}
+                                    onClick={() => setAnnoColor(c)}
+                                    title="颜色"
+                                    className={`w-6 h-6 rounded-full border-2 transition-transform ${annoColor === c ? 'scale-110 border-white' : 'border-white/30 hover:scale-105'}`}
+                                    style={{ backgroundColor: c }}
+                                />
+                            ))}
+                            <div className="w-px h-5 bg-white/20 mx-1" />
+                            <button
+                                onClick={() => annotatorRef.current?.undo()}
+                                disabled={!annoState.canUndo}
+                                title="撤销"
+                                className="flex items-center justify-center w-8 h-8 rounded-md text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
+                            >
+                                <Undo2 className="w-4 h-4" />
+                            </button>
+                            <button
+                                onClick={() => annotatorRef.current?.redo()}
+                                disabled={!annoState.canRedo}
+                                title="重做"
+                                className="flex items-center justify-center w-8 h-8 rounded-md text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
+                            >
+                                <Redo2 className="w-4 h-4" />
+                            </button>
+                            <button
+                                onClick={() => annotatorRef.current?.clear()}
+                                disabled={!annoState.hasAnnotations}
+                                title="清除全部"
+                                className="flex items-center justify-center w-8 h-8 rounded-md text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
+                            >
+                                <Trash2 className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <div className="flex-1" />
+                        <button
+                            onClick={exitAnnotate}
+                            className="text-white/70 hover:text-white text-sm px-2 py-1 rounded-md hover:bg-white/10"
+                            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                        >
+                            退出标注
+                        </button>
+                    </div>
+
+                    {/* Canvas */}
+                    <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
+                        <ImageAnnotator ref={annotatorRef} imageUrl={imageUrl} tool={annoTool} color={annoColor} onChange={setAnnoState} className="max-w-full max-h-full" />
+                    </div>
+
+                    {/* Instruction + apply */}
+                    <div className="px-4 py-3 bg-black/70 flex items-end gap-3">
+                        <textarea
+                            value={instruction}
+                            onChange={e => setInstruction(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                                    e.preventDefault();
+                                    handleApplyEdit();
+                                }
+                            }}
+                            rows={2}
+                            placeholder="描述要怎么改这些标注的地方，例如：把圈出的天空换成晚霞、框里的车改成红色…（⌘↵ 应用）"
+                            className="flex-1 resize-none rounded-lg bg-white/10 text-white placeholder:text-white/40 text-sm px-3 py-2 outline-none focus:bg-white/15 border border-white/10"
+                        />
+                        <Button
+                            onClick={handleApplyEdit}
+                            disabled={isApplying || (!annoState.hasAnnotations && !instruction.trim())}
+                            className="h-10 gap-1.5 bg-white text-black hover:bg-white/90 disabled:opacity-40"
+                        >
+                            {isApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+                            应用编辑
+                        </Button>
+                    </div>
+                </div>
+            )}
 
             {/* Footer info */}
             {imageMetadata?.createdAt && (

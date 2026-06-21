@@ -16,6 +16,8 @@ import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useUnreadThreads } from '@/contexts/useUnreadThreads';
 import { cn } from '@/lib/utils';
+import { filePartsToAttachments } from '@/lib/attachmentUtils';
+import type { FileUIPart } from 'ai';
 import { ToolModelReminder } from '@/components/ToolModelReminder';
 import { Snowfall } from '@/components/ChristmasEffects';
 
@@ -85,6 +87,29 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             window.ipcRenderer.on('navigate-to-thread', handleNavigateToThread);
             return () => {
                 window.ipcRenderer.off('navigate-to-thread', handleNavigateToThread);
+            };
+        }
+    }, [navigate]);
+
+    // Annotate-to-edit: the image lightbox uploaded an annotated PNG and asks the main window to
+    // drop it into the thread composer + send (Agent runs `alma image edit`). Stash an attachment
+    // draft for Chat.tsx to fire, navigate to the thread, and signal an already-open Chat.
+    useEffect(() => {
+        const handleEditImage = (_: unknown, params: { threadId: string; imageUrl: string; mediaType: string; instruction: string }) => {
+            if (!params?.threadId || !params.imageUrl) return;
+            const attachments = filePartsToAttachments([
+                { type: 'file', url: params.imageUrl, mediaType: params.mediaType || 'image/png', filename: 'annotated-edit.png' } as FileUIPart,
+            ]);
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (window as any).__pendingEditImageSubmit = { threadId: params.threadId, content: params.instruction || '', attachments };
+            navigate(`/chat/${params.threadId}`);
+            // If Chat is already mounted on this thread, navigation is a no-op — nudge it directly.
+            window.dispatchEvent(new CustomEvent('alma:edit-image-submit'));
+        };
+        if (window.ipcRenderer) {
+            window.ipcRenderer.on('lightbox-edit-image', handleEditImage);
+            return () => {
+                window.ipcRenderer.off('lightbox-edit-image', handleEditImage);
             };
         }
     }, [navigate]);
