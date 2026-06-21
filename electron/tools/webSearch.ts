@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
 import { applyProxyToSession, setupProxyAuth } from '../network';
+import { toolHooksContext } from './toolHooks';
 
 type SearchEngine = 'google' | 'xiaohongshu';
 
@@ -1262,6 +1263,28 @@ export const __webSearchInternal = {
  * Count total WebSearch results from previous messages in the conversation.
  * This allows us to continue citation numbering across multiple WebSearch calls.
  */
+// Running citation count per assistant turn (keyed by the generated message id). committed
+// history only reflects PRIOR turns, so multiple searches in the SAME turn would all restart
+// at 1 without this. The grab-and-increment below is synchronous, so it stays correct whether
+// the searches run sequentially or in parallel (no gaps, no collisions).
+const turnCitationCounts = new Map<string, number>();
+const MAX_TURN_KEYS = 500;
+
+/** Reserve a contiguous citationIndex block for `count` results in the current turn. */
+const reserveCitationBlock = (historyCount: number, count: number): number => {
+    const turnKey = toolHooksContext.getContext()?.messageId;
+    if (!turnKey) return historyCount + 1; // no turn context — fall back to history only
+    // Seed from committed history on the first search of the turn; afterwards the running
+    // counter already includes that baseline, so use it (avoids double-counting if the SDK
+    // later folds prior tool results into `messages`).
+    const base = turnCitationCounts.get(turnKey) ?? historyCount;
+    turnCitationCounts.set(turnKey, base + count);
+    if (turnCitationCounts.size > MAX_TURN_KEYS) {
+        turnCitationCounts.delete(turnCitationCounts.keys().next().value as string);
+    }
+    return base + 1;
+};
+
 const countPreviousWebSearchResults = (messages: Array<{ role: string; content: unknown }>): number => {
     let count = 0;
     for (const message of messages) {
@@ -1299,11 +1322,9 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
             console.log(`[WebSearch] Normalized query for freshness intent: "${query}" -> "${normalizedQuery}"`);
         }
 
-        // Calculate citation start index from previous WebSearch results in this conversation
+        // Count results from PRIOR turns (committed history). The per-turn running offset for
+        // earlier searches in THIS turn is added after the search, once the count is known.
         const previousCount = countPreviousWebSearchResults(options.messages as Array<{ role: string; content: unknown }>);
-        const citationStartIndex = previousCount + 1;
-
-        console.log(`[WebSearch] Previous results count: ${previousCount}, starting from index: ${citationStartIndex}`);
 
         // Hard timeout to prevent hanging when BrowserWindow is unavailable (e.g. screen locked).
         // We use an AbortController so that when the timeout fires (or the parent generation is
@@ -1334,7 +1355,12 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
             parentAbort?.removeEventListener('abort', onParentAbort);
         }
 
-        // Assign citationIndex starting from calculated index
+        // Reserve a contiguous citationIndex block for this search within the turn (history +
+        // any earlier searches this turn), then number the results — global, gap-free indices.
+        const citationStartIndex = reserveCitationBlock(previousCount, results.length);
+        console.log(
+            `[WebSearch] ${results.length} results, citationIndex ${citationStartIndex}-${citationStartIndex + Math.max(0, results.length - 1)} (prior turns: ${previousCount})`
+        );
         const numberedResults = results.map((result, index) => ({
             ...result,
             citationIndex: citationStartIndex + index,
