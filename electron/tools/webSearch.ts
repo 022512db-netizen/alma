@@ -27,8 +27,11 @@ const MAX_SERP_TIMEOUT_MS = 60_000; // 60 seconds to allow user to solve CAPTCHA
 const MAX_SERP_SELECTOR_TIMEOUT_MS = 60_000; // Wait up to 60 seconds for search results
 const MAX_MARKDOWN_CHARS = 6_000;
 const MAX_MARKDOWN_CHARS_FOR_MODEL = 1_500;
-// Use Chrome 124 User-Agent to match Electron 30's Chromium version
-const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+// Spoof a clean desktop-Chrome UA (no "Electron/…") whose major version tracks the bundled
+// Chromium — a hardcoded version goes stale across Electron upgrades and trips version-gating
+// sites (e.g. stdaily.com serves a "your browser is too old" page to Chrome 124).
+const CHROME_MAJOR = (process.versions.chrome || '124').split('.')[0];
+const USER_AGENT = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
 
 type BaseResult = {
     title: string;
@@ -156,6 +159,23 @@ const htmlToMarkdown = (html: string): string => {
         .join('\n')
         .replace(/\n{3,}/g, '\n\n')
         .trim();
+};
+
+// Anti-bot / "upgrade your browser" / captcha interstitials that some sites serve to scrapers.
+// Only flag SHORT pages — a real article is long even if it happens to mention these phrases.
+const BLOCKED_PATTERNS: RegExp[] = [
+    /浏览器版本过低|浏览器兼容模式|请升级(您的)?浏览器|升级您的浏览器/,
+    /请(开启|打开)\s*JavaScript|enable JavaScript|JavaScript is (required|disabled)/i,
+    /人机验证|验证码|滑动验证|captcha|are you a (human|robot)|verify you are human/i,
+    /访问(被)?拒绝|access denied|\b403\b|forbidden|您的访问出现异常/i,
+    /unusual traffic|检测到异常|安全验证/i,
+];
+const looksLikeBlockedContent = (text: string | undefined): boolean => {
+    if (!text) return false;
+    if (text.length > 1500) return false; // real articles are long; an interstitial is short
+    // The interstitial message sits at the very top — checking only the head avoids
+    // false-positives on real articles that mention "captcha"/"浏览器" deeper in the body.
+    return BLOCKED_PATTERNS.some(re => re.test(text.slice(0, 500)));
 };
 
 const buildSummary = (markdown?: string): string | undefined => {
@@ -817,6 +837,20 @@ const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
 
         const htmlContent = article?.content ?? (await window.webContents.executeJavaScript('document.body.innerHTML'));
         const markdown = htmlToMarkdown(htmlContent);
+
+        // If the page is just an anti-bot / "upgrade your browser" / captcha interstitial, don't
+        // store that junk as the content. Keep the title + URL + the (real) SERP-provided
+        // snippet so the citation still points somewhere useful instead of showing the error.
+        if (looksLikeBlockedContent(markdown)) {
+            return {
+                title: article?.title?.trim() || result.title,
+                url: result.url,
+                snippet: result.snippet,
+                fetchedAt: new Date().toISOString(),
+                error: 'Blocked/compatibility interstitial — no article content extracted',
+            };
+        }
+
         const truncated = markdown.length > MAX_MARKDOWN_CHARS;
         const limitedMarkdown = truncated ? `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n…` : markdown;
         const summaryInput =
