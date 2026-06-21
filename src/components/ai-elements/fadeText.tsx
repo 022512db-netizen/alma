@@ -20,19 +20,37 @@ const segmenter: WordSegmenter | null = SegmenterCtor ? new SegmenterCtor('zh', 
 // and skipping spaces halves the DOM-node count).
 const isWhitespace = (s: string) => /^\s+$/.test(s);
 
+// Web-search citation markers like [4], [1,2,3], [1-3]. These must stay as ONE token —
+// the CJK word segmenter would otherwise split "[4]" into "[", "4", "]" across separate
+// fade-word spans, and the post-render citation TreeWalker (response-with-citations) only
+// matches "[N]" within a single text node, so split citations never become clickable links.
+const CITATION_TOKEN = /\[\d+(?:\s*[-,]\s*\d+)*\](?!\()/g;
+
+const segmentChunk = (chunk: string, out: Array<{ value: string; fade: boolean }>) => {
+    if (!chunk) return;
+    if (!segmenter) {
+        for (const v of chunk.split(/(\s+)/)) {
+            if (v) out.push({ value: v, fade: !isWhitespace(v) });
+        }
+        return;
+    }
+    for (const seg of segmenter.segment(chunk)) {
+        if (seg.segment) out.push({ value: seg.segment, fade: !isWhitespace(seg.segment) });
+    }
+};
+
 const splitText = (value: string): Array<{ value: string; fade: boolean }> => {
     if (!value) return [];
-    if (!segmenter) {
-        return value
-            .split(/(\s+)/)
-            .filter(Boolean)
-            .map(v => ({ value: v, fade: !isWhitespace(v) }));
-    }
     const out: Array<{ value: string; fade: boolean }> = [];
-    for (const seg of segmenter.segment(value)) {
-        if (!seg.segment) continue;
-        out.push({ value: seg.segment, fade: !isWhitespace(seg.segment) });
+    let last = 0;
+    CITATION_TOKEN.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = CITATION_TOKEN.exec(value)) !== null) {
+        segmentChunk(value.slice(last, m.index), out);
+        out.push({ value: m[0], fade: true }); // keep the citation marker atomic
+        last = m.index + m[0].length;
     }
+    segmentChunk(value.slice(last), out);
     return out;
 };
 
