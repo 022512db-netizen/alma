@@ -1,21 +1,40 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check, Pencil, Square, Circle, ArrowUpRight, Type, Undo2, Redo2, Trash2, Wand2, Loader2 } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check, Pencil, Square, Circle, ArrowUpRight, Undo2, Redo2, Trash2, Wand2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
 import { copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import { WindowControls } from '@/components/WindowControls';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
-import { ImageAnnotator, type ImageAnnotatorHandle, type AnnotationTool } from '@/components/ImageAnnotator';
+import { ImageAnnotator, type ImageAnnotatorHandle, type AnnotationTool, type RegionInfo } from '@/components/ImageAnnotator';
 
 // Annotation palette — high-contrast colors that read on most images.
 const ANNO_COLORS = ['#ef4444', '#f59e0b', '#84cc16', '#06b6d4', '#d946ef', '#ffffff'];
+
+// Pick a readable badge-number color for a given background.
+const isLightAnno = (hex: string) => {
+    const c = hex.replace('#', '');
+    if (c.length < 6) return false;
+    const r = parseInt(c.slice(0, 2), 16);
+    const g = parseInt(c.slice(2, 4), 16);
+    const b = parseInt(c.slice(4, 6), 16);
+    return 0.299 * r + 0.587 * g + 0.114 * b > 160;
+};
 const ANNO_TOOLS: { tool: AnnotationTool; Icon: typeof Pencil; label: string }[] = [
-    { tool: 'brush', Icon: Pencil, label: '画笔' },
     { tool: 'rect', Icon: Square, label: '框选' },
     { tool: 'ellipse', Icon: Circle, label: '圈出' },
+    { tool: 'brush', Icon: Pencil, label: '画笔' },
     { tool: 'arrow', Icon: ArrowUpRight, label: '箭头' },
-    { tool: 'text', Icon: Type, label: '文字' },
 ];
+
+// Build the edit instruction from per-region descriptions + an optional overall note.
+function buildEditInstruction(regions: RegionInfo[], overallNote: string): string {
+    const lines = regions.filter(r => r.label.trim()).map(r => `${r.index}. ${r.label.trim()}`);
+    let out = '';
+    if (lines.length) out = `请按图中标注的编号区域分别修改（编号与下面一一对应）：\n${lines.join('\n')}`;
+    const note = overallNote.trim();
+    if (note) out += (out ? '\n\n' : '') + note;
+    return out;
+}
 
 interface GalleryImage {
     id: string;
@@ -75,18 +94,19 @@ export function LightboxWindow() {
     // ── Annotate-to-edit state ────────────────────────────────────────────────
     const annotatorRef = useRef<ImageAnnotatorHandle>(null);
     const [annotateMode, setAnnotateMode] = useState(false);
-    const [annoTool, setAnnoTool] = useState<AnnotationTool>('brush');
+    const [annoTool, setAnnoTool] = useState<AnnotationTool>('rect');
     const [annoColor, setAnnoColor] = useState(ANNO_COLORS[0]);
-    const [instruction, setInstruction] = useState('');
-    const [annoState, setAnnoState] = useState({ canUndo: false, canRedo: false, hasAnnotations: false });
+    const [overallNote, setOverallNote] = useState('');
+    const [annoState, setAnnoState] = useState<{ canUndo: boolean; canRedo: boolean; regions: RegionInfo[] }>({ canUndo: false, canRedo: false, regions: [] });
     const [isApplying, setIsApplying] = useState(false);
     // The image must belong to a thread for us to send the edit back into the conversation.
     const canAnnotate = !!imageMetadata?.threadId && !!imageUrl && !loadError;
+    const labeledCount = annoState.regions.filter(r => r.label.trim()).length;
 
     const exitAnnotate = useCallback(() => {
         setAnnotateMode(false);
-        setInstruction('');
-        setAnnoState({ canUndo: false, canRedo: false, hasAnnotations: false });
+        setOverallNote('');
+        setAnnoState({ canUndo: false, canRedo: false, regions: [] });
     }, []);
 
     // Exit annotate mode when the user navigates to a different image — but skip the first run
@@ -98,13 +118,13 @@ export function LightboxWindow() {
             return;
         }
         setAnnotateMode(false);
-        setInstruction('');
+        setOverallNote('');
     }, [currentIndex]);
 
     const handleApplyEdit = useCallback(async () => {
         if (!annotatorRef.current || !imageMetadata?.threadId || isApplying) return;
-        const trimmed = instruction.trim();
-        if (!annoState.hasAnnotations && !trimmed) return;
+        const instruction = buildEditInstruction(annoState.regions, overallNote);
+        if (!instruction.trim()) return;
         setIsApplying(true);
         try {
             const dataUrl = annotatorRef.current.flatten();
@@ -124,7 +144,7 @@ export function LightboxWindow() {
                 threadId: imageMetadata.threadId,
                 imageUrl: url,
                 mediaType: mediaType || 'image/png',
-                instruction: trimmed,
+                instruction,
             });
             // The main window takes over from here; close the lightbox.
             window.lightboxWindow?.close?.();
@@ -132,7 +152,7 @@ export function LightboxWindow() {
             console.error('Failed to apply annotated edit:', error);
             setIsApplying(false);
         }
-    }, [instruction, annoState.hasAnnotations, imageMetadata, baseURL, isApplying]);
+    }, [annoState.regions, overallNote, imageMetadata, baseURL, isApplying]);
 
     // Zoom state - combined to reduce renders
     const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
@@ -704,7 +724,7 @@ export function LightboxWindow() {
                             </button>
                             <button
                                 onClick={() => annotatorRef.current?.clear()}
-                                disabled={!annoState.hasAnnotations}
+                                disabled={annoState.regions.length === 0}
                                 title="清除全部"
                                 className="flex items-center justify-center w-8 h-8 rounded-md text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
                             >
@@ -726,29 +746,68 @@ export function LightboxWindow() {
                         <ImageAnnotator ref={annotatorRef} imageUrl={imageUrl} tool={annoTool} color={annoColor} onChange={setAnnoState} className="max-w-full max-h-full" />
                     </div>
 
-                    {/* Instruction + apply */}
-                    <div className="px-4 py-3 bg-black/70 flex items-end gap-3">
-                        <textarea
-                            value={instruction}
-                            onChange={e => setInstruction(e.target.value)}
-                            onKeyDown={e => {
-                                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                                    e.preventDefault();
-                                    handleApplyEdit();
-                                }
-                            }}
-                            rows={2}
-                            placeholder="描述要怎么改这些标注的地方，例如：把圈出的天空换成晚霞、框里的车改成红色…（⌘↵ 应用）"
-                            className="flex-1 resize-none rounded-lg bg-white/10 text-white placeholder:text-white/40 text-sm px-3 py-2 outline-none focus:bg-white/15 border border-white/10"
-                        />
-                        <Button
-                            onClick={handleApplyEdit}
-                            disabled={isApplying || (!annoState.hasAnnotations && !instruction.trim())}
-                            className="h-10 gap-1.5 bg-white text-black hover:bg-white/90 disabled:opacity-40"
-                        >
-                            {isApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-                            应用编辑
-                        </Button>
+                    {/* Per-region descriptions + overall note + apply */}
+                    <div className="bg-black/70 px-4 py-3 space-y-2.5 max-h-[42vh] overflow-y-auto">
+                        {annoState.regions.length === 0 ? (
+                            <p className="text-white/45 text-sm py-1">
+                                用上面的工具在图上画出要修改的地方，每画一处就给它写一句说明（可以标多处，会自动编号 ①②③…）。
+                            </p>
+                        ) : (
+                            <div className="space-y-2">
+                                {annoState.regions.map(r => (
+                                    <div key={r.id} className="flex items-center gap-2">
+                                        <span
+                                            className="flex items-center justify-center w-6 h-6 shrink-0 rounded-full text-xs font-bold border border-black/30"
+                                            style={{ backgroundColor: r.color, color: isLightAnno(r.color) ? '#111' : '#fff' }}
+                                        >
+                                            {r.index}
+                                        </span>
+                                        <input
+                                            value={r.label}
+                                            onChange={e => annotatorRef.current?.setLabel(r.id, e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                                                    e.preventDefault();
+                                                    handleApplyEdit();
+                                                }
+                                            }}
+                                            placeholder={`区域 ${r.index}：这里要怎么改？`}
+                                            className="flex-1 rounded-md bg-white/10 text-white placeholder:text-white/40 text-sm px-3 py-1.5 outline-none focus:bg-white/15 border border-white/10"
+                                        />
+                                        <button
+                                            onClick={() => annotatorRef.current?.remove(r.id)}
+                                            title="删除该区域"
+                                            className="flex items-center justify-center w-7 h-7 shrink-0 rounded-md text-white/50 hover:text-white hover:bg-white/10"
+                                        >
+                                            <X className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        <div className="flex items-end gap-3 pt-0.5">
+                            <input
+                                value={overallNote}
+                                onChange={e => setOverallNote(e.target.value)}
+                                onKeyDown={e => {
+                                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                                        e.preventDefault();
+                                        handleApplyEdit();
+                                    }
+                                }}
+                                placeholder="整体说明（可选）：风格 / 光线 / 不要动的地方…"
+                                className="flex-1 rounded-md bg-white/5 text-white placeholder:text-white/35 text-sm px-3 py-1.5 outline-none focus:bg-white/10 border border-white/5"
+                            />
+                            <Button
+                                onClick={handleApplyEdit}
+                                disabled={isApplying || (labeledCount === 0 && !overallNote.trim())}
+                                className="h-9 gap-1.5 bg-white text-black hover:bg-white/90 disabled:opacity-40"
+                                title={labeledCount === 0 && !overallNote.trim() ? '先给至少一处区域写说明' : '⌘↵'}
+                            >
+                                {isApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+                                应用编辑{labeledCount > 0 ? ` (${labeledCount})` : ''}
+                            </Button>
+                        </div>
                     </div>
                 </div>
             )}

@@ -1,30 +1,38 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
-// Drawing primitives. All coordinates are NORMALIZED to [0,1] against the image's natural
-// size, so the same shapes render crisply at any display size and flatten losslessly onto the
-// full-resolution image.
-export type AnnotationTool = 'brush' | 'rect' | 'ellipse' | 'arrow' | 'text';
+// Drawing primitives. Coordinates are NORMALIZED to [0,1] against the image's natural size, so
+// the same shapes render crisply at any display size and flatten losslessly onto the full image.
+export type AnnotationTool = 'brush' | 'rect' | 'ellipse' | 'arrow';
 
 interface Point {
     x: number;
     y: number;
 }
 
-type Shape =
-    | { type: 'brush'; color: string; width: number; points: Point[] }
-    | { type: 'rect'; color: string; width: number; a: Point; b: Point }
-    | { type: 'ellipse'; color: string; width: number; a: Point; b: Point }
-    | { type: 'arrow'; color: string; width: number; a: Point; b: Point }
-    | { type: 'text'; color: string; size: number; at: Point; text: string };
+// Each shape is a numbered REGION carrying its own per-region instruction (`label`). The number
+// badge is drawn on the image so the model can map "区域②" in the prompt to the marked spot.
+type Geometry =
+    | { type: 'brush'; points: Point[] }
+    | { type: 'rect'; a: Point; b: Point }
+    | { type: 'ellipse'; a: Point; b: Point }
+    | { type: 'arrow'; a: Point; b: Point };
+type Region = Geometry & { id: string; index: number; color: string; width: number; label: string };
+
+export interface RegionInfo {
+    id: string;
+    index: number;
+    color: string;
+    label: string;
+}
 
 export interface ImageAnnotatorHandle {
-    /** Composite image + annotations into a PNG data URL at the image's natural resolution. */
+    /** Composite image + numbered region marks into a PNG data URL at natural resolution. */
     flatten: () => string | null;
     undo: () => void;
     redo: () => void;
     clear: () => void;
-    /** True when there is at least one annotation drawn. */
-    hasAnnotations: () => boolean;
+    setLabel: (id: string, label: string) => void;
+    remove: (id: string) => void;
 }
 
 interface ImageAnnotatorProps {
@@ -33,79 +41,90 @@ interface ImageAnnotatorProps {
     color: string;
     /** Stroke width as a fraction of the image's smaller side (keeps strokes scale-stable). */
     strokeScale?: number;
-    onChange?: (state: { canUndo: boolean; canRedo: boolean; hasAnnotations: boolean }) => void;
+    onChange?: (state: { canUndo: boolean; canRedo: boolean; regions: RegionInfo[] }) => void;
     className?: string;
 }
 
 const MAX_CANVAS_SIDE = 2200; // cap internal resolution for draw performance on huge images
 
-// Draw a single shape onto a context whose coordinate space is the canvas pixel size.
-function drawShape(ctx: CanvasRenderingContext2D, shape: Shape, w: number, h: number) {
-    ctx.strokeStyle = shape.type === 'text' ? shape.color : shape.color;
-    ctx.fillStyle = shape.color;
+const isLightColor = (hex: string) => {
+    const c = hex.replace('#', '');
+    if (c.length < 6) return false;
+    const r = parseInt(c.slice(0, 2), 16);
+    const g = parseInt(c.slice(2, 4), 16);
+    const b = parseInt(c.slice(4, 6), 16);
+    return 0.299 * r + 0.587 * g + 0.114 * b > 160;
+};
+
+const anchorOf = (r: Geometry): Point => {
+    if (r.type === 'brush') return r.points[0] ?? { x: 0, y: 0 };
+    if (r.type === 'arrow') return r.a;
+    return { x: Math.min(r.a.x, r.b.x), y: Math.min(r.a.y, r.b.y) };
+};
+
+// Draw one region's geometry, then its numbered badge, onto a context sized to the canvas pixels.
+function drawRegion(ctx: CanvasRenderingContext2D, region: Region, w: number, h: number, badgeR: number) {
+    const px = (p: Point) => ({ x: p.x * w, y: p.y * h });
+    ctx.strokeStyle = region.color;
+    ctx.fillStyle = region.color;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    const px = (p: Point) => ({ x: p.x * w, y: p.y * h });
+    ctx.lineWidth = region.width;
 
-    if (shape.type === 'brush') {
-        if (shape.points.length === 0) return;
-        ctx.lineWidth = shape.width;
-        ctx.beginPath();
-        shape.points.forEach((p, i) => {
-            const { x, y } = px(p);
-            if (i === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
-        return;
-    }
-    if (shape.type === 'rect') {
-        const a = px(shape.a);
-        const b = px(shape.b);
-        ctx.lineWidth = shape.width;
+    if (region.type === 'brush') {
+        if (region.points.length) {
+            ctx.beginPath();
+            region.points.forEach((p, i) => {
+                const { x, y } = px(p);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+        }
+    } else if (region.type === 'rect') {
+        const a = px(region.a);
+        const b = px(region.b);
         ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
-        return;
-    }
-    if (shape.type === 'ellipse') {
-        const a = px(shape.a);
-        const b = px(shape.b);
-        ctx.lineWidth = shape.width;
+    } else if (region.type === 'ellipse') {
+        const a = px(region.a);
+        const b = px(region.b);
         ctx.beginPath();
         ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2, 0, 0, Math.PI * 2);
         ctx.stroke();
-        return;
-    }
-    if (shape.type === 'arrow') {
-        const a = px(shape.a);
-        const b = px(shape.b);
-        ctx.lineWidth = shape.width;
+    } else if (region.type === 'arrow') {
+        const a = px(region.a);
+        const b = px(region.b);
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
-        // arrow head
         const angle = Math.atan2(b.y - a.y, b.x - a.x);
-        const head = Math.max(shape.width * 3.5, 10);
+        const head = Math.max(region.width * 3.5, 10);
         ctx.beginPath();
         ctx.moveTo(b.x, b.y);
         ctx.lineTo(b.x - head * Math.cos(angle - Math.PI / 6), b.y - head * Math.sin(angle - Math.PI / 6));
         ctx.lineTo(b.x - head * Math.cos(angle + Math.PI / 6), b.y - head * Math.sin(angle + Math.PI / 6));
         ctx.closePath();
         ctx.fill();
-        return;
     }
-    if (shape.type === 'text') {
-        const at = px(shape.at);
-        ctx.font = `600 ${shape.size}px ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textBaseline = 'top';
-        // legibility plate behind the text
-        const metrics = ctx.measureText(shape.text);
-        const pad = shape.size * 0.3;
-        ctx.fillStyle = 'rgba(0,0,0,0.55)';
-        ctx.fillRect(at.x - pad, at.y - pad, metrics.width + pad * 2, shape.size + pad * 2);
-        ctx.fillStyle = shape.color;
-        ctx.fillText(shape.text, at.x, at.y);
-    }
+
+    // Numbered badge at the region's anchor.
+    const anchor = px(anchorOf(region));
+    const cx = Math.max(badgeR, Math.min(w - badgeR, anchor.x));
+    const cy = Math.max(badgeR, Math.min(h - badgeR, anchor.y));
+    ctx.beginPath();
+    ctx.arc(cx, cy, badgeR, 0, Math.PI * 2);
+    ctx.fillStyle = region.color;
+    ctx.fill();
+    ctx.lineWidth = Math.max(2, badgeR * 0.12);
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.stroke();
+    ctx.fillStyle = isLightColor(region.color) ? '#111111' : '#ffffff';
+    ctx.font = `700 ${Math.round(badgeR * 1.25)}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(region.index), cx, cy + badgeR * 0.05);
+    ctx.textAlign = 'start';
 }
 
 export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorProps>(function ImageAnnotator(
@@ -115,19 +134,24 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const imgRef = useRef<HTMLImageElement | null>(null);
     const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
-    const shapesRef = useRef<Shape[]>([]);
-    const redoRef = useRef<Shape[]>([]);
-    // A draft is only ever a brush/rect/ellipse/arrow — text is committed immediately via the
-    // inline input, never dragged — so it carries the a/b geometry those shapes share.
-    const draftRef = useRef<Exclude<Shape, { type: 'text' }> | null>(null);
+    const regionsRef = useRef<Region[]>([]);
+    const redoRef = useRef<Region[]>([]);
+    const draftRef = useRef<Geometry & { color: string; width: number } | null>(null);
     const drawingRef = useRef(false);
-    const [textInput, setTextInput] = useState<{ at: Point; left: number; top: number; value: string } | null>(null);
+    const idRef = useRef(0);
+    // Inline per-region description input shown right after a region is drawn.
+    const [labelEditor, setLabelEditor] = useState<{ id: string; left: number; top: number } | null>(null);
 
     const emitChange = useCallback(() => {
-        onChange?.({ canUndo: shapesRef.current.length > 0, canRedo: redoRef.current.length > 0, hasAnnotations: shapesRef.current.length > 0 });
+        onChange?.({
+            canUndo: regionsRef.current.length > 0,
+            canRedo: redoRef.current.length > 0,
+            regions: regionsRef.current.map(r => ({ id: r.id, index: r.index, color: r.color, label: r.label })),
+        });
     }, [onChange]);
 
-    // Composite the image + every committed shape (+ the in-progress draft) onto the canvas.
+    const badgeRadius = natural ? Math.max(10, Math.round(Math.min(natural.w, natural.h) * 0.022)) : 14;
+
     const repaint = useCallback(() => {
         const canvas = canvasRef.current;
         const img = imgRef.current;
@@ -136,11 +160,12 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
         if (!ctx) return;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const all = draftRef.current ? [...shapesRef.current, draftRef.current] : shapesRef.current;
-        for (const s of all) drawShape(ctx, s, canvas.width, canvas.height);
-    }, [natural]);
+        for (const r of regionsRef.current) drawRegion(ctx, r, canvas.width, canvas.height, badgeRadius);
+        // the in-progress draft has no number yet — draw just its geometry
+        const d = draftRef.current;
+        if (d) drawRegion(ctx, { ...d, id: '_draft', index: regionsRef.current.length + 1, label: '' }, canvas.width, canvas.height, badgeRadius);
+    }, [natural, badgeRadius]);
 
-    // Load the source image and size the canvas to its natural resolution (capped).
     useEffect(() => {
         let cancelled = false;
         const img = new Image();
@@ -150,9 +175,11 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
             imgRef.current = img;
             const ratio = Math.min(1, MAX_CANVAS_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
             setNatural({ w: Math.round(img.naturalWidth * ratio), h: Math.round(img.naturalHeight * ratio) });
-            shapesRef.current = [];
+            regionsRef.current = [];
             redoRef.current = [];
             draftRef.current = null;
+            idRef.current = 0;
+            setLabelEditor(null);
             emitChange();
         };
         img.src = imageUrl;
@@ -166,9 +193,7 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
     }, [natural, repaint]);
 
     const strokeWidth = natural ? Math.max(2, Math.round(Math.min(natural.w, natural.h) * strokeScale)) : 3;
-    const textSize = natural ? Math.max(14, Math.round(Math.min(natural.w, natural.h) * 0.04)) : 24;
 
-    // Map a pointer event to normalized [0,1] image coordinates.
     const toNorm = useCallback((e: { clientX: number; clientY: number }): Point | null => {
         const canvas = canvasRef.current;
         if (!canvas) return null;
@@ -178,34 +203,31 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
         return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
     }, []);
 
-    const commit = useCallback(
-        (shape: Shape) => {
-            shapesRef.current = [...shapesRef.current, shape];
-            redoRef.current = [];
-            draftRef.current = null;
-            repaint();
-            emitChange();
-        },
-        [repaint, emitChange]
-    );
+    // Place the inline description input at a region's anchor (in container CSS coords).
+    const openLabelEditor = useCallback((id: string, anchor: Point) => {
+        const canvas = canvasRef.current;
+        if (!canvas?.parentElement) return;
+        const rect = canvas.getBoundingClientRect();
+        const parent = canvas.parentElement.getBoundingClientRect();
+        setLabelEditor({
+            id,
+            left: rect.left - parent.left + anchor.x * rect.width,
+            top: rect.top - parent.top + anchor.y * rect.height + 14,
+        });
+    }, []);
 
     const handlePointerDown = useCallback(
         (e: React.PointerEvent<HTMLCanvasElement>) => {
-            if (textInput) return;
+            if (labelEditor) return;
             const p = toNorm(e);
             if (!p) return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            if (tool === 'text') {
-                const rect = e.currentTarget.getBoundingClientRect();
-                setTextInput({ at: p, left: e.clientX - rect.left, top: e.clientY - rect.top, value: '' });
-                return;
-            }
             drawingRef.current = true;
             if (tool === 'brush') draftRef.current = { type: 'brush', color, width: strokeWidth, points: [p] };
             else draftRef.current = { type: tool, color, width: strokeWidth, a: p, b: p };
             repaint();
         },
-        [tool, color, strokeWidth, toNorm, repaint, textInput]
+        [tool, color, strokeWidth, toNorm, repaint, labelEditor]
     );
 
     const handlePointerMove = useCallback(
@@ -226,26 +248,45 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
             if (!drawingRef.current || !draftRef.current) return;
             drawingRef.current = false;
             const d = draftRef.current;
-            // discard degenerate (zero-size) shapes
-            const tiny = d.type !== 'brush' && Math.abs(d.a.x - d.b.x) < 0.004 && Math.abs(d.a.y - d.b.y) < 0.004;
+            draftRef.current = null;
+            const tiny = d.type !== 'brush' && Math.abs(d.a.x - d.b.x) < 0.01 && Math.abs(d.a.y - d.b.y) < 0.01;
             const emptyBrush = d.type === 'brush' && d.points.length < 2;
             if (tiny || emptyBrush) {
-                draftRef.current = null;
                 repaint();
                 return;
             }
-            commit(d);
-            e.currentTarget.releasePointerCapture(e.pointerId);
+            const id = `r${++idRef.current}`;
+            const region: Region = { ...d, id, index: regionsRef.current.length + 1, label: '' } as Region;
+            regionsRef.current = [...regionsRef.current, region];
+            redoRef.current = [];
+            repaint();
+            emitChange();
+            openLabelEditor(id, anchorOf(region));
+            try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+                /* noop */
+            }
         },
-        [commit, repaint]
+        [repaint, emitChange, openLabelEditor]
     );
 
-    const confirmText = useCallback(() => {
-        if (!textInput) return;
-        const value = textInput.value.trim();
-        if (value) commit({ type: 'text', color, size: textSize, at: textInput.at, text: value });
-        setTextInput(null);
-    }, [textInput, color, textSize, commit]);
+    const setLabelInternal = useCallback(
+        (id: string, label: string) => {
+            const r = regionsRef.current.find(x => x.id === id);
+            if (!r) return;
+            r.label = label;
+            emitChange();
+        },
+        [emitChange]
+    );
+
+    // Renumber regions after a removal so badges stay 1..N contiguous.
+    const renumber = useCallback(() => {
+        regionsRef.current.forEach((r, i) => {
+            r.index = i + 1;
+        });
+    }, []);
 
     useImperativeHandle(
         ref,
@@ -253,7 +294,7 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
             flatten: () => {
                 const canvas = canvasRef.current;
                 if (!canvas || !natural) return null;
-                repaint(); // ensure no draft artifacts
+                repaint();
                 try {
                     return canvas.toDataURL('image/png');
                 } catch {
@@ -261,10 +302,12 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                 }
             },
             undo: () => {
-                const last = shapesRef.current[shapesRef.current.length - 1];
+                const last = regionsRef.current[regionsRef.current.length - 1];
                 if (!last) return;
-                shapesRef.current = shapesRef.current.slice(0, -1);
+                regionsRef.current = regionsRef.current.slice(0, -1);
                 redoRef.current = [...redoRef.current, last];
+                setLabelEditor(prev => (prev?.id === last.id ? null : prev));
+                renumber();
                 repaint();
                 emitChange();
             },
@@ -272,22 +315,34 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                 const next = redoRef.current[redoRef.current.length - 1];
                 if (!next) return;
                 redoRef.current = redoRef.current.slice(0, -1);
-                shapesRef.current = [...shapesRef.current, next];
+                regionsRef.current = [...regionsRef.current, next];
+                renumber();
                 repaint();
                 emitChange();
             },
             clear: () => {
-                if (shapesRef.current.length === 0) return;
-                redoRef.current = [...shapesRef.current.slice().reverse(), ...redoRef.current];
-                shapesRef.current = [];
+                if (regionsRef.current.length === 0) return;
+                redoRef.current = [...regionsRef.current.slice().reverse(), ...redoRef.current];
+                regionsRef.current = [];
                 draftRef.current = null;
+                setLabelEditor(null);
                 repaint();
                 emitChange();
             },
-            hasAnnotations: () => shapesRef.current.length > 0,
+            setLabel: setLabelInternal,
+            remove: (id: string) => {
+                if (!regionsRef.current.some(r => r.id === id)) return;
+                regionsRef.current = regionsRef.current.filter(r => r.id !== id);
+                setLabelEditor(prev => (prev?.id === id ? null : prev));
+                renumber();
+                repaint();
+                emitChange();
+            },
         }),
-        [natural, repaint, emitChange]
+        [natural, repaint, emitChange, setLabelInternal, renumber]
     );
+
+    const editingRegion = labelEditor ? regionsRef.current.find(r => r.id === labelEditor.id) : null;
 
     return (
         <div className={className} style={{ position: 'relative', display: 'inline-flex', maxWidth: '100%', maxHeight: '100%' }}>
@@ -304,34 +359,33 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                     objectFit: 'contain',
                     borderRadius: 8,
                     touchAction: 'none',
-                    cursor: tool === 'text' ? 'text' : 'crosshair',
+                    cursor: 'crosshair',
                     display: natural ? 'block' : 'none',
                 }}
             />
-            {textInput && (
+            {labelEditor && editingRegion && (
                 <input
                     autoFocus
-                    value={textInput.value}
-                    onChange={e => setTextInput({ ...textInput, value: e.target.value })}
-                    onBlur={confirmText}
+                    value={editingRegion.label}
+                    onChange={e => setLabelInternal(labelEditor.id, e.target.value)}
+                    onBlur={() => setLabelEditor(null)}
                     onKeyDown={e => {
-                        if (e.key === 'Enter') confirmText();
-                        else if (e.key === 'Escape') setTextInput(null);
+                        if (e.key === 'Enter' || e.key === 'Escape') setLabelEditor(null);
                     }}
-                    placeholder="输入标签…"
+                    placeholder={`区域 ${editingRegion.index}：要怎么改？`}
                     style={{
                         position: 'absolute',
-                        left: textInput.left,
-                        top: textInput.top,
-                        zIndex: 20,
-                        background: 'rgba(0,0,0,0.7)',
-                        color,
-                        border: `1px solid ${color}`,
-                        borderRadius: 4,
-                        padding: '2px 6px',
-                        fontSize: 14,
+                        left: Math.max(4, Math.min(labelEditor.left, (canvasRef.current?.clientWidth ?? 400) - 220)),
+                        top: labelEditor.top,
+                        zIndex: 30,
+                        background: 'rgba(0,0,0,0.82)',
+                        color: '#fff',
+                        border: `2px solid ${editingRegion.color}`,
+                        borderRadius: 6,
+                        padding: '4px 8px',
+                        fontSize: 13,
                         outline: 'none',
-                        minWidth: 120,
+                        width: 220,
                     }}
                 />
             )}
