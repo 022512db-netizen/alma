@@ -1,23 +1,22 @@
 import { networkFetch } from './network';
 
 /**
- * OpenCode Zen ("OpenCode Go") provider.
+ * OpenCode Go provider.
  *
- * Auth is a plain API key (the documented `OPENCODE_API_KEY` — models.dev declares the
- * `opencode` provider with `env: ["OPENCODE_API_KEY"]` and no oauth method). The user mints
- * a key in the OpenCode console and Alma sends it as `Authorization: Bearer <key>` to the
- * OpenAI-compatible Zen gateway at https://opencode.ai/zen/v1. The model catalog comes from
- * models.dev's `opencode` entry.
+ * "OpenCode Go" is a distinct plan from "OpenCode Zen" — models.dev lists them as separate
+ * providers: `opencode-go` (api https://opencode.ai/zen/go/v1, ~19 curated/open-weight coding
+ * models) vs `opencode` (api .../zen/v1, the full premium catalog). Both are OpenAI-compatible
+ * and authed with the same `OPENCODE_API_KEY` (a plain API key minted in the OpenCode console,
+ * sent as `Authorization: Bearer <key>`).
  *
  * (An earlier device-code OAuth flow against console.opencode.ai was removed: that logs into
- * the OpenCode *account*, whose token is not the Zen credential — Zen auth goes through the
- * account's integration/connection which stores an API key, so the raw account token doesn't
- * authorize zen/v1 requests.)
+ * the OpenCode *account*, whose token is not the gateway credential.)
  */
 const CONFIG = {
-    ZEN_BASE_URL: 'https://opencode.ai/zen/v1',
+    GO_BASE_URL: 'https://opencode.ai/zen/go/v1',
     CONSOLE_URL: 'https://console.opencode.ai',
     MODELS_DEV_URL: 'https://models.dev/api.json',
+    MODELS_DEV_PROVIDER: 'opencode-go',
 } as const;
 
 export interface OpencodeModel {
@@ -39,22 +38,22 @@ interface RawModelsDevModel {
     reasoning?: boolean;
 }
 
-class OpencodeZenService {
-    get zenBaseUrl(): string {
-        return CONFIG.ZEN_BASE_URL;
+class OpencodeGoService {
+    get goBaseUrl(): string {
+        return CONFIG.GO_BASE_URL;
     }
 
     get consoleUrl(): string {
         return CONFIG.CONSOLE_URL;
     }
 
-    /** Fetch the OpenCode Zen model catalog from models.dev (the `opencode` provider entry). */
+    /** Fetch the OpenCode Go model catalog from models.dev (the `opencode-go` provider entry). */
     async fetchAvailableModels(): Promise<OpencodeModel[]> {
         try {
             const resp = await networkFetch(CONFIG.MODELS_DEV_URL, { headers: { 'User-Agent': 'alma' } });
             if (!resp.ok) throw new Error(`models.dev HTTP ${resp.status}`);
             const all = (await resp.json()) as Record<string, { models?: Record<string, RawModelsDevModel> }>;
-            const models = all.opencode?.models ?? {};
+            const models = all[CONFIG.MODELS_DEV_PROVIDER]?.models ?? {};
             return Object.values(models)
                 .map(m => ({
                     id: m.id,
@@ -67,10 +66,10 @@ class OpencodeZenService {
                 }))
                 .sort((a, b) => a.id.localeCompare(b.id));
         } catch (err) {
-            console.error('[OpencodeZen] Failed to fetch models:', err);
+            console.error('[OpencodeGo] Failed to fetch models:', err);
             return [];
         }
     }
 }
 
-export const opencodeSubscriptionService = new OpencodeZenService();
+export const opencodeSubscriptionService = new OpencodeGoService();

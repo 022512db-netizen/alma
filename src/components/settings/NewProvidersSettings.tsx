@@ -429,9 +429,9 @@ const PREDEFINED_PROVIDERS = [
         id: 'opencode-go',
         name: 'OpenCode Go',
         type: 'opencode-go' as const,
-        description: 'OpenCode Zen model gateway. Paste your OpenCode API key (create one in the OpenCode Console).',
-        baseURL: 'https://opencode.ai/zen/v1',
-        models: ['kimi-k2', 'glm-4.7', 'minimax-m2.5', 'gemini-3-flash', 'deepseek-v4-flash'],
+        description: 'OpenCode Go plan (curated coding models). Paste your OpenCode API key (create one in the OpenCode Console).',
+        baseURL: 'https://opencode.ai/zen/go/v1',
+        models: ['kimi-k2.7-code', 'glm-5.2', 'qwen3.7-max', 'deepseek-v4-pro', 'minimax-m3'],
     },
     // ACP (Agent Communication Protocol) Providers
     {

@@ -187,7 +187,7 @@ export async function getAIModel(provider: Provider, modelId: string) {
             const opencode = createOpenAICompatible({
                 name: 'opencode-go',
                 apiKey: provider.apiKey,
-                baseURL: provider.baseURL || opencodeSubscriptionService.zenBaseUrl,
+                baseURL: provider.baseURL || opencodeSubscriptionService.goBaseUrl,
                 fetch: openaiNetworkFetch,
             });
             return opencode(modelId);

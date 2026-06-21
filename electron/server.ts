@@ -7934,7 +7934,7 @@ export class APIServer {
                 const opencode = createOpenAICompatible({
                     name: 'opencode-go',
                     apiKey: provider.apiKey,
-                    baseURL: provider.baseURL || opencodeSubscriptionService.zenBaseUrl,
+                    baseURL: provider.baseURL || opencodeSubscriptionService.goBaseUrl,
                     fetch: openaiNetworkFetch,
                 });
                 model = opencode(modelId);
