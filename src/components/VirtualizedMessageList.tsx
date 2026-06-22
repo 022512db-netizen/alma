@@ -188,6 +188,7 @@ export const VirtualizedMessageList = memo(
             ref
         ) => {
             const virtuaRef = useRef<VListHandle>(null);
+            const outerRef = useRef<HTMLDivElement>(null);
             const [isAtBottom, setIsAtBottom] = useState(true);
             const [initialKeepMounted, setInitialKeepMounted] = useState(false);
             const messageIndexMap = useRef<Map<string, number>>(new Map());
@@ -222,6 +223,30 @@ export const VirtualizedMessageList = memo(
             const streamDebug = useStreamDebugInfo();
             const isFollowingGeneratedContent = isLoading || streamDebug.phase === 'flushing';
             const getBottomTargetIndex = useCallback(() => Math.max(0, messages.length - 1), [messages.length]);
+
+            // Re-pin to the bottom when the list's WIDTH changes — e.g. the Artifact Sidebar
+            // opening/closing reflows the chat. The streaming RAF follow-loop only runs while
+            // generating/settling, so a width change at rest would otherwise drop the scroll to
+            // the top. Width-only (height growth is handled by the streaming loop / AutoScroll).
+            useEffect(() => {
+                const el = outerRef.current;
+                if (!el || typeof ResizeObserver === 'undefined') return;
+                let lastWidth = el.clientWidth;
+                const ro = new ResizeObserver(() => {
+                    const w = el.clientWidth;
+                    if (w === lastWidth) return;
+                    lastWidth = w;
+                    if (!isAtBottomRef.current) return;
+                    // Wait for the reflow to commit before re-pinning.
+                    requestAnimationFrame(() => {
+                        requestAnimationFrame(() => {
+                            virtuaRef.current?.scrollToIndex(getBottomTargetIndex(), { align: 'end' });
+                        });
+                    });
+                });
+                ro.observe(el);
+                return () => ro.disconnect();
+            }, [getBottomTargetIndex]);
             const initialKeepMountedIndexes = useMemo(() => {
                 if (!initialKeepMounted || messages.length === 0) return undefined;
                 const bottomIndex = getBottomTargetIndex();
@@ -1006,6 +1031,7 @@ export const VirtualizedMessageList = memo(
 
             return (
                 <div
+                    ref={outerRef}
                     style={{ height: '100%' }}
                     tabIndex={-1}
                     onPointerDown={handlePointerDown}
