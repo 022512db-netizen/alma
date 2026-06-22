@@ -384,6 +384,15 @@ const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partia
             functionCalling: false,
         },
     },
+    {
+        // Image-generation models are routinely mis-fetched (they aren't in chat-model metadata, so
+        // a provider /models fetch stores them WITHOUT imageOutput — e.g. gpt-image-2). Force it on
+        // authoritatively so image features (the aspect control, image routing) recognize them.
+        pattern: /(?:^(?:chatgpt-image|gpt-image))|nano-banana|gemini-[\w.-]*image|grok.*imag(?:e|ine)|imagen|dall[-.\s]?e|stable[-\s]?diffusion|\bsdxl\b|\bflux\b/i,
+        overrides: {
+            imageOutput: true,
+        },
+    },
 ];
 
 /** Hardcoded capabilities for specific models (pattern -> capabilities) */
@@ -674,8 +683,14 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
 export function getModelCapabilitiesWithOverridesSync(modelId: string, providerType?: string, options?: GetCapabilitiesOptions): ModelCapabilities {
     const { userCapabilities, forApiResponse = true, autoCapabilities: injectedAuto } = options || {};
 
-    const autoCapabilities =
+    let autoCapabilities =
         injectedAuto ?? (forApiResponse ? getModelCapabilitiesForApiSync(modelId, providerType) : getModelCapabilitiesSync(modelId, providerType));
+
+    // Apply authoritative hardcoded overrides (e.g. force imageOutput on image-gen models) on top
+    // of auto/stored caps — stored caps may be stale or mis-fetched, but these we know for certain.
+    for (const { pattern, overrides } of HARDCODED_CAPABILITY_OVERRIDES) {
+        if (pattern.test(modelId)) autoCapabilities = { ...autoCapabilities, ...overrides };
+    }
 
     // If no user customizations, return auto capabilities
     if (!userCapabilities || Object.keys(userCapabilities).length === 0) {
