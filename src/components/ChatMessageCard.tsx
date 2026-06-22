@@ -43,6 +43,7 @@ import {
     Brain,
     Wrench,
     Wand2,
+    SquareDashedMousePointer,
     Undo2,
     ShieldAlert,
     ChevronDown,
@@ -1260,7 +1261,7 @@ const ImageEditMessageCard = memo(function ImageEditMessageCard({ meta, title }:
         <div className="not-prose my-2 rounded-xl border border-border bg-card/40 p-3">
             <div className="mb-2.5 flex items-center gap-2">
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <Wand2 className="size-3.5" />
+                    <SquareDashedMousePointer className="size-3.5" />
                 </span>
                 <span className="text-sm font-medium text-foreground">{title}</span>
             </div>
