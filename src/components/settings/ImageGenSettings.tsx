@@ -23,7 +23,7 @@ export function ImageGenSettings({ settings, onUpdate }: ImageGenSettingsProps) 
     });
     const models = data?.models ?? [];
     const best = data?.best ?? null;
-    const noProvider = data?.error === 'no-google-provider';
+    const noModels = !isLoading && !error && models.length === 0;
 
     const handleChange = (value: string) => {
         onUpdate({ imageGen: { ...settings.imageGen, model: value === AUTO ? '' : value } });
@@ -43,8 +43,8 @@ export function ImageGenSettings({ settings, onUpdate }: ImageGenSettingsProps) 
                             <SelectContent>
                                 <SelectItem value={AUTO}>{t('settings.imageGen.auto') + (best ? ` · ${best}` : '')}</SelectItem>
                                 {models.map(m => (
-                                    <SelectItem key={m} value={m}>
-                                        {m}
+                                    <SelectItem key={m.value} value={m.value}>
+                                        {m.label}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -56,9 +56,9 @@ export function ImageGenSettings({ settings, onUpdate }: ImageGenSettingsProps) 
                                 {t('settings.imageGen.loading')}
                             </p>
                         )}
-                        {noProvider && <p className="text-xs text-destructive mt-2">{t('settings.imageGen.noProvider')}</p>}
-                        {error && !noProvider && <p className="text-xs text-destructive mt-2">{t('settings.imageGen.loadError')}</p>}
-                        {current && models.length > 0 && !models.some(m => m === current || m.includes(current)) && (
+                        {noModels && <p className="text-xs text-destructive mt-2">{t('settings.imageGen.noProvider')}</p>}
+                        {error && <p className="text-xs text-destructive mt-2">{t('settings.imageGen.loadError')}</p>}
+                        {current && models.length > 0 && !models.some(m => m.value === current) && (
                             <p className="text-xs text-amber-500 mt-2">{`${t('settings.imageGen.unavailable')} ${current}`}</p>
                         )}
                         <p className="text-xs text-muted-foreground mt-2">{t('settings.imageGen.description')}</p>

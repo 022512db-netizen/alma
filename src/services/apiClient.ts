@@ -340,7 +340,7 @@ class APIClient {
         return response.json();
     }
 
-    async getImageModels(): Promise<{ models: string[]; best: string | null; error?: string }> {
+    async getImageModels(): Promise<{ models: Array<{ value: string; label: string; provider: string }>; best: string | null; hasGoogle?: boolean; error?: string }> {
         await this.ensureInitialized();
         if (!this.baseURL) {
             throw new Error('API server not available');

@@ -1620,6 +1620,24 @@ Environment:
                 process.exit(1);
             }
 
+            // When there's no explicit --model, fall back to the configured default
+            // (settings.imageGen.model). It may be a plain Gemini id OR `providerId:modelId`
+            // targeting any OpenAI-compatible provider (e.g. openai:gpt-image-1). It's then
+            // treated like --model below, but with SOFT fallback to auto if unset/unavailable.
+            let modelFromConfig = false;
+            if (!modelOverride) {
+                try {
+                    const settings = await api('GET', '/api/settings');
+                    const configured = ((settings && settings.imageGen && settings.imageGen.model) || '').replace(/^models\//, '');
+                    if (configured) {
+                        modelOverride = configured;
+                        modelFromConfig = true;
+                    }
+                } catch {
+                    /* settings unavailable — keep auto */
+                }
+            }
+
             // Provider routing: when --model is given as `provider:modelId`, resolve
             // that provider instead of assuming Google. Non-Google providers
             // (openai/custom/aihubmix/openrouter/volcengine, …) use the OpenAI
@@ -1636,6 +1654,8 @@ Environment:
                 } else if (ovProvider) {
                     await generateImageViaOpenAI(ovProvider, ovModelId, { sub, prompt, editPath, referencePaths });
                     // generateImageViaOpenAI always exits; the line below is unreachable.
+                } else if (modelFromConfig) {
+                    modelOverride = ''; // configured provider gone — fall back to auto Google
                 } else {
                     console.error(`❌ Unknown provider in --model: ${ovProviderId}`);
                     console.error('Run `alma providers` to list configured providers, then use `--model <providerId>:<modelId>`.');
@@ -1663,35 +1683,21 @@ Environment:
 
             let model = pickBestImageModel(modelIds);
             let modelSource = 'auto';
-            // Apply the user's configured default (settings.imageGen.model) when there's no
-            // explicit --model override. Falls back to the auto pick if unset/unavailable.
-            if (!modelOverride) {
-                try {
-                    const settings = await api('GET', '/api/settings');
-                    const configured = (settings && settings.imageGen && settings.imageGen.model || '').replace(/^models\//, '');
-                    if (configured) {
-                        const exact = modelIds.find(id => id === configured);
-                        const contains = exact ? null : modelIds.find(id => id.includes(configured));
-                        if (exact || contains) {
-                            model = exact || contains;
-                            modelSource = 'configured';
-                        }
-                    }
-                } catch {
-                    /* settings unavailable — keep the auto pick */
-                }
-            }
+            // modelOverride here is a plain Gemini id (from --model, or a configured default, or a
+            // `google:<id>` that was prefix-stripped above). Resolve it against the fetched models.
             if (modelOverride) {
                 const exact = modelIds.find(id => id === modelOverride);
                 const contains = exact ? null : modelIds.find(id => id.includes(modelOverride));
-                if (!exact && !contains) {
+                if (exact || contains) {
+                    model = exact || contains;
+                    modelSource = modelFromConfig ? 'configured' : 'manual';
+                } else if (!modelFromConfig) {
                     console.error(`❌ Unknown image model: ${modelOverride}`);
                     console.error('Available models:');
                     for (const m of modelIds) console.error(`  - ${m}`);
                     process.exit(1);
                 }
-                model = exact || contains;
-                modelSource = 'manual';
+                // configured-but-unavailable → keep the auto pick (modelSource stays 'auto')
             }
             if (!model) {
                 console.error('❌ No image generation model found');

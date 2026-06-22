@@ -1516,10 +1516,10 @@
             "model": "モデル",
             "auto": "自動（推奨）",
             "loading": "利用可能なモデルを読み込み中…",
-            "noProvider": "APIキーが設定された有効なGoogleプロバイダーがありません。「プロバイダー」で追加してください。",
+            "noProvider": "利用可能な画像モデルがありません。「プロバイダー」でいずれかのプロバイダーに画像モデル（Gemini・GPT Image・DALL·E・Flux…）を有効化してください。",
             "loadError": "画像モデルの読み込みに失敗しました。",
             "unavailable": "設定したモデルは現在利用できません：",
-            "description": "画像生成スキル（alma image generate / edit）が使うモデル。「自動」は利用可能な最適モデルを選びます。"
+            "description": "画像生成スキル（alma image generate / edit）が使うモデル。Gemini と OpenAI 互換プロバイダー（GPT Image・DALL·E…）に対応。「自動」は利用可能な最適モデルを選びます。"
         }
     },
     "main": {

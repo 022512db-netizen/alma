@@ -1618,10 +1618,10 @@
             "model": "Model",
             "auto": "Auto (recommended)",
             "loading": "Loading available models…",
-            "noProvider": "No enabled Google provider with an API key. Add one under Providers to enable image generation.",
+            "noProvider": "No image models found. Enable an image model (Gemini, GPT Image, DALL·E, Flux…) on a provider under Providers.",
             "loadError": "Failed to load image models.",
             "unavailable": "Configured model not currently available:",
-            "description": "Model used by the image-gen skill (alma image generate / edit). Auto picks the best available model."
+            "description": "Model the image-gen skill (alma image generate / edit) uses — across Gemini and OpenAI-compatible providers (GPT Image, DALL·E…). Auto picks the best available."
         }
     },
     "main": {

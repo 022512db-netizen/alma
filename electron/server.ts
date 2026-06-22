@@ -20542,36 +20542,66 @@ Never:
         }
     }
 
-    // Available Gemini image-generation models for the settings dropdown. Mirrors the selection in
-    // `bin/alma` (fetchGeminiImageModelIds + pickBestImageModel) so the UI and CLI agree.
+    // Image-generation models for the settings dropdown, across ALL configured providers — Gemini
+    // (dynamic fetch, plain ids) AND OpenAI-compatible image models like GPT Image / DALL·E / Flux
+    // (as `providerId:modelId`, matching `bin/alma`'s --model routing). UI and CLI agree.
     private async getImageModels(_req: express.Request, res: express.Response) {
         const IMAGE_MODEL_PRIORITY = ['nano-banana-2', 'nano-banana-pro', 'nano-banana', 'gemini-3-pro-image', 'gemini-2.5-flash-image', 'gemini-2.0-flash'];
+        const IMAGE_NAME_RE = /gpt-image|chatgpt-image|dall[\s.-]?e|stable[\s-]?diffusion|\bsdxl\b|\bflux\b|imagen|nano-banana|grok.*imag/i;
+        const out: Array<{ value: string; label: string; provider: string }> = [];
+        let best: string | null = null;
         try {
-            const providers = databaseService.getAllProviders() || [];
-            const google = providers.find((p: { type?: string; apiKey?: string; enabled?: boolean }) => p.type === 'google' && p.apiKey && p.enabled !== false) as
-                | { apiKey?: string; baseURL?: string }
-                | undefined;
-            if (!google?.apiKey) {
-                return res.json({ models: [], best: null, error: 'no-google-provider' });
-            }
-            const baseUrl = (google.baseURL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-            const apiPath = baseUrl.endsWith('/v1beta') ? '' : '/v1beta';
-            const resp = await fetch(`${baseUrl}${apiPath}/models?key=${google.apiKey}`);
-            if (!resp.ok) return res.json({ models: [], best: null, error: `HTTP ${resp.status}` });
-            const data = (await resp.json()) as { models?: Array<{ name: string; supportedGenerationMethods?: string[] }> };
-            const models = (data.models || [])
-                .filter(m => m.supportedGenerationMethods?.includes('generateContent') && (m.name.includes('image') || m.name.includes('nano-banana') || m.name.includes('imagen')) && !m.name.includes('imagen'))
-                .map(m => m.name.replace(/^models\//, ''));
-            let best: string | null = null;
-            for (const prefix of IMAGE_MODEL_PRIORITY) {
-                const match = models.find(id => id.includes(prefix));
-                if (match) {
-                    best = match;
-                    break;
+            const providers = (databaseService.getAllProviders() || []) as Array<{
+                id: string;
+                name?: string;
+                type?: string;
+                apiKey?: string;
+                baseURL?: string;
+                enabled?: boolean;
+                models?: string[];
+            }>;
+
+            // 1) Gemini — dynamic list (plain ids; the CLI's Google path matches by plain id).
+            const google = providers.find(p => p.type === 'google' && p.apiKey && p.enabled !== false);
+            let hasGoogle = false;
+            if (google?.apiKey) {
+                try {
+                    const baseUrl = (google.baseURL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+                    const apiPath = baseUrl.endsWith('/v1beta') ? '' : '/v1beta';
+                    const resp = await fetch(`${baseUrl}${apiPath}/models?key=${google.apiKey}`);
+                    if (resp.ok) {
+                        const data = (await resp.json()) as { models?: Array<{ name: string; supportedGenerationMethods?: string[] }> };
+                        const gem = (data.models || [])
+                            .filter(m => m.supportedGenerationMethods?.includes('generateContent') && (m.name.includes('image') || m.name.includes('nano-banana') || m.name.includes('imagen')) && !m.name.includes('imagen'))
+                            .map(m => m.name.replace(/^models\//, ''));
+                        for (const id of gem) out.push({ value: id, label: id, provider: 'Gemini' });
+                        for (const prefix of IMAGE_MODEL_PRIORITY) {
+                            const match = gem.find(id => id.includes(prefix));
+                            if (match) {
+                                best = match;
+                                break;
+                            }
+                        }
+                        if (!best) best = gem[0] || null;
+                        hasGoogle = gem.length > 0;
+                    }
+                } catch {
+                    /* Gemini fetch failed — still surface other providers' models */
                 }
             }
-            if (!best) best = models[0] || null;
-            res.json({ models, best });
+
+            // 2) Other providers — their enabled image-output models, as providerId:modelId.
+            for (const p of providers) {
+                if (!p.id || p.type === 'google' || p.enabled === false) continue;
+                const enabled = Array.isArray(p.models) ? p.models : [];
+                for (const id of enabled) {
+                    if (IMAGE_NAME_RE.test(id)) {
+                        out.push({ value: `${p.id}:${id}`, label: `${id} · ${p.name || p.type}`, provider: p.name || p.type || '' });
+                    }
+                }
+            }
+
+            res.json({ models: out, best, hasGoogle });
         } catch (error) {
             res.status(500).json({ models: [], best: null, error: error instanceof Error ? error.message : String(error) });
         }
