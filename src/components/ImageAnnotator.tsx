@@ -421,6 +421,20 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
         if (tool !== 'select') setSelectedId(null);
     }, [tool]);
 
+    // Deselect (hide the highlight) when the user interacts anywhere outside the canvas — clicking
+    // the toolbar, a label chip, the instruction box, etc. Clicks on the canvas are handled by the
+    // select tool itself. Keeps the highlight contextual: only shown while focusing that region.
+    useEffect(() => {
+        if (!selectedId) return;
+        const onDocPointerDown = (e: PointerEvent) => {
+            const canvas = canvasRef.current;
+            if (canvas && e.target instanceof Node && canvas.contains(e.target)) return;
+            setSelectedId(null);
+        };
+        document.addEventListener('pointerdown', onDocPointerDown);
+        return () => document.removeEventListener('pointerdown', onDocPointerDown);
+    }, [selectedId]);
+
     useImperativeHandle(
         ref,
         () => ({
