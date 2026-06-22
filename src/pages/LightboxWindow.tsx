@@ -16,14 +16,18 @@ const ANNO_TOOLS: { tool: AnnotationTool; Icon: typeof Pencil; label: string }[]
     { tool: 'arrow', Icon: ArrowUpRight, label: '箭头' },
 ];
 
-// Build the edit instruction from per-region descriptions + an optional overall note.
-function buildEditInstruction(regions: RegionInfo[], overallNote: string): string {
+// Build the edit instruction: a firm "edit this exact file, don't regenerate" directive (with the
+// source's real local path so the skill can read it) + the per-region changes + optional note.
+function buildEditInstruction(regions: RegionInfo[], overallNote: string, sourcePath?: string): string {
     const lines = regions.filter(r => r.label.trim()).map(r => `${r.index}. ${r.label.trim()}`);
-    let out = '';
-    if (lines.length) out = `请按图中标注的编号区域分别修改（编号与下面一一对应）：\n${lines.join('\n')}`;
+    const parts: string[] = [
+        '请直接编辑下面这张已标注的图片（务必用图像编辑能力在原图上修改，不要重新生成一张新图）。',
+    ];
+    if (sourcePath) parts.push(`要编辑的源图片本地路径（请用它作为编辑输入）：${sourcePath}`);
+    if (lines.length) parts.push(`图中用编号方框/圈标出了要修改的区域，请按编号逐处修改：\n${lines.join('\n')}`);
     const note = overallNote.trim();
-    if (note) out += (out ? '\n\n' : '') + note;
-    return out;
+    if (note) parts.push(`整体说明：${note}`);
+    return parts.join('\n\n');
 }
 
 interface GalleryImage {
@@ -113,23 +117,24 @@ export function LightboxWindow() {
 
     const handleApplyEdit = useCallback(async () => {
         if (!annotatorRef.current || !imageMetadata?.threadId || isApplying) return;
-        const instruction = buildEditInstruction(annoState.regions, overallNote);
-        if (!instruction.trim()) return;
+        if (labeledCount === 0 && !overallNote.trim()) return; // nothing to apply
         setIsApplying(true);
         try {
             const dataUrl = annotatorRef.current.flatten();
             if (!dataUrl) throw new Error('Failed to flatten annotations');
             const blob = await (await fetch(dataUrl)).blob();
             // Upload the annotated PNG to the local gallery cache, reusing the same endpoint the
-            // composer uses, then hand the resulting URL + instruction to the main window which
-            // drops it into the thread composer and sends it (Agent runs `alma image edit`).
+            // composer uses. The response's filePath is the on-disk location, which we embed in
+            // the instruction so the Agent edits THAT exact file (`alma image edit <filePath>`)
+            // instead of guessing a path and falling back to generating a brand-new image.
             const resp = await fetch(`${baseURL}/api/attachments/image`, {
                 method: 'POST',
                 headers: { 'Content-Type': blob.type || 'image/png' },
                 body: blob,
             });
             if (!resp.ok) throw new Error(`upload failed: HTTP ${resp.status}`);
-            const { url, mediaType } = (await resp.json()) as { url: string; mediaType?: string };
+            const { url, mediaType, filePath } = (await resp.json()) as { url: string; mediaType?: string; filePath?: string };
+            const instruction = buildEditInstruction(annoState.regions, overallNote, filePath);
             await window.lightboxWindow?.editImageInThread?.({
                 threadId: imageMetadata.threadId,
                 imageUrl: url,
@@ -142,7 +147,7 @@ export function LightboxWindow() {
             console.error('Failed to apply annotated edit:', error);
             setIsApplying(false);
         }
-    }, [annoState.regions, overallNote, imageMetadata, baseURL, isApplying]);
+    }, [annoState.regions, overallNote, labeledCount, imageMetadata, baseURL, isApplying]);
 
     // Zoom state - combined to reduce renders
     const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });

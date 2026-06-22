@@ -20532,7 +20532,9 @@ Never:
             }
 
             const url = `http://localhost:${this.port}/api/gallery/cache/${filename}`;
-            res.json({ url, filename, mediaType, width, height });
+            // filePath is the on-disk gallery-cache location — lets skills/CLIs (e.g.
+            // `alma image edit <path>`) read the bytes directly instead of guessing a path.
+            res.json({ url, filename, mediaType, width, height, filePath });
         } catch (error) {
             console.error('Error uploading attachment image:', error);
             res.status(500).json({ error: `Failed to upload image: ${error instanceof Error ? error.message : String(error)}` });
