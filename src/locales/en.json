@@ -250,7 +250,12 @@
             "button": "Annotate & Edit",
             "buttonTitle": "Mark up the image and let AI edit it",
             "imageButtonTitle": "Annotate & Edit — draw marks and let AI edit",
-            "tool": { "rect": "Box", "ellipse": "Circle", "brush": "Draw", "arrow": "Arrow" },
+            "tool": {
+                "rect": "Box",
+                "ellipse": "Circle",
+                "brush": "Draw",
+                "arrow": "Arrow"
+            },
             "color": "Color",
             "undo": "Undo",
             "redo": "Redo",
@@ -266,7 +271,7 @@
             "prompt": {
                 "directive": "Please edit this annotated image directly (use image editing on the original — do NOT generate a new image).",
                 "sourcePathLabel": "Local path of the source image (use it as the edit input): ",
-                "regionsHeader": "Numbered boxes/circles mark the regions to change. Edit each by number:",
+                "visibleHeader": "🖌️ Please edit this image per the marks below (numbers match the regions on the image):",
                 "overallLabel": "Overall: "
             }
         },

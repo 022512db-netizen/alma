@@ -250,7 +250,12 @@
             "button": "标注编辑",
             "buttonTitle": "在图片上标注并交给 AI 修改",
             "imageButtonTitle": "标注编辑 — 在图上画标记交给 AI 修改",
-            "tool": { "rect": "框选", "ellipse": "圈出", "brush": "画笔", "arrow": "箭头" },
+            "tool": {
+                "rect": "框选",
+                "ellipse": "圈出",
+                "brush": "画笔",
+                "arrow": "箭头"
+            },
             "color": "颜色",
             "undo": "撤销",
             "redo": "重做",
@@ -266,7 +271,7 @@
             "prompt": {
                 "directive": "请直接编辑下面这张已标注的图片（务必用图像编辑能力在原图上修改，不要重新生成一张新图）。",
                 "sourcePathLabel": "要编辑的源图片本地路径（请用它作为编辑输入）：",
-                "regionsHeader": "图中用编号方框/圈标出了要修改的区域，请按编号逐处修改：",
+                "visibleHeader": "🖌️ 请按下面的标注修改这张图片（序号对应图上的区域）：",
                 "overallLabel": "整体说明："
             }
         },

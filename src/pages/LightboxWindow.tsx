@@ -19,20 +19,26 @@ const ANNO_TOOLS: { tool: AnnotationTool; Icon: typeof Pencil; labelKey: string 
 interface PromptLabels {
     directive: string;
     sourcePathLabel: string;
-    regionsHeader: string;
+    visibleHeader: string;
     overallLabel: string;
 }
 
-// Build the localized edit instruction: a firm "edit this exact file, don't regenerate" directive
-// (with the source's real local path so the skill can read it) + per-region changes + optional note.
+// Build the localized edit instruction. The user-facing part (header + a clean numbered list of
+// region changes + optional note) renders as a tidy message; the machine scaffolding the AI needs
+// — the firm "edit this file, don't regenerate" directive and the source's absolute path — is
+// tucked into a <system-reminder>, which the chat collapses into a small "System note" instead of
+// showing a wall of raw text/paths.
 function buildEditInstruction(regions: RegionInfo[], overallNote: string, sourcePath: string | undefined, L: PromptLabels): string {
     const lines = regions.filter(r => r.label.trim()).map(r => `${r.index}. ${r.label.trim()}`);
-    const parts: string[] = [L.directive];
-    if (sourcePath) parts.push(`${L.sourcePathLabel}${sourcePath}`);
-    if (lines.length) parts.push(`${L.regionsHeader}\n${lines.join('\n')}`);
+    const visible: string[] = [];
+    if (lines.length) visible.push(`**${L.visibleHeader}**\n\n${lines.join('\n')}`);
     const note = overallNote.trim();
-    if (note) parts.push(`${L.overallLabel}${note}`);
-    return parts.join('\n\n');
+    if (note) visible.push(`${L.overallLabel}${note}`);
+
+    const reminder: string[] = [L.directive];
+    if (sourcePath) reminder.push(`${L.sourcePathLabel}${sourcePath}`);
+
+    return `${visible.join('\n\n')}\n\n<system-reminder>\n${reminder.join('\n')}\n</system-reminder>`;
 }
 
 interface GalleryImage {
@@ -142,7 +148,7 @@ export function LightboxWindow() {
             const instruction = buildEditInstruction(annoState.regions, overallNote, filePath, {
                 directive: t('chat.imageAnnotate.prompt.directive'),
                 sourcePathLabel: t('chat.imageAnnotate.prompt.sourcePathLabel'),
-                regionsHeader: t('chat.imageAnnotate.prompt.regionsHeader'),
+                visibleHeader: t('chat.imageAnnotate.prompt.visibleHeader'),
                 overallLabel: t('chat.imageAnnotate.prompt.overallLabel'),
             });
             await window.lightboxWindow?.editImageInThread?.({

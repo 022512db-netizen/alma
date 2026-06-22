@@ -220,7 +220,12 @@
             "button": "注釈して編集",
             "buttonTitle": "画像に注釈を付けてAIに編集させる",
             "imageButtonTitle": "注釈して編集 — 印を描いてAIに編集させる",
-            "tool": { "rect": "矩形", "ellipse": "円", "brush": "ペン", "arrow": "矢印" },
+            "tool": {
+                "rect": "矩形",
+                "ellipse": "円",
+                "brush": "ペン",
+                "arrow": "矢印"
+            },
             "color": "色",
             "undo": "元に戻す",
             "redo": "やり直し",
@@ -236,7 +241,7 @@
             "prompt": {
                 "directive": "この注釈付き画像を直接編集してください（元画像を画像編集で修正し、新しい画像を生成しないでください）。",
                 "sourcePathLabel": "編集元画像のローカルパス（編集入力に使用）：",
-                "regionsHeader": "番号付きの枠/円で変更箇所を示しています。番号ごとに編集してください：",
+                "visibleHeader": "🖌️ 下記の注釈に従ってこの画像を編集してください（番号は画像上の領域に対応）：",
                 "overallLabel": "全体："
             }
         },
