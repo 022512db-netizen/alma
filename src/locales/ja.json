@@ -420,7 +420,8 @@
             "locationProject": "プロジェクト",
             "locationTemp": "一時",
             "locationGlobal": "グローバル",
-            "reviewInSidebar": "サイドバーでプレビュー"
+            "reviewInSidebar": "サイドバーでプレビュー",
+            "openInApp": "デフォルトアプリで開く"
         },
         "incognito": {
             "button": "シークレットモード",

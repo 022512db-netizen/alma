@@ -1,7 +1,9 @@
-import React, { memo, useState, useEffect, useRef, useCallback } from 'react';
-import { ZoomIn, ZoomOut, RotateCcw, Loader2, Move } from 'lucide-react';
+import React, { memo, useState, useEffect, useRef, useCallback, useContext } from 'react';
+import { ZoomIn, ZoomOut, RotateCcw, Loader2, Move, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useI18n } from '@/hooks';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 
 interface ImagePreviewProps {
     src: string;
@@ -19,6 +21,23 @@ export const ImagePreview = memo(function ImagePreview({ src, filePath }: ImageP
     const imageRef = useRef<HTMLImageElement>(null);
     const dragStartRef = useRef({ x: 0, y: 0 });
     const positionStartRef = useRef({ x: 0, y: 0 });
+
+    const { t } = useI18n();
+    const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const canAnnotate = !!workspaceCtx?.threadId && typeof window !== 'undefined' && !!window.lightboxWindow?.open;
+
+    // Annotate-to-edit: hand the previewed image to the lightbox in annotate mode (the full-screen
+    // annotation surface). It flattens the marks + sends the edit back to this thread.
+    const openAnnotate = useCallback(() => {
+        const threadId = workspaceCtx?.threadId;
+        if (!threadId || !window.lightboxWindow?.open) return;
+        const filename = filePath.split(/[/\\]/).pop() || 'image';
+        const extMatch = filename.toLowerCase().match(/\.(png|jpe?g|gif|webp|bmp|svg)$/);
+        const mediaType = extMatch ? `image/${extMatch[1] === 'jpg' ? 'jpeg' : extMatch[1]}` : 'image/png';
+        window.lightboxWindow
+            .open({ images: [{ id: filePath, url: src, threadId, mediaType, filename }], currentIndex: 0, annotate: true })
+            .catch(() => {});
+    }, [workspaceCtx, src, filePath]);
 
     // Calculate scale to fit image within container
     const calculateFitScale = useCallback(() => {
@@ -258,6 +277,15 @@ export const ImagePreview = memo(function ImagePreview({ src, filePath }: ImageP
                 <Button size="icon" variant="ghost" className="h-7 w-7" onClick={handleReset}>
                     <RotateCcw className="size-3.5" />
                 </Button>
+                {canAnnotate && (
+                    <>
+                        <span className="mx-1 h-4 w-px bg-border/50" aria-hidden />
+                        <Button size="sm" variant="ghost" className="h-7 gap-1.5 px-2" onClick={openAnnotate} title={t('chat.imageAnnotate.buttonTitle')}>
+                            <Wand2 className="size-3.5" />
+                            <span className="text-xs">{t('chat.imageAnnotate.button')}</span>
+                        </Button>
+                    </>
+                )}
                 <span className="text-xs text-muted-foreground/50 ml-2 hidden sm:flex items-center gap-1">
                     <Move className="size-3" />
                     Drag to pan

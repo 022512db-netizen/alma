@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useMemo, useState } from 'react';
-import { ChevronDown, Check, FolderOpen, Copy, PanelRight } from 'lucide-react';
+import { ChevronDown, Check, FolderOpen, Copy, ExternalLink, PanelRight } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
@@ -96,9 +96,11 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
         return null;
     }, [resource.description, ext, kind, path, t]);
 
-    const openDefault = useCallback(() => {
+    // Open in the OS default app (the previous default — now a secondary action in the menu).
+    const openExternally = useCallback(() => {
         if (!path) return;
         window.systemFile?.openInPreview?.(path).catch(() => {});
+        setOpen(false);
     }, [path]);
 
     const revealInFolder = useCallback(() => {
@@ -108,14 +110,23 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
     }, [path]);
 
     // Open the file in the Artifact Sidebar's Files preview. selectFile handles absolute paths
-    // outside the workspace too (isExternalFile), so project/temp/global all preview.
-    const reviewInSidebar = useCallback(() => {
+    // outside the workspace too (isExternalFile), so project/temp/global all preview. The file
+    // Explorer starts collapsed so the preview gets the full sidebar width.
+    const openInSidebar = useCallback(() => {
         if (!path || !workspaceCtx) return;
         workspaceCtx.setIsOpen(true);
         workspaceCtx.setActiveTab('files');
+        workspaceCtx.setExplorerCollapsed(true);
         workspaceCtx.selectFile(path);
         setOpen(false);
     }, [path, workspaceCtx]);
+
+    // Default action (whole-card click + the "Open" button): preview in the sidebar when there's
+    // a workspace, otherwise fall back to the OS default app.
+    const openDefault = useCallback(() => {
+        if (canReviewInSidebar) openInSidebar();
+        else openExternally();
+    }, [canReviewInSidebar, openInSidebar, openExternally]);
 
     const handleCopyPath = useCallback(() => {
         if (!path) return;
@@ -182,13 +193,21 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
                             {canReviewInSidebar && (
                                 <button
                                     type="button"
-                                    onClick={reviewInSidebar}
+                                    onClick={openInSidebar}
                                     className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus:bg-muted focus:outline-none"
                                 >
                                     <PanelRight className="size-4 shrink-0 text-muted-foreground" />
                                     <span>{t('chat.endResource.reviewInSidebar')}</span>
                                 </button>
                             )}
+                            <button
+                                type="button"
+                                onClick={openExternally}
+                                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus:bg-muted focus:outline-none"
+                            >
+                                <ExternalLink className="size-4 shrink-0 text-muted-foreground" />
+                                <span>{t('chat.endResource.openInApp')}</span>
+                            </button>
                             <button
                                 type="button"
                                 onClick={revealInFolder}

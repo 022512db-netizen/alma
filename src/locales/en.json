@@ -450,7 +450,8 @@
             "locationProject": "Project",
             "locationTemp": "Temp",
             "locationGlobal": "Global",
-            "reviewInSidebar": "Preview in sidebar"
+            "reviewInSidebar": "Preview in sidebar",
+            "openInApp": "Open in default app"
         },
         "incognito": {
             "button": "Incognito Mode",
