@@ -204,19 +204,21 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
 
     const badgeRadius = natural ? Math.max(10, Math.round(Math.min(natural.w, natural.h) * 0.022)) : 14;
 
-    const repaint = useCallback(() => {
-        const canvas = canvasRef.current;
-        const img = imgRef.current;
-        if (!canvas || !img || !natural) return;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        for (const r of regionsRef.current) drawRegion(ctx, r, canvas.width, canvas.height, badgeRadius);
-        const d = draftRef.current;
-        if (d) drawRegion(ctx, { ...d, id: '_draft', index: regionsRef.current.length + 1, label: '' }, canvas.width, canvas.height, badgeRadius);
-        // Selection highlight: dashed box around the selected region's bbox.
-        if (selectedId) {
+    const repaint = useCallback(
+        (forExport = false) => {
+            const canvas = canvasRef.current;
+            const img = imgRef.current;
+            if (!canvas || !img || !natural) return;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            for (const r of regionsRef.current) drawRegion(ctx, r, canvas.width, canvas.height, badgeRadius);
+            const d = draftRef.current;
+            if (d) drawRegion(ctx, { ...d, id: '_draft', index: regionsRef.current.length + 1, label: '' }, canvas.width, canvas.height, badgeRadius);
+            // Selection highlight: dashed box around the selected region's bbox. Skipped for export
+            // (forExport) so the on-screen-only highlight never bakes into the flattened PNG.
+            if (!forExport && selectedId) {
             const sel = regionsRef.current.find(r => r.id === selectedId);
             if (sel) {
                 const b = bboxOf(sel);
@@ -425,12 +427,15 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
             flatten: () => {
                 const canvas = canvasRef.current;
                 if (!canvas || !natural) return null;
-                repaint();
+                repaint(true); // export pass: image + marks + badges, but NOT the selection highlight
+                let url: string | null = null;
                 try {
-                    return canvas.toDataURL('image/png');
+                    url = canvas.toDataURL('image/png');
                 } catch {
-                    return null;
+                    url = null;
                 }
+                repaint(); // restore the on-screen view (with any selection highlight)
+                return url;
             },
             undo: () => {
                 const last = regionsRef.current[regionsRef.current.length - 1];
