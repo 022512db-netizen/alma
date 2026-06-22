@@ -76,6 +76,20 @@ const badgeAnchorOf = (r: Geometry): Point => {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+// The actual rendered image rect inside a canvas element that uses `object-fit: contain`. When the
+// element's box aspect differs from the image's, the image is letterboxed (centered with margins),
+// so pointer↔image mapping (and chip anchoring) must use THIS rect, not the raw element box —
+// otherwise marks drift by the letterbox margin.
+const fitContain = (boxW: number, boxH: number, aspect: number) => {
+    if (boxW <= 0 || boxH <= 0 || !isFinite(aspect) || aspect <= 0) return { ox: 0, oy: 0, rw: boxW, rh: boxH };
+    if (aspect > boxW / boxH) {
+        const rh = boxW / aspect;
+        return { ox: 0, oy: (boxH - rh) / 2, rw: boxW, rh };
+    }
+    const rw = boxH * aspect;
+    return { ox: (boxW - rw) / 2, oy: 0, rw, rh: boxH };
+};
+
 // Hit-test by bbox (with padding so thin lines/arrows are still clickable); topmost wins.
 const HIT_PAD = 0.015;
 const hitTestRegions = (regions: Region[], p: Point): string | null => {
@@ -274,14 +288,17 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
 
     const strokeWidth = natural ? Math.max(2, Math.round(Math.min(natural.w, natural.h) * strokeScale)) : 3;
 
-    const toNorm = useCallback((e: { clientX: number; clientY: number }): Point | null => {
-        const canvas = canvasRef.current;
-        if (!canvas) return null;
-        const rect = canvas.getBoundingClientRect();
-        const x = (e.clientX - rect.left) / rect.width;
-        const y = (e.clientY - rect.top) / rect.height;
-        return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
-    }, []);
+    const toNorm = useCallback(
+        (e: { clientX: number; clientY: number }): Point | null => {
+            const canvas = canvasRef.current;
+            if (!canvas || !natural) return null;
+            const rect = canvas.getBoundingClientRect();
+            // Map within the actual rendered image rect (object-fit: contain), not the element box.
+            const { ox, oy, rw, rh } = fitContain(rect.width, rect.height, natural.w / natural.h);
+            return { x: clamp01((e.clientX - rect.left - ox) / rw), y: clamp01((e.clientY - rect.top - oy) / rh) };
+        },
+        [natural]
+    );
 
     const handlePointerDown = useCallback(
         (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -502,13 +519,16 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                 }}
             />
 
-            {/* Elegant label chip anchored to each region — describe a spot right where it sits. */}
-            {regionList.map(r => {
-                const box = bboxOf(r);
-                const below = box.maxY < 0.84;
-                const left = box.minX * canvasBox.w;
-                const top = (below ? box.maxY : box.minY) * canvasBox.h;
-                const light = isLightColor(r.color);
+            {/* Elegant label chip anchored to each region — describe a spot right where it sits.
+                Positioned within the rendered image rect (object-fit: contain), matching toNorm. */}
+            {(() => {
+                const fit = fitContain(canvasBox.w, canvasBox.h, natural ? natural.w / natural.h : 1);
+                return regionList.map(r => {
+                    const box = bboxOf(r);
+                    const below = box.maxY < 0.84;
+                    const left = fit.ox + box.minX * fit.rw;
+                    const top = fit.oy + (below ? box.maxY : box.minY) * fit.rh;
+                    const light = isLightColor(r.color);
                 return (
                     <div
                         key={r.id}
@@ -557,7 +577,8 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                         </div>
                     </div>
                 );
-            })}
+                });
+            })()}
         </div>
     );
 });
