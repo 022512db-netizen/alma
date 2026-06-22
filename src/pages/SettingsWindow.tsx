@@ -117,6 +117,12 @@ export function SettingsWindow() {
             component: ChatSettings,
         },
         {
+            id: 'imageGen',
+            name: t('settings.imageGen.title'),
+            icon: <ImageIcon size={18} strokeWidth={1.6} />,
+            component: ImageGenSettings,
+        },
+        {
             id: 'rtkSavings',
             name: t('settings.rtk.title'),
             icon: <Zap size={18} strokeWidth={1.6} />,
@@ -199,12 +205,6 @@ export function SettingsWindow() {
             name: t('settings.webSearch.title'),
             icon: <Search size={18} strokeWidth={1.6} />,
             component: WebSearchSettings as unknown as SettingsTab['component'],
-        },
-        {
-            id: 'imageGen',
-            name: t('settings.imageGen.title'),
-            icon: <ImageIcon size={18} strokeWidth={1.6} />,
-            component: ImageGenSettings,
         },
         {
             id: 'chromeRelay',
