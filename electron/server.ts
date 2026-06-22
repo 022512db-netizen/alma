@@ -4539,6 +4539,7 @@ export class APIServer {
         this.app.get('/api/providers/:id/models', this.getProviderModels.bind(this));
         this.app.post('/api/providers/:id/models/fetch', this.fetchProviderModels.bind(this));
         this.app.put('/api/providers/:id/models', this.updateProviderModels.bind(this));
+        this.app.get('/api/image/models', this.getImageModels.bind(this));
 
         // ACP commands endpoint
         this.app.get('/api/threads/:threadId/providers/:providerId/acp-commands', this.getACPCommands.bind(this));
@@ -20538,6 +20539,41 @@ Never:
         } catch (error) {
             console.error('Error uploading attachment image:', error);
             res.status(500).json({ error: `Failed to upload image: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // Available Gemini image-generation models for the settings dropdown. Mirrors the selection in
+    // `bin/alma` (fetchGeminiImageModelIds + pickBestImageModel) so the UI and CLI agree.
+    private async getImageModels(_req: express.Request, res: express.Response) {
+        const IMAGE_MODEL_PRIORITY = ['nano-banana-2', 'nano-banana-pro', 'nano-banana', 'gemini-3-pro-image', 'gemini-2.5-flash-image', 'gemini-2.0-flash'];
+        try {
+            const providers = databaseService.getAllProviders() || [];
+            const google = providers.find((p: { type?: string; apiKey?: string; enabled?: boolean }) => p.type === 'google' && p.apiKey && p.enabled !== false) as
+                | { apiKey?: string; baseURL?: string }
+                | undefined;
+            if (!google?.apiKey) {
+                return res.json({ models: [], best: null, error: 'no-google-provider' });
+            }
+            const baseUrl = (google.baseURL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+            const apiPath = baseUrl.endsWith('/v1beta') ? '' : '/v1beta';
+            const resp = await fetch(`${baseUrl}${apiPath}/models?key=${google.apiKey}`);
+            if (!resp.ok) return res.json({ models: [], best: null, error: `HTTP ${resp.status}` });
+            const data = (await resp.json()) as { models?: Array<{ name: string; supportedGenerationMethods?: string[] }> };
+            const models = (data.models || [])
+                .filter(m => m.supportedGenerationMethods?.includes('generateContent') && (m.name.includes('image') || m.name.includes('nano-banana') || m.name.includes('imagen')) && !m.name.includes('imagen'))
+                .map(m => m.name.replace(/^models\//, ''));
+            let best: string | null = null;
+            for (const prefix of IMAGE_MODEL_PRIORITY) {
+                const match = models.find(id => id.includes(prefix));
+                if (match) {
+                    best = match;
+                    break;
+                }
+            }
+            if (!best) best = models[0] || null;
+            res.json({ models, best });
+        } catch (error) {
+            res.status(500).json({ models: [], best: null, error: error instanceof Error ? error.message : String(error) });
         }
     }
 

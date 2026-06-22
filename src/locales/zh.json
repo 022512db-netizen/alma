@@ -1612,6 +1612,16 @@
             "noCommands": "此规则中没有命令",
             "rules": "条规则",
             "commands": "条命令"
+        },
+        "imageGen": {
+            "title": "图像生成",
+            "model": "模型",
+            "auto": "自动（推荐）",
+            "loading": "正在加载可用模型…",
+            "noProvider": "没有启用且配置了 API Key 的 Google 提供商。请先在「提供商」中添加，才能生成图片。",
+            "loadError": "加载图像模型失败。",
+            "unavailable": "配置的模型当前不可用：",
+            "description": "图像生成技能（alma image generate / edit）使用的模型。「自动」会选择当前可用的最佳模型。"
         }
     },
     "main": {

@@ -1662,6 +1662,25 @@ Environment:
             }
 
             let model = pickBestImageModel(modelIds);
+            let modelSource = 'auto';
+            // Apply the user's configured default (settings.imageGen.model) when there's no
+            // explicit --model override. Falls back to the auto pick if unset/unavailable.
+            if (!modelOverride) {
+                try {
+                    const settings = await api('GET', '/api/settings');
+                    const configured = (settings && settings.imageGen && settings.imageGen.model || '').replace(/^models\//, '');
+                    if (configured) {
+                        const exact = modelIds.find(id => id === configured);
+                        const contains = exact ? null : modelIds.find(id => id.includes(configured));
+                        if (exact || contains) {
+                            model = exact || contains;
+                            modelSource = 'configured';
+                        }
+                    }
+                } catch {
+                    /* settings unavailable — keep the auto pick */
+                }
+            }
             if (modelOverride) {
                 const exact = modelIds.find(id => id === modelOverride);
                 const contains = exact ? null : modelIds.find(id => id.includes(modelOverride));
@@ -1672,12 +1691,13 @@ Environment:
                     process.exit(1);
                 }
                 model = exact || contains;
+                modelSource = 'manual';
             }
             if (!model) {
                 console.error('❌ No image generation model found');
                 process.exit(1);
             }
-            console.error(`[Image] Using model: ${model}${modelOverride ? ' (manual)' : ' (auto)'}`);
+            console.error(`[Image] Using model: ${model} (${modelSource})`);
 
             // Auto-inject photorealistic keywords for selfie/person prompts to prevent illustration style
             const lowerPrompt = prompt.toLowerCase();

@@ -20,6 +20,7 @@ import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { ChannelsSettings } from '@/components/settings/ChannelsSettings';
 import { PeopleSettings } from '@/components/settings/PeopleSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
+import { ImageGenSettings } from '@/components/settings/ImageGenSettings';
 import { TTSSettings } from '@/components/settings/TTSSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { DataSettings } from '@/components/settings/DataSettings';
@@ -47,6 +48,7 @@ import {
     Mic,
     Search,
     Wand2,
+    Image as ImageIcon,
     Brush,
     HardDrive,
     Puzzle,
@@ -197,6 +199,12 @@ export function SettingsWindow() {
             name: t('settings.webSearch.title'),
             icon: <Search size={18} strokeWidth={1.6} />,
             component: WebSearchSettings as unknown as SettingsTab['component'],
+        },
+        {
+            id: 'imageGen',
+            name: t('settings.imageGen.title'),
+            icon: <ImageIcon size={18} strokeWidth={1.6} />,
+            component: ImageGenSettings,
         },
         {
             id: 'chromeRelay',

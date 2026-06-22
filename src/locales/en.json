@@ -1612,6 +1612,16 @@
             "noCommands": "No commands in this rule",
             "rules": "rule(s)",
             "commands": "command(s)"
+        },
+        "imageGen": {
+            "title": "Image Generation",
+            "model": "Model",
+            "auto": "Auto (recommended)",
+            "loading": "Loading available models…",
+            "noProvider": "No enabled Google provider with an API key. Add one under Providers to enable image generation.",
+            "loadError": "Failed to load image models.",
+            "unavailable": "Configured model not currently available:",
+            "description": "Model used by the image-gen skill (alma image generate / edit). Auto picks the best available model."
         }
     },
     "main": {

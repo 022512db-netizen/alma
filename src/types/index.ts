@@ -290,6 +290,11 @@ export interface AppSettings {
         engine: 'google' | 'xiaohongshu'; // Search engine to use
     };
 
+    // Image generation settings
+    imageGen?: {
+        model?: string; // Preferred image model id; empty = auto-select best available
+    };
+
     // Terminal settings
     terminal: {
         fontFamily: string; // Font family for terminal (e.g., 'Menlo', 'Fira Code')

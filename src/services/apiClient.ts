@@ -339,6 +339,18 @@ class APIClient {
         }
         return response.json();
     }
+
+    async getImageModels(): Promise<{ models: string[]; best: string | null; error?: string }> {
+        await this.ensureInitialized();
+        if (!this.baseURL) {
+            throw new Error('API server not available');
+        }
+        const response = await fetch(`${this.baseURL}/api/image/models`);
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+        return response.json();
+    }
 }
 
 export interface RebuildProgress {

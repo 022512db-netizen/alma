@@ -176,6 +176,9 @@ const defaultSettings: AppSettings = {
     webSearch: {
         engine: 'google',
     },
+    imageGen: {
+        model: '',
+    },
     terminal: {
         fontFamily: 'Menlo, Monaco, "Courier New", monospace',
         fontSize: 13,

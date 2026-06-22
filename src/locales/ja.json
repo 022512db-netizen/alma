@@ -1510,6 +1510,16 @@
             "noCommands": "このルールにコマンドはありません",
             "rules": "ルール",
             "commands": "コマンド"
+        },
+        "imageGen": {
+            "title": "画像生成",
+            "model": "モデル",
+            "auto": "自動（推奨）",
+            "loading": "利用可能なモデルを読み込み中…",
+            "noProvider": "APIキーが設定された有効なGoogleプロバイダーがありません。「プロバイダー」で追加してください。",
+            "loadError": "画像モデルの読み込みに失敗しました。",
+            "unavailable": "設定したモデルは現在利用できません：",
+            "description": "画像生成スキル（alma image generate / edit）が使うモデル。「自動」は利用可能な最適モデルを選びます。"
         }
     },
     "main": {
