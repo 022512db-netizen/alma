@@ -438,7 +438,12 @@
         "skillDisabled": "スキル「{{name}}」を無効にしました",
         "workspaceFiles": "プロジェクトファイル",
         "noFilesFound": "ファイルが見つかりません",
-        "typeToFilter": "入力してファイルを絞り込む..."
+        "typeToFilter": "入力してファイルを絞り込む...",
+        "imageAspect": {
+            "title": "アスペクト比",
+            "description": "生成画像の縦横比 — AIが画像を生成・編集する際に適用されます。",
+            "auto": "自動"
+        }
     },
     "reasoning": {
         "thinking": "考え中...",
@@ -1522,7 +1527,9 @@
             "noProvider": "利用可能な画像モデルがありません。「プロバイダー」でいずれかのプロバイダーに画像モデル（Gemini・GPT Image・DALL·E・Flux…）を有効化してください。",
             "loadError": "画像モデルの読み込みに失敗しました。",
             "unavailable": "設定したモデルは現在利用できません：",
-            "description": "画像生成スキル（alma image generate / edit）が使うモデル。Gemini と OpenAI 互換プロバイダー（GPT Image・DALL·E…）に対応。「自動」は利用可能な最適モデルを選びます。"
+            "description": "画像生成スキル（alma image generate / edit）が使うモデル。Gemini と OpenAI 互換プロバイダー（GPT Image・DALL·E…）に対応。「自動」は利用可能な最適モデルを選びます。",
+            "aspectRatio": "アスペクト比",
+            "aspectRatioDescription": "生成画像のデフォルトの縦横比。入力欄からも変更できます。"
         }
     },
     "main": {

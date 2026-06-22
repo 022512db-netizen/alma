@@ -17,6 +17,7 @@ import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { SkillSelectorAction, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
+import { ImageAspectAction } from '@/components/ImageAspectAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
@@ -186,7 +187,7 @@ export function ChatComposer({
     formClassName,
 }: ChatComposerProps) {
     const { t } = useI18n();
-    const { settings } = useSettings();
+    const { settings, updateSettings } = useSettings();
 
     // ── Slash-command picker (owned by the composer; see SlashPickerConfig) ──
     const [slashPickerOpen, setSlashPickerOpen] = useState(false);
@@ -265,6 +266,8 @@ export function ChatComposer({
 
     const supportsTools = selectedModelMeta?.capabilities?.functionCalling === true || selectedModelMeta?.capabilities?.functionCallingViaXml === true;
     const supportsReasoning = selectedModelMeta?.capabilities?.reasoning === true;
+    // The aspect-ratio control only makes sense when an image-GENERATION model is selected.
+    const supportsImageOutput = selectedModelMeta?.capabilities?.imageOutput === true;
 
     const modelOptions = useMemo(() => buildModelOptions(models), [models]);
 
@@ -339,6 +342,13 @@ export function ChatComposer({
                         )}
                         {supportsReasoning && (
                             <ReasoningEffortAction value={reasoningEffort} onChange={onReasoningEffortChange} disabled={isStreaming || isSubmitting} />
+                        )}
+                        {supportsImageOutput && (
+                            <ImageAspectAction
+                                value={settings?.imageGen?.aspectRatio || 'auto'}
+                                onChange={aspectRatio => updateSettings({ imageGen: { ...settings?.imageGen, aspectRatio } })}
+                                disabled={isStreaming || isSubmitting}
+                            />
                         )}
                         <SafePromptInputModelCombobox value={selectedModel} onValueChange={onModelChange} models={modelOptions} />
                         {toolsExtras}

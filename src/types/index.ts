@@ -293,6 +293,7 @@ export interface AppSettings {
     // Image generation settings
     imageGen?: {
         model?: string; // Preferred image model id; empty = auto-select best available
+        aspectRatio?: string; // Preferred aspect ratio (e.g. '1:1', '16:9', '9:16'); 'auto'/empty = unconstrained
     };
 
     // Terminal settings

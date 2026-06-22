@@ -178,6 +178,7 @@ const defaultSettings: AppSettings = {
     },
     imageGen: {
         model: '',
+        aspectRatio: 'auto',
     },
     terminal: {
         fontFamily: 'Menlo, Monaco, "Courier New", monospace',

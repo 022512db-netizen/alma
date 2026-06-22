@@ -468,7 +468,12 @@
         "skillDisabled": "Skill \"{{name}}\" disabled",
         "workspaceFiles": "Project Files",
         "noFilesFound": "No files found",
-        "typeToFilter": "Type to filter more files..."
+        "typeToFilter": "Type to filter more files...",
+        "imageAspect": {
+            "title": "Aspect ratio",
+            "description": "Shape for generated images — applied when the AI generates or edits an image.",
+            "auto": "Auto"
+        }
     },
     "reasoning": {
         "thinking": "Thinking...",
@@ -1624,7 +1629,9 @@
             "noProvider": "No image models found. Enable an image model (Gemini, GPT Image, DALL·E, Flux…) on a provider under Providers.",
             "loadError": "Failed to load image models.",
             "unavailable": "Configured model not currently available:",
-            "description": "Model the image-gen skill (alma image generate / edit) uses — across Gemini and OpenAI-compatible providers (GPT Image, DALL·E…). Auto picks the best available."
+            "description": "Model the image-gen skill (alma image generate / edit) uses — across Gemini and OpenAI-compatible providers (GPT Image, DALL·E…). Auto picks the best available.",
+            "aspectRatio": "Aspect ratio",
+            "aspectRatioDescription": "Default shape for generated images. Can also be changed from the composer."
         }
     },
     "main": {

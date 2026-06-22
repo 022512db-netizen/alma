@@ -32,6 +32,24 @@ alma image generate --model nano-banana-2 "detailed prompt describing the image"
 
 The command outputs the file path to stdout. Then use `alma send photo <path>` to deliver it to the user.
 
+## Image Size / Aspect Ratio (OPTIONAL)
+
+`--aspect` (alias `--size`) is an **optional** flag controlling the shape of the image. Accepts an aspect ratio:
+
+```bash
+alma image generate --aspect 16:9 "a cinematic landscape"     # widescreen
+alma image generate --aspect 9:16 "a phone wallpaper"          # tall / portrait
+alma image generate --aspect 1:1 "a profile avatar"           # square
+```
+
+Common ratios: `1:1` (square), `16:9` / `4:3` / `3:2` (landscape), `9:16` / `3:4` / `2:3` (portrait), or `auto`.
+
+**Only pass `--aspect` when the user asks for a specific shape** (e.g. "make it widescreen", "a tall
+phone wallpaper", "square avatar"). **Otherwise omit it** — if the user picked a ratio in the
+Composer's aspect control it's applied automatically; if not, the model chooses. Decide per request,
+not once. Works on both `generate` and `edit`; mapped per provider — Gemini uses the aspect ratio
+directly, OpenAI GPT-Image buckets it to its nearest supported size.
+
 ## Edit an Image
 
 ```bash

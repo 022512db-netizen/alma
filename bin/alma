@@ -210,7 +210,19 @@ function mimeForImagePath(p) {
 // image-generation path: /images/edits (multipart) when input images are
 // present, /images/generations (JSON) otherwise. Writes the result to a temp
 // file, prints its path on stdout, and exits the process.
-async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath, referencePaths }) {
+// Map an aspect-ratio string to an OpenAI /v1/images `size` value. gpt-image-1 only accepts
+// 1024x1024 / 1536x1024 / 1024x1536 / auto, so we bucket by orientation. Empty/"auto" → auto.
+function aspectToOpenAISize(aspect) {
+    if (!aspect || aspect === 'auto') return 'auto';
+    const m = String(aspect).match(/^(\d+)\s*[:x]\s*(\d+)$/);
+    if (!m) return 'auto';
+    const w = +m[1];
+    const h = +m[2];
+    if (w === h) return '1024x1024';
+    return w > h ? '1536x1024' : '1024x1536';
+}
+
+async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath, referencePaths, size }) {
     const baseURL = (provider.baseURL || 'https://api.openai.com/v1').replace(/\/+$/, '');
     // Edit mode: the source image is the input. Generate mode: any --reference images.
     const inputPaths = sub === 'edit' ? [editPath] : (referencePaths || []).filter(p => _fs.existsSync(p));
@@ -225,6 +237,7 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
             const formData = new FormData();
             formData.append('model', modelId);
             formData.append('prompt', prompt);
+            if (size && size !== 'auto') formData.append('size', size);
             // OpenAI requires `image[]` array syntax for multiple images; a bare
             // repeated `image` field returns 400 "Duplicate parameter".
             const imageField = inputPaths.length > 1 ? 'image[]' : 'image';
@@ -242,7 +255,7 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
             resp = await fetch(`${baseURL}/images/generations`, {
                 method: 'POST',
                 headers: { ...headers, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: modelId, prompt }),
+                body: JSON.stringify({ model: modelId, prompt, ...(size && size !== 'auto' ? { size } : {}) }),
             });
         }
     } catch (err) {
@@ -334,8 +347,8 @@ Usage:
   alma voices                          List available TTS voices
 
   alma image models                    List available image generation models
-  alma image generate ...              Generate an image (supports --model, --reference)
-  alma image edit ...                  Edit an image (supports --model)
+  alma image generate ...              Generate an image (supports --model, --reference, --aspect)
+  alma image edit ...                  Edit an image (supports --model, --aspect)
 
   alma skill list                      List installed skills
   alma skill search <query>            Search skills (via skills.sh)
@@ -1567,6 +1580,7 @@ Environment:
             const positional = [];
             const referencePaths = [];
             let modelOverride = '';
+            let aspectOverride = ''; // --aspect/--size: an aspect ratio like 1:1, 16:9, 9:16, 4:3, 3:4
 
             for (let i = 0; i < rawArgs.length; i++) {
                 const token = rawArgs[i];
@@ -1586,6 +1600,15 @@ Environment:
                     referencePaths.push(token.slice('--reference='.length));
                     continue;
                 }
+                // --aspect / --size (alias): an aspect ratio (1:1, 16:9, 9:16, 4:3, 3:4, …) or "auto".
+                if ((token === '--aspect' || token === '--size') && rawArgs[i + 1]) {
+                    aspectOverride = rawArgs[++i];
+                    continue;
+                }
+                if (token.startsWith('--aspect=') || token.startsWith('--size=')) {
+                    aspectOverride = token.slice(token.indexOf('=') + 1);
+                    continue;
+                }
                 positional.push(token);
             }
 
@@ -1595,7 +1618,7 @@ Environment:
                 editPath = positional[0] || '';
                 prompt = positional.slice(1).join(' ').trim();
                 if (!editPath || !prompt) {
-                    console.error('Usage: alma image edit [--model <model-id>] <image-path> "<prompt>"');
+                    console.error('Usage: alma image edit [--model <model-id>] [--aspect <ratio>] <image-path> "<prompt>"');
                     process.exit(1);
                 }
                 if (referencePaths.length > 0) {
@@ -1608,7 +1631,7 @@ Environment:
             } else {
                 prompt = positional.join(' ').trim();
                 if (!prompt) {
-                    console.error('Usage: alma image generate [--model <model-id>] "<prompt>" [--reference <image-path> ...]');
+                    console.error('Usage: alma image generate [--model <model-id>] [--aspect <ratio>] "<prompt>" [--reference <image-path> ...]');
                     process.exit(1);
                 }
             }
@@ -1625,18 +1648,27 @@ Environment:
             // targeting any OpenAI-compatible provider (e.g. openai:gpt-image-1). It's then
             // treated like --model below, but with SOFT fallback to auto if unset/unavailable.
             let modelFromConfig = false;
-            if (!modelOverride) {
-                try {
-                    const settings = await api('GET', '/api/settings');
+            // Effective aspect ratio: --aspect/--size flag wins, else the configured default
+            // (settings.imageGen.aspectRatio). "auto"/empty → no constraint.
+            let aspect = aspectOverride;
+            try {
+                const settings = await api('GET', '/api/settings');
+                if (!modelOverride) {
                     const configured = ((settings && settings.imageGen && settings.imageGen.model) || '').replace(/^models\//, '');
                     if (configured) {
                         modelOverride = configured;
                         modelFromConfig = true;
                     }
-                } catch {
-                    /* settings unavailable — keep auto */
                 }
+                if (!aspect && settings && settings.imageGen && settings.imageGen.aspectRatio) {
+                    aspect = settings.imageGen.aspectRatio;
+                }
+            } catch {
+                /* settings unavailable — keep auto */
             }
+            if (aspect === 'auto') aspect = '';
+            const openaiSize = aspectToOpenAISize(aspect);
+            if (aspect) console.error(`[Image] Aspect ratio: ${aspect}`);
 
             // Provider routing: when --model is given as `provider:modelId`, resolve
             // that provider instead of assuming Google. Non-Google providers
@@ -1652,7 +1684,7 @@ Environment:
                 if (ovProvider && ovProvider.type === 'google') {
                     modelOverride = ovModelId; // strip prefix, let the Gemini path handle it
                 } else if (ovProvider) {
-                    await generateImageViaOpenAI(ovProvider, ovModelId, { sub, prompt, editPath, referencePaths });
+                    await generateImageViaOpenAI(ovProvider, ovModelId, { sub, prompt, editPath, referencePaths, size: openaiSize });
                     // generateImageViaOpenAI always exits; the line below is unreachable.
                 } else if (modelFromConfig) {
                     modelOverride = ''; // configured provider gone — fall back to auto Google
@@ -1783,7 +1815,7 @@ Environment:
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     contents: [{ parts }],
-                    generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+                    generationConfig: { responseModalities: ['TEXT', 'IMAGE'], ...(aspect ? { imageConfig: { aspectRatio: aspect } } : {}) },
                 }),
             });
             const data = await resp.json();

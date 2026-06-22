@@ -16244,8 +16244,17 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     };
                     if (modelSupportsImageOutput) {
                         googleOptions.responseModalities = ['TEXT', 'IMAGE'];
+                        // Apply the user's aspect-ratio choice (composer control → settings.imageGen.aspectRatio).
+                        let imgAspect = '';
+                        try {
+                            const r = databaseService.getSettings();
+                            if (r?.settingsData) imgAspect = JSON.parse(r.settingsData)?.imageGen?.aspectRatio || '';
+                        } catch {
+                            /* settings unavailable — default shape */
+                        }
                         googleOptions.imageConfig = {
                             imageSize: '4K',
+                            ...(imgAspect && imgAspect !== 'auto' ? { aspectRatio: imgAspect } : {}),
                         };
                     }
                     // For plugin providers with Google SDK type (e.g., antigravity-auth),
@@ -18898,6 +18907,22 @@ Never:
 
             let imageDataUrl: string;
 
+            // User's aspect-ratio choice (composer control) → OpenAI `size` bucket. gpt-image only
+            // accepts fixed sizes, so bucket by orientation; empty/auto leaves it to the model.
+            let imgSize = '';
+            try {
+                const r = databaseService.getSettings();
+                const a = r?.settingsData ? JSON.parse(r.settingsData)?.imageGen?.aspectRatio : '';
+                const m = a && a !== 'auto' ? String(a).match(/^(\d+)\s*[:x]\s*(\d+)$/) : null;
+                if (m) {
+                    const w = +m[1];
+                    const h = +m[2];
+                    imgSize = w === h ? '1024x1024' : w > h ? '1536x1024' : '1024x1536';
+                }
+            } catch {
+                /* settings unavailable — model default */
+            }
+
             if (provider.type === 'volcengine') {
                 // Volcengine returns image URLs (not b64_json), call API directly
                 const baseURL = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
@@ -18969,6 +18994,7 @@ Never:
                     const formData = new FormData();
                     formData.append('model', modelId);
                     formData.append('prompt', prompt);
+                    if (imgSize) formData.append('size', imgSize);
                     // OpenAI requires `image[]` array syntax when sending multiple
                     // images; repeating a bare `image` field returns 400
                     // "Duplicate parameter: 'image'". Keep `image` for the
@@ -18999,7 +19025,7 @@ Never:
                             'Content-Type': 'application/json',
                             Authorization: `Bearer ${provider.apiKey}`,
                         },
-                        body: JSON.stringify({ model: modelId, prompt }),
+                        body: JSON.stringify({ model: modelId, prompt, ...(imgSize ? { size: imgSize } : {}) }),
                         ...fetchOverrides,
                     } as RequestInit);
                 }
