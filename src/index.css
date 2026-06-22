@@ -507,6 +507,31 @@
     --color-seiji-900: #2d4d44;
 }
 
+/*
+ * Settings window radius normalization.
+ *
+ * The settings pages hardcode a mix of rounded-md/lg/xl/2xl across many
+ * components, so adjacent boxes/controls end up with visibly different
+ * corners. Instead of patching each call site, normalize every box-tier
+ * radius inside the settings shell to a single value here — this is the
+ * single source of truth for settings corner radius, and any existing or
+ * future hardcoded rounded-* in a settings component inherits it for free.
+ *
+ * Scope is intentionally limited to .settings-shell so the rest of the app
+ * (chat, etc.) is untouched. These are unlayered rules so they win over
+ * Tailwind's @layer utilities regardless of selector specificity.
+ *
+ * Left alone on purpose: rounded-sm (small inline chips), rounded-full
+ * (pills/avatars), rounded-none (squared), and arbitrary values like the
+ * window's own rounded-[26px].
+ */
+.settings-shell .rounded-md,
+.settings-shell .rounded-lg,
+.settings-shell .rounded-xl,
+.settings-shell .rounded-2xl {
+    border-radius: 12px;
+}
+
 @layer base {
     * {
         @apply border-border;
