@@ -189,6 +189,10 @@ export const VirtualizedMessageList = memo(
         ) => {
             const virtuaRef = useRef<VListHandle>(null);
             const outerRef = useRef<HTMLDivElement>(null);
+            // Scroll anchor preserved across width reflows (e.g. the Artifact Sidebar opening/closing):
+            // the top-visible item index + how far we've scrolled into it. Frozen while resizing.
+            const scrollAnchorRef = useRef<{ index: number; delta: number; atBottom: boolean } | null>(null);
+            const isResizingRef = useRef(false);
             const [isAtBottom, setIsAtBottom] = useState(true);
             const [initialKeepMounted, setInitialKeepMounted] = useState(false);
             const messageIndexMap = useRef<Map<string, number>>(new Map());
@@ -224,29 +228,72 @@ export const VirtualizedMessageList = memo(
             const isFollowingGeneratedContent = isLoading || streamDebug.phase === 'flushing';
             const getBottomTargetIndex = useCallback(() => Math.max(0, messages.length - 1), [messages.length]);
 
-            // Re-pin to the bottom when the list's WIDTH changes — e.g. the Artifact Sidebar
-            // opening/closing reflows the chat. The streaming RAF follow-loop only runs while
-            // generating/settling, so a width change at rest would otherwise drop the scroll to
-            // the top. Width-only (height growth is handled by the streaming loop / AutoScroll).
+            // Capture the current scroll anchor — the top-visible item + how far we've scrolled into
+            // it (+ whether we're at the bottom). Used to preserve the EXACT position across width
+            // reflows, not just "snap to bottom".
+            const captureAnchor = useCallback((): { index: number; delta: number; atBottom: boolean } | null => {
+                const v = virtuaRef.current;
+                if (!v || messages.length === 0) return null;
+                const offset = v.scrollOffset;
+                // binary search for the last item whose top offset is <= scrollOffset
+                let lo = 0;
+                let hi = messages.length - 1;
+                let idx = 0;
+                while (lo <= hi) {
+                    const mid = (lo + hi) >> 1;
+                    if (v.getItemOffset(mid) <= offset) {
+                        idx = mid;
+                        lo = mid + 1;
+                    } else {
+                        hi = mid - 1;
+                    }
+                }
+                return { index: idx, delta: offset - v.getItemOffset(idx), atBottom: isAtBottomRef.current };
+            }, [messages.length]);
+
+            const restoreAnchor = useCallback(
+                (anchor: { index: number; delta: number; atBottom: boolean } | null) => {
+                    const v = virtuaRef.current;
+                    if (!v || !anchor) return;
+                    if (anchor.atBottom) {
+                        v.scrollToIndex(getBottomTargetIndex(), { align: 'end' });
+                        return;
+                    }
+                    v.scrollToIndex(anchor.index, { align: 'start' });
+                    if (anchor.delta) v.scrollBy(anchor.delta);
+                },
+                [getBottomTargetIndex]
+            );
+
+            // Preserve the exact scroll position across WIDTH reflows (Artifact Sidebar open/close).
+            // The streaming RAF follow-loop only runs while generating/settling, so an at-rest width
+            // change would otherwise drop the scroll. While resizing we FREEZE the last anchor
+            // (scrollAnchorRef stops updating in handleScroll) and re-apply it through the transition.
             useEffect(() => {
                 const el = outerRef.current;
                 if (!el || typeof ResizeObserver === 'undefined') return;
                 let lastWidth = el.clientWidth;
+                let endTimer: number | null = null;
                 const ro = new ResizeObserver(() => {
                     const w = el.clientWidth;
                     if (w === lastWidth) return;
                     lastWidth = w;
-                    if (!isAtBottomRef.current) return;
-                    // Wait for the reflow to commit before re-pinning.
-                    requestAnimationFrame(() => {
-                        requestAnimationFrame(() => {
-                            virtuaRef.current?.scrollToIndex(getBottomTargetIndex(), { align: 'end' });
-                        });
-                    });
+                    isResizingRef.current = true; // freeze the anchor from here
+                    const anchor = scrollAnchorRef.current;
+                    requestAnimationFrame(() => requestAnimationFrame(() => restoreAnchor(anchor)));
+                    if (endTimer) clearTimeout(endTimer);
+                    endTimer = window.setTimeout(() => {
+                        restoreAnchor(scrollAnchorRef.current);
+                        isResizingRef.current = false;
+                        endTimer = null;
+                    }, 180);
                 });
                 ro.observe(el);
-                return () => ro.disconnect();
-            }, [getBottomTargetIndex]);
+                return () => {
+                    ro.disconnect();
+                    if (endTimer) clearTimeout(endTimer);
+                };
+            }, [restoreAnchor]);
             const initialKeepMountedIndexes = useMemo(() => {
                 if (!initialKeepMounted || messages.length === 0) return undefined;
                 const bottomIndex = getBottomTargetIndex();
@@ -776,6 +823,10 @@ export const VirtualizedMessageList = memo(
                     setIsAtBottom(nearBottom);
                     onScroll?.(nearBottom, offset);
 
+                    // Remember the live scroll anchor so width reflows (sidebar open/close) can
+                    // restore the exact position. Frozen while a resize is in progress.
+                    if (!isResizingRef.current) scrollAnchorRef.current = captureAnchor();
+
                     if (isInitialLayoutFollow && nearBottom && distanceFromBottom > INITIAL_BOTTOM_DISTANCE_TOLERANCE_PX) {
                         autoFollowScrollUntilRef.current = now + AUTO_FOLLOW_SCROLL_GUARD_MS;
                         requestAnimationFrame(() => {
@@ -805,7 +856,7 @@ export const VirtualizedMessageList = memo(
                         }
                     }
                 },
-                [onScroll, onVisibleMessageChange, isLoading, getBottomTargetIndex, scheduleVisibleMessageChange]
+                [onScroll, onVisibleMessageChange, isLoading, getBottomTargetIndex, scheduleVisibleMessageChange, captureAnchor]
             );
 
             // Clear scrolling state when scroll animation/momentum ends (matches LobeHub's handleScrollEnd)
