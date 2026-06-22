@@ -1,8 +1,9 @@
-import { memo, useCallback, useMemo, useState } from 'react';
-import { ChevronDown, Check, FolderOpen, Copy } from 'lucide-react';
+import { memo, useCallback, useContext, useMemo, useState } from 'react';
+import { ChevronDown, Check, FolderOpen, Copy, PanelRight } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
+import { ArtifactWorkspaceContext } from '@/contexts/artifactWorkspaceContextDef';
 import type { AssistantEndResource } from '../../../electron/database-schema';
 import { fileBasename, fileExtensionLabel, getFileResourceKind } from './fileResourceKind';
 import { FileIcon, FILE_TYPE_ICONS, GlobeIcon } from './fileTypeIcons';
@@ -49,6 +50,11 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
     const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [copied, setCopied] = useState(false);
+    // Null-safe: this card can render outside a workspace (e.g. shared conversation view), so we
+    // read the context directly rather than via the throwing hook and only offer the sidebar
+    // action when there's actually a workspace to open it in.
+    const workspaceCtx = useContext(ArtifactWorkspaceContext);
+    const canReviewInSidebar = !!workspaceCtx?.workspaceId;
 
     const path = resource.path ?? '';
     const filename = resource.title ?? fileBasename(path);
@@ -100,6 +106,16 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
         window.systemFile?.showItemInFolder?.(path).catch(() => {});
         setOpen(false);
     }, [path]);
+
+    // Open the file in the Artifact Sidebar's Files preview. selectFile handles absolute paths
+    // outside the workspace too (isExternalFile), so project/temp/global all preview.
+    const reviewInSidebar = useCallback(() => {
+        if (!path || !workspaceCtx) return;
+        workspaceCtx.setIsOpen(true);
+        workspaceCtx.setActiveTab('files');
+        workspaceCtx.selectFile(path);
+        setOpen(false);
+    }, [path, workspaceCtx]);
 
     const handleCopyPath = useCallback(() => {
         if (!path) return;
@@ -163,6 +179,16 @@ function FileResourceCard({ resource, workspacePath }: { resource: AssistantEndR
                             sideOffset={6}
                             className="z-50 w-52 overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
                         >
+                            {canReviewInSidebar && (
+                                <button
+                                    type="button"
+                                    onClick={reviewInSidebar}
+                                    className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus:bg-muted focus:outline-none"
+                                >
+                                    <PanelRight className="size-4 shrink-0 text-muted-foreground" />
+                                    <span>{t('chat.endResource.reviewInSidebar')}</span>
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={revealInFolder}

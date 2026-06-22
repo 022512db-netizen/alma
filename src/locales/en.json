@@ -449,7 +449,8 @@
             "archiveFileType": "Archive · {{extension}}",
             "locationProject": "Project",
             "locationTemp": "Temp",
-            "locationGlobal": "Global"
+            "locationGlobal": "Global",
+            "reviewInSidebar": "Preview in sidebar"
         },
         "incognito": {
             "button": "Incognito Mode",

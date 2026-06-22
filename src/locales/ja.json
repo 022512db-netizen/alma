@@ -419,7 +419,8 @@
             "archiveFileType": "アーカイブ · {{extension}}",
             "locationProject": "プロジェクト",
             "locationTemp": "一時",
-            "locationGlobal": "グローバル"
+            "locationGlobal": "グローバル",
+            "reviewInSidebar": "サイドバーでプレビュー"
         },
         "incognito": {
             "button": "シークレットモード",
