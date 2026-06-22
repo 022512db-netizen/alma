@@ -1397,6 +1397,7 @@ interface ImageFilePartProps {
 }
 
 const MemoizedImageFilePart = memo(function MemoizedImageFilePart({ messageId, partIndex, url, filename, onImageClick, onContextMenu, onAnnotate }: ImageFilePartProps) {
+    const { t } = useI18n();
     return (
         <div className="relative inline-block my-2 group/img">
             <OptimizedImage
@@ -1414,11 +1415,11 @@ const MemoizedImageFilePart = memo(function MemoizedImageFilePart({ messageId, p
                         e.stopPropagation();
                         onAnnotate(url, filename);
                     }}
-                    title="标注编辑 — 在图上画标记交给 AI 修改"
+                    title={t('chat.imageAnnotate.imageButtonTitle')}
                     className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/60 px-2 py-1 text-xs text-white opacity-0 backdrop-blur-sm transition-opacity group-hover/img:opacity-100 hover:bg-black/80"
                 >
                     <Wand2 className="size-3.5" />
-                    标注编辑
+                    {t('chat.imageAnnotate.button')}
                 </button>
             )}
         </div>

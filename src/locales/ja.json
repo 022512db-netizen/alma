@@ -216,6 +216,30 @@
             "reason": "理由",
             "decidedAt": "決定時刻"
         },
+        "imageAnnotate": {
+            "button": "注釈して編集",
+            "buttonTitle": "画像に注釈を付けてAIに編集させる",
+            "imageButtonTitle": "注釈して編集 — 印を描いてAIに編集させる",
+            "tool": { "rect": "矩形", "ellipse": "円", "brush": "ペン", "arrow": "矢印" },
+            "color": "色",
+            "undo": "元に戻す",
+            "redo": "やり直し",
+            "clearAll": "すべて消去",
+            "exit": "注釈を終了",
+            "regionPlaceholder": "ここをどう変える？",
+            "removeRegion": "この領域を削除",
+            "overallNotePlaceholder": "全体メモ（任意）：スタイル / 光 / 変更しない箇所…",
+            "apply": "編集を適用",
+            "applyDisabledHint": "まず画像に印を付けて説明を書いてください",
+            "applyShortcut": "⌘↵",
+            "canvasHint": "変更したい箇所を描くと、その場に説明ボックスが現れます。",
+            "prompt": {
+                "directive": "この注釈付き画像を直接編集してください（元画像を画像編集で修正し、新しい画像を生成しないでください）。",
+                "sourcePathLabel": "編集元画像のローカルパス（編集入力に使用）：",
+                "regionsHeader": "番号付きの枠/円で変更箇所を示しています。番号ごとに編集してください：",
+                "overallLabel": "全体："
+            }
+        },
         "imageMenu": {
             "copyImage": "画像をコピー",
             "openImage": "画像を開く",

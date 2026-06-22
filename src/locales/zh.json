@@ -246,6 +246,30 @@
             "reason": "原因",
             "decidedAt": "决定时间"
         },
+        "imageAnnotate": {
+            "button": "标注编辑",
+            "buttonTitle": "在图片上标注并交给 AI 修改",
+            "imageButtonTitle": "标注编辑 — 在图上画标记交给 AI 修改",
+            "tool": { "rect": "框选", "ellipse": "圈出", "brush": "画笔", "arrow": "箭头" },
+            "color": "颜色",
+            "undo": "撤销",
+            "redo": "重做",
+            "clearAll": "清除全部",
+            "exit": "退出标注",
+            "regionPlaceholder": "这里要怎么改？",
+            "removeRegion": "删除该区域",
+            "overallNotePlaceholder": "整体说明（可选）：风格 / 光线 / 不要动的地方…",
+            "apply": "应用编辑",
+            "applyDisabledHint": "先在图上画一处并写说明",
+            "applyShortcut": "⌘↵",
+            "canvasHint": "在图上画出要改的地方，每处会就地浮现说明框，写上「这里要怎么改」",
+            "prompt": {
+                "directive": "请直接编辑下面这张已标注的图片（务必用图像编辑能力在原图上修改，不要重新生成一张新图）。",
+                "sourcePathLabel": "要编辑的源图片本地路径（请用它作为编辑输入）：",
+                "regionsHeader": "图中用编号方框/圈标出了要修改的区域，请按编号逐处修改：",
+                "overallLabel": "整体说明："
+            }
+        },
         "imageMenu": {
             "copyImage": "复制图片",
             "openImage": "打开图片",

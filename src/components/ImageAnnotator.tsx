@@ -43,6 +43,9 @@ interface ImageAnnotatorProps {
     strokeScale?: number;
     onChange?: (state: { canUndo: boolean; canRedo: boolean; regions: RegionInfo[] }) => void;
     className?: string;
+    /** Localized strings (kept as props so this component stays i18n-agnostic). */
+    regionPlaceholder?: string;
+    removeRegionLabel?: string;
 }
 
 const MAX_CANVAS_SIDE = 2200; // cap internal resolution for draw performance on huge images
@@ -136,7 +139,7 @@ function drawRegion(ctx: CanvasRenderingContext2D, region: Region, w: number, h:
 }
 
 export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorProps>(function ImageAnnotator(
-    { imageUrl, tool, color, strokeScale = 0.006, onChange, className },
+    { imageUrl, tool, color, strokeScale = 0.006, onChange, className, regionPlaceholder, removeRegionLabel },
     ref
 ) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -418,13 +421,13 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                                 onKeyDown={e => {
                                     if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
                                 }}
-                                placeholder="这里要怎么改？"
+                                placeholder={regionPlaceholder}
                                 className="w-44 max-w-[40vw] bg-transparent text-white placeholder:text-white/40 text-[13px] outline-none"
                             />
                             <button
                                 onPointerDown={e => e.stopPropagation()}
                                 onClick={() => removeRegion(r.id)}
-                                title="删除该区域"
+                                title={removeRegionLabel}
                                 className="flex items-center justify-center w-5 h-5 shrink-0 rounded-full text-white/45 hover:text-white hover:bg-white/15 opacity-0 transition-opacity group-hover/chip:opacity-100"
                             >
                                 <X className="w-3 h-3" />

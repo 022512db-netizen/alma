@@ -9,24 +9,29 @@ import { ImageAnnotator, type ImageAnnotatorHandle, type AnnotationTool, type Re
 
 // Annotation palette — high-contrast colors that read on most images.
 const ANNO_COLORS = ['#ef4444', '#f59e0b', '#84cc16', '#06b6d4', '#d946ef', '#ffffff'];
-const ANNO_TOOLS: { tool: AnnotationTool; Icon: typeof Pencil; label: string }[] = [
-    { tool: 'rect', Icon: Square, label: '框选' },
-    { tool: 'ellipse', Icon: Circle, label: '圈出' },
-    { tool: 'brush', Icon: Pencil, label: '画笔' },
-    { tool: 'arrow', Icon: ArrowUpRight, label: '箭头' },
+const ANNO_TOOLS: { tool: AnnotationTool; Icon: typeof Pencil; labelKey: string }[] = [
+    { tool: 'rect', Icon: Square, labelKey: 'rect' },
+    { tool: 'ellipse', Icon: Circle, labelKey: 'ellipse' },
+    { tool: 'brush', Icon: Pencil, labelKey: 'brush' },
+    { tool: 'arrow', Icon: ArrowUpRight, labelKey: 'arrow' },
 ];
 
-// Build the edit instruction: a firm "edit this exact file, don't regenerate" directive (with the
-// source's real local path so the skill can read it) + the per-region changes + optional note.
-function buildEditInstruction(regions: RegionInfo[], overallNote: string, sourcePath?: string): string {
+interface PromptLabels {
+    directive: string;
+    sourcePathLabel: string;
+    regionsHeader: string;
+    overallLabel: string;
+}
+
+// Build the localized edit instruction: a firm "edit this exact file, don't regenerate" directive
+// (with the source's real local path so the skill can read it) + per-region changes + optional note.
+function buildEditInstruction(regions: RegionInfo[], overallNote: string, sourcePath: string | undefined, L: PromptLabels): string {
     const lines = regions.filter(r => r.label.trim()).map(r => `${r.index}. ${r.label.trim()}`);
-    const parts: string[] = [
-        '请直接编辑下面这张已标注的图片（务必用图像编辑能力在原图上修改，不要重新生成一张新图）。',
-    ];
-    if (sourcePath) parts.push(`要编辑的源图片本地路径（请用它作为编辑输入）：${sourcePath}`);
-    if (lines.length) parts.push(`图中用编号方框/圈标出了要修改的区域，请按编号逐处修改：\n${lines.join('\n')}`);
+    const parts: string[] = [L.directive];
+    if (sourcePath) parts.push(`${L.sourcePathLabel}${sourcePath}`);
+    if (lines.length) parts.push(`${L.regionsHeader}\n${lines.join('\n')}`);
     const note = overallNote.trim();
-    if (note) parts.push(`整体说明：${note}`);
+    if (note) parts.push(`${L.overallLabel}${note}`);
     return parts.join('\n\n');
 }
 
@@ -134,7 +139,12 @@ export function LightboxWindow() {
             });
             if (!resp.ok) throw new Error(`upload failed: HTTP ${resp.status}`);
             const { url, mediaType, filePath } = (await resp.json()) as { url: string; mediaType?: string; filePath?: string };
-            const instruction = buildEditInstruction(annoState.regions, overallNote, filePath);
+            const instruction = buildEditInstruction(annoState.regions, overallNote, filePath, {
+                directive: t('chat.imageAnnotate.prompt.directive'),
+                sourcePathLabel: t('chat.imageAnnotate.prompt.sourcePathLabel'),
+                regionsHeader: t('chat.imageAnnotate.prompt.regionsHeader'),
+                overallLabel: t('chat.imageAnnotate.prompt.overallLabel'),
+            });
             await window.lightboxWindow?.editImageInThread?.({
                 threadId: imageMetadata.threadId,
                 imageUrl: url,
@@ -147,7 +157,7 @@ export function LightboxWindow() {
             console.error('Failed to apply annotated edit:', error);
             setIsApplying(false);
         }
-    }, [annoState.regions, overallNote, labeledCount, imageMetadata, baseURL, isApplying]);
+    }, [annoState.regions, overallNote, labeledCount, imageMetadata, baseURL, isApplying, t]);
 
     // Zoom state - combined to reduce renders
     const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
@@ -564,10 +574,10 @@ export function LightboxWindow() {
                             variant="ghost"
                             className="text-white/80 hover:text-white hover:bg-white/10 gap-1.5 h-8"
                             onClick={() => setAnnotateMode(true)}
-                            title="在图片上标注并交给 AI 修改"
+                            title={t('chat.imageAnnotate.buttonTitle')}
                         >
                             <Wand2 className="w-4 h-4" />
-                            <span className="text-sm">标注编辑</span>
+                            <span className="text-sm">{t('chat.imageAnnotate.button')}</span>
                         </Button>
                     )}
                     <Button
@@ -678,11 +688,11 @@ export function LightboxWindow() {
                     {/* Toolbar */}
                     <div className="flex items-center gap-2 px-4 py-2 bg-black/60 flex-wrap" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                         <div className="flex items-center gap-1.5 flex-wrap" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                            {ANNO_TOOLS.map(({ tool, Icon, label }) => (
+                            {ANNO_TOOLS.map(({ tool, Icon, labelKey }) => (
                                 <button
                                     key={tool}
                                     onClick={() => setAnnoTool(tool)}
-                                    title={label}
+                                    title={t(`chat.imageAnnotate.tool.${labelKey}`)}
                                     className={`flex items-center justify-center w-8 h-8 rounded-md transition-colors ${
                                         annoTool === tool ? 'bg-white/90 text-black' : 'text-white/70 hover:text-white hover:bg-white/10'
                                     }`}
@@ -695,7 +705,7 @@ export function LightboxWindow() {
                                 <button
                                     key={c}
                                     onClick={() => setAnnoColor(c)}
-                                    title="颜色"
+                                    title={t('chat.imageAnnotate.color')}
                                     className={`w-6 h-6 rounded-full border-2 transition-transform ${annoColor === c ? 'scale-110 border-white' : 'border-white/30 hover:scale-105'}`}
                                     style={{ backgroundColor: c }}
                                 />
@@ -704,7 +714,7 @@ export function LightboxWindow() {
                             <button
                                 onClick={() => annotatorRef.current?.undo()}
                                 disabled={!annoState.canUndo}
-                                title="撤销"
+                                title={t('chat.imageAnnotate.undo')}
                                 className="flex items-center justify-center w-8 h-8 rounded-md text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
                             >
                                 <Undo2 className="w-4 h-4" />
@@ -712,7 +722,7 @@ export function LightboxWindow() {
                             <button
                                 onClick={() => annotatorRef.current?.redo()}
                                 disabled={!annoState.canRedo}
-                                title="重做"
+                                title={t('chat.imageAnnotate.redo')}
                                 className="flex items-center justify-center w-8 h-8 rounded-md text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
                             >
                                 <Redo2 className="w-4 h-4" />
@@ -720,7 +730,7 @@ export function LightboxWindow() {
                             <button
                                 onClick={() => annotatorRef.current?.clear()}
                                 disabled={annoState.regions.length === 0}
-                                title="清除全部"
+                                title={t('chat.imageAnnotate.clearAll')}
                                 className="flex items-center justify-center w-8 h-8 rounded-md text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
                             >
                                 <Trash2 className="w-4 h-4" />
@@ -732,18 +742,27 @@ export function LightboxWindow() {
                             className="text-white/70 hover:text-white text-sm px-2 py-1 rounded-md hover:bg-white/10"
                             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                         >
-                            退出标注
+                            {t('chat.imageAnnotate.exit')}
                         </button>
                     </div>
 
                     {/* Canvas */}
                     <div className="relative flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
-                        <ImageAnnotator ref={annotatorRef} imageUrl={imageUrl} tool={annoTool} color={annoColor} onChange={setAnnoState} className="max-w-full max-h-full" />
+                        <ImageAnnotator
+                            ref={annotatorRef}
+                            imageUrl={imageUrl}
+                            tool={annoTool}
+                            color={annoColor}
+                            onChange={setAnnoState}
+                            className="max-w-full max-h-full"
+                            regionPlaceholder={t('chat.imageAnnotate.regionPlaceholder')}
+                            removeRegionLabel={t('chat.imageAnnotate.removeRegion')}
+                        />
                         {/* Hint sits on the canvas (not the action bar) so adding the first region
                             doesn't change the bar's height and jolt the layout. */}
                         {annoState.regions.length === 0 && (
                             <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/55 px-3.5 py-1.5 text-xs text-white/70 backdrop-blur-sm">
-                                在图上画出要改的地方，每处会就地浮现说明框，写上「这里要怎么改」
+                                {t('chat.imageAnnotate.canvasHint')}
                             </div>
                         )}
                     </div>
@@ -760,17 +779,17 @@ export function LightboxWindow() {
                                         handleApplyEdit();
                                     }
                                 }}
-                                placeholder="整体说明（可选）：风格 / 光线 / 不要动的地方…"
+                                placeholder={t('chat.imageAnnotate.overallNotePlaceholder')}
                                 className="flex-1 rounded-lg bg-white/8 text-white placeholder:text-white/35 text-sm px-3 py-2 outline-none focus:bg-white/12 border border-white/10"
                             />
                             <Button
                                 onClick={handleApplyEdit}
                                 disabled={isApplying || (labeledCount === 0 && !overallNote.trim())}
                                 className="h-10 gap-1.5 bg-white text-black hover:bg-white/90 disabled:opacity-40"
-                                title={labeledCount === 0 && !overallNote.trim() ? '先在图上画一处并写说明' : '⌘↵'}
+                                title={labeledCount === 0 && !overallNote.trim() ? t('chat.imageAnnotate.applyDisabledHint') : t('chat.imageAnnotate.applyShortcut')}
                             >
                                 {isApplying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-                                应用编辑{labeledCount > 0 ? ` (${labeledCount})` : ''}
+                                {t('chat.imageAnnotate.apply')}{labeledCount > 0 ? ` (${labeledCount})` : ''}
                             </Button>
                         </div>
                     </div>
