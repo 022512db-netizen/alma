@@ -251,6 +251,7 @@
             "buttonTitle": "Mark up the image and let AI edit it",
             "imageButtonTitle": "Annotate & Edit — draw marks and let AI edit",
             "tool": {
+                "select": "Select",
                 "rect": "Box",
                 "ellipse": "Circle",
                 "brush": "Draw",

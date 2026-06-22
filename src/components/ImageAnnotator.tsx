@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 
 // Drawing primitives. Coordinates are NORMALIZED to [0,1] against the image's natural size, so
 // the same shapes render crisply at any display size and flatten losslessly onto the full image.
-export type AnnotationTool = 'brush' | 'rect' | 'ellipse' | 'arrow';
+export type AnnotationTool = 'select' | 'brush' | 'rect' | 'ellipse' | 'arrow';
 
 interface Point {
     x: number;
@@ -72,6 +72,33 @@ const badgeAnchorOf = (r: Geometry): Point => {
     if (r.type === 'brush') return r.points[0] ?? { x: 0, y: 0 };
     if (r.type === 'arrow') return r.a;
     return { x: Math.min(r.a.x, r.b.x), y: Math.min(r.a.y, r.b.y) };
+};
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+// Hit-test by bbox (with padding so thin lines/arrows are still clickable); topmost wins.
+const HIT_PAD = 0.015;
+const hitTestRegions = (regions: Region[], p: Point): string | null => {
+    for (let i = regions.length - 1; i >= 0; i--) {
+        const b = bboxOf(regions[i]);
+        if (p.x >= b.minX - HIT_PAD && p.x <= b.maxX + HIT_PAD && p.y >= b.minY - HIT_PAD && p.y <= b.maxY + HIT_PAD) {
+            return regions[i].id;
+        }
+    }
+    return null;
+};
+
+const cloneGeometry = (g: Geometry): Geometry =>
+    g.type === 'brush' ? { type: 'brush', points: g.points.map(p => ({ ...p })) } : { type: g.type, a: { ...g.a }, b: { ...g.b } };
+
+// Set a region's geometry to `orig` shifted by (dx,dy), clamped to the image bounds.
+const applyTranslate = (r: Region, orig: Geometry, dx: number, dy: number) => {
+    if (r.type === 'brush' && orig.type === 'brush') {
+        r.points = orig.points.map(p => ({ x: clamp01(p.x + dx), y: clamp01(p.y + dy) }));
+    } else if (r.type !== 'brush' && orig.type !== 'brush') {
+        r.a = { x: clamp01(orig.a.x + dx), y: clamp01(orig.a.y + dy) };
+        r.b = { x: clamp01(orig.b.x + dx), y: clamp01(orig.b.y + dy) };
+    }
 };
 
 // Draw one region's geometry + its numbered badge onto a context sized to the canvas pixels.
@@ -155,6 +182,8 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
     const [canvasBox, setCanvasBox] = useState({ w: 0, h: 0 });
     const [focusId, setFocusId] = useState<string | null>(null);
     const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const moveDragRef = useRef<{ id: string; start: Point; orig: Geometry } | null>(null);
 
     // Focus the newly-added region's input WITHOUT scrolling — autoFocus would scroll-into-view
     // and jolt the layout. Runs after the chip mounts (ref registered below).
@@ -186,7 +215,21 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
         for (const r of regionsRef.current) drawRegion(ctx, r, canvas.width, canvas.height, badgeRadius);
         const d = draftRef.current;
         if (d) drawRegion(ctx, { ...d, id: '_draft', index: regionsRef.current.length + 1, label: '' }, canvas.width, canvas.height, badgeRadius);
-    }, [natural, badgeRadius]);
+        // Selection highlight: dashed box around the selected region's bbox.
+        if (selectedId) {
+            const sel = regionsRef.current.find(r => r.id === selectedId);
+            if (sel) {
+                const b = bboxOf(sel);
+                const pad = Math.max(6, badgeRadius * 0.5);
+                ctx.save();
+                ctx.setLineDash([7, 4]);
+                ctx.lineWidth = Math.max(2, badgeRadius * 0.18);
+                ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+                ctx.strokeRect(b.minX * canvas.width - pad, b.minY * canvas.height - pad, (b.maxX - b.minX) * canvas.width + pad * 2, (b.maxY - b.minY) * canvas.height + pad * 2);
+                ctx.restore();
+            }
+        }
+    }, [natural, badgeRadius, selectedId]);
 
     useEffect(() => {
         let cancelled = false;
@@ -202,6 +245,8 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
             draftRef.current = null;
             idRef.current = 0;
             setFocusId(null);
+            setSelectedId(null);
+            moveDragRef.current = null;
             sync();
         };
         img.src = imageUrl;
@@ -240,6 +285,19 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
         (e: React.PointerEvent<HTMLCanvasElement>) => {
             const p = toNorm(e);
             if (!p) return;
+            // Select / move mode: click a region to select it; drag to move it.
+            if (tool === 'select') {
+                const hitId = hitTestRegions(regionsRef.current, p);
+                setSelectedId(hitId);
+                if (hitId) {
+                    const r = regionsRef.current.find(x => x.id === hitId);
+                    if (r) {
+                        moveDragRef.current = { id: hitId, start: p, orig: cloneGeometry(r) };
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                    }
+                }
+                return;
+            }
             e.currentTarget.setPointerCapture(e.pointerId);
             drawingRef.current = true;
             if (tool === 'brush') draftRef.current = { type: 'brush', color, width: strokeWidth, points: [p] };
@@ -251,6 +309,19 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
 
     const handlePointerMove = useCallback(
         (e: React.PointerEvent<HTMLCanvasElement>) => {
+            // Moving a selected region.
+            if (moveDragRef.current) {
+                const p = toNorm(e);
+                if (!p) return;
+                const { id, start, orig } = moveDragRef.current;
+                const r = regionsRef.current.find(x => x.id === id);
+                if (r) {
+                    applyTranslate(r, orig, p.x - start.x, p.y - start.y);
+                    repaint();
+                    setRegionList([...regionsRef.current]); // keep the chip anchored live
+                }
+                return;
+            }
             if (!drawingRef.current || !draftRef.current) return;
             const p = toNorm(e);
             if (!p) return;
@@ -264,6 +335,17 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
 
     const handlePointerUp = useCallback(
         (e: React.PointerEvent<HTMLCanvasElement>) => {
+            // Finish moving a selected region.
+            if (moveDragRef.current) {
+                moveDragRef.current = null;
+                sync();
+                try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                    /* noop */
+                }
+                return;
+            }
             if (!drawingRef.current || !draftRef.current) return;
             drawingRef.current = false;
             const d = draftRef.current;
@@ -310,12 +392,32 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
         (id: string) => {
             if (!regionsRef.current.some(r => r.id === id)) return;
             regionsRef.current = regionsRef.current.filter(r => r.id !== id);
+            setSelectedId(prev => (prev === id ? null : prev));
             renumber();
             repaint();
             sync();
         },
         [renumber, repaint, sync]
     );
+
+    // Delete the selected region with Delete/Backspace — ignored while typing in a chip input.
+    useEffect(() => {
+        if (!selectedId) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+            const ae = document.activeElement as HTMLElement | null;
+            if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+            e.preventDefault();
+            removeRegion(selectedId);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [selectedId, removeRegion]);
+
+    // Switching to a drawing tool clears the current selection (and its highlight).
+    useEffect(() => {
+        if (tool !== 'select') setSelectedId(null);
+    }, [tool]);
 
     useImperativeHandle(
         ref,
@@ -353,6 +455,7 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                 redoRef.current = [...regionsRef.current.slice().reverse(), ...redoRef.current];
                 regionsRef.current = [];
                 draftRef.current = null;
+                setSelectedId(null);
                 repaint();
                 sync();
             },
@@ -375,7 +478,7 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                     objectFit: 'contain',
                     borderRadius: 8,
                     touchAction: 'none',
-                    cursor: 'crosshair',
+                    cursor: tool === 'select' ? 'default' : 'crosshair',
                     display: natural ? 'block' : 'none',
                 }}
             />

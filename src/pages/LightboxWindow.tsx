@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check, Pencil, Square, Circle, ArrowUpRight, Undo2, Redo2, Trash2, Wand2, Loader2 } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check, Pencil, Square, Circle, ArrowUpRight, MousePointer2, Undo2, Redo2, Trash2, Wand2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
 import { copyImageFromUrlToClipboard } from '@/lib/clipboard';
@@ -10,6 +10,7 @@ import { ImageAnnotator, type ImageAnnotatorHandle, type AnnotationTool, type Re
 // Annotation palette — high-contrast colors that read on most images.
 const ANNO_COLORS = ['#ef4444', '#f59e0b', '#84cc16', '#06b6d4', '#d946ef', '#ffffff'];
 const ANNO_TOOLS: { tool: AnnotationTool; Icon: typeof Pencil; labelKey: string }[] = [
+    { tool: 'select', Icon: MousePointer2, labelKey: 'select' },
     { tool: 'rect', Icon: Square, labelKey: 'rect' },
     { tool: 'ellipse', Icon: Circle, labelKey: 'ellipse' },
     { tool: 'brush', Icon: Pencil, labelKey: 'brush' },

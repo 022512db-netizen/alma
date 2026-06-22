@@ -221,6 +221,7 @@
             "buttonTitle": "画像に注釈を付けてAIに編集させる",
             "imageButtonTitle": "注釈して編集 — 印を描いてAIに編集させる",
             "tool": {
+                "select": "選択",
                 "rect": "矩形",
                 "ellipse": "円",
                 "brush": "ペン",

@@ -251,6 +251,7 @@
             "buttonTitle": "在图片上标注并交给 AI 修改",
             "imageButtonTitle": "标注编辑 — 在图上画标记交给 AI 修改",
             "tool": {
+                "select": "选择",
                 "rect": "框选",
                 "ellipse": "圈出",
                 "brush": "画笔",
