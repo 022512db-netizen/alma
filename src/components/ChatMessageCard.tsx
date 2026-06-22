@@ -1227,6 +1227,61 @@ const SystemReminderNote = memo(function SystemReminderNote({ content }: { conte
     );
 });
 
+const isLightHex = (hex: string) => {
+    const c = hex.replace('#', '');
+    if (c.length < 6) return false;
+    const r = parseInt(c.slice(0, 2), 16);
+    const g = parseInt(c.slice(2, 4), 16);
+    const b = parseInt(c.slice(4, 6), 16);
+    return 0.299 * r + 0.587 * g + 0.114 * b > 160;
+};
+
+interface ImageEditMeta {
+    r: Array<{ i: number; c: string; l: string }>;
+    n?: string;
+}
+
+// Parse the `alma-image-edit:{json}` marker the annotate-to-edit flow puts on a system-reminder's
+// first line. Drives an elegant card instead of raw "edit this image…" markdown + a System note.
+function parseImageEditMeta(reminderContent: string): ImageEditMeta | null {
+    const trimmed = reminderContent.trimStart();
+    const PREFIX = 'alma-image-edit:';
+    if (!trimmed.startsWith(PREFIX)) return null;
+    try {
+        const data = JSON.parse(trimmed.slice(PREFIX.length).split('\n')[0]) as ImageEditMeta;
+        return Array.isArray(data.r) ? data : null;
+    } catch {
+        return null;
+    }
+}
+
+const ImageEditMessageCard = memo(function ImageEditMessageCard({ meta, title }: { meta: ImageEditMeta; title: string }) {
+    return (
+        <div className="not-prose my-2 rounded-xl border border-border bg-card/40 p-3">
+            <div className="mb-2.5 flex items-center gap-2">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <Wand2 className="size-3.5" />
+                </span>
+                <span className="text-sm font-medium text-foreground">{title}</span>
+            </div>
+            <div className="space-y-1.5">
+                {meta.r.map(region => (
+                    <div key={region.i} className="flex items-start gap-2">
+                        <span
+                            className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
+                            style={{ backgroundColor: region.c, color: isLightHex(region.c) ? '#111' : '#fff' }}
+                        >
+                            {region.i}
+                        </span>
+                        <span className="text-sm leading-relaxed text-foreground">{region.l}</span>
+                    </div>
+                ))}
+            </div>
+            {meta.n && <p className="mt-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">{meta.n}</p>}
+        </div>
+    );
+});
+
 const MemoizedTextPart = memo(function MemoizedTextPart({
     messageId,
     partIndex,
@@ -1237,6 +1292,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
     searchResults = [],
     slashSelectedSkills,
 }: TextPartProps) {
+    const { t } = useI18n();
     if (isUser) {
         // Parse quote from user message
         const { quote, remainingText: afterQuote } = parseQuoteFromText(text);
@@ -1327,6 +1383,22 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
         };
 
         const reminderSegments = splitSystemReminders(remainingText);
+
+        // Annotate-to-edit messages render as an elegant card (colored numbered regions) instead of
+        // the raw "edit this image…" markdown + the System note chip. The AI still gets the full text.
+        const editMeta = reminderSegments.reduce<ImageEditMeta | null>(
+            (found, seg) => found || (seg.type === 'reminder' ? parseImageEditMeta(seg.content) : null),
+            null
+        );
+        if (editMeta) {
+            return (
+                <div key={`${messageId}-${partIndex}`} className="break-words">
+                    {quote && <UserMessageQuote quote={quote} />}
+                    <ImageEditMessageCard meta={editMeta} title={t('chat.imageAnnotate.button')} />
+                </div>
+            );
+        }
+
         return (
             <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words prose prose-sm dark:prose-invert max-w-none">
                 {quote && <UserMessageQuote quote={quote} />}

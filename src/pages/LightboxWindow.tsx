@@ -41,7 +41,13 @@ function buildEditInstruction(regions: RegionInfo[], overallNote: string, source
     const note = overallNote.trim();
     if (note) visible.push(`${L.overallLabel}${note}`);
 
-    const reminder: string[] = [L.directive];
+    // Machine-readable card data on the FIRST reminder line — the chat renders an elegant card from
+    // this (colored badges per region); falls back to the plain visible markdown if absent/unparsed.
+    const cardData = JSON.stringify({
+        r: regions.filter(r => r.label.trim()).map(r => ({ i: r.index, c: r.color, l: r.label.trim() })),
+        n: overallNote.trim() || undefined,
+    });
+    const reminder: string[] = [`alma-image-edit:${cardData}`, L.directive];
     if (sourcePath) reminder.push(`${L.sourcePathLabel}${sourcePath}`);
 
     return `${visible.join('\n\n')}\n\n<system-reminder>\n${reminder.join('\n')}\n</system-reminder>`;
