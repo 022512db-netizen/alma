@@ -29,10 +29,15 @@ interface PromptLabels {
 // — the firm "edit this file, don't regenerate" directive and the source's absolute path — is
 // tucked into a <system-reminder>, which the chat collapses into a small "System note" instead of
 // showing a wall of raw text/paths.
+// Circled digits read as a number AND survive markdown verbatim — unlike "1. " which the chat
+// renders as an ordered list whose marker the prose style hides (so the number vanished).
+const circledNumber = (n: number): string => (n >= 1 && n <= 20 ? '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'[n - 1] : `${n}.`);
+
 function buildEditInstruction(regions: RegionInfo[], overallNote: string, sourcePath: string | undefined, L: PromptLabels): string {
-    const lines = regions.filter(r => r.label.trim()).map(r => `${r.index}. ${r.label.trim()}`);
+    const lines = regions.filter(r => r.label.trim()).map(r => `${circledNumber(r.index)} ${r.label.trim()}`);
     const visible: string[] = [];
-    if (lines.length) visible.push(`**${L.visibleHeader}**\n\n${lines.join('\n')}`);
+    // Two-space hard breaks keep each region on its own line without triggering list rendering.
+    if (lines.length) visible.push(`**${L.visibleHeader}**\n\n${lines.join('  \n')}`);
     const note = overallNote.trim();
     if (note) visible.push(`${L.overallLabel}${note}`);
 
