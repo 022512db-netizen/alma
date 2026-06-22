@@ -151,6 +151,15 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
     const [regionList, setRegionList] = useState<Region[]>([]);
     const [canvasBox, setCanvasBox] = useState({ w: 0, h: 0 });
     const [focusId, setFocusId] = useState<string | null>(null);
+    const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+
+    // Focus the newly-added region's input WITHOUT scrolling — autoFocus would scroll-into-view
+    // and jolt the layout. Runs after the chip mounts (ref registered below).
+    useEffect(() => {
+        if (!focusId) return;
+        inputRefs.current.get(focusId)?.focus({ preventScroll: true });
+        setFocusId(null);
+    }, [focusId, regionList]);
 
     const sync = useCallback(() => {
         setRegionList([...regionsRef.current]);
@@ -400,7 +409,10 @@ export const ImageAnnotator = forwardRef<ImageAnnotatorHandle, ImageAnnotatorPro
                             </span>
                             <input
                                 value={r.label}
-                                autoFocus={r.id === focusId}
+                                ref={el => {
+                                    if (el) inputRefs.current.set(r.id, el);
+                                    else inputRefs.current.delete(r.id);
+                                }}
                                 onChange={e => setLabel(r.id, e.target.value)}
                                 onPointerDown={e => e.stopPropagation()}
                                 onKeyDown={e => {

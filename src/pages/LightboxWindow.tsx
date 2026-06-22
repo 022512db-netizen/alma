@@ -732,8 +732,15 @@ export function LightboxWindow() {
                     </div>
 
                     {/* Canvas */}
-                    <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
+                    <div className="relative flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
                         <ImageAnnotator ref={annotatorRef} imageUrl={imageUrl} tool={annoTool} color={annoColor} onChange={setAnnoState} className="max-w-full max-h-full" />
+                        {/* Hint sits on the canvas (not the action bar) so adding the first region
+                            doesn't change the bar's height and jolt the layout. */}
+                        {annoState.regions.length === 0 && (
+                            <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/55 px-3.5 py-1.5 text-xs text-white/70 backdrop-blur-sm">
+                                在图上画出要改的地方，每处会就地浮现说明框，写上「这里要怎么改」
+                            </div>
+                        )}
                     </div>
 
                     {/* Slim action bar — each region's description now lives in a chip on the image. */}
@@ -761,9 +768,6 @@ export function LightboxWindow() {
                                 应用编辑{labeledCount > 0 ? ` (${labeledCount})` : ''}
                             </Button>
                         </div>
-                        {annoState.regions.length === 0 && (
-                            <p className="text-white/40 text-xs mt-2">在图上画出要改的地方，每处会就地浮现一个说明框，写上「这里要怎么改」。</p>
-                        )}
                     </div>
                 </div>
             )}
