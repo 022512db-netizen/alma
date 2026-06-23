@@ -164,9 +164,13 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     useEffect(() => {
         if (!isResizing) return;
 
-        // Calculate available width considering left sidebar
-        // +10 accounts for the marginLeft spacing in Layout.tsx
-        const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth + 10;
+        // Calculate available width considering left sidebar.
+        // +10 accounts for the marginLeft spacing in Layout.tsx. When the main sidebar is collapsed
+        // its floating chrome buttons (collapse / search / new-chat) still sit at the top-left
+        // (~left:74px, ~110px wide); reserve room so the artifact sidebar can't expand over and
+        // overlap them.
+        const COLLAPSED_CHROME_RESERVE = 190;
+        const leftSidebarSpace = sidebarCollapsed ? COLLAPSED_CHROME_RESERVE : mainSidebarWidth + 10;
         const availableWidth = Math.max(0, window.innerWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
 
         // Track if we started at full width (to allow shrinking past threshold). Use the width
