@@ -14149,7 +14149,10 @@ ${memoryList}`;
         // Track if we've attempted compaction for token limit errors
         let hasAttemptedTokenLimitCompaction = false;
 
-        const abortController = new AbortController();
+        // `let` (not const): on a retryable-error retry we reassign this binding to a fresh controller
+        // so the next executeGeneration() — which reads abortController.signal — is bound to the
+        // controller stopGeneration() will abort. (A separate local would leave Stop unable to interrupt.)
+        let abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
 
         // Capture the original error from onError callback since readUIMessageStream
@@ -18546,6 +18549,27 @@ Never:
                     // Success - exit the retry loop
                     return;
                 } catch (error) {
+                    // User pressed Stop: stopGeneration() has already aborted + removed the controller
+                    // from activeGenerations (and reset UI/persistence). The abort frequently surfaces
+                    // here as a generic "terminated"/network error that isRetryableError() would
+                    // otherwise retry — silently re-running the entire turn ("started two conversations",
+                    // "re-understands the prompt", "keeps outputting, can't stop"). A missing controller
+                    // is the precise user-stop signal (the inactivity watchdog aborts but does NOT
+                    // delete it), so exit the retry loop without retrying.
+                    if (!this.activeGenerations.has(threadId)) {
+                        console.log(`[RETRY] Generation stopped by user — not retrying (thread: ${threadId})`);
+                        // stopGeneration() already reset the controller, isGenerating and UI state. Mirror
+                        // the per-thread context cleanup the graceful-abort path does, since a thrown abort
+                        // bypasses it. Don't broadcast generation_error — the stop was intentional.
+                        this.generationTimerResetRefs.delete(threadId);
+                        this.acpPermissionDeniedThreads.delete(threadId);
+                        this.deniedAcpToolCallIds.delete(threadId);
+                        toolHooksContext.clearContext();
+                        clearCurrentModelContext(threadId);
+                        clearSubagentContextForThread(threadId);
+                        clearBashStreamingContextForThread(threadId);
+                        return;
+                    }
                     if (error instanceof Error && error.message === 'LLM_EMPTY_STREAM') {
                         emptyStreamRetryCount++;
                         console.log(`[RETRY] LLM returned empty stream, retry attempt ${emptyStreamRetryCount}/${MAX_EMPTY_STREAM_RETRIES}`);
@@ -18614,8 +18638,8 @@ Never:
                         this.generationTimerResetRefs.delete(threadId);
                         this.acpPermissionDeniedThreads.delete(threadId);
                         this.deniedAcpToolCallIds.delete(threadId);
-                        const newAbortController = new AbortController();
-                        this.activeGenerations.set(threadId, newAbortController);
+                        abortController = new AbortController();
+                        this.activeGenerations.set(threadId, abortController);
                         await new Promise(resolve => setTimeout(resolve, delay));
                         continue;
                     }
