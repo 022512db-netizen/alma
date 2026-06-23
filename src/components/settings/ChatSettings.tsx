@@ -6,8 +6,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AppSettings } from '@/types';
-import { useI18n } from '@/hooks';
+import { useI18n, useModels } from '@/hooks';
 import { chatSynthManager, SYNTH_PRESETS } from '@/hooks/useChatSynth';
 import { Play, Sparkles } from 'lucide-react';
 
@@ -16,8 +17,11 @@ interface ChatSettingsProps {
     onUpdate: (updates: Partial<AppSettings>) => void;
 }
 
+const COMPACT_MODEL_DEFAULT = '__conversation__';
+
 export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
     const { t } = useI18n();
+    const { models } = useModels();
 
     const handleChatUpdate = (field: keyof AppSettings['chat'], value: string | number | boolean | object) => {
         onUpdate({
@@ -403,6 +407,32 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     className="w-32"
                                 />
                                 <p className="text-xs text-muted-foreground mt-1">{t('settings.chat.autoCompact.keepRecentMessagesDesc')}</p>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-2">{t('settings.chat.autoCompact.summaryModel')}</label>
+                                <Select
+                                    value={settings.chat.autoCompact?.summaryModel || COMPACT_MODEL_DEFAULT}
+                                    onValueChange={value =>
+                                        handleAutoCompactUpdate({ summaryModel: value === COMPACT_MODEL_DEFAULT ? '' : value })
+                                    }
+                                >
+                                    <SelectTrigger className="w-full max-w-md">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value={COMPACT_MODEL_DEFAULT}>{t('settings.chat.autoCompact.summaryModelDefault')}</SelectItem>
+                                        {(models ?? []).map(m => {
+                                            const value = `${m.providerId}:${m.id}`;
+                                            return (
+                                                <SelectItem key={value} value={value}>
+                                                    {m.name || m.id}
+                                                </SelectItem>
+                                            );
+                                        })}
+                                    </SelectContent>
+                                </Select>
+                                <p className="text-xs text-muted-foreground mt-2">{t('settings.chat.autoCompact.summaryModelDesc')}</p>
                             </div>
                         </div>
                     )}

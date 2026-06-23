@@ -970,7 +970,10 @@
                 "keepRecentMessages": "保留最近消息数",
                 "keepRecentMessagesDesc": "始终保留的最近消息数量，这些消息不会被压缩到摘要中 (2-20)。",
                 "notification": "上下文已压缩",
-                "notificationDesc": "已将 {{count}} 条消息压缩为摘要，以释放上下文空间。"
+                "notificationDesc": "已将 {{count}} 条消息压缩为摘要，以释放上下文空间。",
+                "summaryModel": "压缩模型",
+                "summaryModelDefault": "与对话模型相同(推荐)",
+                "summaryModelDesc": "压缩对话时用哪个模型生成摘要。默认使用当前对话模型以获得最佳摘要质量——用小/便宜的模型会导致摘要质量差、丢失上下文。"
             },
             "defaultToolSelection": {
                 "title": "默认工具选择",

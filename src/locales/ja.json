@@ -876,7 +876,10 @@
                 "keepRecentMessages": "保持する最近のメッセージ数",
                 "keepRecentMessagesDesc": "常に完全な形で保持する最近のメッセージの数。これらのメッセージは要約に圧縮されません (2-20)。",
                 "notification": "コンテキストが圧縮されました",
-                "notificationDesc": "{{count}}件のメッセージが要約され、コンテキストスペースが確保されました。"
+                "notificationDesc": "{{count}}件のメッセージが要約され、コンテキストスペースが確保されました。",
+                "summaryModel": "圧縮モデル",
+                "summaryModelDefault": "会話モデルと同じ（推奨）",
+                "summaryModelDesc": "会話を圧縮する際に要約を生成するモデル。最良の要約品質のため既定では現在の会話モデルを使用します——小型/安価なモデルは要約品質が低く文脈を失います。"
             },
             "defaultToolSelection": {
                 "title": "デフォルトツール選択",
