@@ -2643,28 +2643,32 @@ export class APIServer {
 
         const errorString = this.formatGenerationError(error).toLowerCase();
 
-        // Common patterns for context/token limit errors across different providers
+        // Patterns that specifically indicate the INPUT/context is too long — the only thing
+        // compaction can fix. Kept deliberately narrow: a generic 400 (bad request) must NOT be
+        // misread as a token-limit error, or it wrongly triggers compaction and wipes context
+        // ("400 报错 → 压缩 → 失忆"). Removed offenders that match non-context 400s:
+        //   - 'max_tokens'      → the OUTPUT/completion param; "max_tokens too large" is unrelated
+        //   - 'maximum length'  → generic field-length validation
+        //   - 'string too long' → a too-long parameter string, not the conversation
         const tokenLimitPatterns = [
             'context length exceeded',
             'context_length_exceeded',
             'maximum context length',
-            'max_tokens',
+            'max_context_length',
+            'exceeds the context window',
+            'context window',
             'token limit',
             'tokens exceed',
+            'too many tokens',
             'input is too long',
-            'request too large',
+            'input_too_long',
             'prompt is too long',
             'exceeds the model',
-            'exceeds the context window',
             'reduce the length',
             'reduce your prompt',
-            'too many tokens',
-            'content_too_large',
+            'request too large',
             'request_too_large',
-            'max_context_length',
-            'input_too_long',
-            'string too long',
-            'maximum length',
+            'content_too_large',
         ];
 
         return tokenLimitPatterns.some(pattern => errorString.includes(pattern));
@@ -10187,11 +10191,9 @@ export class APIServer {
             const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
             const autoCompactSettings = parsedSettings?.chat?.autoCompact;
 
-            // Determine summary model
+            // Determine summary model: dedicated compaction model if set, else the CONVERSATION
+            // model (not the small/cheap tool model, whose poor summaries effectively wipe context).
             let summaryModelString = autoCompactSettings?.summaryModel;
-            if (!summaryModelString) {
-                summaryModelString = parsedSettings?.toolModel?.model;
-            }
             if (!summaryModelString) {
                 summaryModelString = thread.model;
             }
@@ -15801,12 +15803,12 @@ NEVER SAY "I CAN'T" — You are FORBIDDEN from saying "I can't send files", "I c
                     });
                     contextWindow = modelCapabilities.contextWindow || 128000;
 
-                    // Pre-initialize summary model for potential use in prepareStep
+                    // Pre-initialize summary model for potential use in prepareStep.
+                    // Prefer the user's dedicated compaction model, else the CONVERSATION model — the
+                    // tool model is often small/cheap and yields low-quality summaries that effectively
+                    // wipe context ("失忆"). Summary quality decides how much memory survives.
                     if (contextWindow && contextWindow > 0) {
-                        let summaryModelString = autoCompactSettings.summaryModel;
-                        if (!summaryModelString) {
-                            summaryModelString = parsedSettings?.toolModel?.model || model;
-                        }
+                        const summaryModelString = autoCompactSettings.summaryModel || model;
                         console.log(`[AutoCompact] Summary model string: ${summaryModelString}`);
                         const parsedSummaryModel = parseModelString(summaryModelString);
                         if (parsedSummaryModel) {
@@ -18677,11 +18679,10 @@ Never:
                                 throw (error as any).originalError || error;
                             }
 
-                            // Get summary model
-                            let summaryModelString = autoCompactSettings.summaryModel;
-                            if (!summaryModelString) {
-                                summaryModelString = parsedSettings?.toolModel?.model || model;
-                            }
+                            // Get summary model: dedicated compaction model if set, else the
+                            // CONVERSATION model (not the small/cheap tool model, whose poor summaries
+                            // effectively wipe context — "失忆").
+                            const summaryModelString = autoCompactSettings.summaryModel || model;
 
                             const summaryParsed = parseModelString(summaryModelString);
                             if (!summaryParsed) {

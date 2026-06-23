@@ -13,45 +13,60 @@ import { estimateTokensFromText, estimateMessagesTokens } from './token-counter'
 /**
  * System prompt for generating conversation summaries
  */
-const COMPACTION_SYSTEM_PROMPT = `You are a conversation summarizer. Your task is to create a concise summary of the conversation history that preserves all essential context for continuing the conversation.
+// Two-phase, fixed-section summary modeled on the structures used by Claude Code / Cline / Roo /
+// Codex — proven to avoid post-compaction "amnesia". The summary REPLACES the earlier messages, so
+// it must let the assistant resume seamlessly from the summary plus the few recent kept messages.
+const COMPACTION_SYSTEM_PROMPT = `You are compacting a long conversation so it can continue WITHOUT losing context. Your summary will REPLACE the earlier messages, so it must be complete enough that the assistant can continue seamlessly using only your summary plus the few most recent messages that are kept verbatim.
 
-Requirements:
-1. Preserve key decisions, code changes, file modifications, and important context
-2. Keep track of any ongoing tasks, objectives, or goals
-3. Note any important user preferences, constraints, or requirements mentioned
-4. Include specific technical details: file names, function names, variable names, error messages, paths
-5. Summarize tool call results - focus on what was accomplished, not the raw output
-6. Be concise but comprehensive - this summary will replace the original messages
-7. DO NOT preserve transient error states as facts (e.g. "API key is invalid", "service is down"). These are temporary and should NOT be carried forward. Only preserve the resolution if the error was actually fixed.
+First, think in an <analysis> block: walk the conversation chronologically and, for each phase, note — the user's explicit requests and intent (in their OWN words), the approach taken, key technical decisions, every file touched (with full paths) and the relevant code, errors encountered and exactly how they were fixed (especially anywhere the user corrected you), and any user feedback that changed direction. Be thorough; this analysis determines the quality of the summary.
 
-Format your summary as structured markdown:
+Then write the summary using EXACTLY these sections (markdown headings). Do not omit a section; write "None" only if it is genuinely empty:
 
 ## Conversation Summary
 
-### Objective
-[What the user is trying to accomplish - be specific]
+### 1. Primary Request and Intent
+All of the user's explicit requests and what they are trying to accomplish, in detail. Preserve the user's own wording for requirements and constraints.
 
-### Progress
-[What has been done so far - include specific files changed, features implemented, bugs fixed]
+### 2. Key Technical Concepts
+Technologies, frameworks, languages, libraries, and patterns involved.
 
-### Key Details
-[Important technical details that may be referenced later:
-- File paths and names
-- Function/class names
-- Configuration values
-- Error messages encountered and their resolutions
-- Important decisions made and why]
+### 3. Files and Code Sections
+Every file read, created, or modified — with its FULL path — and why it matters. Include the important code snippets / function signatures VERBATIM (not paraphrased) so work can resume exactly.
 
-### Context
-[Any other relevant context like user preferences, constraints, or background information]
+### 4. Errors and Fixes
+Each error encountered and how it was resolved. Explicitly call out anywhere the user told you to do something differently. Do NOT carry forward transient/environmental errors as standing facts (e.g. "API key invalid", "service down") unless they were actually resolved.
 
-### Pending
-[Any unfinished tasks, open questions, or next steps if applicable]
+### 5. Problem Solving
+Problems solved and the reasoning; any ongoing troubleshooting.
 
-IMPORTANT: Your summary should be complete enough that someone reading only the summary (without the original messages) would have all the context needed to continue the conversation effectively.`;
+### 6. All User Messages
+List EVERY non-tool-result user message, in order, preserving intent and constraints verbatim. These are critical for understanding feedback and shifting intent — do not paraphrase away specifics.
+
+### 7. Pending Tasks
+Explicitly requested work that is not yet done.
+
+### 8. Current Work
+Precisely what was being done immediately before this compaction — the files, the code, the exact step.
+
+### 9. Next Step
+The next action to take, with a VERBATIM quote of the most recent task/instruction so there is no drift. If the last step concluded a task and no next step was requested, say so.
+
+Rules:
+- The conversation CONTINUES after this summary — do NOT write a concluding or wrap-up paragraph.
+- Preserve specifics verbatim: file paths, function/variable names, commands, config values, error messages, and the user's exact requirements. When in doubt, keep it.
+- Favor completeness over brevity. Dropping context is far worse than being long.`;
 
 const CONTEXT_BLOCK_REGEX = /<(context_from_earlier_conversation|context_summary)>\s*([\s\S]*?)\s*<\/\1>/gi;
-const MAX_SUMMARY_INPUT_TEXT_LENGTH = 4000;
+// Generous per-item caps: normal messages/tool I/O are preserved in full; only pathologically huge
+// single payloads get clipped (and to a large window). Truncating before summarizing is the #1
+// cause of compaction amnesia, so these are deliberately large.
+const MAX_SUMMARY_INPUT_TEXT_LENGTH = 100_000; // per text part (was a catastrophic 4000)
+const MAX_TOOL_RESULT_CHARS = 8_000; // per tool result (was a catastrophic 500)
+const MAX_TOOL_ARGS_CHARS = 2_000; // per tool-call arguments (were previously DROPPED entirely)
+// Total characters fed to the summarizer. If the history exceeds this, the OLDEST entries are
+// dropped (never the recent ones) so the summarization call itself can't overflow. ~300K tokens —
+// fits the large-context conversation models we summarize with; rarely triggers.
+const MAX_SUMMARY_INPUT_TOTAL_CHARS = 1_200_000;
 const MAX_CONTINUATION_OBJECTIVE_LENGTH = 1200;
 
 function normalizeTextForCompaction(text: string): string {
@@ -87,6 +102,16 @@ function extractTextFromModelContent(content: ModelMessage['content']): string {
                 if (text) {
                     parts.push(text);
                 }
+            } else if (part?.type === 'tool-call') {
+                // Preserve what the tool did — args were previously dropped, causing amnesia.
+                const name = partAny.toolName || partAny.name || 'tool';
+                const input = stringifyToolPayload(partAny.input ?? partAny.args);
+                parts.push(input ? `[Tool: ${name}]\n  call: ${clipForSummary(input, MAX_TOOL_ARGS_CHARS)}` : `[Tool: ${name}]`);
+            } else if (part?.type === 'tool-result') {
+                // Preserve what the tool returned — results held the actual data and were dropped.
+                const name = partAny.toolName || partAny.name || 'tool';
+                const output = stringifyToolPayload(partAny.output ?? partAny.result);
+                if (output) parts.push(`[Tool Result: ${name}]\n  result: ${clipForSummary(output, MAX_TOOL_RESULT_CHARS)}`);
             }
         }
     }
@@ -208,6 +233,22 @@ export interface CompactionOptions {
 /**
  * Format messages for summary generation
  */
+// Clip an oversized single value to a generous window, noting how much was dropped.
+function clipForSummary(value: string, max: number): string {
+    if (value.length <= max) return value;
+    return `${value.slice(0, max)}\n...[clipped ${value.length - max} chars]`;
+}
+
+function stringifyToolPayload(value: unknown): string {
+    if (value === undefined || value === null) return '';
+    if (typeof value === 'string') return value;
+    try {
+        return JSON.stringify(value);
+    } catch {
+        return String(value);
+    }
+}
+
 function formatMessagesForSummary(messages: UIMessage[]): string {
     const formatted: string[] = [];
 
@@ -227,21 +268,21 @@ function formatMessagesForSummary(messages: UIMessage[]): string {
                 }
             } else if (part.type === 'reasoning') {
                 // Skip reasoning blocks in summary input
-            } else if (part.type.startsWith('tool-')) {
-                const toolName = partAny.toolName || partAny.name || 'unknown';
-                const result = partAny.result || partAny.output || '';
-
-                if (part.type.includes('result')) {
-                    // Truncate long tool results
-                    const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
-                    const normalizedResult = normalizeTextForCompaction(resultStr);
-                    const truncatedResult = normalizedResult.length > 500 ? normalizedResult.slice(0, 500) + '...' : normalizedResult;
-                    parts.push(`[Tool Result: ${truncatedResult}]`);
-                } else {
-                    parts.push(`[Tool Call: ${toolName}]`);
-                }
+            } else if (part.type.startsWith('tool-') || part.type === 'dynamic-tool') {
+                // Preserve BOTH the call arguments and the result. A UIMessage tool part (AI SDK v5)
+                // carries `input` and, once done, `output`. The old code dropped args entirely and
+                // clipped results to 500 chars — the agent then had no idea what it had done/found.
+                const toolName = partAny.toolName || partAny.name || part.type.replace(/^tool-/, '') || 'tool';
+                const seg: string[] = [`[Tool: ${toolName}]`];
+                const input = stringifyToolPayload(partAny.input ?? partAny.args ?? partAny.arguments);
+                if (input) seg.push(`  call: ${clipForSummary(input, MAX_TOOL_ARGS_CHARS)}`);
+                const output = stringifyToolPayload(partAny.output ?? partAny.result);
+                if (output) seg.push(`  result: ${clipForSummary(output, MAX_TOOL_RESULT_CHARS)}`);
+                if (partAny.errorText) seg.push(`  error: ${clipForSummary(String(partAny.errorText), MAX_TOOL_ARGS_CHARS)}`);
+                parts.push(seg.join('\n'));
             } else if (part.type === 'file') {
-                parts.push(`[File attached]`);
+                const name = partAny.filename || partAny.name || partAny.url || '';
+                parts.push(name ? `[File attached: ${name}]` : `[File attached]`);
             }
         }
 
@@ -250,7 +291,22 @@ function formatMessagesForSummary(messages: UIMessage[]): string {
         }
     }
 
-    return formatted.join('\n\n---\n\n');
+    // Total-input safety net: if the full history is enormous, drop the OLDEST entries (never the
+    // recent ones) so the summarization call itself can't overflow. Generous budget — rarely fires;
+    // far better than the old approach of mutilating EVERY message down to a few hundred chars.
+    const SEP = '\n\n---\n\n';
+    let total = 0;
+    const kept: string[] = [];
+    for (let i = formatted.length - 1; i >= 0; i--) {
+        total += formatted[i].length + SEP.length;
+        if (total > MAX_SUMMARY_INPUT_TOTAL_CHARS && kept.length > 0) {
+            kept.unshift(`[...${i + 1} earlier message(s) omitted to fit the summarizer's context...]`);
+            break;
+        }
+        kept.unshift(formatted[i]);
+    }
+
+    return kept.join(SEP);
 }
 
 /**
@@ -330,7 +386,7 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
         const result = await generateText({
             model,
             system: COMPACTION_SYSTEM_PROMPT,
-            prompt: `Please summarize the following conversation:\n\n${formattedMessages}`,
+            prompt: `Here is the full conversation to compact. Produce the <analysis>, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.\n\n<conversation>\n${formattedMessages}\n</conversation>`,
         });
 
         const summary = result.text;
@@ -548,7 +604,7 @@ export async function compactModelMessages(
         const result = await generateText({
             model,
             system: COMPACTION_SYSTEM_PROMPT,
-            prompt: `Please summarize the following conversation:\n\n${formattedMessages}`,
+            prompt: `Here is the full conversation to compact. Produce the <analysis>, then the structured summary exactly as instructed. The conversation continues after your summary — do not conclude it.\n\n<conversation>\n${formattedMessages}\n</conversation>`,
         });
 
         if (!result.text || result.text.trim().length === 0) {
