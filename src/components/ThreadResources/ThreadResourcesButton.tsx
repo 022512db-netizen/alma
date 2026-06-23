@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ListTree, PanelRight, AppWindow, FolderOpen, Copy, Globe } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -10,6 +10,7 @@ import { aggregateThreadResources, type ThreadSourceItem } from '@/lib/aggregate
 import { FILE_TYPE_ICONS, FileIcon, GlobeIcon, getFileResourceKind, fileBasename } from '@/components/ChatMessageEndResources';
 import { getHostname } from '@/lib/webSearchUtils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { useSidebarContext } from '@/contexts/useSidebarContext';
 
 interface ThreadResourcesButtonProps {
     messages: ChatMessage[] | undefined;
@@ -175,6 +176,16 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     const { outputs, sources } = useMemo(() => aggregateThreadResources(messages, workspacePath), [messages, workspacePath]);
     const ws = useArtifactWorkspaceContext();
     const { isMac } = usePlatformContext();
+    const { collapsed: mainSidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
+
+    // Track window width reactively so the button can tell when the artifact sidebar has grown
+    // wide enough that the chat-pane gap to its left no longer fits this button.
+    const [windowWidth, setWindowWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 0));
+    useEffect(() => {
+        const onResize = () => setWindowWidth(window.innerWidth);
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
 
     const total = outputs.length + sources.length;
     const handleOpenChange = useCallback((next: boolean) => setOpen(next), []);
@@ -207,7 +218,21 @@ export const ThreadResourcesButton = memo(function ThreadResourcesButton({ messa
     // button to the top-right of the chat pane (just left of the sidebar) instead of letting
     // it overlap the sidebar's header. When closed, it sits at the window's top-right.
     const sidebarOpen = ws.isOpen && !!ws.workspaceId;
-    const rightPx = sidebarOpen ? ws.width + 8 : isMac ? 4 : 116;
+
+    // "Just left of the sidebar" only works when there's a real chat-pane gap there. When the
+    // artifact sidebar is dragged wide, that gap shrinks until the button would land on top of
+    // the floating chrome buttons (collapse / search / new-chat) — which sit at the right edge
+    // of the main sidebar, or at the top-left corner when the main sidebar is collapsed. In that
+    // case dodge into the sidebar header's empty right area, just left of the X close button.
+    // Right edge (px from window's left) of the chrome-button cluster (see Layout.tsx): collapsed
+    // it floats at left:74(mac)/0 and is ~108px wide; expanded it trails the main sidebar's edge.
+    const chromeRightEdge = mainSidebarCollapsed ? (isMac ? 74 : 0) + 108 : mainSidebarWidth + 8;
+    const sidebarLeftEdge = windowWidth - ws.width; // approx; ignores the rarely-used legacy panel
+    const BUTTON_SLOT = 44; // button (28px) + breathing room
+    const dodgeIntoHeader = sidebarOpen && sidebarLeftEdge - chromeRightEdge < BUTTON_SLOT;
+
+    // 62px clears the header's X close button (sits at right:12–40) plus this button's count badge.
+    const rightPx = !sidebarOpen ? (isMac ? 4 : 116) : dodgeIntoHeader ? 62 : ws.width + 8;
 
     return createPortal(
         <div
