@@ -86,6 +86,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const floatingBarRef = useRef<HTMLDivElement>(null);
     const rafRef = useRef<number | null>(null);
     const pendingWidthRef = useRef<number | null>(null);
+    // Width captured at drag start — lets the resize effect avoid depending on `width` (so the
+    // per-frame setWidth below doesn't re-run the effect and churn listeners / recompute snap state).
+    const resizeStartWidthRef = useRef(width);
 
     // Publish the floating bar's actual viewport-bottom into a CSS custom
     // property on :root so other UI (e.g. ConversationTimeline in Chat.tsx)
@@ -152,9 +155,10 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const handleMouseDown = useCallback(
         (e: React.MouseEvent) => {
             e.preventDefault();
+            resizeStartWidthRef.current = width;
             setIsResizing(true);
         },
-        [setIsResizing]
+        [setIsResizing, width]
     );
 
     useEffect(() => {
@@ -165,8 +169,10 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth + 10;
         const availableWidth = Math.max(0, window.innerWidth - leftSidebarSpace - artifactPanelOccupiedWidth);
 
-        // Track if we started at full width (to allow shrinking past threshold)
-        const startedAtMax = width >= availableWidth - 10; // 10px tolerance
+        // Track if we started at full width (to allow shrinking past threshold). Use the width
+        // captured at drag start (ref) so this effect needn't depend on `width` — the per-frame
+        // setWidth below would otherwise re-run it mid-drag and break snap state / churn listeners.
+        const startedAtMax = resizeStartWidthRef.current >= availableWidth - 10; // 10px tolerance
 
         let isSnapping = false;
 
@@ -200,6 +206,16 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 }
                 containerRef.current.style.width = `${newWidth}px`;
             }
+
+            // Sync the React `width` state ~once per frame so elements positioned from the state
+            // (the floating outputs/tabs bar) track the divider live during the drag — previously
+            // state synced only on mouseup, so that bar jumped to its new spot only on release.
+            if (rafRef.current === null) {
+                rafRef.current = requestAnimationFrame(() => {
+                    rafRef.current = null;
+                    if (pendingWidthRef.current !== null) setWidth(pendingWidthRef.current);
+                });
+            }
         };
 
         const handleMouseUp = () => {
@@ -229,7 +245,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 cancelAnimationFrame(rafRef.current);
             }
         };
-    }, [isResizing, setIsResizing, setWidth, width, sidebarCollapsed, mainSidebarWidth, artifactPanelOccupiedWidth]);
+        // `width` intentionally excluded: the per-frame setWidth would otherwise re-run this effect
+        // mid-drag (churning listeners, recomputing snap state). Drag start is captured in a ref.
+    }, [isResizing, setIsResizing, setWidth, sidebarCollapsed, mainSidebarWidth, artifactPanelOccupiedWidth]);
 
     // Handle explorer panel resize
     const handleExplorerResizeStart = useCallback(
