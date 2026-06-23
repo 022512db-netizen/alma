@@ -358,19 +358,23 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, is
     const langMatch = className?.match(LANGUAGE_PATTERN);
     const language = langMatch?.[1] ?? '';
 
-    // Extract code content from children
-    let code = '';
-    if (
-        isValidElement(children) &&
-        children.props &&
-        typeof children.props === 'object' &&
-        'children' in children.props &&
-        typeof children.props.children === 'string'
-    ) {
-        code = children.props.children;
-    } else if (typeof children === 'string') {
-        code = children;
-    }
+    // Extract code content from children. Streamdown (and the word-fade streaming wrapper, which
+    // splits tokens into <span> elements) can hand us a <code> element whose `props.children` is an
+    // ARRAY of text/element nodes rather than a flat string. The old check only read string children,
+    // so any array shape fell through and rendered as an EMPTY code box — the intermittent gpt-5.5
+    // "empty code block" report ("上一轮正常下一轮就空"). Recurse to flatten any node shape to text.
+    const extractText = (node: ReactNode): string => {
+        if (node == null || node === false || node === true) return '';
+        if (typeof node === 'string') return node;
+        if (typeof node === 'number') return String(node);
+        if (Array.isArray(node)) return node.map(extractText).join('');
+        if (isValidElement(node)) {
+            const props = node.props as { children?: ReactNode } | null;
+            return props && 'children' in props ? extractText(props.children) : '';
+        }
+        return '';
+    };
+    const code = extractText(children);
 
     // Use InfographicBlock for infographic DSL
     // Use only start line as stable key — end line changes during streaming and would
