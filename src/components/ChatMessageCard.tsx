@@ -70,6 +70,7 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkBreaks from 'remark-breaks';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n, useAnalytics, AnalyticsEvents, usePendingToolApprovalsByThread, useResolvedToolApprovalsByThread, useSkills } from '@/hooks';
 import type { PendingToolApproval, ResolvedToolApproval } from '@/hooks/usePendingToolApprovals';
@@ -83,7 +84,7 @@ import { stripAppshotBlocks } from '@/atoms/appshot';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 import { isGenerativeUITool } from '@/components/generative-ui';
 import { GenerativeUIBlock } from '@/components/generative-ui/generative-ui-block';
-import { collectTaskSubagentMessages, getLatestTaskSubagentMessage } from '@/lib/subagentMessageUtils';
+import { collectTaskSubagentMessages } from '@/lib/subagentMessageUtils';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -845,14 +846,14 @@ const CollapsedToolGroup = memo(function CollapsedToolGroup({
                 }
 
                 if (rawToolName === 'TaskOutput') {
-                    const taskInput = 'input' in toolPart ? toolPart.input : undefined;
-                    const taskId =
-                        taskInput && typeof taskInput === 'object' && 'task_id' in taskInput ? (taskInput as { task_id?: string }).task_id : undefined;
-                    const latestSubagentMessage = getLatestTaskSubagentMessage(subagentMessages, { taskId });
-
+                    // The sibling Task card already renders the subagent transcript (keyed by the same
+                    // task_id). Re-rendering the whole transcript here for every TaskOutput poll
+                    // duplicated the conversation N times and made virtua thrash item heights (the
+                    // "two identical conversations + jumping UI" bug). TaskOutput now shows only its
+                    // own result summary; the Task card stays the single owner of the transcript.
                     return (
                         <div key={`${messageId}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                            <TaskOutputToolBlock part={toolPart as ToolUIPart} subagentMessages={latestSubagentMessage ? [latestSubagentMessage] : undefined} />
+                            <TaskOutputToolBlock part={toolPart as ToolUIPart} />
                         </div>
                     );
                 }
@@ -1309,8 +1310,13 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
             if (!slashSelectedSkills || slashSelectedSkills.length === 0) {
                 return (
                     <ReactMarkdown
+                        // remarkBreaks: keep the user's single line-breaks (we no longer rely on the
+                        // wrapper's whitespace-pre-wrap, which turned a rich-markdown prompt's
+                        // inter-block source newlines into huge visible blank gaps). Paragraphs render
+                        // as real blocks so multi-section prompts space normally instead of merging.
+                        remarkPlugins={[remarkGfm, remarkBreaks]}
                         components={{
-                            p: ({ children }) => <span className="inline">{children}</span>,
+                            p: ({ children }) => <p className="[&:not(:first-child)]:mt-2">{children}</p>,
                             strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
                             em: ({ children }) => <em>{children}</em>,
                             code: ({ children }) => <code className="rounded bg-muted text-foreground px-1.5 py-0.5 font-mono text-sm">{children}</code>,
@@ -1365,6 +1371,9 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
                 return (
                     <ReactMarkdown
                         key={i}
+                        // Keep paragraphs inline here so skill badges stay in the text flow; remarkBreaks
+                        // preserves line breaks now that the wrapper no longer sets whitespace-pre-wrap.
+                        remarkPlugins={[remarkGfm, remarkBreaks]}
                         components={{
                             p: ({ children }) => <span className="inline">{children}</span>,
                             strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
@@ -1401,13 +1410,13 @@ const MemoizedTextPart = memo(function MemoizedTextPart({
         }
 
         return (
-            <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words prose prose-sm dark:prose-invert max-w-none">
+            <div key={`${messageId}-${partIndex}`} className="break-words max-w-none">
                 {quote && <UserMessageQuote quote={quote} />}
                 {reminderSegments.map((seg, i) =>
                     seg.type === 'reminder' ? (
                         <SystemReminderNote key={`sr-${i}`} content={seg.content} />
                     ) : seg.content.trim() ? (
-                        <span key={`t-${i}`}>{renderUserText(seg.content)}</span>
+                        <div key={`t-${i}`}>{renderUserText(seg.content)}</div>
                     ) : null
                 )}
             </div>
@@ -1469,7 +1478,15 @@ interface ImageFilePartProps {
     onAnnotate?: (url: string, filename?: string) => void;
 }
 
-const MemoizedImageFilePart = memo(function MemoizedImageFilePart({ messageId, partIndex, url, filename, onImageClick, onContextMenu, onAnnotate }: ImageFilePartProps) {
+const MemoizedImageFilePart = memo(function MemoizedImageFilePart({
+    messageId,
+    partIndex,
+    url,
+    filename,
+    onImageClick,
+    onContextMenu,
+    onAnnotate,
+}: ImageFilePartProps) {
     const { t } = useI18n();
     return (
         <div className="relative inline-block my-2 group/img">
@@ -2072,19 +2089,12 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                     }
 
                                     if (rawToolName === 'TaskOutput') {
-                                        const taskInput = 'input' in part ? part.input : undefined;
-                                        const taskId =
-                                            taskInput && typeof taskInput === 'object' && 'task_id' in taskInput
-                                                ? (taskInput as { task_id?: string }).task_id
-                                                : undefined;
-                                        const latestSubagentMessage = getLatestTaskSubagentMessage(subagentMessages, { taskId });
-
+                                        // See the note on the other TaskOutput branch: the Task card is the
+                                        // single owner of the subagent transcript. Rendering it again per
+                                        // TaskOutput poll duplicated the conversation and thrashed heights.
                                         return (
                                             <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                                <TaskOutputToolBlock
-                                                    part={part as ToolUIPart}
-                                                    subagentMessages={latestSubagentMessage ? [latestSubagentMessage] : undefined}
-                                                />
+                                                <TaskOutputToolBlock part={part as ToolUIPart} />
                                             </div>
                                         );
                                     }

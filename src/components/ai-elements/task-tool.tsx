@@ -205,7 +205,10 @@ const ToolPartInline = memo(function ToolPartInline({
                 type="button"
                 onClick={() => hasDetail && setExpanded(e => !e)}
                 disabled={!hasDetail}
-                className={cn('flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors duration-150', hasDetail && 'cursor-pointer hover:bg-muted/50')}
+                className={cn(
+                    'flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors duration-150',
+                    hasDetail && 'cursor-pointer hover:bg-muted/50'
+                )}
             >
                 <span
                     className={cn(
@@ -226,7 +229,9 @@ const ToolPartInline = memo(function ToolPartInline({
                     </span>
                 )}
                 {hasDetail && (
-                    <ChevronDownIcon className={cn('ml-auto size-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200', expanded && 'rotate-180')} />
+                    <ChevronDownIcon
+                        className={cn('ml-auto size-3.5 shrink-0 text-muted-foreground/40 transition-transform duration-200', expanded && 'rotate-180')}
+                    />
                 )}
             </button>
             {expanded && hasDetail && (
@@ -239,7 +244,12 @@ const ToolPartInline = memo(function ToolPartInline({
                         ) : (
                             <>
                                 <ToolInput input={part.input} output={part.output} toolName={toolName} />
-                                <ToolOutput output={part.output} toolName={toolName} defaultCollapsed={toolName === 'Edit' || toolName === 'Write'} isStreaming={isRunning} />
+                                <ToolOutput
+                                    output={part.output}
+                                    toolName={toolName}
+                                    defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
+                                    isStreaming={isRunning}
+                                />
                             </>
                         )}
                     </div>
@@ -347,7 +357,12 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
 
         lastContentHeightRef.current = Math.round(measuredContent.getBoundingClientRect().height);
 
-        if (!isOpen || prefersReducedMotion) {
+        // While the subagent is streaming, its content grows on every delta. Animating each of
+        // those height changes (260ms transition) makes virtua's scrollSize change every frame,
+        // which fights the message list's auto-scroll follow loop and shows up as constant UI
+        // "jumping". Let the card grow instantly while streaming; only animate height on
+        // user-driven expand/collapse once streaming has settled.
+        if (!isOpen || prefersReducedMotion || isStreaming) {
             clearHeightAnimation();
             return;
         }
@@ -400,7 +415,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
             observer.disconnect();
             clearHeightAnimation();
         };
-    }, [clearHeightAnimation, isOpen, prefersReducedMotion]);
+    }, [clearHeightAnimation, isOpen, prefersReducedMotion, isStreaming]);
 
     const renderParts = (subagentMessage: SubagentMessage) => {
         if (!subagentMessage.message.parts || subagentMessage.message.parts.length === 0) {
