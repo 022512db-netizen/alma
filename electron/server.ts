@@ -20622,9 +20622,20 @@ Never:
                     const resp = await fetch(`${baseUrl}${apiPath}/models?key=${google.apiKey}`);
                     if (resp.ok) {
                         const data = (await resp.json()) as { models?: Array<{ name: string; supportedGenerationMethods?: string[] }> };
+                        // Respect the provider's enabled-model list, the same way the non-Google
+                        // providers below do. The dynamic API returns EVERY image-capable Gemini
+                        // model; without this intersection, models the user never enabled (or
+                        // explicitly disabled) leaked into the Image Generation picker.
+                        const enabledGoogleModels = new Set(Array.isArray(google.models) ? google.models : []);
                         const gem = (data.models || [])
-                            .filter(m => m.supportedGenerationMethods?.includes('generateContent') && (m.name.includes('image') || m.name.includes('nano-banana') || m.name.includes('imagen')) && !m.name.includes('imagen'))
-                            .map(m => m.name.replace(/^models\//, ''));
+                            .filter(
+                                m =>
+                                    m.supportedGenerationMethods?.includes('generateContent') &&
+                                    (m.name.includes('image') || m.name.includes('nano-banana') || m.name.includes('imagen')) &&
+                                    !m.name.includes('imagen')
+                            )
+                            .map(m => m.name.replace(/^models\//, ''))
+                            .filter(id => enabledGoogleModels.has(id));
                         for (const id of gem) out.push({ value: id, label: id, provider: 'Gemini' });
                         for (const prefix of IMAGE_MODEL_PRIORITY) {
                             const match = gem.find(id => id.includes(prefix));
