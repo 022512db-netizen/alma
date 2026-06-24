@@ -91,10 +91,27 @@ export function PromptsPicker({
             .filter(c => !searchValue || c.id.toLowerCase().includes(search) || c.description.toLowerCase().includes(search))
             .map(c => ({ type: 'built-in-command' as const, data: c }));
 
-        // Filter prompts
+        // Filter prompts. The slash query keeps its namespace (e.g. "prompts:desi"), so also match
+        // the namespaced "prompts:<name>", and rank name/prefix matches above body-text matches.
+        // Without this, a prompt whose *body* merely mentions another command (e.g. it contains the
+        // literal "/prompts:design") outranks — or even hides — the prompt whose *name* is the
+        // obvious prefix match ("design" for "desi"), since the bare name never matches the
+        // namespaced query.
+        const bareSearch = search.replace(/^prompts:/, '');
+        const scorePrompt = (name: string, content: string): number => {
+            if (!searchValue) return 0;
+            const n = name.toLowerCase();
+            const namespaced = `prompts:${n}`;
+            if (n.startsWith(bareSearch) || namespaced.startsWith(search)) return 0; // name prefix — best
+            if (n.includes(bareSearch) || namespaced.includes(search)) return 1; // name substring
+            if (content.toLowerCase().includes(search) || content.toLowerCase().includes(bareSearch)) return 2; // body only
+            return 3; // no match
+        };
         const filteredPrompts: PickerItem[] = prompts
-            .filter(p => !searchValue || p.name.toLowerCase().includes(search) || p.content.toLowerCase().includes(search))
-            .map(p => ({ type: 'prompt' as const, data: p }));
+            .map(p => ({ p, score: scorePrompt(p.name, p.content) }))
+            .filter(x => x.score < 3)
+            .sort((a, b) => a.score - b.score)
+            .map(x => ({ type: 'prompt' as const, data: x.p }));
 
         // Filter ACP commands
         const filteredACPCommands: PickerItem[] = acpCommands
