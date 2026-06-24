@@ -1926,21 +1926,37 @@ export function Chat({
 
     // Track previous loading state to detect when generation completes
     const prevIsLoadingRef = useRef(localIsLoading);
+    // Always-current ref to the sender so the flush effect below need NOT depend on
+    // sendQueuedMessages' identity (which is rebuilt on every streaming token because its
+    // deps include currentThread).
+    const sendQueuedMessagesRef = useRef(sendQueuedMessages);
+    sendQueuedMessagesRef.current = sendQueuedMessages;
 
-    // Send queued messages when generation completes
+    // Send queued messages when generation completes.
+    //
+    // Depend ONLY on localIsLoading. Previously this also depended on queuedMessages.length
+    // and sendQueuedMessages — both churn during/right after generation (every streaming token
+    // rebuilds sendQueuedMessages via currentThread). That made the effect re-run inside the
+    // 100ms flush window: the returned cleanup cancelled the pending setTimeout, and because
+    // prevIsLoadingRef had already advanced to `false` on the scheduling run, the re-run no
+    // longer saw the true→false transition and never rescheduled — so queued messages got stuck
+    // "queued" forever (intermittently, depending on the re-render timing). Reading the queue and
+    // sender from refs and depending only on the loading flag makes the transition fire exactly
+    // once and survive unrelated re-renders.
     useEffect(() => {
         const wasLoading = prevIsLoadingRef.current;
         prevIsLoadingRef.current = localIsLoading;
 
         // If generation just completed (was loading, now not loading) and we have queued messages
-        if (wasLoading && !localIsLoading && queuedMessages.length > 0) {
+        if (wasLoading && !localIsLoading && queuedMessagesRef.current.length > 0) {
             // Small delay to ensure the UI has updated before sending next message
             const timer = setTimeout(() => {
-                sendQueuedMessages();
+                void sendQueuedMessagesRef.current();
             }, 100);
             return () => clearTimeout(timer);
         }
-    }, [localIsLoading, queuedMessages.length, sendQueuedMessages]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [localIsLoading]);
 
     const sendMessage = async () => {
         if (!currentThread) return;
