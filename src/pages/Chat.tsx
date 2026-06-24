@@ -201,6 +201,7 @@ export function Chat({
         clearStreamingFiles,
         selectFile,
         isOpen: isArtifactSidebarOpen,
+        width: artifactSidebarWidth,
         workspaceId,
         fileTree,
         setSendMessage,
@@ -2771,16 +2772,19 @@ export function Chat({
                 publishes its viewport-bottom into --floating-artifact-bar-
                 bottom via a ResizeObserver in ArtifactSidebar, so this
                 positioning auto-adjusts to badge changes, theme tweaks,
-                future tabs, etc. — no magic numbers. Hidden when the
-                sidebar is open since right-3 in viewport falls inside the
-                sidebar's territory there. */}
-            {showTimeline && !isArtifactSidebarOpen && (
+                future tabs, etc. — no magic numbers. When the artifact
+                sidebar is open, a plain right-3 would fall inside the
+                sidebar's territory, so we shift the ruler left by the
+                sidebar's width to keep it just left of the sidebar's
+                border instead of hiding it entirely. */}
+            {showTimeline && (
                 <ConversationTimeline
                     messages={visibleMessages}
                     currentMessageId={currentVisibleMessageId ?? undefined}
                     onMessageClick={scrollToMessage}
-                    className="fixed right-3 -translate-y-1/2 z-30"
+                    className="fixed -translate-y-1/2 z-30 transition-[right] duration-300 ease-out"
                     style={{
+                        right: isArtifactSidebarOpen ? `${artifactSidebarWidth + 12}px` : '12px',
                         top: `calc((var(--floating-artifact-bar-bottom, 256px) + 16px + 100vh - ${inputHeight}px - 12px) / 2)`,
                     }}
                 />
